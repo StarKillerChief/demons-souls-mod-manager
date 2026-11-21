@@ -424,11 +424,28 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             settle();
             ctx->Update();
 
-            SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
-            SDL_RenderClear(renderer);
-            hero.draw(W, 1.f, 32.f);
-            render.begin_frame();
-            ctx->Render();
+            SDL_Texture* layer = nullptr;
+            if (target && env_get("DESMM_SNAPSHOT_LAYER") == "1") {
+                // the window's layered path (UI in its own texture, composited over the header), to compare with the direct one
+                layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, W, H);
+                SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+                SDL_SetRenderTarget(renderer, layer);
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+                SDL_RenderClear(renderer);
+                render.begin_frame();
+                ctx->Render();
+                SDL_SetRenderTarget(renderer, target);
+                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+                SDL_RenderClear(renderer);
+                hero.draw(W, 1.f, 32.f);
+                SDL_RenderTexture(renderer, layer, nullptr, nullptr);
+            } else {
+                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+                SDL_RenderClear(renderer);
+                hero.draw(W, 1.f, 32.f);
+                render.begin_frame();
+                ctx->Render();
+            }
             if (target) {
                 SDL_Surface* px = SDL_RenderReadPixels(renderer, nullptr);
                 if (px) {
@@ -438,6 +455,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             } else {
                 SDL_RenderPresent(renderer);
             }
+            if (layer) SDL_DestroyTexture(layer);
             if (!surf) {
                 std::fprintf(stderr, "cannot read the frame back: %s\n", SDL_GetError());
                 rc = 5;
@@ -590,7 +608,12 @@ int main(int argc, char** argv) {
         if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) pads.push_back(g);
     SDL_free(ids);
 
-    bool running = true, repaint = true;
+    // The UI layer is drawn into its own texture only when it changes; a frame that only moves the header art (the
+    // cross-fade) draws that texture as one quad instead of re-rendering every widget. The software renderer draws directly.
+    const bool use_layer = std::string(SDL_GetRendererName(renderer) ? SDL_GetRendererName(renderer) : "") != "software";
+    SDL_Texture* ui_tex = nullptr;
+    int ui_w = 0, ui_h = 0;
+    bool running = true, repaint = true, ui_dirty = true;
     double last = now_seconds();
     while (running) {
         // sleep until something needs us: an event, the next timed thing, or forever
@@ -602,6 +625,7 @@ int main(int argc, char** argv) {
         bool got = wait < 0 ? SDL_WaitEvent(&ev) : SDL_WaitEventTimeout(&ev, wait);
         while (got) {
             repaint = true;
+            ui_dirty = true;
             switch (ev.type) {
                 case SDL_EVENT_QUIT: running = false; break;
                 case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running = false; break;
@@ -692,15 +716,42 @@ int main(int argc, char** argv) {
         const double now = now_seconds();
         const double dt = std::min(0.25, now - last);
         last = now;
-        repaint = app.update(dt) || repaint;
+        const bool ui_changed = app.update(dt);
+        repaint = ui_changed || repaint;
+        ui_dirty = ui_dirty || ui_changed;
         repaint = hero.update(now) || repaint;
         app.set_art_present(hero.has_art());
         if (repaint) {
-            SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
-            SDL_RenderClear(renderer);
-            hero.draw(pw, scale, 32.f * scale);
-            render.begin_frame();
-            ctx->Render();
+            if (use_layer && (!ui_tex || ui_w != pw || ui_h != ph)) {
+                if (ui_tex) SDL_DestroyTexture(ui_tex);
+                ui_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, pw, ph);
+                if (ui_tex) SDL_SetTextureBlendMode(ui_tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+                ui_w = pw;
+                ui_h = ph;
+                ui_dirty = true;
+            }
+            if (ui_tex) {
+                if (ui_dirty) {
+                    SDL_SetRenderTarget(renderer, ui_tex);
+                    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+                    SDL_RenderClear(renderer);
+                    render.begin_frame();
+                    ctx->Render();
+                    SDL_SetRenderTarget(renderer, nullptr);
+                    ui_dirty = false;
+                }
+                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+                SDL_RenderClear(renderer);
+                hero.draw(pw, scale, 32.f * scale);
+                SDL_RenderTexture(renderer, ui_tex, nullptr, nullptr);
+            } else {
+                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+                SDL_RenderClear(renderer);
+                hero.draw(pw, scale, 32.f * scale);
+                render.begin_frame();
+                ctx->Render();
+                ui_dirty = false;
+            }
             SDL_RenderPresent(renderer);
             repaint = false;
         }
@@ -709,6 +760,7 @@ int main(int argc, char** argv) {
     app.cancel_all_jobs();
     app.detach();
     Rml::Shutdown();
+    if (ui_tex) SDL_DestroyTexture(ui_tex);
     for (SDL_Gamepad* g : pads) SDL_CloseGamepad(g);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

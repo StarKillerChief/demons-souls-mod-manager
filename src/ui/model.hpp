@@ -131,8 +131,8 @@ struct Progress {
 using ProgressFn = std::function<void(const Progress&)>;
 
 struct MetaChange {
-    bool has_note = false, has_color = false, has_group = false;
-    std::string note, color, group;
+    bool has_note = false, has_color = false, has_group = false, has_ignored = false;
+    std::string note, color, group, ignored_update;
 };
 
 /// All calls block. The window runs them on its worker thread, except game_running() which is cheap.

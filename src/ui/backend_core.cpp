@@ -282,6 +282,7 @@ OpResult CoreBackend::set_meta(const std::string& name, const MetaChange& c) {
     if (c.has_note) p.note = c.note;
     if (c.has_color) p.color = c.color;
     if (c.has_group) p.group = c.group;
+    if (c.has_ignored) p.ignored_update_version = c.ignored_update;
     return to_result(m->set_meta(name, p));
 }
 

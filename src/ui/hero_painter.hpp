@@ -45,12 +45,15 @@ private:
     bool take_ready(double now_s);
     SDL_Texture* make_texture(const Rgba& img);
 
+    void start_fade(SDL_Texture* t, double now_s);
+
     SDL_Renderer* r_;
     std::string dir_;
     bool has_art_ = false;
     SDL_Texture* logo_ = nullptr;
     int logo_w_ = 0, logo_h_ = 0;
-    Slot cur_, prev_;
+    Slot cur_, prev_;                    // non-owning views into cache_
+    std::vector<SDL_Texture*> cache_;    // every painting baked so far (8 x 890x178, about 5 MB): later cycles only fade
     int index_ = 0;
     bool started_ = false;
     std::future<Rgba> pending_;

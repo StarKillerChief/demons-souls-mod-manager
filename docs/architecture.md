@@ -2,11 +2,11 @@
 
 Demon's Souls Mod Manager is an external mod manager for **Soulbrandt 0.2.0 and later**, the native PC port of
 Demon's Souls by JonathanDC64. This repository holds the **core** (no UI, no global state), a **C ABI** over it, and a
-**CLI** (`desmm.exe`). A RmlUi + SDL3 UI is built later on top of the ABI, and the same core is meant to be loadable
-inside the game itself.
+**CLI** (`desmm.exe`). The desktop window (RmlUi + SDL3, `src/ui`, milestone 2) sits on the same facade, and the same core is meant to be
+loadable inside the game itself.
 
 ```
- UI (later)      CLI desmm.exe            in-game window (later)
+ desmm-ui.exe      CLI desmm.exe            in-game window (later)
       \               |                          /
        +-------- C ABI  include/desmm/desmm.h ---+       opaque handles, UTF-8, JSON results, progress callbacks
                        |
@@ -172,8 +172,83 @@ an error, 2 for a usage error.
 
 ## Threading and processes
 
-Every public `Manager` call takes one mutex. Two *processes* (say the UI and the CLI) are not coordinated yet; see
-the open questions in the milestone report.
+Every public `Manager` call takes one mutex (threads of one process). Every call that **changes** something also takes
+the cross-process lock `<manager>/manager.lock` (`ProcessLock`: an exclusive file handle on Windows, `flock` elsewhere;
+released by the OS if the holder crashes) and re-reads `state.json` if another process changed it. A change waits up to
+`ManagerOptions::lock_wait_ms` (30 s) for the other process, then fails with a plain message. Reads never wait; a read
+that finds a queued order change to apply tries the lock once and leaves it for the next call if it is busy.
+
+## The window (`src/ui`, `assets/`)
+
+`desmm-ui.exe` is the desktop window: RmlUi 6.3 for layout and text, FreeType 2.14.3 for glyphs, SDL3 3.4.18 for the
+window, input (keyboard, mouse, gamepads), file dialogs and the renderer. All three are built from pinned source trees
+that live **outside** the repository (`DESMM_UI_DEPS_DIR`, default `C:\BoletariaWork\deps\ui`, pins in
+`cmake/UiPins.cmake`, notices in `THIRD_PARTY_NOTICES.md`). Without them the core, CLI and tests still build.
+
+```
+ main.cpp        window, event loop, snapshot mode, settings file, dialogs, hit test
+   |
+ App (app.cpp)   state machine: actions, jobs, modals, focus, drag, timers      <- views.cpp builds RML from AppState
+   |                \
+   |                 MainQueue (UI thread)  <----  Worker (one thread, tasks in order)
+   |
+ Backend (model.hpp)   plain structs in, plain structs out; ONE interface, two implementations
+   |-- CoreBackend  (backend_core.cpp)    desmm::Manager, linked directly (one process, one facade)
+   |-- FixtureBackend (backend_fixture.cpp)  made-up example mods, for snapshots and tests
+```
+
+* **No RmlUi types in the views.** `views.cpp` turns `AppState` into RML strings (the same approach as the approved
+  mockup, which renders each screen from a state object), so it is unit tested without a renderer. The window sets each
+  string as the inner RML of a container (`#screen`, `#tray`, `#foot`, `#modal`...). Every visible text goes through the
+  `Localizer` (`assets/lang/pt-BR.json`, `en.json`; PT-BR is the default); a test keeps both files in step and checks that
+  every key used by the code exists.
+* **The UI never blocks.** Anything that touches the disk or the network runs on the `Worker`; results come back through
+  the `MainQueue` and are applied on the UI thread. Long operations (install, uninstall, variant switch, fix, restore,
+  update) report `Progress` (one bar per operation, never going down) and take a cancel flag; the tray at the bottom and
+  the row of the mod show them. A toggle or a reorder is applied to the list at once and confirmed by a refresh.
+* **Idle costs nothing.** The loop waits in `SDL_WaitEvent` and repaints only after an event, a finished task, a toast
+  timer, the 2.5 s "is the game running" check, the header cross-fade or the pulsing Play button.
+* **Rendering.** `render_sdl.cpp` is an RmlUi render interface over any `SDL_Renderer` (Direct3D 11 on a normal PC, the
+  software renderer as a fallback). It draws flat colours, borders, rounded corners and images, so the stylesheet
+  (`assets/theme/mm.rcss`) has no gradients or shadows. The header art (`hero.cpp`, `hero_painter.cpp`) is drawn by SDL
+  under the RmlUi layer.
+* **Header art.** The 8 loading-screen paintings are the player's own and are never shipped. The window looks in
+  `<data>\mods-manager\art` for `NN.png` and `logo.png`, bakes each painting on a background thread with the mockup's
+  `bake()` math (dim, desaturate, stretch a blurred strip to the right edge, fade in from the left and out at the bottom)
+  and cross-fades every 6 s. No art: the plain dark header with the text title. Extracting the paintings from the
+  player's own game in C++ is a later task (no code for it exists yet; M2 only reads PNGs that are already there).
+* **Navigation.** `nav.cpp` / `input.cpp` / `loc.cpp` come from the BOLETARIA front end (a spatial focus graph with modal
+  traps, an input router with held-direction repeat and device tracking, string tables). Every clickable element carries
+  `data-nav="<group>"`; after each rebuild the App collects their rectangles into the graph. Arrows / stick / D-pad move
+  focus, Enter / A clicks, Esc / B closes a modal or goes back, PgUp / PgDn / LB / RB switch the tabs, R / Y toggles the
+  focused mod, Home / End / LT / RT move it up or down. The focus ring is a class (`kb`) that appears with keyboard or
+  controller input and disappears with the mouse.
+* **Single instance.** A named mutex per user; a second launch brings the first window forward and exits. The UI and the
+  CLI share one lock **file** (`<manager>\manager.lock`, `ProcessLock`, taken by every `Manager` call that changes
+  something and dropped by the OS if the holder dies); a call waits up to 30 s for the other process, and `state.json` is
+  re-read when another process changed it, so two copies never overwrite each other's records.
+* **What the app remembers** (`%APPDATA%\DemonsSoulsModManager\settings.txt`, or `--settings` / `DESMM_SETTINGS`): the UI
+  language, the Soulbrandt folder the player picked, and whether the first-run steps were done. Mod notes, colours and
+  groups live in the core's `state.json`.
+
+### Test hooks
+
+```
+desmm-ui.exe --snapshot out.png --screen <name> [--lang en] [--art DIR] [--size WxH] [--hero N] [--crop x,y,w,h --zoom N]
+```
+
+renders one screen from fixture data to a PNG and exits (a hidden window with the same SDL renderer, drawn to an
+off-screen texture and read back; `DESMM_SNAPSHOT_RENDERER=software` forces the CPU renderer). Nothing real is read or
+written and nothing is shown on screen. Screens: `setup`, `empty`, `found`, `firstdone`, `library`, `files`, `variants`,
+`restore`, `install-progress`, `error`, `modal-uninstall`, `noart`, plus `open`, `modal-variants`, `modal-restore-new`,
+`modal-restore-apply`, `report`, `notes`, `explore`, `setup-notfound`, `setup-old`, `drop`, `about`, `error-generic`.
+`tools\snapshots.bat` renders them all into `C:\BoletariaWork\build\desmm\snapshots\`.
+
+`--real --program DIR --data DIR` runs the same snapshot over the real core on test folders, and `--do act,act,...` runs
+actions (the same strings a click sends, plus `testinstall|<zip>`, `key|<Key>`, `type|<text>`, `focus|<id>`, `dropat|<mod>|<index>`
+and `testreport|<zip>`) before drawing. `tools\ui_e2e.py` uses this to check, on throw-away folders, that toggling,
+reordering, installing (with a version choice), switching a version, uninstalling, restoring, notes, the report and the
+"game is open, changes wait" rule do what they say on disk.
 
 ## Tests
 

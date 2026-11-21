@@ -35,8 +35,8 @@ HeroPainter::HeroPainter(SDL_Renderer* renderer, std::string art_dir) : r_(rende
 
 HeroPainter::~HeroPainter() {
     if (pending_valid_) pending_.wait();
-    if (cur_.tex) SDL_DestroyTexture(cur_.tex);
-    if (prev_.tex) SDL_DestroyTexture(prev_.tex);
+    for (SDL_Texture* t : cache_)
+        if (t) SDL_DestroyTexture(t);
     if (logo_) SDL_DestroyTexture(logo_);
 }
 
@@ -95,14 +95,7 @@ void HeroPainter::request(int index) {
     }
 }
 
-bool HeroPainter::take_ready(double now_s) {
-    if (!pending_valid_) return false;
-    if (!sync_ && pending_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    Rgba img = pending_.get();
-    pending_valid_ = false;
-    SDL_Texture* t = make_texture(img);
-    if (!t) return false;
-    if (prev_.tex) SDL_DestroyTexture(prev_.tex);
+void HeroPainter::start_fade(SDL_Texture* t, double now_s) {
     prev_ = cur_;
     cur_.tex = t;
     cur_.alpha = 0;
@@ -115,6 +108,19 @@ bool HeroPainter::take_ready(double now_s) {
         prev_.alpha = 1;
     }
     last_switch_ = now_s;
+}
+
+bool HeroPainter::take_ready(double now_s) {
+    if (!pending_valid_) return false;
+    if (!sync_ && pending_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    Rgba img = pending_.get();
+    pending_valid_ = false;
+    SDL_Texture* t = make_texture(img);
+    if (!t) return false;
+    if (cache_.size() < hero_table().size()) cache_.resize(hero_table().size(), nullptr);
+    if (cache_[size_t(index_)]) SDL_DestroyTexture(cache_[size_t(index_)]);
+    cache_[size_t(index_)] = t;
+    start_fade(t, now_s);
     return true;
 }
 
@@ -127,14 +133,22 @@ bool HeroPainter::update(double now_s) {
         prev_.alpha = float(1.0 - t);
         if (t >= 1.0) {
             fading_ = false;
-            if (prev_.tex) {
-                SDL_DestroyTexture(prev_.tex);
-                prev_.tex = nullptr;
-            }
+            prev_.tex = nullptr;
         }
         changed = true;
     }
-    if (started_ && !pending_valid_ && !fading_ && cur_.tex && now_s - last_switch_ >= kPeriod) request(index_ + 1);
+    if (started_ && !pending_valid_ && !fading_ && cur_.tex && now_s - last_switch_ >= kPeriod) {
+        // next painting that exists: cached ones just fade in, the others are baked first
+        const auto& t = hero_table();
+        const int next = (index_ + 1) % int(t.size());
+        if (size_t(next) < cache_.size() && cache_[size_t(next)]) {
+            index_ = next;
+            start_fade(cache_[size_t(next)], now_s);
+            changed = true;
+        } else {
+            request(next);
+        }
+    }
     return changed;
 }
 

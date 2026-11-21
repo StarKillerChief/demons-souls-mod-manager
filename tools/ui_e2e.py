@@ -169,6 +169,16 @@ def main():
     run("21-game-closed", [])
     check("on Flare Fix" in order_lines(), "after the game closes, the queued change is applied")
 
+    print("10. Play starts the program from its own folder")
+    fake_src = os.path.join(BUILD, "Release" if cfg.lower() == "release" else "Debug", "desmm_fake_soulbrandt.exe")
+    shutil.copyfile(fake_src, fake)
+    run("22-play", ["play"])
+    time.sleep(0.8)
+    marker = os.path.join(SB, "launched.txt")
+    check(os.path.isfile(marker), "Play started the program")
+    if os.path.isfile(marker):
+        check(os.path.normcase(open(marker).read().strip()) == os.path.normcase(SB), "...with the Soulbrandt folder as its working directory")
+
     print()
     if failures:
         print("%d check(s) FAILED" % len(failures))

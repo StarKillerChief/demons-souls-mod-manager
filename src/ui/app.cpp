@@ -796,9 +796,25 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "ignore") {
-        MetaChange c;
-        (void)c;   // the core has the field (ignored_update_version); wiring it needs the update checker (next milestone)
-        return;
+        std::string version;
+        for (auto& m : state_.lib.mods)
+            if (m.name == a1) {
+                version = m.update;
+                m.update.clear();   // hide the badge now; the record below keeps it hidden until a newer version appears
+            }
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, a1, version, res] {
+            MetaChange c;
+            c.has_ignored = true;
+            c.ignored_update = version;
+            *res = be_.set_meta(a1, c);
+            main_.push([this, res] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+            });
+        });
+        return rebuild_regions();
     }
     if (k == "cancel") {
         if (Job* j = find_job(std::atoi(a1.c_str()))) j->cancel->store(true);
