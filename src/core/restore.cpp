@@ -247,6 +247,7 @@ Result<RestorePoint> RestoreStore::create(const std::string& reason, const std::
         p.folders.push_back(t.value());
         ctx.report_step("snapshot", 0, 100, i + 1, names.size(), names[i]);
     }
+    if (names.empty()) ctx.report_step("snapshot", 0, 100, 1, 1);
     cache_.save();
     if (auto st = save(p); !st.ok()) {
         remove_all_quiet(dir);

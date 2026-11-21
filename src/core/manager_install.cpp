@@ -190,7 +190,10 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (exists) {
         if (auto d = restore_->displace(point, name, "replaced", target); !d.ok()) return abort_with(d.error());
     }
-    if (auto mv = rename_retry(staging, target); !mv.ok()) {
+    Status mv = opt_.fault && opt_.fault("swap")
+                    ? Status(make_error(ErrorCode::IoError, name, "The new folder could not be moved into place (simulated).", "Try again."))
+                    : rename_retry(staging, target);
+    if (!mv.ok()) {
         if (exists) {   // put the old copy back exactly as it was
             const fs::path held = restore_->point_dir(point.id) / "folders" / path_from_utf8(name);
             if (rename_retry(held, target).ok()) {

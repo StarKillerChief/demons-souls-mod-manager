@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_STANDARD 11)
 
-option(DESMM_BUILD_TESTS "Build the unit tests" OFF)
+option(DESMM_BUILD_TESTS "Build the unit tests" ON)
 
 # --- miniz (MIT), vendored ---------------------------------------------------------------------------------------
 add_library(desmm_miniz STATIC third_party/miniz/miniz.c)
@@ -86,6 +86,7 @@ if(DESMM_BUILD_TESTS)
     enable_testing()
     add_executable(desmm_tests
         tests/test_main.cpp
+        tests/helpers.cpp
         tests/test_load_order.cpp
         tests/test_classify.cpp
         tests/test_conflicts.cpp
@@ -100,5 +101,6 @@ if(DESMM_BUILD_TESTS)
         target_compile_options(desmm_tests PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(desmm_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
+    target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_ROOT="${CMAKE_BINARY_DIR}/test-tmp")
     add_test(NAME desmm_unit COMMAND desmm_tests)
 endif()

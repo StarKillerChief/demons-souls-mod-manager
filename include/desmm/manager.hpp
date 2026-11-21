@@ -45,6 +45,8 @@ struct ManagerOptions {
     int trash_days = 7;
     std::string app_version = "0.1.0";
     bool apply_pending_on_open = true;
+    /// Test seam: called at named points of risky operations ("swap"); returning true makes that step fail.
+    std::function<bool(const std::string& point)> fault;
 };
 
 // --- views ---------------------------------------------------------------------------------------------------------

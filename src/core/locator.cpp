@@ -203,7 +203,7 @@ Locations locate(const LocateOptions& o) {
             if (!L.game_usrdir.empty()) L.game_how = "environment";
         }
     }
-    if (L.game_usrdir.empty() && L.program_found) {
+    if (L.game_usrdir.empty() && L.program_found && (o.use_environment || L.portable)) {
         L.setup_dir = find_setup_dir(L.program_dir, L.portable);
         const std::string game = read_key(L.setup_dir / "setup" / "ready.txt", "game");
         if (!game.empty()) {
