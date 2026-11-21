@@ -36,7 +36,20 @@ tools\build.bat release
 ```
 
 Output is out of tree, under `C:\BoletariaWork\build\desmm` (change `binaryDir` in `CMakePresets.json`). Results:
-`desmm.exe` (CLI), `desmm_abi.dll` (the C ABI), `desmm_capi.lib` and `desmm_core.lib` (static), `desmm_tests.exe`.
+`desmm-ui.exe` (the window), `desmm.exe` (CLI), `desmm_abi.dll` (the C ABI), `desmm_capi.lib` and `desmm_core.lib`
+(static), `desmm_tests.exe`.
+
+The window needs the pinned UI sources (RmlUi 6.3, FreeType 2.14.3, SDL3 3.4.18), cloned **outside** the repository into
+`C:\BoletariaWork\deps\ui` (`DESMM_UI_DEPS_DIR`; exact tags and commits in `cmake/UiPins.cmake`). Without them
+everything else still builds. To look at every screen without the game or any data:
+
+```
+tools\snapshots.bat release          # PNGs of every screen (add "en" for English) in ...\build\desmm\snapshots
+python tools\ui_e2e.py release       # drives the window over the real core on throw-away folders, checks the disk
+```
+
+The header paintings are the player's own and are never in this repository: put test copies in a folder of your own and
+set `DESMM_SNAPSHOT_ART` to see them in the snapshots.
 
 ## Try it (on a scratch folder, never on a real install)
 
