@@ -109,6 +109,10 @@ Result<ArchiveAnalysis> Manager::analyze(const fs::path& archive) {
 
 Result<InstallOutcome> Manager::install_archive(const InstallRequest& request, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     return install_unlocked(request, ctx, 0, 100);
 }
 
@@ -259,6 +263,10 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
 
 Result<InstallOutcome> Manager::install_github(const GithubInstallRequest& rq, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     IHttpClient* client = http();
     if (!client)
         return make_error(ErrorCode::NetworkError, rq.repo, "This build has no way to reach the internet.", "Download the mod's .zip yourself and use Install from file.");
@@ -305,6 +313,10 @@ Result<InstallOutcome> Manager::install_github(const GithubInstallRequest& rq, c
 
 Result<InstallOutcome> Manager::switch_variant(const std::string& name, int variant, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     auto it = state_.mods.find(name);
     if (it == state_.mods.end() || it->second.archive_sha256.empty() || it->second.variants.size() < 2)
         return make_error(ErrorCode::NotFound, name, "\"" + name + "\" was not installed from an archive with several versions, so there is nothing to switch.", "");
@@ -325,6 +337,10 @@ Result<InstallOutcome> Manager::switch_variant(const std::string& name, int vari
 
 Status Manager::uninstall(const std::string& name, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     std::error_code ec;
     const fs::path folder = loc_.mods_dir / path_from_utf8(name);
@@ -368,6 +384,10 @@ Status Manager::uninstall(const std::string& name, const OpContext& ctx) {
 
 Status Manager::fix(const std::string& name, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     std::error_code ec;
     const fs::path folder = loc_.mods_dir / path_from_utf8(name);

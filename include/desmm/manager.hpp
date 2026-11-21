@@ -22,6 +22,7 @@
 #include "desmm/http.hpp"
 #include "desmm/load_order.hpp"
 #include "desmm/locator.hpp"
+#include "desmm/process_lock.hpp"
 #include "desmm/progress.hpp"
 #include "desmm/restore.hpp"
 #include "desmm/sources.hpp"
@@ -45,6 +46,7 @@ struct ManagerOptions {
     int trash_days = 7;
     std::string app_version = "0.1.0";
     bool apply_pending_on_open = true;
+    int lock_wait_ms = 30000;               // how long a change waits for another process (UI / CLI) to finish its own
     /// Test seam: called at named points of risky operations ("swap"); returning true makes that step fail.
     std::function<bool(const std::string& point)> fault;
 };
@@ -213,6 +215,10 @@ private:
     Result<InstallOutcome> install_unlocked(const InstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     void tidy_after_op();
+    /// Takes the cross-process lock for a change (waiting up to opt_.lock_wait_ms) and re-reads state.json if another
+    /// process changed it. On failure `why` is a plain-language "another copy of the manager is busy".
+    bool lock_for_change(ProcessLock& lock, Diagnostic* why);
+    void refresh_state_unlocked();   // re-read state.json when its file changed behind our back
 
     ManagerOptions opt_;
     Locations loc_;
@@ -225,6 +231,8 @@ private:
     NexusUnavailable nexus_stub_;
     std::optional<GameIndex> game_;
     bool game_loaded_ = false;
+    int proc_lock_depth_ = 0;       // > 0 while this object holds the process lock for a change
+    std::string state_sig_;         // size+mtime of state.json as last read or written
 };
 
 }  // namespace desmm

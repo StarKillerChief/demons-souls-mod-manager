@@ -33,6 +33,7 @@ add_library(desmm_core STATIC
     src/core/zip_reader.cpp
     src/core/roots.cpp
     src/core/state.cpp
+    src/core/process_lock.cpp
     src/core/download.cpp
     src/core/sources.cpp
     src/core/restore.cpp
@@ -95,6 +96,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_restore.cpp
         tests/test_download.cpp
         tests/test_misc.cpp
+        tests/test_lock.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz)
     if(MSVC)

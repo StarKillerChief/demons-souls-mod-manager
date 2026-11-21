@@ -18,12 +18,24 @@ size_t CheckReport::count(const std::string& severity) const {
 Manager::Manager(ManagerOptions options) : opt_(std::move(options)) {}
 Manager::~Manager() = default;
 
+namespace {
+std::string file_sig(const fs::path& p) {
+    std::error_code ec;
+    const auto sz = fs::file_size(p, ec);
+    if (ec) return "";
+    const auto t = fs::last_write_time(p, ec);
+    if (ec) return "";
+    return std::to_string(sz) + ":" + std::to_string(t.time_since_epoch().count());
+}
+}  // namespace
+
 Result<std::unique_ptr<Manager>> Manager::open(ManagerOptions options) {
     std::unique_ptr<Manager> m(new Manager(std::move(options)));
     m->loc_ = locate(m->opt_.locate);
     auto st = load_state(m->loc_.manager_dir / "state.json");
     if (!st.ok()) return st.error();
     m->state_ = std::move(st.value());
+    m->state_sig_ = file_sig(m->loc_.manager_dir / "state.json");
     m->hashes_ = std::make_unique<HashCache>(m->loc_.manager_dir / "hashcache.json");
     m->restore_ = std::make_unique<RestoreStore>(m->loc_.manager_dir, m->loc_.mods_dir, *m->hashes_);
     if (m->opt_.apply_pending_on_open) {
@@ -68,7 +80,33 @@ void Manager::reload_game_index() {
     game_.reset();
 }
 
-Status Manager::save_state_unlocked() { return save_state(loc_.manager_dir / "state.json", state_); }
+Status Manager::save_state_unlocked() {
+    auto st = save_state(loc_.manager_dir / "state.json", state_);
+    state_sig_ = file_sig(loc_.manager_dir / "state.json");
+    return st;
+}
+
+void Manager::refresh_state_unlocked() {
+    const std::string sig = file_sig(loc_.manager_dir / "state.json");
+    if (sig == state_sig_) return;
+    auto st = load_state(loc_.manager_dir / "state.json");
+    if (st.ok()) {
+        state_ = std::move(st.value());
+        state_sig_ = sig;
+    }
+}
+
+bool Manager::lock_for_change(ProcessLock& lock, Diagnostic* why) {
+    if (!lock.acquire(loc_.manager_dir / "manager.lock", opt_.lock_wait_ms)) {
+        if (why)
+            *why = make_error(ErrorCode::IoError, "manager.lock",
+                              "Another copy of the mod manager is busy changing your mods. Wait for it to finish, then try again.",
+                              "Try again in a moment.");
+        return false;
+    }
+    refresh_state_unlocked();
+    return true;
+}
 
 Status Manager::refuse_while_running(const std::string& what) const {
     if (!running_unlocked()) return ok_status();
@@ -111,9 +149,17 @@ Result<OrderView> Manager::order() {
 
 Result<PendingReport> Manager::apply_pending_unlocked() {
     PendingReport r;
+    refresh_state_unlocked();
     if (!state_.pending_order) return r;
     r.had_pending = true;
     if (running_unlocked()) return r;   // still waiting
+    // A read (list, order) may find a change to apply; it never waits for another process, it tries again next time.
+    ProcessLock own;
+    if (proc_lock_depth_ == 0) {
+        if (!own.acquire(loc_.manager_dir / "manager.lock", 0)) return r;
+        refresh_state_unlocked();
+        if (!state_.pending_order) return r;
+    }
     ParsedOrder p;
     p.entries = *state_.pending_order;
     const auto resolved = resolve_order(p, subfolder_names(loc_.mods_dir));
@@ -127,6 +173,10 @@ Result<PendingReport> Manager::apply_pending_unlocked() {
 
 Result<PendingReport> Manager::apply_pending() {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     return apply_pending_unlocked();
 }
 
@@ -160,6 +210,10 @@ Status Manager::commit_order(const std::vector<OrderEntry>& next, bool* queued) 
 
 Status Manager::set_enabled(const std::string& name, bool on) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     auto ov = order_unlocked();
     if (!ov.ok()) return ov.error();
@@ -170,6 +224,10 @@ Status Manager::set_enabled(const std::string& name, bool on) {
 
 Status Manager::move(const std::string& name, const MoveSpec& spec) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     auto ov = order_unlocked();
     if (!ov.ok()) return ov.error();
@@ -180,6 +238,10 @@ Status Manager::move(const std::string& name, const MoveSpec& spec) {
 
 Status Manager::set_order(const std::vector<OrderEntry>& order) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     return commit_order(order);
 }
@@ -242,6 +304,10 @@ void Manager::tidy_after_op() {
 
 Result<RestorePoint> Manager::create_restore_point(const std::string& label, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     auto p = restore_->create("manual", label.empty() ? "Restore point" : label, now(), ctx);
     if (p.ok()) tidy_after_op();
@@ -250,6 +316,10 @@ Result<RestorePoint> Manager::create_restore_point(const std::string& label, con
 
 Result<RestorePoint> Manager::begin_bisection(const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     auto p = restore_->create("bisect", "Before looking for the mod that causes a problem", now(), ctx);
     if (p.ok()) tidy_after_op();
@@ -258,6 +328,10 @@ Result<RestorePoint> Manager::begin_bisection(const OpContext& ctx) {
 
 Result<RestoreReport> Manager::apply_restore_point(const std::string& id, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     if (auto st = refuse_while_running("restoring the mods folder"); !st.ok()) return st.error();
     (void)apply_pending_unlocked();
     auto r = restore_->apply(id, now(), ctx);
@@ -275,6 +349,10 @@ Result<RestoreReport> Manager::apply_restore_point(const std::string& id, const 
 
 Status Manager::set_meta(const std::string& name, const MetaPatch& patch) {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     std::error_code ec;
     if (!valid_mod_name(name) || !fs::is_directory(loc_.mods_dir / path_from_utf8(name), ec))
         return make_error(ErrorCode::NotFound, name, "There is no mod named \"" + name + "\" in the mods folder.", "Refresh the list and try again.");
@@ -288,11 +366,16 @@ Status Manager::set_meta(const std::string& name, const MetaPatch& patch) {
 
 Result<ManagerState> Manager::state() {
     std::lock_guard<std::mutex> lock(mu_);
+    refresh_state_unlocked();
     return state_;
 }
 
 Status Manager::housekeeping() {
     std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     tidy_after_op();
     std::error_code ec;
     if (fs::is_directory(staging_dir(), ec)) remove_all_quiet(staging_dir());
