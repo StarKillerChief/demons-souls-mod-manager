@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+// Structured diagnostics shared by the whole core. Every failure carries a stable machine-readable code, a
+// plain-language English message and a hint naming the fix the UI can offer as a button.
+// Adapted from the BOLETARIA mod platform core (MIT).
+#pragma once
+
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace desmm {
+
+// The numeric values are part of the C ABI (include/desmm/desmm.h): append only, never renumber.
+enum class ErrorCode : int {
+    Ok = 0,
+    InvalidArgument = 1,
+    IoError = 2,
+    NotFound = 3,            // a mod, restore point or file does not exist
+    AlreadyExists = 4,       // a mod with that name is installed already
+    GameRunning = 5,         // the change cannot be made while Soulbrandt runs
+    Cancelled = 6,
+    Unsupported = 7,         // e.g. .7z / .rar archives
+    InvalidModName = 8,
+    VariantRequired = 9,     // the archive holds several versions; the caller must pick one
+    VariantInvalid = 10,
+    StateCorrupt = 11,
+    SoulbrandtNotFound = 12,
+    Internal = 13,
+    // Archives.
+    ArchiveUnreadable = 20,
+    ArchiveNotZip = 21,
+    ArchiveCorrupt = 22,
+    ArchiveTooManyEntries = 23,
+    ArchiveEntryTooLarge = 24,
+    ArchiveTooLarge = 25,
+    ArchiveCompressionBomb = 26,
+    ArchiveUnsafePath = 27,
+    ArchiveSymlink = 28,
+    ArchiveSpecialFile = 29,
+    ArchiveEncrypted = 30,
+    ArchiveUnsupportedCompression = 31,
+    ArchiveDuplicateEntry = 32,
+    // Network.
+    InsecureUrl = 40,
+    NetworkError = 41,
+    HttpStatus = 42,
+    HashMismatch = 43,
+    HashRequired = 44,
+    SizeMismatch = 45,
+    ReleaseNotFound = 46,
+    AssetNotFound = 47,
+    NexusNotAvailable = 48,
+    // Restore points.
+    RestorePointNotFound = 60,
+    RestoreSourceMissing = 61,
+};
+
+/// Stable identifier such as "archive.unsafe_path"; never changes once published.
+const char* code_name(ErrorCode code);
+
+struct Diagnostic {
+    ErrorCode code = ErrorCode::IoError;
+    std::string subject;               // archive entry, mod name, path ...
+    std::string message;               // plain language, English
+    std::string hint;                  // what the UI can offer ("Close the game and try again")
+    std::vector<std::string> related;  // other names / paths involved
+};
+
+inline Diagnostic make_error(ErrorCode code, std::string subject, std::string message, std::string hint = {},
+                             std::vector<std::string> related = {}) {
+    return Diagnostic{code, std::move(subject), std::move(message), std::move(hint), std::move(related)};
+}
+
+/// Minimal expected<T, Diagnostic>.
+template <class T>
+class Result {
+public:
+    Result(T value) : v_(std::move(value)) {}            // NOLINT(google-explicit-constructor)
+    Result(Diagnostic error) : v_(std::move(error)) {}   // NOLINT(google-explicit-constructor)
+    bool ok() const { return v_.index() == 0; }
+    explicit operator bool() const { return ok(); }
+    T& value() { return std::get<0>(v_); }
+    const T& value() const { return std::get<0>(v_); }
+    const Diagnostic& error() const { return std::get<1>(v_); }
+    T* operator->() { return &std::get<0>(v_); }
+    const T* operator->() const { return &std::get<0>(v_); }
+
+private:
+    std::variant<T, Diagnostic> v_;
+};
+
+struct Ok {};
+using Status = Result<Ok>;
+inline Status ok_status() { return Status(Ok{}); }
+
+}  // namespace desmm

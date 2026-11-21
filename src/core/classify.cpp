@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: MIT
+#include "desmm/classify.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+
+#include "desmm/roots.hpp"
+#include "desmm/util.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm {
+namespace {
+
+constexpr const char* kGameFolders[] = {"chr", "facegen", "font", "item", "map", "menu", "movie", "msg", "mtd", "obj", "other",
+                                        "param", "paramdef", "parts", "remo", "script", "sfx", "shader", "sound", "testdata", "tropdir"};
+// Folders whose files only change how the game looks or sounds.
+constexpr const char* kLookFolders[] = {"facegen", "font", "item", "menu", "movie", "msg", "mtd", "parts", "remo", "sfx", "shader", "sound"};
+constexpr const char* kNoteExtensions[] = {".txt", ".md", ".pdf", ".rtf", ".nfo", ".html", ".htm", ".url", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".doc", ".docx"};
+constexpr const char* kJunkNames[] = {".ds_store", "desktop.ini", "thumbs.db"};
+constexpr size_t kSamples = 5;
+
+template <size_t N>
+bool one_of(const std::string& s, const char* const (&list)[N]) {
+    for (const char* x : list)
+        if (s == x) return true;
+    return false;
+}
+bool ends_with(const std::string& s, const char* tail) {
+    const size_t n = std::strlen(tail);
+    return s.size() >= n && s.compare(s.size() - n, n, tail) == 0;
+}
+bool starts_with(const std::string& s, const char* head) { return s.rfind(head, 0) == 0; }
+
+std::vector<std::string> split_slash(const std::string& s) {
+    std::vector<std::string> out;
+    size_t pos = 0;
+    while (pos <= s.size()) {
+        const size_t i = s.find('/', pos);
+        std::string part = s.substr(pos, i == std::string::npos ? std::string::npos : i - pos);
+        if (!part.empty()) out.push_back(std::move(part));
+        if (i == std::string::npos) break;
+        pos = i + 1;
+    }
+    return out;
+}
+
+std::string last_ending(const std::string& low_name) {
+    const size_t dot = low_name.rfind('.');
+    return dot == std::string::npos ? std::string() : low_name.substr(dot + 1);
+}
+
+std::string join(const std::vector<std::string>& v, const char* sep) {
+    std::string o;
+    for (const std::string& s : v) {
+        if (!o.empty()) o += sep;
+        o += s;
+    }
+    return o;
+}
+
+bool locked_file(const fs::path& p, const std::string& low) {
+    if (!ends_with(low, ".sdat") && !ends_with(low, ".edat")) return false;
+    std::ifstream f(p, std::ios::binary);
+    char magic[4] = {};
+    return f.read(magic, 4) && std::memcmp(magic, "NPD", 4) == 0;
+}
+
+constexpr const char* kNoGameFolders = "Nothing in it is laid out like the game's own files (folders such as menu or param), so the game would not find it.";
+
+}  // namespace
+
+// --------------------------------------------------------------------------------------------------- vocabulary
+
+const char* kind_label(Kind k) { return k == Kind::Gameplay ? "Gameplay" : "Look only"; }
+const char* kind_word(Kind k) { return k == Kind::Gameplay ? "gameplay" : "look"; }
+
+const char* problem_label(Problem p) {
+    switch (p) {
+        case Problem::None: return "";
+        case Problem::Name: return "Rename its folder";
+        case Problem::TwoVersions: return "Two versions";
+        case Problem::NoGameFiles: return "No game files";
+        case Problem::FixIt: return "Fix it";
+        case Problem::Program: return "Changes the program";
+        case Problem::TooManyFiles: return "Too many files";
+        case Problem::Empty: return "Empty";
+        case Problem::Locked: return "Locked files";
+    }
+    return "";
+}
+
+const char* problem_code(Problem p) {
+    switch (p) {
+        case Problem::None: return "none";
+        case Problem::Name: return "name";
+        case Problem::TwoVersions: return "two_versions";
+        case Problem::NoGameFiles: return "no_game_files";
+        case Problem::FixIt: return "fix_it";
+        case Problem::Program: return "program";
+        case Problem::TooManyFiles: return "too_many_files";
+        case Problem::Empty: return "empty";
+        case Problem::Locked: return "locked";
+    }
+    return "none";
+}
+
+const char* problem_advice(Problem p) {
+    switch (p) {
+        case Problem::None: return "";
+        case Problem::Name: return "Rename the folder without the '|', then refresh the list.";
+        case Problem::TwoVersions:
+            return "Keep the version you want. Move the other one into a folder of its own next to this one and it becomes a separate mod.";
+        case Problem::NoGameFiles: return "The mod's notes should say where its files go. Lay them out that way, as below PS3_GAME\\USRDIR on the disc.";
+        case Problem::FixIt: return "Use Fix it to move its files into the right folders (inside this mod's folder).";
+        case Problem::Program: return "Nothing to do here. If the mod also comes without an EBOOT.BIN, try that version.";
+        case Problem::TooManyFiles: return "Check that this folder holds one mod, not several or a copy of the game.";
+        case Problem::Empty: return "Put the mod's files in it, or remove the folder.";
+        case Problem::Locked: return "Use a version of the mod whose files are not locked, if its download page has one.";
+    }
+    return "";
+}
+
+bool is_game_folder(const std::string& lower_name) { return one_of(lower_name, kGameFolders); }
+
+bool is_note_file(const std::string& low) {
+    for (const char* ext : kNoteExtensions)
+        if (ends_with(low, ext)) return true;
+    return false;
+}
+
+bool is_junk_file(const std::string& low_rel, const std::string& low_name) {
+    return one_of(low_name, kJunkNames) || low_rel.find("__macosx/") != std::string::npos || starts_with(low_rel, "__macosx/");
+}
+
+bool is_gameplay_file(const std::string& relIn) {
+    const std::string rel = ascii_lower(relIn);
+    // Textures and pictures, wherever they are.
+    if (ends_with(rel, ".tpf") || ends_with(rel, ".tpf.dcx") || ends_with(rel, ".dds") || ends_with(rel, ".png")) return false;
+    const size_t slash = rel.find('/');
+    if (slash == std::string::npos) return true;   // beside the game's folders: not known, so gameplay
+    const std::string top = rel.substr(0, slash);
+    if (one_of(top, kLookFolders)) return false;
+    if (starts_with(rel, "param/drawparam/")) return false;   // lighting, fog, depth of field
+    if (top == "map") {
+        if (starts_with(rel, "map/mapstudio/")) return true;   // the maps' layouts
+        return rel.find(".flver") == std::string::npos;        // models are looks; collision, navigation and the rest are not
+    }
+    return true;
+}
+
+// ------------------------------------------------------------------------------------------------------ GameIndex
+
+void GameIndex::add(const std::string& rel) {
+    const std::string low = ascii_lower(rel);
+    const size_t slash_name = low.rfind('/');
+    const std::string name = slash_name == std::string::npos ? low : low.substr(slash_name + 1);
+    by_name_[name].push_back(rel);
+    paths_.insert(low);
+    if (const size_t slash = low.find('/'); slash != std::string::npos) tops_.insert(low.substr(0, slash));
+    endings_.insert(last_ending(name));
+    // every part after a dot counts as an ending ("parambnd" and "dcx" for "x.parambnd.dcx")
+    size_t first_dot = name.find('.');
+    while (first_dot != std::string::npos) {
+        const size_t start = first_dot + 1;
+        const size_t d = name.find('.', start);
+        endings_.insert(name.substr(start, d == std::string::npos ? std::string::npos : d - start));
+        first_dot = d;
+    }
+}
+
+GameIndex GameIndex::from_paths(const std::vector<std::string>& rel_paths) {
+    GameIndex g;
+    for (const std::string& p : rel_paths) g.add(p);
+    return g;
+}
+
+GameIndex GameIndex::scan(const fs::path& usrdir) {
+    GameIndex g;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(usrdir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        g.add(generic_relative(it->path(), usrdir));
+    }
+    return g;
+}
+
+bool GameIndex::game_opens(const std::string& relIn) const {
+    const std::string rel = ascii_lower(relIn);
+    const size_t slash = rel.find('/');
+    if (slash == std::string::npos) return true;
+    const std::string top = rel.substr(0, slash);
+    // (a folder the disc may lack can still be one the game looks in: the fixed list counts too)
+    if (!one_of(top, kGameFolders) && !tops_.count(top)) return false;
+    if (paths_.empty() || paths_.count(rel)) return true;
+    return endings_.count(last_ending(rel.substr(rel.rfind('/') + 1))) != 0;
+}
+
+// -------------------------------------------------------------------------------------------------------- classify
+
+namespace {
+
+// A file the game never opens: it is in a folder the game does not have, or ends in a way none of its files do.
+bool unused_file(const std::string& low, const GameIndex* game) {
+    const size_t slash = low.find('/');
+    if (slash == std::string::npos) return false;   // beside the game's folders: counted (as gameplay)
+    const GameIndex none;
+    const GameIndex& g = game ? *game : none;
+    if (one_of(low.substr(0, slash), kGameFolders) && !is_gameplay_file(low)) return false;   // look-only files are never "unused"
+    return !g.game_opens(low);
+}
+
+void set_problem(ModInfo& m, Problem p, std::string reason) {
+    m.problem = p;
+    m.reason = std::move(reason);
+}
+
+void walk(ModInfo& m, const ScanOptions& opt) {
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(m.root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        const std::string rel = generic_relative(it->path(), m.root);
+        const std::string low = ascii_lower(rel);
+        const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
+        if (is_junk_file(low, name) || is_note_file(low)) continue;   // the mod's notes and pictures: not the game's files
+        const bool top = low.find('/') == std::string::npos;
+        if (top && low == "eboot.bin") {
+            set_problem(m, Problem::Program, "It replaces the game's program (EBOOT.BIN). This PC version runs its own program instead, so a mod like this cannot work here.");
+            continue;
+        }
+        if (m.files + m.unused_files >= opt.max_files) {
+            set_problem(m, Problem::TooManyFiles, "It has more than 200,000 files, far more than the game itself has.");
+            return;
+        }
+        if (unused_file(low, opt.game)) {
+            if (m.unused_samples.size() < kSamples) m.unused_samples.push_back(rel);
+            ++m.unused_files;
+            continue;
+        }
+        ++m.files;
+        if (opt.collect_files) m.file_list.push_back({rel});
+        const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
+        if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
+        if (is_gameplay_file(low)) {
+            m.kind = Kind::Gameplay;
+            if (m.gameplay_samples.size() < kSamples) m.gameplay_samples.push_back(rel);
+        }
+        if (m.locked_samples.size() < kSamples && locked_file(it->path(), low)) m.locked_samples.push_back(rel);
+    }
+    std::sort(m.areas.begin(), m.areas.end());
+    if (!m.usable()) return;
+    if (m.files == 0 && m.unused_files > 0) {
+        set_problem(m, Problem::NoGameFiles,
+                    "The game never opens any of its files (" + join(m.unused_samples, ", ") + (m.unused_files > m.unused_samples.size() ? ", ..." : "") +
+                        "): they are not where the game's own files are.");
+    } else if (m.files == 0) {
+        set_problem(m, Problem::Empty, "There are no files in it.");
+    } else if (!m.locked_samples.empty()) {
+        set_problem(m, Problem::Locked, "Some of its files are locked, like the files on the game disc. Setup unlocks the game's own files, but not a mod's, so the game cannot read these.");
+    }
+}
+
+// Where each loose file goes, from the game's own files; or why that cannot be decided.
+void plan_loose(ModInfo& m, const GameIndex& game) {
+    m.moves.clear();
+    const auto& by_name = game.by_name();
+    if (by_name.empty()) return;
+    std::vector<Move> moves;
+    std::map<std::string, std::string> targets;   // lower target -> source
+    std::string why;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && why.empty(); it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        const std::string rel = generic_relative(it->path(), m.folder);
+        const std::string low = ascii_lower(rel);
+        const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
+        if (is_junk_file(low, name) || is_note_file(low)) continue;
+        if (moves.size() >= 1000) {
+            why = "it has more than 1,000 files";
+            break;
+        }
+        auto f = by_name.find(name);
+        if (f == by_name.end()) {
+            why = rel + " is not one of the game's files";
+            break;
+        }
+        // The game's path whose folders match most of the folders the mod's file is in, from the name up.
+        const std::vector<std::string> mine = split_slash(low);
+        std::string best;
+        size_t best_score = 0;
+        bool tie = false;
+        for (const std::string& p : f->second) {
+            const std::vector<std::string> theirs = split_slash(ascii_lower(p));
+            size_t score = 0;
+            while (score < mine.size() && score < theirs.size() && mine[mine.size() - 1 - score] == theirs[theirs.size() - 1 - score]) ++score;
+            if (score > best_score) { best = p; best_score = score; tie = false; }
+            else if (score == best_score) tie = true;
+        }
+        if (tie || best.empty()) {
+            why = rel + " could go in more than one place";
+            break;
+        }
+        auto [at, added] = targets.emplace(ascii_lower(best), rel);
+        if (!added) {
+            why = "two of its files go to " + best + " (" + at->second + " and " + rel + "). Most likely one of them is a copy of the game's own file, kept to undo the mod: move that one out of the mod's folder";
+            break;
+        }
+        moves.push_back({rel, best});
+    }
+    if (!why.empty()) {
+        m.reason = std::string(kNoGameFolders) + " Its files cannot be put in place: " + why + ".";
+        return;
+    }
+    if (moves.empty()) return;
+    m.moves = std::move(moves);
+    set_problem(m, Problem::FixIt, "Its files are not in the right folders yet, but the game's own files show where each one goes.");
+}
+
+}  // namespace
+
+ModInfo classify_mod(const fs::path& folder, const ScanOptions& opt) {
+    ModInfo m;
+    m.name = path_to_utf8(folder.filename());
+    m.folder = folder;
+    if (m.name.find('|') != std::string::npos) {
+        set_problem(m, Problem::Name, "Its folder's name has a '|' in it. The list of mods that are on uses '|' between names.");
+        return m;
+    }
+    const RootSearch rs = find_content_roots(subdirs_on_disk(folder));
+    if (rs.candidates.size() > 1) {
+        m.variants = rs.candidates;
+        set_problem(m, Problem::TwoVersions,
+                    "It holds two versions or options of the mod (" + rs.candidates[0] + " and " + rs.candidates[1] + "), and the game can only use one.");
+        return m;
+    }
+    if (rs.loose || rs.candidates.empty()) {
+        m.kind = Kind::Gameplay;   // unknown files count as gameplay until they are put in place and read again
+        set_problem(m, Problem::NoGameFiles, kNoGameFolders);
+        if (opt.game && !opt.game->empty()) plan_loose(m, *opt.game);
+        return m;
+    }
+    m.root_rel = rs.candidates.front();
+    m.root = m.root_rel.empty() ? folder : folder / path_from_utf8(m.root_rel);
+    walk(m, opt);
+    return m;
+}
+
+Status apply_fix(const ModInfo& mod) {
+    if (mod.problem != Problem::FixIt || mod.moves.empty())
+        return make_error(ErrorCode::InvalidArgument, mod.name, "\"" + mod.name + "\" has nothing to fix.", "");
+    std::error_code ec;
+    // Check everything first so a refusal changes nothing.
+    for (const Move& mv : mod.moves) {
+        const fs::path to = mod.folder / path_from_utf8(mv.to);
+        if (!path_inside(mod.folder, to) || !path_inside(mod.folder, mod.folder / path_from_utf8(mv.from)))
+            return make_error(ErrorCode::InvalidArgument, mv.to, "A file would move outside the mod's folder.", "");
+        if (fs::exists(to, ec)) return make_error(ErrorCode::AlreadyExists, mv.to, mv.to + " is there already.", "Remove the copy and try again.");
+    }
+    for (const Move& mv : mod.moves) {
+        const fs::path from = mod.folder / path_from_utf8(mv.from), to = mod.folder / path_from_utf8(mv.to);
+        fs::create_directories(to.parent_path(), ec);
+        if (auto st = rename_retry(from, to); !st.ok()) return st;
+        // The folders it leaves empty, up to the mod's folder.
+        for (fs::path d = from.parent_path(); d != mod.folder && path_inside(mod.folder, d); d = d.parent_path()) {
+            std::error_code e2;
+            if (!fs::is_empty(d, e2) || e2) break;
+            fs::remove(d, e2);
+        }
+    }
+    return ok_status();
+}
+
+}  // namespace desmm

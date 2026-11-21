@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: MIT
+// Install, update, variants, uninstall and "Fix it": every change to a mod folder goes through here, each with a
+// restore point first, extraction into a staging folder on the same volume, and a swap that leaves any older copy
+// untouched when something fails.
+#include <algorithm>
+#include <set>
+
+#include "desmm/manager.hpp"
+#include "desmm/roots.hpp"
+#include "desmm/util.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm {
+namespace {
+
+bool counted_rel(const std::string& rel) {
+    const std::string low = ascii_lower(rel);
+    const size_t slash = low.rfind('/');
+    const std::string name = slash == std::string::npos ? low : low.substr(slash + 1);
+    return !is_note_file(low) && !is_junk_file(low, name);
+}
+
+std::string stem_of(const fs::path& p) { return path_to_utf8(p.stem()); }
+
+// The wrapper folders of a loose archive: while a folder holds exactly one folder and no file of the mod's, go in.
+std::string strip_wrappers(const std::vector<std::string>& paths) {
+    const SubdirsFn subdirs = subdirs_from_paths(paths);
+    std::string prefix;
+    for (int guard = 0; guard < 16; ++guard) {
+        const std::string want = prefix.empty() ? std::string() : prefix + "/";
+        bool has_file = false;
+        for (const std::string& p : paths) {
+            if (p.compare(0, want.size(), want) != 0) continue;
+            const std::string rest = p.substr(want.size());
+            if (!rest.empty() && rest.find('/') == std::string::npos && counted_rel(rest)) has_file = true;
+        }
+        std::vector<std::string> dirs;
+        for (const std::string& d : subdirs(prefix))
+            if (ascii_lower(d) != "__macosx") dirs.push_back(d);
+        if (has_file || dirs.size() != 1) break;
+        prefix = prefix.empty() ? dirs[0] : prefix + "/" + dirs[0];
+    }
+    return prefix;
+}
+
+ArchiveVariant describe(const std::vector<std::string>& paths, const std::vector<uint64_t>& sizes, const std::string& root, int index, const std::string& fallback) {
+    ArchiveVariant v;
+    v.index = index;
+    v.path = root;
+    v.label = root_label(root, fallback);
+    const std::string want = root.empty() ? std::string() : root + "/";
+    for (size_t i = 0; i < paths.size(); ++i) {
+        if (paths[i].compare(0, want.size(), want) != 0 || paths[i].size() <= want.size()) continue;
+        const std::string rel = paths[i].substr(want.size());
+        if (!counted_rel(rel)) continue;
+        ++v.files;
+        v.bytes += sizes[i];
+        if (is_gameplay_file(rel)) v.kind = Kind::Gameplay;
+    }
+    return v;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------------------ analyzing
+
+Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipArchive* out_zip) {
+    auto zr = ZipArchive::open(archive, opt_.zip_limits);
+    if (!zr.ok()) return zr.error();
+    ZipArchive& zip = zr.value();
+    std::vector<std::string> paths;
+    std::vector<uint64_t> sizes;
+    for (const ZipEntry& e : zip.entries())
+        if (!e.is_dir) {
+            paths.push_back(e.path);
+            sizes.push_back(e.size);
+        }
+    ArchiveAnalysis a;
+    a.archive = path_to_utf8(archive.filename());
+    a.suggested_name = sanitize_mod_name(stem_of(archive));
+    const RootSearch rs = find_content_roots(subdirs_from_paths(paths));
+    std::vector<std::string> roots = rs.candidates;
+    if (rs.loose || roots.empty()) {
+        a.loose = true;
+        roots = {strip_wrappers(paths)};
+    }
+    std::set<std::string> labels;
+    for (size_t i = 0; i < roots.size(); ++i) {
+        ArchiveVariant v = describe(paths, sizes, roots[i], int(i), a.suggested_name);
+        if (!labels.insert(v.label).second) v.label += " (" + std::to_string(i + 1) + ")";
+        a.variants.push_back(std::move(v));
+    }
+    a.needs_choice = a.variants.size() > 1;
+    for (const ArchiveVariant& v : a.variants) {
+        a.files = std::max(a.files, v.files);
+        a.bytes = std::max(a.bytes, v.bytes);
+    }
+    if (out_zip) *out_zip = std::move(zip);
+    return a;
+}
+
+Result<ArchiveAnalysis> Manager::analyze(const fs::path& archive) {
+    std::lock_guard<std::mutex> lock(mu_);
+    return analyze_unlocked(archive);
+}
+
+// ------------------------------------------------------------------------------------------------------- installing
+
+Result<InstallOutcome> Manager::install_archive(const InstallRequest& request, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    return install_unlocked(request, ctx, 0, 100);
+}
+
+Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const OpContext& ctx, double lo, double hi) {
+    (void)apply_pending_unlocked();
+    const OpContext whole = slice(ctx, lo, hi);
+    std::error_code ec;
+
+    // 1. read the archive's table of contents (no extraction), find its content root(s)
+    whole.report_step("verify", 0, 5, 0, 1, path_to_utf8(rq.archive.filename()));
+    ZipArchive zip;
+    auto an = analyze_unlocked(rq.archive, &zip);
+    if (!an.ok()) return an.error();
+    InstallOutcome out;
+    out.analysis = an.value();
+    if (an->needs_choice && !rq.variant) {
+        out.status = InstallOutcome::Status::NeedsVariant;
+        out.name = rq.name.empty() ? an->suggested_name : rq.name;
+        return out;
+    }
+    int variant = rq.variant.value_or(0);
+    if (variant < 0 || size_t(variant) >= an->variants.size())
+        return make_error(ErrorCode::VariantInvalid, std::to_string(variant), "That version is not one of the archive's " + std::to_string(an->variants.size()) + " choices.", "Pick one from the list.");
+    const ArchiveVariant& chosen = an->variants[size_t(variant)];
+
+    // 2. the folder name, and whether this is an update
+    std::string name = rq.name.empty() ? an->suggested_name : rq.name;
+    std::string why;
+    if (!valid_mod_name(name, &why))
+        return make_error(ErrorCode::InvalidModName, name, "\"" + name + "\" cannot be used as a mod's folder name: " + why + ".", "Pick another name.");
+    bool exists = false;
+    for (const std::string& n : subfolder_names(loc_.mods_dir))
+        if (ascii_lower(n) == ascii_lower(name)) {
+            exists = true;
+            name = n;   // keep the folder's own spelling, so the order file's line still matches
+        }
+    if (exists && !rq.replace)
+        return make_error(ErrorCode::AlreadyExists, name, "A mod named \"" + name + "\" is already installed.", "Update it instead, or pick another name.", {name});
+    if (exists)
+        if (auto st = refuse_while_running("updating \"" + name + "\""); !st.ok()) return st.error();
+
+    // 3. keep the archive in the cache (so another version can be chosen later without downloading again)
+    const fs::path cache_dir = loc_.manager_dir / "cache";
+    std::string sha;
+    {
+        const fs::path archives = (cache_dir / "archives").lexically_normal();
+        if (rq.archive.lexically_normal().parent_path() == archives && rq.archive.extension() == ".zip") {
+            sha = path_to_utf8(rq.archive.stem());
+        } else {
+            auto c = cache_local_archive(rq.archive, cache_dir, slice(whole, 5, 15));
+            if (!c.ok()) return c.error();
+            sha = c->sha256;
+        }
+    }
+
+    // 4. a restore point of the folder as it is
+    const std::string reason = !rq.reason.empty() ? rq.reason : (exists ? "update" : "install");
+    auto rp = restore_->create(reason, std::string(exists ? "Before updating " : "Before installing ") + name, now(), slice(whole, 15, 30));
+    if (!rp.ok()) return rp.error();
+    RestorePoint point = rp.value();
+    const fs::path staging_root = staging_dir();
+    fs::path staging = staging_root / path_from_utf8(name + "-" + std::to_string(now()));
+    auto abort_with = [&](Diagnostic d) -> Result<InstallOutcome> {
+        remove_all_quiet(staging);
+        if (point.displaced.empty()) restore_->remove(point.id);   // nothing was changed: the point is not needed
+        return d;
+    };
+    remove_all_quiet(staging);
+
+    // 5. extract into the staging folder (same volume as the mods folder, outside it)
+    auto st = zip.extract(staging, chosen.path, slice(whole, 30, 85), 0, 100);
+    if (!st.ok()) return abort_with(st.error());
+    if (st->files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The archive has no files to install.", "Check that it is the mod's archive."));
+
+    // 6. swap it in: the old folder (if any) moves into the restore point, so a failure puts it back
+    whole.report_step("swap", 85, 95, 0, 1, name);
+    const fs::path target = loc_.mods_dir / path_from_utf8(name);
+    fs::create_directories(loc_.mods_dir, ec);
+    if (exists) {
+        if (auto d = restore_->displace(point, name, "replaced", target); !d.ok()) return abort_with(d.error());
+    }
+    if (auto mv = rename_retry(staging, target); !mv.ok()) {
+        if (exists) {   // put the old copy back exactly as it was
+            const fs::path held = restore_->point_dir(point.id) / "folders" / path_from_utf8(name);
+            if (rename_retry(held, target).ok()) {
+                point.displaced.pop_back();
+                restore_->save(point);
+            }
+        }
+        return abort_with(mv.error());
+    }
+    hashes_->forget(target);
+
+    // 7. our records, and the order
+    ModMeta& meta = state_.mods[name];
+    if (rq.reason == "variant") {
+        // switching versions keeps where the mod came from
+    } else {
+        meta.source = rq.source.kind == "unknown" && rq.source.url.empty() ? ModSource{"file", "", "", "", path_to_utf8(rq.archive.filename()), 0, 0} : rq.source;
+        meta.version = rq.version;
+        meta.installed_at = format_stamp(now());
+    }
+    meta.archive_sha256 = sha;
+    meta.variant = an->needs_choice ? variant : -1;
+    meta.variants.clear();
+    if (an->needs_choice)
+        for (const ArchiveVariant& v : an->variants) meta.variants.push_back({v.index, v.path, v.label});
+    if (auto sv = save_state_unlocked(); !sv.ok()) return sv.error();
+
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    std::vector<OrderEntry> next = ov->effective;
+    bool on = false;
+    for (const OrderEntry& e : next)
+        if (e.name == name) on = e.on;
+    if (!exists) {
+        auto a1 = order_set_enabled(next, name, rq.enable);
+        if (!a1.ok()) return a1.error();
+        auto a2 = order_move(a1.value(), name, MoveSpec{MoveSpec::Kind::Bottom, 0});
+        if (!a2.ok()) return a2.error();
+        next = a2.value();
+        on = rq.enable;
+    }
+    bool queued = false;
+    if (auto c = commit_order(next, &queued); !c.ok()) return c.error();
+    out.order_queued = queued;
+
+    // 8. the result
+    whole.report_step("finish", 95, 100, 0, 1, name);
+    ScanOptions so;
+    so.game = game_index();
+    out.status = InstallOutcome::Status::Installed;
+    out.name = name;
+    out.replaced = exists;
+    out.enabled = on;
+    out.restore_id = point.id;
+    out.info = classify_mod(target, so);
+    out.info.enabled = on;
+    tidy_after_op();
+    whole.report_step("finish", 100, 100, 1, 1, name);
+    return out;
+}
+
+Result<InstallOutcome> Manager::install_github(const GithubInstallRequest& rq, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    IHttpClient* client = http();
+    if (!client)
+        return make_error(ErrorCode::NetworkError, rq.repo, "This build has no way to reach the internet.", "Download the mod's .zip yourself and use Install from file.");
+    IReleaseResolver* resolver = opt_.releases;
+    if (!resolver) {
+        if (!owned_releases_) owned_releases_ = std::make_unique<GitHubResolver>(*client, opt_.url_policy);
+        resolver = owned_releases_.get();
+    }
+    ctx.report_step("resolve", 0, 5, 0, 1, rq.repo);
+    auto rel = rq.tag.empty() ? resolver->latest(rq.repo) : resolver->by_tag(rq.repo, rq.tag);
+    if (!rel.ok()) return rel.error();
+    auto asset = pick_asset(rel.value(), rq.asset);
+    if (!asset.ok()) return asset.error();
+
+    DownloadOptions dopt;
+    dopt.cache_dir = loc_.manager_dir / "cache";
+    dopt.url_policy = opt_.url_policy;
+    dopt.max_attempts = opt_.download_attempts;
+    dopt.retry_delay_ms = opt_.download_retry_ms;
+    DownloadRequest dr;
+    dr.url = asset->url;
+    dr.sha256 = asset->sha256;
+    dr.size = asset->size;
+    dr.allow_unverified = rq.allow_unverified;
+    dr.label = asset->name;
+    const OpContext dl_ctx = slice(ctx, 5, 65);
+    auto dl = download_to_cache(*client, dr, dopt, dl_ctx, 0, 100);
+    if (!dl.ok()) return dl.error();
+
+    InstallRequest ir;
+    ir.archive = dl->path;
+    ir.name = rq.name.empty() ? sanitize_mod_name(stem_of(path_from_utf8(asset->name))) : rq.name;
+    ir.variant = rq.variant;
+    ir.enable = rq.enable;
+    ir.replace = rq.replace;
+    ir.source.kind = "github";
+    ir.source.repo = rq.repo;
+    ir.source.tag = rel->tag;
+    ir.source.asset = asset->name;
+    ir.source.url = asset->url;
+    ir.version = rel->tag;
+    return install_unlocked(ir, ctx, 65, 100);
+}
+
+Result<InstallOutcome> Manager::switch_variant(const std::string& name, int variant, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = state_.mods.find(name);
+    if (it == state_.mods.end() || it->second.archive_sha256.empty() || it->second.variants.size() < 2)
+        return make_error(ErrorCode::NotFound, name, "\"" + name + "\" was not installed from an archive with several versions, so there is nothing to switch.", "");
+    const fs::path archive = archive_cache_path(loc_.manager_dir / "cache", it->second.archive_sha256);
+    std::error_code ec;
+    if (!fs::exists(archive, ec))
+        return make_error(ErrorCode::NotFound, name, "The downloaded archive of \"" + name + "\" is no longer in the manager's cache.", "Install the mod again.");
+    InstallRequest rq;
+    rq.archive = archive;
+    rq.name = name;
+    rq.variant = variant;
+    rq.replace = true;
+    rq.reason = "variant";
+    return install_unlocked(rq, ctx, 0, 100);
+}
+
+// ------------------------------------------------------------------------------------------------- uninstall, fix
+
+Status Manager::uninstall(const std::string& name, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    std::error_code ec;
+    const fs::path folder = loc_.mods_dir / path_from_utf8(name);
+    if (!valid_mod_name(name) || !fs::is_directory(folder, ec))
+        return make_error(ErrorCode::NotFound, name, "There is no mod named \"" + name + "\" in the mods folder.", "Refresh the list and try again.");
+    if (auto st = refuse_while_running("removing \"" + name + "\""); !st.ok()) return st;
+    // the exact spelling on disk
+    std::string exact = name;
+    for (const std::string& n : subfolder_names(loc_.mods_dir))
+        if (ascii_lower(n) == ascii_lower(name)) exact = n;
+
+    ctx.report_step("snapshot", 0, 40, 0, 1, exact);
+    auto rp = restore_->create("uninstall", "Before removing " + exact, now(), slice(ctx, 0, 40));
+    if (!rp.ok()) return rp.error();
+    RestorePoint point = rp.value();
+    auto tree = hashes_->tree(loc_.mods_dir / path_from_utf8(exact), exact, {});
+    if (!tree.ok()) {
+        restore_->remove(point.id);
+        return tree.error();
+    }
+    ctx.report_step("swap", 40, 80, 0, 1, exact);
+    auto trashed = trash_folder(loc_.manager_dir, loc_.mods_dir / path_from_utf8(exact), exact, now());
+    if (!trashed.ok()) {
+        restore_->remove(point.id);
+        return trashed.error();
+    }
+    hashes_->forget(loc_.mods_dir / path_from_utf8(exact));
+    if (auto r = restore_->record_trashed(point, exact, trashed.value(), tree->tree_hash); !r.ok()) return r;
+    state_.mods.erase(exact);
+    if (auto sv = save_state_unlocked(); !sv.ok()) return sv;
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    std::vector<OrderEntry> next;
+    for (const OrderEntry& e : ov->effective)
+        if (e.name != exact) next.push_back(e);
+    if (auto c = commit_order(next); !c.ok()) return c;
+    tidy_after_op();
+    ctx.report_step("finish", 100, 100, 1, 1, exact);
+    return ok_status();
+}
+
+Status Manager::fix(const std::string& name, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    std::error_code ec;
+    const fs::path folder = loc_.mods_dir / path_from_utf8(name);
+    if (!valid_mod_name(name) || !fs::is_directory(folder, ec))
+        return make_error(ErrorCode::NotFound, name, "There is no mod named \"" + name + "\" in the mods folder.", "Refresh the list and try again.");
+    if (auto st = refuse_while_running("fixing \"" + name + "\""); !st.ok()) return st;
+    ScanOptions so;
+    so.game = game_index();
+    ModInfo info = classify_mod(folder, so);
+    if (info.problem != Problem::FixIt)
+        return make_error(ErrorCode::InvalidArgument, name, "\"" + name + "\" has nothing that Fix it can do.", info.reason);
+    auto rp = restore_->create("fix", "Before fixing " + name, now(), slice(ctx, 0, 40));
+    if (!rp.ok()) return rp.error();
+    RestorePoint point = rp.value();
+    // keep the original folder in the restore point (moved), and fix a copy of it in its place
+    if (auto d = restore_->displace(point, name, "replaced", folder); !d.ok()) {
+        restore_->remove(point.id);
+        return d;
+    }
+    const fs::path held = restore_->point_dir(point.id) / "folders" / path_from_utf8(name);
+    fs::copy(held, folder, fs::copy_options::recursive, ec);
+    auto undo = [&]() {
+        remove_all_quiet(folder);
+        if (rename_retry(held, folder).ok()) {
+            point.displaced.clear();
+            restore_->save(point);
+            restore_->remove(point.id);
+        }
+    };
+    if (ec) {
+        undo();
+        return make_error(ErrorCode::IoError, name, "The mod's files could not be copied for fixing.", "Check free disk space.");
+    }
+    ModInfo copy = classify_mod(folder, so);
+    if (auto st = apply_fix(copy); !st.ok()) {
+        undo();
+        return st;
+    }
+    hashes_->forget(folder);
+    tidy_after_op();
+    ctx.report_step("finish", 100, 100, 1, 1, name);
+    return ok_status();
+}
+
+}  // namespace desmm

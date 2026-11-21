@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: MIT
+#include "desmm/manager.hpp"
+
+#include <algorithm>
+#include <set>
+
+#include "desmm/platform.hpp"
+#include "desmm/util.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm {
+
+size_t CheckReport::count(const std::string& severity) const {
+    return size_t(std::count_if(issues.begin(), issues.end(), [&](const CheckIssue& i) { return i.severity == severity; }));
+}
+
+Manager::Manager(ManagerOptions options) : opt_(std::move(options)) {}
+Manager::~Manager() = default;
+
+Result<std::unique_ptr<Manager>> Manager::open(ManagerOptions options) {
+    std::unique_ptr<Manager> m(new Manager(std::move(options)));
+    m->loc_ = locate(m->opt_.locate);
+    auto st = load_state(m->loc_.manager_dir / "state.json");
+    if (!st.ok()) return st.error();
+    m->state_ = std::move(st.value());
+    m->hashes_ = std::make_unique<HashCache>(m->loc_.manager_dir / "hashcache.json");
+    m->restore_ = std::make_unique<RestoreStore>(m->loc_.manager_dir, m->loc_.mods_dir, *m->hashes_);
+    if (m->opt_.apply_pending_on_open) {
+        std::lock_guard<std::mutex> lock(m->mu_);
+        (void)m->apply_pending_unlocked();   // a failure here is reported again by the next explicit call
+    }
+    return m;
+}
+
+int64_t Manager::now() const { return opt_.clock ? opt_.clock() : unix_now(); }
+
+bool Manager::running_unlocked() const {
+    if (opt_.game_running) return opt_.game_running();
+    return is_process_running(loc_.exe_name);
+}
+
+bool Manager::game_running() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return running_unlocked();
+}
+
+IHttpClient* Manager::http() {
+    if (opt_.http) return opt_.http;
+    if (!owned_http_) owned_http_ = make_default_http_client();
+    return owned_http_.get();
+}
+
+const GameIndex* Manager::game_index() {
+    if (!game_loaded_) {
+        game_loaded_ = true;
+        if (!loc_.game_usrdir.empty()) {
+            GameIndex g = GameIndex::scan(loc_.game_usrdir);
+            if (!g.empty()) game_ = std::move(g);
+        }
+    }
+    return game_ ? &*game_ : nullptr;
+}
+
+void Manager::reload_game_index() {
+    std::lock_guard<std::mutex> lock(mu_);
+    game_loaded_ = false;
+    game_.reset();
+}
+
+Status Manager::save_state_unlocked() { return save_state(loc_.manager_dir / "state.json", state_); }
+
+Status Manager::refuse_while_running(const std::string& what) const {
+    if (!running_unlocked()) return ok_status();
+    return make_error(ErrorCode::GameRunning, what, "Soulbrandt is running, so " + what + " has to wait. The game reads mods only when it starts and may have the mod's files open.",
+                      "Close the game, then try again.");
+}
+
+fs::path Manager::staging_dir() const {
+    if (same_volume(loc_.manager_dir, loc_.mods_dir)) return loc_.manager_dir / "staging";
+    fs::path p = loc_.mods_dir.lexically_normal();
+    if (!p.has_filename()) p = p.parent_path();
+    return p.parent_path() / (path_to_utf8(p.filename()) + "-desmm-staging");
+}
+
+// ------------------------------------------------------------------------------------------------------- the order
+
+Result<OrderView> Manager::order_unlocked() {
+    OrderView v;
+    ParsedOrder parsed;
+    auto file = read_order(loc_.mods_dir, &parsed, &v.dropped);
+    if (!file.ok()) return file.error();
+    v.file = std::move(file.value());
+    v.duplicates = parsed.duplicates;
+    if (state_.pending_order) {
+        ParsedOrder p;
+        p.entries = *state_.pending_order;
+        v.pending = resolve_order(p, subfolder_names(loc_.mods_dir));
+        v.effective = *v.pending;
+    } else {
+        v.effective = v.file;
+    }
+    return v;
+}
+
+Result<OrderView> Manager::order() {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    return order_unlocked();
+}
+
+Result<PendingReport> Manager::apply_pending_unlocked() {
+    PendingReport r;
+    if (!state_.pending_order) return r;
+    r.had_pending = true;
+    if (running_unlocked()) return r;   // still waiting
+    ParsedOrder p;
+    p.entries = *state_.pending_order;
+    const auto resolved = resolve_order(p, subfolder_names(loc_.mods_dir));
+    if (auto st = write_order(loc_.mods_dir, resolved); !st.ok()) return st.error();
+    state_.pending_order.reset();
+    if (auto st = save_state_unlocked(); !st.ok()) return st.error();
+    r.applied = true;
+    r.entries = resolved.size();
+    return r;
+}
+
+Result<PendingReport> Manager::apply_pending() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return apply_pending_unlocked();
+}
+
+// Writes the order now, or queues it while the game runs (it reads the file only at start, and rewrites it from
+// its own Mods window, so a change made under it could be lost).
+Status Manager::commit_order(const std::vector<OrderEntry>& next, bool* queued) {
+    ParsedOrder p;
+    p.entries = next;
+    const auto resolved = resolve_order(p, subfolder_names(loc_.mods_dir));
+    if (queued) *queued = false;
+    if (running_unlocked()) {
+        auto file = read_order(loc_.mods_dir);
+        if (file.ok() && file.value() == resolved) {
+            if (state_.pending_order) {
+                state_.pending_order.reset();
+                return save_state_unlocked();
+            }
+            return ok_status();
+        }
+        state_.pending_order = resolved;
+        if (queued) *queued = true;
+        return save_state_unlocked();
+    }
+    if (auto st = write_order(loc_.mods_dir, resolved); !st.ok()) return st;
+    if (state_.pending_order) {
+        state_.pending_order.reset();
+        return save_state_unlocked();
+    }
+    return ok_status();
+}
+
+Status Manager::set_enabled(const std::string& name, bool on) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    auto next = order_set_enabled(ov->effective, name, on);
+    if (!next.ok()) return next.error();
+    return commit_order(next.value());
+}
+
+Status Manager::move(const std::string& name, const MoveSpec& spec) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    auto next = order_move(ov->effective, name, spec);
+    if (!next.ok()) return next.error();
+    return commit_order(next.value());
+}
+
+Status Manager::set_order(const std::vector<OrderEntry>& order) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    return commit_order(order);
+}
+
+// ----------------------------------------------------------------------------------------------------- the listing
+
+Result<std::vector<ModView>> Manager::list_unlocked(bool collect_files) {
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    ScanOptions so;
+    so.game = game_index();
+    so.collect_files = collect_files;
+    std::vector<ModView> out;
+    std::map<std::string, std::pair<bool, size_t>> in_file;   // name -> (on, index) as load_order.txt has it now
+    for (size_t i = 0; i < ov->file.size(); ++i) in_file[ov->file[i].name] = {ov->file[i].on, i};
+    for (size_t i = 0; i < ov->effective.size(); ++i) {
+        const OrderEntry& e = ov->effective[i];
+        ModView v;
+        v.info = classify_mod(loc_.mods_dir / path_from_utf8(e.name), so);
+        v.info.enabled = e.on;
+        v.position = i;
+        const auto f = in_file.find(e.name);
+        v.file_enabled = f != in_file.end() && f->second.first;
+        v.queued = ov->pending && (f == in_file.end() || f->second.first != e.on || f->second.second != i);
+        if (auto it = state_.mods.find(e.name); it != state_.mods.end()) v.meta = it->second;
+        else v.adopted = true;
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+Result<std::vector<ModView>> Manager::list(bool collect_files) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    return list_unlocked(collect_files);
+}
+
+Result<ConflictIndex> Manager::conflicts(bool only_enabled) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    auto views = list_unlocked(true);
+    if (!views.ok()) return views.error();
+    std::vector<ModInfo> infos;
+    for (ModView& v : views.value()) infos.push_back(std::move(v.info));
+    return build_conflicts(infos, only_enabled);
+}
+
+// -------------------------------------------------------------------------------------------------- restore points
+
+Result<std::vector<RestorePoint>> Manager::restore_points() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return restore_->list();
+}
+
+void Manager::tidy_after_op() {
+    restore_->prune(opt_.restore_limits, now());
+    purge_trash(loc_.manager_dir, now(), opt_.trash_days);
+    hashes_->save();
+}
+
+Result<RestorePoint> Manager::create_restore_point(const std::string& label, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    auto p = restore_->create("manual", label.empty() ? "Restore point" : label, now(), ctx);
+    if (p.ok()) tidy_after_op();
+    return p;
+}
+
+Result<RestorePoint> Manager::begin_bisection(const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    auto p = restore_->create("bisect", "Before looking for the mod that causes a problem", now(), ctx);
+    if (p.ok()) tidy_after_op();
+    return p;
+}
+
+Result<RestoreReport> Manager::apply_restore_point(const std::string& id, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (auto st = refuse_while_running("restoring the mods folder"); !st.ok()) return st.error();
+    (void)apply_pending_unlocked();
+    auto r = restore_->apply(id, now(), ctx);
+    if (!r.ok()) return r;
+    // the records were put back too; reload them, and drop any queued order (the order file is authoritative now)
+    auto st = load_state(loc_.manager_dir / "state.json");
+    if (st.ok()) state_ = std::move(st.value());
+    state_.pending_order.reset();
+    if (auto sv = save_state_unlocked(); !sv.ok()) return sv.error();
+    tidy_after_op();
+    return r;
+}
+
+// ---------------------------------------------------------------------------------------------- records, checking
+
+Status Manager::set_meta(const std::string& name, const MetaPatch& patch) {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::error_code ec;
+    if (!valid_mod_name(name) || !fs::is_directory(loc_.mods_dir / path_from_utf8(name), ec))
+        return make_error(ErrorCode::NotFound, name, "There is no mod named \"" + name + "\" in the mods folder.", "Refresh the list and try again.");
+    ModMeta& m = state_.mods[name];
+    if (patch.note) m.note = *patch.note;
+    if (patch.color) m.color = *patch.color;
+    if (patch.group) m.group = *patch.group;
+    if (patch.ignored_update_version) m.ignored_update_version = *patch.ignored_update_version;
+    return save_state_unlocked();
+}
+
+Result<ManagerState> Manager::state() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return state_;
+}
+
+Status Manager::housekeeping() {
+    std::lock_guard<std::mutex> lock(mu_);
+    tidy_after_op();
+    std::error_code ec;
+    if (fs::is_directory(staging_dir(), ec)) remove_all_quiet(staging_dir());
+    return ok_status();
+}
+
+Result<CheckReport> Manager::check() {
+    std::lock_guard<std::mutex> lock(mu_);
+    CheckReport rep;
+    auto add = [&](const char* sev, const char* code, std::string subject, std::string msg) {
+        rep.issues.push_back({sev, code, std::move(subject), std::move(msg)});
+    };
+    std::error_code ec;
+    if (!loc_.program_found) add("warning", "soulbrandt.not_found", "", "Soulbrandt's program folder was not found. The mods folder is still used as given.");
+    else if (!loc_.version_known) add("warning", "soulbrandt.version_unknown", path_to_utf8(loc_.program_dir), "Soulbrandt's version could not be read.");
+    else if (!loc_.mods_supported) add("error", "soulbrandt.too_old", loc_.version, "Soulbrandt " + loc_.version + " has no mods support. Mods need 0.2.0 or newer.");
+    if (!fs::is_directory(loc_.mods_dir, ec)) add("info", "mods.no_folder", path_to_utf8(loc_.mods_dir), "The mods folder does not exist yet; it is created with the first mod.");
+    if (running_unlocked()) add("info", "game.running", "", "Soulbrandt is running: order changes are queued until it closes.");
+    if (state_.pending_order) add("info", "order.pending", "", "An order change is queued and will be applied when the game closes.");
+
+    // the order file
+    ParsedOrder parsed;
+    std::vector<std::string> dropped;
+    auto order = read_order(loc_.mods_dir, &parsed, &dropped);
+    if (!order.ok()) return order.error();
+    for (const std::string& d : dropped) add("warning", "order.missing_folder", d, "load_order.txt names \"" + d + "\", but there is no such folder; the game drops the line.");
+    for (const std::string& d : parsed.duplicates) add("warning", "order.duplicate", d, "load_order.txt lists \"" + d + "\" more than once; only the first line counts.");
+    if (parsed.unknown_lines) add("info", "order.unknown_lines", "", std::to_string(parsed.unknown_lines) + " line(s) in load_order.txt are not 'on' or 'off' lines and are ignored by the game.");
+
+    // folders the game would take for mods that are really leftovers
+    for (const std::string& n : subfolder_names(loc_.mods_dir)) {
+        const std::string low = ascii_lower(n);
+        if (low.size() > 4 && (low.compare(low.size() - 4, 4, ".new") == 0 || low.compare(low.size() - 4, 4, ".old") == 0))
+            add("warning", "mods.leftover_folder", n, "\"" + n + "\" looks like a leftover of an interrupted install or update; the game lists it as a mod.");
+    }
+    // records of mods that are gone
+    for (const auto& [name, meta] : state_.mods) {
+        (void)meta;
+        if (!fs::is_directory(loc_.mods_dir / path_from_utf8(name), ec)) add("info", "state.orphan", name, "The manager has a record for \"" + name + "\", but its folder is gone.");
+    }
+    // every mod
+    auto views = list_unlocked(false);
+    if (!views.ok()) return views.error();
+    std::vector<std::string> gameplay_on;
+    for (const ModView& v : views.value()) {
+        if (!v.info.usable()) {
+            add(v.info.enabled ? "warning" : "info", ("mod." + std::string(problem_code(v.info.problem))).c_str(), v.info.name,
+                std::string(problem_label(v.info.problem)) + ": " + v.info.reason);
+        } else if (v.info.enabled && v.info.kind == Kind::Gameplay) {
+            gameplay_on.push_back(v.info.name);
+        }
+        if (v.info.usable() && v.info.unused_files > 0)
+            add("info", "mod.unused_files", v.info.name, "The game never opens " + std::to_string(v.info.unused_files) + " of its files, so they change nothing.");
+    }
+    if (!gameplay_on.empty()) {
+        std::string names;
+        for (const auto& n : gameplay_on) names += (names.empty() ? "" : ", ") + n;
+        add("info", "online.offline", names, "Playing offline: gameplay mods are on (" + names + ").");
+    }
+    // leftovers of ours
+    if (fs::is_directory(staging_dir(), ec) && !subfolder_names(staging_dir()).empty()) add("info", "manager.staging_leftover", path_to_utf8(staging_dir()), "An interrupted install left temporary files; housekeeping removes them.");
+    return rep;
+}
+
+}  // namespace desmm

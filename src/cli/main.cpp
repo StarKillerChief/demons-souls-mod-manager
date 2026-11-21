@@ -1,0 +1,481 @@
+// SPDX-License-Identifier: MIT
+// desmm: the command line over the C ABI. Every subcommand is one ABI call; --json prints the call's JSON as is.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "desmm/desmm.h"
+#include "desmm/json.hpp"
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
+using desmm::Json;
+
+namespace {
+
+struct Args {
+    std::vector<std::string> pos;
+    std::map<std::string, std::string> opt;
+    std::set<std::string> flags;
+    bool has(const std::string& f) const { return flags.count(f) != 0; }
+    std::string get(const std::string& k, const std::string& d = {}) const {
+        auto it = opt.find(k);
+        return it == opt.end() ? d : it->second;
+    }
+};
+
+const std::set<std::string> kValueOpts = {"--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version"};
+const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--no-env", "--help", "-h"};
+
+std::vector<std::string> utf8_args(int argc, char** argv) {
+    std::vector<std::string> out;
+#ifdef _WIN32
+    (void)argc;
+    (void)argv;
+    int n = 0;
+    LPWSTR* w = CommandLineToArgvW(GetCommandLineW(), &n);
+    for (int i = 1; w && i < n; ++i) {
+        const int len = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr);
+        std::string s(size_t(len > 0 ? len - 1 : 0), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), len, nullptr, nullptr);
+        out.push_back(std::move(s));
+    }
+    if (w) LocalFree(w);
+#else
+    for (int i = 1; i < argc; ++i) out.push_back(argv[i]);
+#endif
+    return out;
+}
+
+bool parse_args(const std::vector<std::string>& in, Args& a, std::string& err) {
+    for (size_t i = 0; i < in.size(); ++i) {
+        const std::string& s = in[i];
+        if (s.size() > 1 && s[0] == '-' && !(s.size() > 1 && s[1] >= '0' && s[1] <= '9')) {
+            if (kValueOpts.count(s)) {
+                if (i + 1 >= in.size()) {
+                    err = "The option " + s + " needs a value.";
+                    return false;
+                }
+                a.opt[s] = in[++i];
+            } else if (kFlagOpts.count(s)) {
+                a.flags.insert(s);
+            } else {
+                err = "Unknown option " + s + ".";
+                return false;
+            }
+        } else {
+            a.pos.push_back(s);
+        }
+    }
+    return true;
+}
+
+struct Progress {
+    std::string last_step;
+    int last_bucket = -1;
+};
+
+void on_progress(const char* step, double percent, uint64_t, uint64_t, const char* item, void* user) {
+    auto* p = static_cast<Progress*>(user);
+    const int bucket = int(percent / 10);
+    if (p->last_step == step && p->last_bucket == bucket) return;
+    p->last_step = step;
+    p->last_bucket = bucket;
+    std::fprintf(stderr, "  [%3.0f%%] %-9s %s\n", percent, step, item && *item ? item : "");
+}
+
+std::string take(char* s) {
+    std::string r = s ? s : "";
+    desmm_free(s);
+    return r;
+}
+
+Json parse(const std::string& s) {
+    auto j = Json::parse(s);
+    return j.ok() ? std::move(j.value()) : Json::object_();
+}
+
+std::string bytes_human(int64_t b) {
+    char buf[40];
+    if (b >= (1ll << 30)) std::snprintf(buf, sizeof buf, "%.1f GB", double(b) / double(1ll << 30));
+    else if (b >= (1ll << 20)) std::snprintf(buf, sizeof buf, "%.1f MB", double(b) / double(1ll << 20));
+    else if (b >= (1ll << 10)) std::snprintf(buf, sizeof buf, "%.1f KB", double(b) / 1024.0);
+    else std::snprintf(buf, sizeof buf, "%lld B", (long long)b);
+    return buf;
+}
+
+int get_int(const Json& j, const char* k) { return int(j.int_or(k)); }
+
+// ------------------------------------------------------------------------------------------------------ printing
+
+void print_error(const Json& j) {
+    const Json* e = j.get("error");
+    if (!e) return;
+    std::fprintf(stderr, "Error: %s\n", e->str("message").c_str());
+    if (!e->str("hint").empty()) std::fprintf(stderr, "  What to do: %s\n", e->str("hint").c_str());
+    if (const Json* rel = e->get("related"); rel && rel->is_array() && !rel->array.empty()) {
+        std::fprintf(stderr, "  Related:");
+        for (const Json& r : rel->array) std::fprintf(stderr, " %s", r.string.c_str());
+        std::fprintf(stderr, "\n");
+    }
+}
+
+void print_where(const Json& j) {
+    const Json* sb = j.get("soulbrandt");
+    std::printf("Soulbrandt program : %s\n", sb && sb->bool_or("found") ? sb->str("dir").c_str() : "(not found)");
+    if (sb && sb->bool_or("found")) {
+        std::printf("  found by          : %s\n", sb->str("how").c_str());
+        std::printf("  version           : %s%s\n", sb->str("version").empty() ? "(unknown)" : sb->str("version").c_str(),
+                    sb->bool_or("version_known") ? (sb->bool_or("mods_supported") ? "  (mods supported)" : "  (too old: mods need 0.2.0 or newer)") : "");
+        std::printf("  portable          : %s\n", sb->bool_or("portable") ? "yes" : "no");
+        std::printf("  running           : %s\n", sb->bool_or("running") ? "yes (order changes are queued)" : "no");
+    }
+    std::printf("Data folder        : %s\n", j.str("data_dir").c_str());
+    std::printf("Mods folder        : %s%s\n", j.str("mods_dir").c_str(), j.bool_or("mods_dir_overridden") ? "  (overridden)" : "");
+    std::printf("Manager folder     : %s\n", j.str("manager_dir").c_str());
+    std::printf("Game files (USRDIR): %s\n", j.str("game_usrdir").empty() ? "(not known)" : j.str("game_usrdir").c_str());
+    if (j.bool_or("pending_order")) std::printf("A change to the order is queued until the game closes.\n");
+}
+
+void print_mod_line(const Json& m, bool numbered, int idx) {
+    const Json* p = m.get("problem");
+    const std::string code = p ? p->str("code") : "none";
+    std::string state = m.bool_or("enabled") ? "on " : "off";
+    std::string kind = m.bool_or("usable") ? (m.bool_or("online") ? "online ok" : "OFFLINE (gameplay)") : (std::string("needs attention: ") + (p ? p->str("label") : ""));
+    if (numbered) std::printf("%3d. ", idx);
+    std::printf("[%s] %-30s %-28s files %-5d", state.c_str(), m.str("name").c_str(), kind.c_str(), get_int(m, "files"));
+    if (m.bool_or("queued")) std::printf("  (queued)");
+    if (const Json* meta = m.get("meta")) {
+        const Json* src = meta->get("source");
+        if (src && src->str("kind") != "unknown") std::printf("  src:%s", src->str("kind").c_str());
+        if (!meta->str("version").empty()) std::printf(" v%s", meta->str("version").c_str());
+    }
+    std::printf("\n");
+    if (code != "none") std::printf("       %s\n", p->str("reason").c_str());
+}
+
+void print_list(const Json& j) {
+    if (!j.is_array() || j.array.empty()) {
+        std::printf("No mods in the mods folder.\n");
+        return;
+    }
+    int i = 1;
+    for (const Json& m : j.array) print_mod_line(m, true, i++);
+}
+
+void print_order(const Json& j) {
+    auto show = [](const char* title, const Json* a) {
+        std::printf("%s\n", title);
+        if (!a || !a->is_array() || a->array.empty()) {
+            std::printf("  (empty)\n");
+            return;
+        }
+        int i = 1;
+        for (const Json& e : a->array) std::printf("  %3d. %s %s\n", i++, e.bool_or("on") ? "on " : "off", e.str("name").c_str());
+    };
+    show("load_order.txt (what the game reads at start):", j.get("file"));
+    if (const Json* p = j.get("pending"); p && p->is_array()) show("Queued, applied when the game closes:", p);
+    if (const Json* d = j.get("dropped"); d && d->is_array() && !d->array.empty()) {
+        std::printf("Lines with no folder (the game drops them):");
+        for (const Json& x : d->array) std::printf(" %s", x.string.c_str());
+        std::printf("\n");
+    }
+}
+
+void print_conflicts(const Json& j) {
+    const Json* files = j.get("files");
+    if (!files || files->array.empty()) std::printf("No two mods change the same file.\n");
+    else std::printf("%zu file(s) are changed by more than one mod.\n", files->array.size());
+    if (const Json* mods = j.get("mods"))
+        for (const Json& m : mods->array) {
+            const Json* wins = m.get("wins");
+            const Json* loses = m.get("loses");
+            const size_t w = wins ? wins->array.size() : 0, l = loses ? loses->array.size() : 0;
+            std::printf("  %-30s provides %-5d wins %-5zu loses %-5zu\n", m.str("name").c_str(), get_int(m, "provided"), w, l);
+            size_t shown = 0;
+            if (loses)
+                for (const Json& x : loses->array) {
+                    if (shown++ >= 3) {
+                        std::printf("      ...\n");
+                        break;
+                    }
+                    std::printf("      loses %s to %s\n", x.str("path").c_str(), x.str("winner").c_str());
+                }
+        }
+}
+
+void print_analysis(const Json& a) {
+    std::printf("Archive: %s  (suggested name: %s)\n", a.str("archive").c_str(), a.str("suggested_name").c_str());
+    if (a.bool_or("loose")) std::printf("  No game folders inside: its files are loose and will land under Needs attention.\n");
+    const Json* vs = a.get("variants");
+    if (vs && vs->array.size() > 1) std::printf("  It holds %zu versions; pick one with --variant N:\n", vs->array.size());
+    if (vs)
+        for (const Json& v : vs->array)
+            std::printf("  %s%d: %-30s %6d files  %-10s  %s\n", vs->array.size() > 1 ? "variant " : "content ", get_int(v, "index"), v.str("label").c_str(), get_int(v, "files"),
+                        bytes_human(v.int_or("bytes")).c_str(), v.bool_or("online") ? "online ok" : "OFFLINE (gameplay)");
+}
+
+void print_restore_list(const Json& j) {
+    if (!j.is_array() || j.array.empty()) {
+        std::printf("No restore points yet.\n");
+        return;
+    }
+    for (const Json& p : j.array)
+        std::printf("%s  %-9s %2zu folders  %s\n", p.str("id").c_str(), p.str("reason").c_str(), p.get("folders") ? p.get("folders")->array.size() : size_t(0), p.str("label").c_str());
+}
+
+void print_check(const Json& j) {
+    const Json* issues = j.get("issues");
+    if (!issues || issues->array.empty()) std::printf("Everything looks fine.\n");
+    else
+        for (const Json& i : issues->array) std::printf("[%-7s] %s%s%s\n", i.str("severity").c_str(), i.str("subject").empty() ? "" : (i.str("subject") + ": ").c_str(), i.str("message").c_str(), "");
+    std::printf("%d error(s), %d warning(s).\n", get_int(j, "errors"), get_int(j, "warnings"));
+}
+
+void print_install(const Json& j) {
+    if (j.str("status") == "needs_variant") {
+        std::printf("This archive holds several versions of the mod; nothing was installed.\n");
+        if (const Json* a = j.get("analysis")) print_analysis(*a);
+        std::printf("Run the command again with --variant N.\n");
+        return;
+    }
+    std::printf("%s \"%s\" (%s%s).\n", j.bool_or("replaced") ? "Updated" : "Installed", j.str("name").c_str(), j.bool_or("enabled") ? "on" : "off",
+                j.bool_or("order_queued") ? ", order change queued until the game closes" : "");
+    if (const Json* m = j.get("mod")) print_mod_line(*m, false, 0);
+    std::printf("Restore point: %s\n", j.str("restore_id").c_str());
+}
+
+void usage() {
+    std::fputs(
+        "desmm - Demon's Souls mod manager (core CLI)\n"
+        "\n"
+        "Usage: desmm [options] <command> [arguments]\n"
+        "\n"
+        "Commands\n"
+        "  where                        where Soulbrandt, its data and the mods folder are; its version\n"
+        "  list [--files]               the mods in load order, online or offline, and what needs attention\n"
+        "  order                        load_order.txt as the game reads it (and any queued change)\n"
+        "  enable <name>...             turn mods on        disable <name>...   turn mods off\n"
+        "  move <name> up|down|top|bottom|<index> [n]\n"
+        "  analyze <zip>                what an archive holds, and its versions\n"
+        "  install <zip> [--name N] [--variant N] [--on] [--replace]\n"
+        "  install-github <owner/repo> [--tag T] [--asset A] [--name N] [--variant N] [--off] [--replace]\n"
+        "                               [--allow-unverified]   (HTTPS, SHA-256 verified)\n"
+        "  switch <name> <variant>      change the version of an installed mod\n"
+        "  uninstall <name>             move the mod to the trash (kept 7 days)\n"
+        "  fix <name>                   move a loose mod's files into the right folders\n"
+        "  conflicts [--all]            files changed by several mods, and who wins\n"
+        "  restore list | create [label] | apply <id>\n"
+        "  check                        look for problems; exit code 1 if there is an error\n"
+        "  apply-pending                apply an order change queued while the game ran\n"
+        "  meta <name> [--note T] [--color C] [--group G]\n"
+        "  housekeeping                 purge old trash and restore points\n"
+        "\n"
+        "Options\n"
+        "  --mods DIR      the mods folder (or set DES_MODS_DIR); the manager's own folder is then DIR\\..\\mods-manager\n"
+        "  --data DIR      Soulbrandt's data folder; --program DIR  the folder with Soulbrandt.exe;  --game DIR  the disc folder\n"
+        "  --json          print the raw JSON of the ABI call\n"
+        "  --no-env        ignore DES_MODS_DIR and the other environment variables\n",
+        stdout);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    Args a;
+    std::string err;
+    if (!parse_args(utf8_args(argc, argv), a, err)) {
+        std::fprintf(stderr, "%s\n", err.c_str());
+        return 2;
+    }
+    if (a.pos.empty() || a.has("--help") || a.has("-h")) {
+        usage();
+        return a.pos.empty() && !a.has("--help") && !a.has("-h") ? 2 : 0;
+    }
+    const std::string cmd = a.pos[0];
+    const bool json = a.has("--json");
+
+    Json opts = Json::object_();
+    if (a.opt.count("--mods")) opts.set("mods_dir", a.get("--mods"));
+    if (a.opt.count("--data")) opts.set("data_dir", a.get("--data"));
+    if (a.opt.count("--program")) opts.set("program_dir", a.get("--program"));
+    if (a.opt.count("--game")) opts.set("game_dir", a.get("--game"));
+    if (a.has("--no-env")) opts.set("use_environment", false);
+    desmm_manager* m = nullptr;
+    char* out = nullptr;
+    int rc = desmm_open(opts.dump(0).c_str(), &m, &out);
+    if (rc != 0) {
+        Json j = parse(take(out));
+        if (json) std::printf("%s\n", j.dump(2).c_str());
+        else print_error(j);
+        return rc;
+    }
+    desmm_free(out);
+    out = nullptr;
+
+    Progress prog;
+    desmm_cancel* cancel = desmm_cancel_create();
+    auto finish = [&](int code, const std::function<void(const Json&)>& printer) {
+        Json j = parse(take(out));
+        out = nullptr;
+        if (json) std::printf("%s\n", j.dump(2).c_str());
+        else if (code != 0 && code != int(DESMM_NEEDS_VARIANT)) print_error(j);
+        else printer(j);
+        desmm_cancel_destroy(cancel);
+        desmm_close(m);
+        return code > 255 ? 255 : code;
+    };
+    auto ok_msg = [](const char* msg) { return [msg](const Json&) { std::printf("%s\n", msg); }; };
+    auto name_at = [&](size_t i) { return i < a.pos.size() ? a.pos[i] : std::string(); };
+
+    if (cmd == "where") {
+        rc = desmm_where(m, &out);
+        return finish(rc, print_where);
+    }
+    if (cmd == "list") {
+        rc = desmm_list(m, a.has("--files") ? 1 : 0, &out);
+        return finish(rc, print_list);
+    }
+    if (cmd == "order") {
+        rc = desmm_order(m, &out);
+        return finish(rc, print_order);
+    }
+    if (cmd == "enable" || cmd == "disable") {
+        if (a.pos.size() < 2) {
+            std::fprintf(stderr, "Usage: desmm %s <name>...\n", cmd.c_str());
+            return 2;
+        }
+        rc = 0;
+        for (size_t i = 1; i < a.pos.size() && rc == 0; ++i) {
+            desmm_free(out);
+            out = nullptr;
+            rc = desmm_set_enabled(m, a.pos[i].c_str(), cmd == "enable" ? 1 : 0, &out);
+        }
+        return finish(rc, ok_msg(cmd == "enable" ? "Turned on (takes effect the next time the game starts)." : "Turned off (takes effect the next time the game starts)."));
+    }
+    if (cmd == "move") {
+        const std::string name = name_at(1), how = name_at(2);
+        if (name.empty() || how.empty()) {
+            std::fprintf(stderr, "Usage: desmm move <name> up|down|top|bottom|<index> [n]\n");
+            return 2;
+        }
+        int w = -1;
+        unsigned amount = a.pos.size() > 3 ? unsigned(std::strtoul(a.pos[3].c_str(), nullptr, 10)) : 1u;
+        if (how == "up") w = 0;
+        else if (how == "down") w = 1;
+        else if (how == "top") w = 2;
+        else if (how == "bottom") w = 3;
+        else {
+            w = 4;
+            amount = unsigned(std::strtoul(how.c_str(), nullptr, 10));
+            if (amount > 0) --amount;   // the list shows 1-based positions
+        }
+        rc = desmm_move(m, name.c_str(), w, amount, &out);
+        return finish(rc, ok_msg("Moved."));
+    }
+    if (cmd == "analyze") {
+        rc = desmm_analyze(m, name_at(1).c_str(), &out);
+        return finish(rc, print_analysis);
+    }
+    if (cmd == "install") {
+        Json rq = Json::object_();
+        rq.set("archive", name_at(1));
+        if (a.opt.count("--name")) rq.set("name", a.get("--name"));
+        if (a.opt.count("--variant")) rq.set("variant", int(std::strtol(a.get("--variant").c_str(), nullptr, 10)));
+        rq.set("enable", a.has("--on"));
+        rq.set("replace", a.has("--replace"));
+        if (a.opt.count("--version")) rq.set("version", a.get("--version"));
+        rc = desmm_install(m, rq.dump(0).c_str(), on_progress, &prog, cancel, &out);
+        return finish(rc, print_install);
+    }
+    if (cmd == "install-github") {
+        Json rq = Json::object_();
+        rq.set("repo", name_at(1));
+        rq.set("tag", a.get("--tag"));
+        rq.set("asset", a.get("--asset"));
+        rq.set("name", a.get("--name"));
+        if (a.opt.count("--variant")) rq.set("variant", int(std::strtol(a.get("--variant").c_str(), nullptr, 10)));
+        rq.set("enable", !a.has("--off"));
+        rq.set("replace", a.has("--replace"));
+        rq.set("allow_unverified", a.has("--allow-unverified"));
+        rc = desmm_install_github(m, rq.dump(0).c_str(), on_progress, &prog, cancel, &out);
+        return finish(rc, print_install);
+    }
+    if (cmd == "switch") {
+        rc = desmm_switch_variant(m, name_at(1).c_str(), int(std::strtol(name_at(2).c_str(), nullptr, 10)), on_progress, &prog, cancel, &out);
+        return finish(rc, print_install);
+    }
+    if (cmd == "uninstall") {
+        rc = desmm_uninstall(m, name_at(1).c_str(), on_progress, &prog, cancel, &out);
+        return finish(rc, ok_msg("Removed. The folder is kept in the manager's trash for 7 days; a restore point can bring it back."));
+    }
+    if (cmd == "fix") {
+        rc = desmm_fix(m, name_at(1).c_str(), on_progress, &prog, cancel, &out);
+        return finish(rc, ok_msg("Fixed: the files are in the right folders now."));
+    }
+    if (cmd == "conflicts") {
+        rc = desmm_conflicts(m, a.has("--all") ? 0 : 1, &out);
+        return finish(rc, print_conflicts);
+    }
+    if (cmd == "restore") {
+        const std::string sub = name_at(1);
+        if (sub == "list") {
+            rc = desmm_restore_list(m, &out);
+            return finish(rc, print_restore_list);
+        }
+        if (sub == "create") {
+            rc = desmm_restore_create(m, name_at(2).c_str(), on_progress, &prog, cancel, &out);
+            return finish(rc, [](const Json& j) { std::printf("Created restore point %s.\n", j.str("id").c_str()); });
+        }
+        if (sub == "apply") {
+            rc = desmm_restore_apply(m, name_at(2).c_str(), on_progress, &prog, cancel, &out);
+            return finish(rc, [](const Json& j) {
+                std::printf("Restored %s. Undo with: desmm restore apply %s\n", j.str("restored_id").c_str(), j.str("undo_id").c_str());
+            });
+        }
+        std::fprintf(stderr, "Usage: desmm restore list | create [label] | apply <id>\n");
+        return 2;
+    }
+    if (cmd == "check") {
+        rc = desmm_check(m, &out);
+        Json j = parse(out ? std::string(out) : std::string());
+        const int errors = get_int(j, "errors");
+        const int code = finish(rc, print_check);
+        return code != 0 ? code : (errors > 0 ? 1 : 0);
+    }
+    if (cmd == "apply-pending") {
+        rc = desmm_apply_pending(m, &out);
+        return finish(rc, [](const Json& j) {
+            std::printf(j.bool_or("applied") ? "Applied the queued order (%d lines).\n" : (j.bool_or("had_pending") ? "Still waiting: the game is running.\n" : "Nothing was queued.\n"), get_int(j, "entries"));
+        });
+    }
+    if (cmd == "meta") {
+        Json p = Json::object_();
+        if (a.opt.count("--note")) p.set("note", a.get("--note"));
+        if (a.opt.count("--color")) p.set("color", a.get("--color"));
+        if (a.opt.count("--group")) p.set("group", a.get("--group"));
+        rc = desmm_set_meta(m, name_at(1).c_str(), p.dump(0).c_str(), &out);
+        return finish(rc, ok_msg("Saved."));
+    }
+    if (cmd == "housekeeping") {
+        rc = desmm_housekeeping(m, &out);
+        return finish(rc, ok_msg("Done."));
+    }
+    desmm_cancel_destroy(cancel);
+    desmm_close(m);
+    std::fprintf(stderr, "Unknown command \"%s\". Run desmm --help.\n", cmd.c_str());
+    return 2;
+}
