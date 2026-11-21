@@ -166,7 +166,9 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
 
     // 4. a restore point of the folder as it is
     const std::string reason = !rq.reason.empty() ? rq.reason : (exists ? "update" : "install");
-    auto rp = restore_->create(reason, std::string(exists ? "Before updating " : "Before installing ") + name, now(), slice(whole, 15, 30));
+    const std::string label = reason == "variant" ? "Before changing the version of " + name
+                              : std::string(exists ? "Before updating " : "Before installing ") + name;
+    auto rp = restore_->create(reason, label, now(), slice(whole, 15, 30));
     if (!rp.ok()) return rp.error();
     RestorePoint point = rp.value();
     const fs::path staging_root = staging_dir();
