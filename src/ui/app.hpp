@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT
+// The window's controller: owns the AppState, turns clicks / keys / controller input into actions, runs the long
+// operations on a worker thread (the UI never blocks) and keeps the RmlUi document in step with the state.
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "ui/app_state.hpp"
+#include "ui/input.hpp"
+#include "ui/loc.hpp"
+#include "ui/model.hpp"
+#include "ui/nav.hpp"
+#include "ui/views.hpp"
+
+namespace Rml {
+class Context;
+class Element;
+class ElementDocument;
+class EventListener;
+}  // namespace Rml
+
+namespace desmm::ui {
+
+/// What the app remembers between runs.
+struct AppSettings {
+    std::string lang = "pt-BR";
+    std::string program_dir;      // the Soulbrandt folder the player picked
+    bool setup_done = false;
+};
+
+/// A thread safe queue of things to run on the main (UI) thread.
+class MainQueue {
+public:
+    void push(std::function<void()> fn);
+    /// Runs everything queued; returns how many ran.
+    int drain();
+    bool empty();
+    std::function<void()> on_push;   // wakes the event loop (called from any thread)
+
+private:
+    std::mutex mu_;
+    std::deque<std::function<void()>> q_;
+};
+
+/// One background thread running tasks in order. In `sync` mode (snapshots) a task runs at once on the caller.
+class Worker {
+public:
+    explicit Worker(bool sync);
+    ~Worker();
+    void submit(std::function<void()> fn);
+    bool sync() const { return sync_; }
+
+private:
+    void loop();
+    bool sync_;
+    bool stop_ = false;
+    std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()>> q_;
+    std::thread th_;
+};
+
+/// Hooks to the platform that the controller needs but does not implement.
+struct Platform {
+    std::function<void()> minimize, close, wake;
+    std::function<void(const std::function<void(const std::string&)>& chosen)> pick_folder;     // calls back with "" if cancelled
+    std::function<void(const std::function<void(const std::string&)>& chosen)> pick_zip;        // open file
+    std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_zip;
+    std::function<void(const std::string& text)> set_clipboard;
+};
+
+class App {
+public:
+    App(Backend& backend, Localizer& loc, AppSettings settings, Platform platform, bool sync_worker);
+    ~App();
+
+    /// Loads the document (assets/ui/main.rml) into the context. False if it cannot be loaded.
+    bool attach(Rml::Context* ctx, const std::string& ui_dir);
+    /// Drops every pointer into RmlUi (call before Rml::Shutdown).
+    void detach();
+    /// First screen: decides between setup, the empty library and the list. Call once after attach.
+    void start();
+
+    // --- input from the platform ---
+    void on_mouse_move(int x, int y);
+    void on_mouse_button(int x, int y, bool down);
+    /// True when the app used the key (navigation, Esc, Enter in a one-line field); false = hand it to RmlUi (typing).
+    bool on_key(Key k, bool down);
+    void on_pad_button(PadButton b, bool down, PadFamily family);
+    void on_pad_axis(PadAxis a, float v, PadFamily family);
+    void on_pad_connected(PadFamily family);
+    void on_drop_begin();
+    void on_drop_end();
+    void on_drop_file(const std::string& path);
+    /// True when a text field has the keyboard: key events then belong to RmlUi, apart from Esc / Enter / Tab.
+    bool text_field_focused() const;
+
+    /// Advances timers and queued main-thread work. Returns true if the document changed and a repaint is due.
+    bool update(double dt);
+    /// Milliseconds until the next timed thing (poll, animation) wants attention; -1 = nothing pending (sleep).
+    int next_wake_ms() const;
+    bool animating() const;
+
+    void dispatch(const std::string& action);   // the one entry point for clicks, keys and the snapshot --do hook
+    void set_art_present(bool present);
+    bool art_present() const { return state_.art_present; }
+    const AppState& state() const { return state_; }
+    Localizer& loc() { return loc_; }
+    MainQueue& main_queue() { return main_; }
+    std::function<void(const AppSettings&)> settings_save;   // persists the settings (the platform decides where)
+    /// Re-renders every region from the state (language change, resize, first show).
+    void rebuild();
+    /// Snapshot helpers: set what a screen needs without going through the backend.
+    AppState& mutable_state() { return state_; }
+    void rebuild_nav();
+    /// Asks every running job to stop (the window is closing).
+    void cancel_all_jobs();
+    bool pending_work() const { return !state_.jobs.empty() || busy_ > 0; }
+
+private:
+    friend class ActionListener;
+    // regions
+    void rebuild_regions(bool keep_scroll = true);
+    void set_inner(Rml::Element* e, const std::string& rml);
+    // actions
+    void do_action(const std::string& act);
+    void go(const std::string& where);
+    void select_mod(const std::string& name);
+    void refresh_library(const std::string& select_after = {}, std::function<void()> then = {});
+    void refresh_restore(bool reload_diff = true);
+    void load_diff();
+    void toggle_mod(const std::string& name);
+    void move_mod(const std::string& name, int how, unsigned amount);
+    void drop_mod_at(const std::string& name, int target_index);
+    void begin_install(const std::string& path, bool replace = false);
+    void run_install(const std::string& path, const std::string& name, int variant, bool replace);
+    void start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
+                   std::function<void(const OpResult&)> done);
+    void show_error(const ErrorInfo& e, const std::string& mod = {}, const std::string& title_key = {}, const std::string& problem = {});
+    void open_modal(Modal m);
+    void close_modal();
+    void commit_note();
+    void set_group(const std::string& name, const std::string& group);
+    void apply_game_state(bool running);
+    void poll_game();
+    void set_toast(const std::string& t);
+    Job* find_job(int id);
+    void change_language(const std::string& lang);
+    void after_setup_info(const SetupInfo& si);
+    std::string typed_text(const char* id) const;
+    // input glue
+    void handle_ui_action(UiAction a);
+    void move_focus(Dir d);
+    void click_focused();
+    void focus_node(const std::string& id);
+    void clear_kb_focus();
+    void drag_update(int x, int y);
+    void drag_finish(int x, int y);
+    void drag_cancel();
+    Rml::Element* element(const char* id) const;
+
+    Backend& be_;
+    Localizer& loc_;
+    AppSettings settings_;
+    Platform plat_;
+    AppState state_;
+    MainQueue main_;
+    Worker worker_;
+    int busy_ = 0;                    // background tasks in flight (not jobs with progress)
+
+    Rml::Context* ctx_ = nullptr;
+    Rml::ElementDocument* doc_ = nullptr;
+    std::unique_ptr<Rml::EventListener> listener_;
+
+    // navigation
+    NavGraph nav_;
+    InputRouter router_;
+    std::map<std::string, Rml::Element*> nav_elements_;
+    std::string kb_focus_;            // the element with the keyboard focus ring
+    bool kb_mode_ = false;            // the last input was keyboard / controller
+
+    // timers
+    double poll_in_ = 2.5;            // seconds until the next "is the game running" check
+    bool poll_inflight_ = false;
+    bool dirty_ = false;
+    double toast_left_ = 0;
+
+    // drag-to-reorder
+    std::string drag_name_;
+    int drag_x0_ = 0, drag_y0_ = 0;
+    bool dragging_ = false;
+    bool suppress_click_ = false;
+    int drag_target_ = -1;
+    bool drag_mouse_down_ = false;
+};
+
+}  // namespace desmm::ui

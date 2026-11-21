@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT
+// RML for each part of the window, built from AppState (the same approach as the approved mockup, which renders each
+// screen from a state object). No RmlUi types here: the output is a string, so the views are unit testable and the
+// window just sets it as the inner RML of a container.
+#pragma once
+
+#include <string>
+
+#include "ui/app_state.hpp"
+#include "ui/loc.hpp"
+
+namespace desmm::ui {
+
+std::string html_escape(const std::string& s);
+std::string human_size(uint64_t bytes);
+/// A flat, muted colour for a mod's list thumbnail, from its name.
+uint32_t swatch_for(const std::string& name);
+/// "today, 21:40" / "15/11, 02:11" from a unix time (local time), `now` for "today".
+std::string when_text(const Localizer& loc, int64_t created, int64_t now);
+/// The restore point's label in the UI language (automatic points are stored in English by the core).
+std::string restore_label(const Localizer& loc, const RestoreRow& r);
+/// Plain-language text for a core error, in the UI language (falls back to the core's English text).
+std::string error_text(const Localizer& loc, const ErrorInfo& e);
+/// The step name shown under a progress bar.
+std::string step_text(const Localizer& loc, const Job& j);
+
+std::string view_titlebar_title(const Localizer& loc);
+std::string view_brand(const AppState& s, const Localizer& loc);
+std::string view_gamepill(const AppState& s, const Localizer& loc);
+std::string view_screen(const AppState& s, const Localizer& loc);
+std::string view_tray(const AppState& s, const Localizer& loc);
+std::string view_foot(const AppState& s, const Localizer& loc);
+std::string view_modal(const AppState& s, const Localizer& loc);   // "" when none is open
+std::string view_drop(const AppState& s, const Localizer& loc);
+
+int job_percent(const Job& j);
+
+}  // namespace desmm::ui

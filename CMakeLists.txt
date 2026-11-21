@@ -82,6 +82,68 @@ if(MSVC)
     target_compile_definitions(desmm_cli PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
+
+# --- UI: pure-CPU support (strings, navigation, header baking, views); needs no SDL, so it is unit tested ----------------
+add_library(desmm_ui_support STATIC
+    src/ui/nav.cpp
+    src/ui/loc.cpp
+    src/ui/input.cpp
+    src/ui/hero.cpp
+    src/ui/views.cpp
+)
+target_include_directories(desmm_ui_support PUBLIC src)
+target_compile_features(desmm_ui_support PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(desmm_ui_support PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(desmm_ui_support PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
+# --- UI: the window (RmlUi + FreeType + SDL3, pinned sources outside the repository) -------------------------------------
+set(DESMM_UI_DEPS_DIR "C:/BoletariaWork/deps/ui" CACHE PATH "Folder with the pinned RmlUi, FreeType and SDL3 source trees")
+option(DESMM_BUILD_UI "Build the desktop window (needs the pinned UI sources)" ON)
+if(DESMM_BUILD_UI)
+    include(cmake/UiDeps.cmake)
+endif()
+if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
+    set(_be "${DESMM_RMLUI_SRC}/Backends")
+    add_library(desmm_ui_rml_sdl STATIC ${_be}/RmlUi_Platform_SDL.cpp)
+    target_include_directories(desmm_ui_rml_sdl PUBLIC ${_be})
+    target_compile_definitions(desmm_ui_rml_sdl PUBLIC RMLUI_SDL_VERSION_MAJOR=3)
+    target_link_libraries(desmm_ui_rml_sdl PUBLIC RmlUi::Core SDL3::SDL3-static)
+    if(MSVC)
+        target_compile_options(desmm_ui_rml_sdl PRIVATE /w)
+    endif()
+
+    add_library(desmm_ui_lib STATIC
+        src/ui/app.cpp
+        src/ui/render_sdl.cpp
+        src/ui/hero_painter.cpp
+        src/ui/backend_core.cpp
+        src/ui/backend_fixture.cpp
+        src/ui/platform_ui.cpp
+    )
+    target_link_libraries(desmm_ui_lib PUBLIC desmm_ui_support desmm_core desmm_miniz desmm_ui_rml_sdl)
+    if(MSVC)
+        target_compile_options(desmm_ui_lib PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(desmm_ui_lib PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+
+    add_executable(desmm_ui WIN32 src/ui/main.cpp)
+    set_target_properties(desmm_ui PROPERTIES OUTPUT_NAME desmm-ui)
+    target_link_libraries(desmm_ui PRIVATE desmm_ui_lib)
+    if(MSVC)
+        target_compile_options(desmm_ui PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(desmm_ui PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_link_options(desmm_ui PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+    # The window loads its layout, strings, fonts and icons from an assets folder beside the program.
+    add_custom_command(TARGET desmm_ui POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:desmm_ui>/assets")
+    set(DESMM_UI_BUILT TRUE)
+else()
+    message(STATUS "UI window not built (set DESMM_UI_DEPS_DIR to the folder with the pinned sources)")
+endif()
+
 # --- tests ---------------------------------------------------------------------------------------------------------
 if(DESMM_BUILD_TESTS)
     enable_testing()
@@ -97,12 +159,13 @@ if(DESMM_BUILD_TESTS)
         tests/test_download.cpp
         tests/test_misc.cpp
         tests/test_lock.cpp
+        tests/test_ui.cpp
     )
-    target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz)
+    target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(MSVC)
         target_compile_options(desmm_tests PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(desmm_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
-    target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_ROOT="${CMAKE_BINARY_DIR}/test-tmp")
+    target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_ROOT="${CMAKE_BINARY_DIR}/test-tmp" DESMM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME desmm_unit COMMAND desmm_tests)
 endif()

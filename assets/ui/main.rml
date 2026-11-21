@@ -1,0 +1,17 @@
+<rml>
+<head>
+	<title>Demon's Souls Mod Manager</title>
+	<link type="text/rcss" href="../theme/mm.rcss"/>
+</head>
+<body>
+<div id="win">
+	<div id="titlebar"><span id="wtitle"></span><span class="sp"></span><span id="bmin" data-act="winmin">–</span><span id="bclose" data-act="winclose">×</span></div>
+	<div id="hero"><div id="brand"></div><div id="gamepill"></div></div>
+	<div id="screen"></div>
+	<div id="tray"></div>
+	<div id="foot"></div>
+	<div id="scrim"><div id="modal"></div></div>
+	<div id="drop"></div>
+</div>
+</body>
+</rml>

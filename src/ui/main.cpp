@@ -1,0 +1,717 @@
+// SPDX-License-Identifier: MIT
+// desmm-ui: the desktop window of the Demon's Souls Mod Manager (RmlUi + SDL3).
+//
+//   desmm-ui.exe [--mods DIR] [--data DIR] [--program DIR] [--settings FILE] [--lang pt-BR|en]
+//   desmm-ui.exe --snapshot out.png --screen <name> [--lang en] [--art DIR] [--size WxH] [--hero N] [--do act,act]
+//
+// The snapshot mode renders one screen of fixture data (nothing real is read or written) to a PNG and exits; it is how
+// the screens are compared with the approved mockup.
+#include <RmlUi/Core.h>
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+#include "RmlUi_Platform_SDL.h"
+#include "desmm/platform.hpp"
+#include "desmm/util.hpp"
+#include "ui/app.hpp"
+#include "ui/backend_core.hpp"
+#include "ui/backend_fixture.hpp"
+#include "ui/hero_painter.hpp"
+#include "ui/platform_ui.hpp"
+#include "ui/render_sdl.hpp"
+
+#ifdef _WIN32
+#  define WIN32_LEAN_AND_MEAN
+#  define NOMINMAX
+#  include <windows.h>
+#  include <shellapi.h>
+#endif
+
+namespace fs = std::filesystem;
+using namespace desmm;
+using namespace desmm::ui;
+
+namespace {
+
+constexpr const char* kAppVersion = "0.1.0";
+constexpr int kDefaultW = 1180, kDefaultH = 780;
+constexpr int kMinW = 1060, kMinH = 680;
+
+// --- arguments --------------------------------------------------------------------------------------------------------
+
+struct Args {
+    std::map<std::string, std::string> opt;
+    bool has(const std::string& k) const { return opt.count(k) != 0; }
+    std::string get(const std::string& k, const std::string& d = {}) const {
+        auto it = opt.find(k);
+        return it == opt.end() ? d : it->second;
+    }
+};
+
+std::vector<std::string> utf8_args(int argc, char** argv) {
+    std::vector<std::string> out;
+#ifdef _WIN32
+    (void)argc;
+    (void)argv;
+    int n = 0;
+    LPWSTR* w = CommandLineToArgvW(GetCommandLineW(), &n);
+    for (int i = 1; i < n; ++i) {
+        const int len = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, nullptr, 0, nullptr, nullptr);
+        std::string s(size_t(len > 0 ? len - 1 : 0), '\0');
+        if (len > 1) WideCharToMultiByte(CP_UTF8, 0, w[i], -1, s.data(), len, nullptr, nullptr);
+        out.push_back(s);
+    }
+    LocalFree(w);
+#else
+    for (int i = 1; i < argc; ++i) out.push_back(argv[i]);
+#endif
+    return out;
+}
+
+Args parse_args(const std::vector<std::string>& v) {
+    Args a;
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i].rfind("--", 0) != 0) continue;
+        const std::string key = v[i];
+        if (i + 1 < v.size() && v[i + 1].rfind("--", 0) != 0) {
+            a.opt[key] = v[i + 1];
+            ++i;
+        } else {
+            a.opt[key] = "1";
+        }
+    }
+    return a;
+}
+
+// --- settings file ----------------------------------------------------------------------------------------------------
+
+AppSettings load_settings(const fs::path& file) {
+    AppSettings s;
+    auto text = read_text_file(file, 1u << 16);
+    if (!text.ok()) return s;
+    std::istringstream in(text.value());
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        if (k == "lang" && (v == "pt-BR" || v == "en")) s.lang = v;
+        else if (k == "program_dir") s.program_dir = v;
+        else if (k == "setup_done") s.setup_done = v == "1";
+    }
+    return s;
+}
+
+void save_settings(const fs::path& file, const AppSettings& s) {
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\n");
+}
+
+// --- assets -----------------------------------------------------------------------------------------------------------
+
+fs::path find_assets(const Args& a) {
+    if (a.has("--assets")) return path_from_utf8(a.get("--assets"));
+    if (const std::string e = env_get("DESMM_ASSETS"); !e.empty()) return path_from_utf8(e);
+    fs::path p = this_executable_dir();
+    for (int i = 0; i < 4 && !p.empty(); ++i) {
+        if (fs::is_directory(p / "assets" / "ui")) return p / "assets";
+        if (p == p.parent_path()) break;
+        p = p.parent_path();
+    }
+    return this_executable_dir() / "assets";
+}
+
+// --- RmlUi system interface ---------------------------------------------------------------------------------------------
+
+class LogSystem : public SystemInterface_SDL {
+public:
+    explicit LogSystem(SDL_Window* w) : SystemInterface_SDL(w) {}
+    bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
+        if (type <= Rml::Log::LT_WARNING) std::fprintf(stderr, "[rmlui] %s\n", message.c_str());
+        return true;
+    }
+};
+
+class HeadlessSystem : public Rml::SystemInterface {
+public:
+    double GetElapsedTime() override { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0_).count(); }
+    bool LogMessage(Rml::Log::Type type, const Rml::String& message) override {
+        if (type <= Rml::Log::LT_WARNING) std::fprintf(stderr, "[rmlui] %s\n", message.c_str());
+        return true;
+    }
+
+private:
+    std::chrono::steady_clock::time_point t0_ = std::chrono::steady_clock::now();
+};
+
+bool load_fonts(const fs::path& assets) {
+    int n = 0;
+    for (const char* f : {"texgyreschola-regular.otf", "texgyreschola-bold.otf"})
+        if (Rml::LoadFontFace((assets / "fonts" / f).generic_string(), n == 0)) ++n;
+    return n == 2;
+}
+
+// --- input translation ---------------------------------------------------------------------------------------------------
+
+Key to_key(SDL_Keycode k) {
+    switch (k) {
+        case SDLK_UP: return Key::Up;
+        case SDLK_DOWN: return Key::Down;
+        case SDLK_LEFT: return Key::Left;
+        case SDLK_RIGHT: return Key::Right;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER: return Key::Enter;
+        case SDLK_SPACE: return Key::Space;
+        case SDLK_ESCAPE: return Key::Escape;
+        case SDLK_BACKSPACE: return Key::Backspace;
+        case SDLK_TAB: return Key::Tab;
+        case SDLK_PAGEUP: return Key::PageUp;
+        case SDLK_PAGEDOWN: return Key::PageDown;
+        case SDLK_HOME: return Key::Home;
+        case SDLK_END: return Key::End;
+        case SDLK_R: return Key::R;
+        case SDLK_F: return Key::F;
+        default: return Key::Other;
+    }
+}
+
+PadFamily pad_family(SDL_Gamepad* g) {
+    switch (SDL_GetGamepadType(g)) {
+        case SDL_GAMEPAD_TYPE_PS3: return PadFamily::PS3;
+        case SDL_GAMEPAD_TYPE_PS4: return PadFamily::PS4;
+        case SDL_GAMEPAD_TYPE_PS5: return PadFamily::PS5;
+        case SDL_GAMEPAD_TYPE_XBOX360:
+        case SDL_GAMEPAD_TYPE_XBOXONE: return PadFamily::Xbox;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return PadFamily::Nintendo;
+        default: return PadFamily::Generic;
+    }
+}
+
+// --- dialogs ----------------------------------------------------------------------------------------------------------
+
+using Chosen = std::function<void(const std::string&)>;
+
+void SDLCALL dialog_cb(void* user, const char* const* files, int) {
+    std::unique_ptr<Chosen> cb(static_cast<Chosen*>(user));
+    std::string path;
+    if (files && files[0]) path = files[0];
+    (*cb)(path);
+}
+
+// --- window hit test (borderless window: drag by the title bar, resize at the edges) ------------------------------------------
+
+struct HitData {
+    SDL_Window* win;
+    float scale;
+};
+
+SDL_HitTestResult SDLCALL hit_test(SDL_Window* win, const SDL_Point* pt, void* data) {
+    const HitData* d = static_cast<HitData*>(data);
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win, &w, &h);
+    const int edge = int(6 * d->scale);
+    const bool l = pt->x < edge, r = pt->x >= w - edge, t = pt->y < edge, b = pt->y >= h - edge;
+    if (t && l) return SDL_HITTEST_RESIZE_TOPLEFT;
+    if (t && r) return SDL_HITTEST_RESIZE_TOPRIGHT;
+    if (b && l) return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+    if (b && r) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+    if (l) return SDL_HITTEST_RESIZE_LEFT;
+    if (r) return SDL_HITTEST_RESIZE_RIGHT;
+    if (t) return SDL_HITTEST_RESIZE_TOP;
+    if (b) return SDL_HITTEST_RESIZE_BOTTOM;
+    if (pt->y < int(32 * d->scale) && pt->x < w - int(70 * d->scale)) return SDL_HITTEST_DRAGGABLE;
+    return SDL_HITTEST_NORMAL;
+}
+
+double now_seconds() {
+    static const Uint64 t0 = SDL_GetPerformanceCounter();
+    return double(SDL_GetPerformanceCounter() - t0) / double(SDL_GetPerformanceFrequency());
+}
+
+// =============================================================================================================================
+// Snapshot mode
+// =============================================================================================================================
+
+bool save_surface(SDL_Surface* s, const std::string& path) { return SDL_SavePNG(s, path.c_str()); }
+
+int run_snapshot(const Args& a, const fs::path& assets) {
+    const std::string screen = a.get("--screen", "library");
+    const std::string out = a.get("--snapshot");
+    int W = kDefaultW, H = kDefaultH;
+    if (a.has("--size")) std::sscanf(a.get("--size").c_str(), "%dx%d", &W, &H);
+
+    // Rendering: a hidden window with the same SDL renderer the real window uses (Direct3D 11 on a normal PC), drawn to an
+    // off-screen texture and read back; nothing is ever shown on screen. DESMM_SNAPSHOT_RENDERER=software (or a machine with
+    // no usable GPU) draws on a plain surface with SDL's software renderer instead.
+    SDL_Window* hidden = nullptr;
+    SDL_Renderer* renderer = nullptr;
+    SDL_Surface* surf = nullptr;      // the software target, or the pixels read back from the GPU target
+    SDL_Texture* target = nullptr;
+    if (env_get("DESMM_SNAPSHOT_RENDERER") != "software" && SDL_Init(SDL_INIT_VIDEO)) {
+        hidden = SDL_CreateWindow("snapshot", W, H, SDL_WINDOW_HIDDEN);
+        if (hidden) renderer = SDL_CreateRenderer(hidden, nullptr);
+        if (renderer) target = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, W, H);
+        if (!target && renderer) {
+            SDL_DestroyRenderer(renderer);
+            renderer = nullptr;
+        }
+    }
+    if (!renderer) {
+        surf = SDL_CreateSurface(W, H, SDL_PIXELFORMAT_RGBA32);
+        renderer = surf ? SDL_CreateSoftwareRenderer(surf) : nullptr;
+        if (!renderer) {
+            std::fprintf(stderr, "cannot create a renderer: %s\n", SDL_GetError());
+            return 3;
+        }
+    }
+    const std::string renderer_name = SDL_GetRendererName(renderer) ? SDL_GetRendererName(renderer) : "?";
+    if (target) SDL_SetRenderTarget(renderer, target);
+    int rc = 0;
+    {
+        HeadlessSystem sys;
+        SdlRenderInterface render(renderer);
+        Rml::SetSystemInterface(&sys);
+        Rml::SetRenderInterface(&render);
+        Rml::Initialise();
+        if (!load_fonts(assets)) std::fprintf(stderr, "fonts not found in %s\n", (assets / "fonts").string().c_str());
+        Rml::Context* ctx = Rml::CreateContext("snapshot", Rml::Vector2i(W, H));
+
+        Localizer loc;
+        loc.set_fallback("en");
+        loc.load_dir(assets / "lang");
+        const std::string lang = a.get("--lang", "pt-BR") == "en" ? "en" : "pt-BR";
+
+        // the scenario: which fixture, which first screen, what to set before drawing
+        Fixture fx = Fixture::Library;
+        bool setup_done = true;
+        if (screen == "setup" || screen == "setup-old" || screen == "setup-notfound") setup_done = false;
+        if (screen == "empty") fx = Fixture::Empty;
+        else if (screen == "found") fx = Fixture::Found;
+        else if (screen == "firstdone") fx = Fixture::FirstDone;
+        else if (screen == "open") fx = Fixture::Open;
+        // --real: the real core on test folders (--mods / --data / --program), for end-to-end checks; never the player's data
+        // unless the caller points it there.
+        std::unique_ptr<Backend> owned;
+        const bool real = a.has("--real");
+        if (real) {
+            CoreBackendOptions bo;
+            bo.locate.mods_dir = a.get("--mods");
+            bo.locate.data_dir = a.get("--data");
+            bo.locate.program_dir = a.get("--program");
+            bo.locate.use_environment = false;
+            bo.locate.probe_running_process = false;
+            bo.locate.search_near_executable = false;
+            bo.app_version = kAppVersion;
+            owned = std::make_unique<CoreBackend>(bo);
+        } else {
+            auto fb = std::make_unique<FixtureBackend>(fx);
+            if (screen == "setup-notfound") {
+                SetupInfo si;
+                fb->set_setup_override(si);
+            } else if (screen == "setup-old") {
+                SetupInfo si = fb->setup_info();
+                si.version = "0.1.2";
+                si.mods_supported = false;
+                si.other_old_version.clear();
+                si.ptbr_standalone = false;
+                fb->set_setup_override(si);
+            }
+            owned = std::move(fb);
+        }
+        Backend& backend = *owned;
+        AppSettings settings;
+        settings.lang = lang;
+        settings.setup_done = setup_done;
+        Platform plat;
+        App app(backend, loc, settings, plat, true);
+        if (!app.attach(ctx, (assets / "ui").generic_string())) {
+            std::fprintf(stderr, "cannot load assets/ui/main.rml from %s\n", assets.string().c_str());
+            rc = 4;
+        } else {
+            HeroPainter hero(renderer, a.get("--art"));
+            const bool art = hero.load(true, std::atoi(a.get("--hero", "0").c_str()));
+            app.set_art_present(art);
+            app.start();
+            for (int i = 0; i < 4; ++i) app.update(0);
+
+            AppState& st = app.mutable_state();
+            auto settle = [&] {
+                for (int i = 0; i < 6; ++i) app.update(0);
+            };
+            const bool fx_mode = !real;
+            if (fx_mode && screen == "empty") st.show_stepper = true;
+            if (screen == "found") st.found_notice = true;
+            if (screen == "firstdone") st.first_done = true;
+            if (screen == "files") app.dispatch("sel|Ícones de interface em HD (exemplo)"), app.dispatch("stab|files");
+            if (screen == "variants") app.dispatch("sel|Névoa e luz mais limpas (exemplo)");
+            if (screen == "notes") app.dispatch("sel|Ícones de interface em HD (exemplo)"), app.dispatch("stab|notes");
+            if (screen == "restore") app.dispatch("go|restore");
+            if (screen == "explore") app.dispatch("go|explore");
+            if (screen == "install-progress") {
+                Job j1;
+                j1.id = 1;
+                j1.kind = "install";
+                j1.mod = "Pacote de exemplo";
+                j1.percent = 62;
+                j1.step = "extract";
+                Job j2;
+                j2.id = 2;
+                j2.kind = "update";
+                j2.mod = "Correção de reflexo de lente (exemplo)";
+                j2.percent = 38;
+                j2.step = "download";
+                st.jobs = {j1, j2};
+                st.next_job = 3;
+                app.dispatch("sel|Correção de reflexo de lente (exemplo)");
+            }
+            if (screen == "error") {
+                ErrorInfo e;
+                app.dispatch("sel|Armas rebalanceadas (exemplo)");
+                st.modal.kind = ModalKind::Error;
+                st.modal.error = e;
+                st.modal.error_title_key = "err.eboot.title";
+                st.modal.error_problem = "program";
+                st.modal.error_mod = "Armas rebalanceadas (exemplo)";
+            }
+            if (screen == "error-generic") {
+                st.modal.kind = ModalKind::Error;
+                st.modal.error.code = 21;
+            }
+            if (screen == "modal-uninstall") app.dispatch("rm|Correção de reflexo de lente (exemplo)");
+            if (screen == "modal-restore-new") {
+                app.dispatch("go|restore");
+                app.dispatch("rpnew");
+            }
+            if (screen == "modal-restore-apply") {
+                app.dispatch("go|restore");
+                settle();
+                app.dispatch("rpgo|1");
+            }
+            if (screen == "report") app.dispatch("report");
+            if (screen == "about") app.dispatch("about");
+            if (screen == "drop") st.dragging = true;
+            if (screen == "modal-newgroup") app.dispatch("newgroup");
+            if (a.has("--do")) {
+                std::stringstream ss(a.get("--do"));
+                std::string act;
+                while (std::getline(ss, act, ',')) {
+                    app.dispatch(act);
+                    settle();
+                }
+            }
+            if (screen == "modal-variants") {
+                Modal m;
+                m.kind = ModalKind::InstallVariants;
+                m.install_name = "Névoa e luz mais limpas (exemplo)";
+                m.variants = {{0, "Suave", 4, 3u << 20, true}, {1, "Forte", 4, 3u << 20, true}, {2, "Noite escura", 5, 4u << 20, true}};
+                m.pick = 0;
+                st.modal = m;
+            }
+            settle();
+            app.rebuild();
+            settle();
+            ctx->Update();
+
+            SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+            SDL_RenderClear(renderer);
+            hero.draw(W, 1.f, 32.f);
+            render.begin_frame();
+            ctx->Render();
+            if (target) {
+                SDL_Surface* px = SDL_RenderReadPixels(renderer, nullptr);
+                if (px) {
+                    surf = SDL_ConvertSurface(px, SDL_PIXELFORMAT_RGBA32);
+                    SDL_DestroySurface(px);
+                }
+            } else {
+                SDL_RenderPresent(renderer);
+            }
+            if (!surf) {
+                std::fprintf(stderr, "cannot read the frame back: %s\n", SDL_GetError());
+                rc = 5;
+            }
+            // --crop x,y,w,h [--zoom N]: save an enlarged detail instead of the whole window (for reviewing small things)
+            SDL_Surface* result = surf;
+            if (surf && a.has("--crop")) {
+                int cx = 0, cy = 0, cw = W, ch = H;
+                std::sscanf(a.get("--crop").c_str(), "%d,%d,%d,%d", &cx, &cy, &cw, &ch);
+                const int zoom = std::max(1, std::atoi(a.get("--zoom", "3").c_str()));
+                if (SDL_Surface* z = SDL_CreateSurface(cw * zoom, ch * zoom, SDL_PIXELFORMAT_RGBA32)) {
+                    const SDL_Rect src{cx, cy, cw, ch};
+                    SDL_BlitSurfaceScaled(surf, &src, z, nullptr, SDL_SCALEMODE_NEAREST);
+                    result = z;
+                }
+            }
+            const bool saved = result && save_surface(result, out);
+            if (result != surf && result) SDL_DestroySurface(result);
+            if (!saved) {
+                std::fprintf(stderr, "cannot write %s: %s\n", out.c_str(), SDL_GetError());
+                rc = 5;
+            } else {
+                std::printf("wrote %s (%dx%d, screen %s, lang %s, renderer %s)\n", out.c_str(), W, H, screen.c_str(), lang.c_str(), renderer_name.c_str());
+            }
+        }
+        app.detach();
+        Rml::Shutdown();
+    }
+    if (target) SDL_DestroyTexture(target);
+    SDL_DestroyRenderer(renderer);
+    if (hidden) SDL_DestroyWindow(hidden);
+    if (surf) SDL_DestroySurface(surf);
+    return rc;
+}
+
+}  // namespace
+
+// =============================================================================================================================
+// The window
+// =============================================================================================================================
+
+int main(int argc, char** argv) {
+    const Args args = parse_args(utf8_args(argc, argv));
+    const fs::path assets = find_assets(args);
+
+    if (args.has("--snapshot")) return run_snapshot(args, assets);
+
+    SingleInstance single;
+    if (!args.has("--no-single") && !single.acquire("DemonsSoulsModManager.UI")) {
+        raise_other_window(L"Demon's Souls Mod Manager");
+        return 0;
+    }
+
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
+        std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
+        return 3;
+    }
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+
+    // The display scale of the monitor the window opens on.
+    float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (scale <= 0.5f) scale = 1.f;
+    const Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_Window* window = SDL_CreateWindow("Demon's Souls Mod Manager", int(kDefaultW * scale), int(kDefaultH * scale), flags);
+    if (!window) {
+        std::fprintf(stderr, "cannot create the window: %s\n", SDL_GetError());
+        return 3;
+    }
+    SDL_SetWindowMinimumSize(window, int(kMinW * scale), int(kMinH * scale));
+    HitData hit{window, scale};
+    SDL_SetWindowHitTest(window, hit_test, &hit);
+
+    SDL_Renderer* renderer = nullptr;
+    if (args.get("--renderer") != "software") renderer = SDL_CreateRenderer(window, nullptr);
+    if (!renderer) renderer = SDL_CreateRenderer(window, "software");
+    if (!renderer) {
+        std::fprintf(stderr, "cannot create a renderer: %s\n", SDL_GetError());
+        return 3;
+    }
+    SDL_SetRenderVSync(renderer, 1);
+
+    const Uint32 wake_event = SDL_RegisterEvents(1);
+
+    LogSystem sys(window);
+    SdlRenderInterface render(renderer);
+    Rml::SetSystemInterface(&sys);
+    Rml::SetRenderInterface(&render);
+    Rml::Initialise();
+    if (!load_fonts(assets)) {
+        std::fprintf(stderr, "the fonts are missing from %s\n", (assets / "fonts").string().c_str());
+        return 4;
+    }
+    int pw = 0, ph = 0;
+    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+    Rml::Context* ctx = Rml::CreateContext("main", Rml::Vector2i(pw, ph));
+    ctx->SetDensityIndependentPixelRatio(scale);
+
+    Localizer loc;
+    loc.set_fallback("en");
+    loc.load_dir(assets / "lang");
+
+    const fs::path settings_file = args.has("--settings") ? path_from_utf8(args.get("--settings")) : default_settings_file();
+    AppSettings settings = load_settings(settings_file);
+    if (args.has("--lang")) settings.lang = args.get("--lang") == "en" ? "en" : "pt-BR";
+
+    CoreBackendOptions bo;
+    bo.locate.mods_dir = args.get("--mods");
+    bo.locate.data_dir = args.get("--data");
+    bo.locate.program_dir = args.has("--program") ? args.get("--program") : settings.program_dir;
+    bo.app_version = kAppVersion;
+    CoreBackend backend(bo);
+
+    Platform plat;
+    plat.minimize = [&] { SDL_MinimizeWindow(window); };
+    plat.close = [&] {
+        SDL_Event q{};
+        q.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&q);
+    };
+    plat.wake = [wake_event] {
+        SDL_Event e{};
+        e.type = wake_event;
+        SDL_PushEvent(&e);
+    };
+    plat.pick_folder = [window](const Chosen& cb) { SDL_ShowOpenFolderDialog(dialog_cb, new Chosen(cb), window, nullptr, false); };
+    plat.pick_zip = [window](const Chosen& cb) {
+        static const SDL_DialogFileFilter filters[] = {{"Mod (.zip)", "zip"}, {"All files", "*"}};
+        SDL_ShowOpenFileDialog(dialog_cb, new Chosen(cb), window, filters, 2, nullptr, false);
+    };
+    plat.pick_save_zip = [window](const std::string& name, const Chosen& cb) {
+        static const SDL_DialogFileFilter filters[] = {{"Report (.zip)", "zip"}};
+        SDL_ShowSaveFileDialog(dialog_cb, new Chosen(cb), window, filters, 1, name.c_str());
+    };
+
+    App app(backend, loc, settings, plat, false);
+    app.settings_save = [settings_file](const AppSettings& s) { save_settings(settings_file, s); };
+    if (!app.attach(ctx, (assets / "ui").generic_string())) {
+        std::fprintf(stderr, "cannot load the window layout from %s\n", assets.string().c_str());
+        return 4;
+    }
+
+    HeroPainter hero(renderer, backend.art_dir());
+    app.set_art_present(hero.load(false));
+    app.start();
+
+    std::vector<SDL_Gamepad*> pads;
+    int gp_count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&gp_count);
+    for (int i = 0; i < gp_count; ++i)
+        if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) pads.push_back(g);
+    SDL_free(ids);
+
+    bool running = true, repaint = true;
+    double last = now_seconds();
+    while (running) {
+        // sleep until something needs us: an event, the next timed thing, or forever
+        const double now0 = now_seconds();
+        int wait = app.next_wake_ms();
+        const int hw = hero.next_wake_ms(now0);
+        if (hw >= 0) wait = wait < 0 ? hw : std::min(wait, hw);
+        SDL_Event ev;
+        bool got = wait < 0 ? SDL_WaitEvent(&ev) : SDL_WaitEventTimeout(&ev, wait);
+        while (got) {
+            repaint = true;
+            switch (ev.type) {
+                case SDL_EVENT_QUIT: running = false; break;
+                case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running = false; break;
+                case SDL_EVENT_WINDOW_RESIZED:
+                case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
+                    SDL_GetWindowSizeInPixels(window, &pw, &ph);
+                    const float s = SDL_GetWindowDisplayScale(window);
+                    if (s > 0.5f) {
+                        scale = s;
+                        hit.scale = s;
+                        ctx->SetDensityIndependentPixelRatio(s);
+                    }
+                    ctx->SetDimensions(Rml::Vector2i(pw, ph));
+                    ctx->Update();
+                    app.rebuild_nav();
+                    break;
+                }
+                case SDL_EVENT_KEY_DOWN:
+                case SDL_EVENT_KEY_UP: {
+                    const bool down = ev.type == SDL_EVENT_KEY_DOWN;
+                    const bool text = app.text_field_focused();
+                    if (ev.key.repeat && !text) break;   // the router has its own repeat for held directions
+                    if (app.on_key(to_key(ev.key.key), down)) break;
+                    RmlSDL::InputEventHandler(ctx, window, ev);
+                    break;
+                }
+                case SDL_EVENT_MOUSE_MOTION:
+                    SDL_ConvertEventToRenderCoordinates(renderer, &ev);
+                    app.on_mouse_move(int(ev.motion.x), int(ev.motion.y));
+                    RmlSDL::InputEventHandler(ctx, window, ev);
+                    break;
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                case SDL_EVENT_MOUSE_BUTTON_UP:
+                    SDL_ConvertEventToRenderCoordinates(renderer, &ev);
+                    if (ev.button.button == SDL_BUTTON_LEFT) app.on_mouse_button(int(ev.button.x), int(ev.button.y), ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+                    RmlSDL::InputEventHandler(ctx, window, ev);
+                    break;
+                case SDL_EVENT_GAMEPAD_ADDED:
+                    if (SDL_Gamepad* g = SDL_OpenGamepad(ev.gdevice.which)) {
+                        pads.push_back(g);
+                        app.on_pad_connected(pad_family(g));
+                    }
+                    break;
+                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+                    SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gbutton.which);
+                    const PadFamily fam = g ? pad_family(g) : PadFamily::Generic;
+                    const bool down = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+                    switch (ev.gbutton.button) {
+                        case SDL_GAMEPAD_BUTTON_SOUTH: app.on_pad_button(PadButton::South, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_EAST: app.on_pad_button(PadButton::East, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_WEST: app.on_pad_button(PadButton::West, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_NORTH: app.on_pad_button(PadButton::North, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: app.on_pad_button(PadButton::LeftShoulder, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: app.on_pad_button(PadButton::RightShoulder, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_DPAD_UP: app.on_pad_button(PadButton::DpadUp, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: app.on_pad_button(PadButton::DpadDown, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: app.on_pad_button(PadButton::DpadLeft, down, fam); break;
+                        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: app.on_pad_button(PadButton::DpadRight, down, fam); break;
+                        default: break;
+                    }
+                    break;
+                }
+                case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+                    SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gaxis.which);
+                    const PadFamily fam = g ? pad_family(g) : PadFamily::Generic;
+                    const float v = float(ev.gaxis.value) / 32767.f;
+                    if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) app.on_pad_axis(PadAxis::LeftX, v, fam);
+                    else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) app.on_pad_axis(PadAxis::LeftY, v, fam);
+                    else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) app.on_pad_axis(PadAxis::TriggerLeft, v, fam);
+                    else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) app.on_pad_axis(PadAxis::TriggerRight, v, fam);
+                    break;
+                }
+                case SDL_EVENT_DROP_BEGIN: app.on_drop_begin(); break;
+                case SDL_EVENT_DROP_COMPLETE: app.on_drop_end(); break;
+                case SDL_EVENT_DROP_FILE:
+                    if (ev.drop.data) app.on_drop_file(ev.drop.data);
+                    break;
+                default:
+                    if (ev.type == wake_event) break;   // the worker finished something; update() below picks it up
+                    RmlSDL::InputEventHandler(ctx, window, ev);
+                    break;
+            }
+            got = SDL_PollEvent(&ev);
+        }
+
+        const double now = now_seconds();
+        const double dt = std::min(0.25, now - last);
+        last = now;
+        repaint = app.update(dt) || repaint;
+        repaint = hero.update(now) || repaint;
+        app.set_art_present(hero.has_art());
+        if (repaint) {
+            SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+            SDL_RenderClear(renderer);
+            hero.draw(pw, scale, 32.f * scale);
+            render.begin_frame();
+            ctx->Render();
+            SDL_RenderPresent(renderer);
+            repaint = false;
+        }
+    }
+
+    app.cancel_all_jobs();
+    app.detach();
+    Rml::Shutdown();
+    for (SDL_Gamepad* g : pads) SDL_CloseGamepad(g);
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

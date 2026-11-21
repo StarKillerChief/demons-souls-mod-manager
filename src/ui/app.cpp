@@ -1,0 +1,1310 @@
+// SPDX-License-Identifier: MIT
+#include "ui/app.hpp"
+
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/Elements/ElementFormControl.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+#include <set>
+
+namespace desmm::ui {
+
+// --- main queue and worker ------------------------------------------------------------------------------------------
+
+void MainQueue::push(std::function<void()> fn) {
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        q_.push_back(std::move(fn));
+    }
+    if (on_push) on_push();
+}
+
+int MainQueue::drain() {
+    int n = 0;
+    for (;;) {
+        std::function<void()> fn;
+        {
+            std::lock_guard<std::mutex> l(mu_);
+            if (q_.empty()) break;
+            fn = std::move(q_.front());
+            q_.pop_front();
+        }
+        fn();
+        ++n;
+    }
+    return n;
+}
+
+bool MainQueue::empty() {
+    std::lock_guard<std::mutex> l(mu_);
+    return q_.empty();
+}
+
+Worker::Worker(bool sync) : sync_(sync) {
+    if (!sync_) th_ = std::thread([this] { loop(); });
+}
+
+Worker::~Worker() {
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        stop_ = true;
+    }
+    cv_.notify_all();
+    if (th_.joinable()) th_.join();
+}
+
+void Worker::submit(std::function<void()> fn) {
+    if (sync_) {
+        fn();
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        q_.push_back(std::move(fn));
+    }
+    cv_.notify_one();
+}
+
+void Worker::loop() {
+    for (;;) {
+        std::function<void()> fn;
+        {
+            std::unique_lock<std::mutex> l(mu_);
+            cv_.wait(l, [&] { return stop_ || !q_.empty(); });
+            if (q_.empty()) return;   // stop requested and nothing left
+            fn = std::move(q_.front());
+            q_.pop_front();
+        }
+        fn();
+    }
+}
+
+// --- the event listener ---------------------------------------------------------------------------------------------
+
+class ActionListener final : public Rml::EventListener {
+public:
+    explicit ActionListener(App* a) : app_(a) {}
+    void ProcessEvent(Rml::Event& ev) override {
+        if (ev.GetId() == Rml::EventId::Click) {
+            if (app_->suppress_click_) {
+                app_->suppress_click_ = false;
+                return;
+            }
+            for (Rml::Element* e = ev.GetTargetElement(); e; e = e->GetParentNode()) {
+                if (e->HasAttribute("data-act")) {
+                    // Take a copy: dispatching rebuilds the document and destroys this element.
+                    const std::string act = e->GetAttribute<Rml::String>("data-act", "");
+                    app_->dispatch(act);
+                    return;
+                }
+            }
+        } else if (ev.GetId() == Rml::EventId::Blur) {
+            Rml::Element* t = ev.GetTargetElement();
+            if (t && t->GetId() == "note-input") app_->commit_note();
+        }
+    }
+
+private:
+    App* app_;
+};
+
+// --- construction ---------------------------------------------------------------------------------------------------
+
+App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platform, bool sync_worker)
+    : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker) {
+    state_.lang = settings_.lang;
+    main_.on_push = [this] {
+        if (plat_.wake) plat_.wake();
+    };
+}
+
+App::~App() { detach(); }
+
+void App::detach() {
+    if (ctx_ && doc_ && listener_) {
+        doc_->RemoveEventListener(Rml::EventId::Click, listener_.get());
+        doc_->RemoveEventListener(Rml::EventId::Blur, listener_.get(), true);
+    }
+    doc_ = nullptr;
+    ctx_ = nullptr;
+    nav_elements_.clear();
+}
+
+bool App::attach(Rml::Context* ctx, const std::string& ui_dir) {
+    ctx_ = ctx;
+    doc_ = ctx->LoadDocument(ui_dir + "/main.rml");
+    if (!doc_) return false;
+    listener_ = std::make_unique<ActionListener>(this);
+    doc_->AddEventListener(Rml::EventId::Click, listener_.get());
+    doc_->AddEventListener(Rml::EventId::Blur, listener_.get(), true);
+    doc_->Show();
+    return true;
+}
+
+Rml::Element* App::element(const char* id) const { return doc_ ? doc_->GetElementById(id) : nullptr; }
+
+void App::set_inner(Rml::Element* e, const std::string& rml) {
+    if (e) e->SetInnerRML(rml);
+}
+
+void App::set_art_present(bool p) {
+    if (state_.art_present == p) return;
+    state_.art_present = p;
+    dirty_ = true;
+    if (doc_) set_inner(element("brand"), view_brand(state_, loc_));
+}
+
+// --- regions --------------------------------------------------------------------------------------------------------
+
+void App::rebuild() { rebuild_regions(true); }
+
+void App::rebuild_regions(bool keep_scroll) {
+    if (!doc_) return;
+    float list_top = 0, side_top = 0;
+    if (keep_scroll) {
+        if (auto* e = element("listscroll")) list_top = e->GetScrollTop();
+        if (auto* e = element("sidescroll")) side_top = e->GetScrollTop();
+    }
+    std::string text_value;
+    if (auto* t = element("modal-input")) {
+        if (auto* fc = rmlui_dynamic_cast<Rml::ElementFormControl*>(t)) text_value = fc->GetValue();
+        if (!text_value.empty()) state_.modal.input = text_value;
+    }
+    if (auto* t = element("wtitle")) set_inner(t, view_titlebar_title(loc_));
+    set_inner(element("brand"), view_brand(state_, loc_));
+    set_inner(element("gamepill"), view_gamepill(state_, loc_));
+    set_inner(element("screen"), view_screen(state_, loc_));
+    set_inner(element("tray"), view_tray(state_, loc_));
+    if (auto* t = element("tray")) t->SetClass("show", !state_.jobs.empty());
+    set_inner(element("foot"), view_foot(state_, loc_));
+    const std::string modal = view_modal(state_, loc_);
+    set_inner(element("modal"), modal);
+    if (auto* t = element("scrim")) t->SetClass("show", !modal.empty());
+    const std::string drop = view_drop(state_, loc_);
+    set_inner(element("drop"), drop);
+    if (auto* t = element("drop")) t->SetClass("show", !drop.empty());
+
+    if (ctx_) ctx_->Update();   // layout, so the scroll offsets and the nav rectangles are right
+    if (keep_scroll) {
+        if (auto* e = element("listscroll")) e->SetScrollTop(list_top);
+        if (auto* e = element("sidescroll")) e->SetScrollTop(side_top);
+        if (ctx_) ctx_->Update();
+    }
+    rebuild_nav();
+    dirty_ = true;
+}
+
+void App::rebuild_nav() {
+    if (!doc_) return;
+    nav_elements_.clear();
+    nav_.begin_rebuild();
+    Rml::ElementList els;
+    doc_->QuerySelectorAll(els, "[data-nav]");
+    std::map<std::string, int> seen;
+    std::set<std::string> groups;
+    for (Rml::Element* e : els) {
+        const std::string group = e->GetAttribute<Rml::String>("data-nav", "main");
+        if (!groups.count(group)) {
+            GroupOptions o;
+            o.remember = group == "list";
+            nav_.add_group(group, o);
+            groups.insert(group);
+        }
+        std::string key = e->GetAttribute<Rml::String>("data-key", "");
+        if (key.empty()) key = group + "|" + e->GetAttribute<Rml::String>("data-act", e->GetTagName());
+        const int n = seen[key]++;
+        if (n) key += "#" + std::to_string(n);
+        e->SetAttribute("data-id", key);
+        const Rml::Vector2f off = e->GetAbsoluteOffset(Rml::BoxArea::Border);
+        const Rml::Vector2f size = e->GetBox().GetSize(Rml::BoxArea::Border);
+        // The modal (when open) is the only reachable group; the rest are left out of the graph.
+        nav_.add_node(key, group, Rect{off.x, off.y, size.x, size.y}, size.x > 0 && size.y > 0);
+        nav_elements_[key] = e;
+    }
+    nav_.end_rebuild();
+    if (state_.modal.kind != ModalKind::None && !nav_.in_modal()) nav_.push_modal("modal");
+    if (state_.modal.kind == ModalKind::None && nav_.in_modal()) nav_.pop_modal();
+    // re-apply the focus ring
+    if (kb_mode_ && !nav_.focused().empty()) focus_node(nav_.focused());
+}
+
+void App::focus_node(const std::string& id) {
+    clear_kb_focus();
+    auto it = nav_elements_.find(id);
+    if (it == nav_elements_.end()) return;
+    nav_.focus(id);
+    kb_focus_ = id;
+    it->second->SetClass("kb", true);
+    it->second->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
+    dirty_ = true;
+}
+
+void App::clear_kb_focus() {
+    if (!kb_focus_.empty()) {
+        auto it = nav_elements_.find(kb_focus_);
+        if (it != nav_elements_.end()) it->second->SetClass("kb", false);
+    }
+    kb_focus_.clear();
+}
+
+// --- startup --------------------------------------------------------------------------------------------------------
+
+void App::after_setup_info(const SetupInfo& si) {
+    state_.setup = si;
+    state_.setup_checked = true;
+    state_.program_version = si.version;
+}
+
+void App::start() {
+    if (!loc_.set_language(settings_.lang)) loc_.set_language("pt-BR");
+    state_.lang = loc_.language();
+    after_setup_info(be_.setup_info());
+    if (!state_.setup.program_found || !state_.setup.mods_supported || !settings_.setup_done) {
+        state_.screen = Screen::Setup;
+        rebuild();
+        return;
+    }
+    state_.screen = Screen::Library;
+    state_.lib_loaded = false;
+    rebuild();
+    refresh_library();
+}
+
+// --- library ---------------------------------------------------------------------------------------------------------
+
+void App::refresh_library(const std::string& select_after, std::function<void()> then) {
+    ++busy_;
+    auto lib = std::make_shared<LibraryView>();
+    auto err = std::make_shared<ErrorInfo>();
+    auto ok = std::make_shared<bool>(false);
+    worker_.submit([this, lib, err, ok, select_after, then] {
+        *ok = be_.load_library(*lib, *err);
+        main_.push([this, lib, err, ok, select_after, then] {
+            --busy_;
+            if (*ok) {
+                state_.lib = std::move(*lib);
+                state_.lib_loaded = true;
+                if (!select_after.empty()) state_.sel = select_after;
+                bool have = false;
+                for (const auto& m : state_.lib.mods) have = have || m.name == state_.sel;
+                if (!have) state_.sel = state_.lib.mods.empty() ? std::string() : state_.lib.mods.front().name;
+                rebuild_regions();
+            } else {
+                show_error(*err);
+            }
+            if (then) then();
+        });
+        // In sync mode main_ must be drained by the caller; the snapshot driver does that.
+    });
+}
+
+void App::select_mod(const std::string& name) {
+    state_.sel = name;
+    rebuild_regions();
+}
+
+void App::toggle_mod(const std::string& name) {
+    bool now_on = false;
+    for (auto& m : state_.lib.mods)
+        if (m.name == name) {
+            m.on = !m.on;
+            now_on = m.on;
+        }
+    rebuild_regions();
+    ++busy_;
+    auto res = std::make_shared<OpResult>();
+    worker_.submit([this, name, now_on, res] {
+        *res = be_.set_enabled(name, now_on);
+        main_.push([this, res] {
+            --busy_;
+            if (!res->ok) show_error(res->error);
+            refresh_library();
+        });
+    });
+}
+
+void App::move_mod(const std::string& name, int how, unsigned amount) {
+    // optimistic local move for up / down by one
+    auto& v = state_.lib.mods;
+    auto it = std::find_if(v.begin(), v.end(), [&](const ModRow& m) { return m.name == name; });
+    if (it == v.end()) return;
+    const size_t i = size_t(it - v.begin());
+    if (how == 0 && i > 0) std::swap(v[i], v[i - 1]);
+    else if (how == 1 && i + 1 < v.size()) std::swap(v[i], v[i + 1]);
+    else if (how == 0 || how == 1) return;
+    rebuild_regions();
+    ++busy_;
+    auto res = std::make_shared<OpResult>();
+    worker_.submit([this, name, how, amount, res] {
+        *res = be_.move(name, how, amount);
+        main_.push([this, res] {
+            --busy_;
+            if (!res->ok) show_error(res->error);
+            refresh_library();
+        });
+    });
+}
+
+void App::drop_mod_at(const std::string& name, int target_index) {
+    auto& v = state_.lib.mods;
+    auto it = std::find_if(v.begin(), v.end(), [&](const ModRow& m) { return m.name == name; });
+    if (it == v.end() || target_index < 0) return;
+    const int from = int(it - v.begin());
+    if (target_index > from) --target_index;   // the target index counts after the mod is taken out
+    target_index = std::clamp(target_index, 0, int(v.size()) - 1);
+    if (target_index == from) return;
+    ModRow row = std::move(*it);
+    v.erase(it);
+    v.insert(v.begin() + target_index, std::move(row));
+    rebuild_regions();
+    ++busy_;
+    auto res = std::make_shared<OpResult>();
+    worker_.submit([this, name, target_index, res] {
+        *res = be_.move(name, 4, unsigned(target_index));
+        main_.push([this, res] {
+            --busy_;
+            if (!res->ok) show_error(res->error);
+            refresh_library();
+        });
+    });
+}
+
+void App::set_group(const std::string& name, const std::string& group) {
+    // Put the mod beside the last mod of that group so each group is one block in the list.
+    int target = -1;
+    if (!group.empty())
+        for (size_t i = 0; i < state_.lib.mods.size(); ++i)
+            if (state_.lib.mods[i].group == group && state_.lib.mods[i].name != name) target = int(i) + 1;
+    for (auto& m : state_.lib.mods)
+        if (m.name == name) m.group = group;
+    ++busy_;
+    auto res = std::make_shared<OpResult>();
+    worker_.submit([this, name, group, target, res] {
+        MetaChange c;
+        c.has_group = true;
+        c.group = group;
+        *res = be_.set_meta(name, c);
+        if (res->ok && target >= 0) {
+            // Moving to index: when the mod is above the block the index shifts by one.
+            int idx = target;
+            *res = be_.move(name, 4, unsigned(idx));
+        }
+        main_.push([this, res] {
+            --busy_;
+            if (!res->ok) show_error(res->error);
+            refresh_library();
+        });
+    });
+    rebuild_regions();
+}
+
+void App::commit_note() {
+    auto* t = element("note-input");
+    if (!t) return;
+    auto* fc = rmlui_dynamic_cast<Rml::ElementFormControl*>(t);
+    if (!fc) return;
+    const std::string name = t->GetAttribute<Rml::String>("data-mod", "");
+    const std::string text = fc->GetValue();
+    for (auto& m : state_.lib.mods)
+        if (m.name == name) {
+            if (m.note == text) return;
+            m.note = text;
+        }
+    ++busy_;
+    auto res = std::make_shared<OpResult>();
+    worker_.submit([this, name, text, res] {
+        MetaChange c;
+        c.has_note = true;
+        c.note = text;
+        *res = be_.set_meta(name, c);
+        main_.push([this, res] {
+            --busy_;
+            if (!res->ok) show_error(res->error);
+            // no rebuild: the field may have the keyboard; the tag shows at the next refresh
+        });
+    });
+}
+
+// --- jobs -----------------------------------------------------------------------------------------------------------
+
+void App::cancel_all_jobs() {
+    for (auto& j : state_.jobs) j.cancel->store(true);
+}
+
+Job* App::find_job(int id) {
+    for (auto& j : state_.jobs)
+        if (j.id == id) return &j;
+    return nullptr;
+}
+
+void App::start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
+                    std::function<void(const OpResult&)> done) {
+    Job job;
+    job.id = state_.next_job++;
+    job.kind = kind;
+    job.mod = mod;
+    job.step = "snapshot";
+    const int id = job.id;
+    auto cancel = job.cancel;
+    state_.jobs.push_back(job);
+    rebuild_regions();
+    auto last = std::make_shared<int>(-1);
+    worker_.submit([this, id, cancel, work, done, last] {
+        ProgressFn progress = [this, id, last](const Progress& p) {
+            const int pct = int(p.percent);
+            if (pct == *last && p.done != p.total) return;
+            *last = pct;
+            const Progress copy = p;
+            main_.push([this, id, copy] {
+                if (Job* j = find_job(id)) {
+                    j->percent = std::max(j->percent, copy.percent);
+                    j->step = copy.step;
+                    // Only the tray and the per-mod bars change; a full rebuild would drop a field the user is typing in.
+                    if (auto* t = element("tray")) set_inner(t, view_tray(state_, loc_));
+                    if (!text_field_focused()) rebuild_regions();
+                    dirty_ = true;
+                }
+            });
+        };
+        OpResult res = work(progress, cancel.get());
+        main_.push([this, id, res, done] {
+            auto it = std::find_if(state_.jobs.begin(), state_.jobs.end(), [&](const Job& j) { return j.id == id; });
+            if (it != state_.jobs.end()) state_.jobs.erase(it);
+            done(res);
+        });
+    });
+}
+
+void App::show_error(const ErrorInfo& e, const std::string& mod, const std::string& title_key, const std::string& problem) {
+    Modal m;
+    m.kind = ModalKind::Error;
+    m.error = e;
+    m.error_mod = mod;
+    m.error_title_key = title_key;
+    m.error_problem = problem;
+    open_modal(std::move(m));
+}
+
+void App::open_modal(Modal m) {
+    state_.modal = std::move(m);
+    rebuild_regions();
+    if (kb_mode_) {
+        nav_.focus_first("modal");
+        if (!nav_.focused().empty()) focus_node(nav_.focused());
+    }
+}
+
+void App::close_modal() {
+    state_.modal = Modal{};
+    rebuild_regions();
+}
+
+// --- install --------------------------------------------------------------------------------------------------------
+
+void App::begin_install(const std::string& path, bool replace) {
+    if (state_.screen == Screen::Setup) return;
+    ++busy_;
+    auto an = std::make_shared<AnalysisResult>();
+    worker_.submit([this, path, replace, an] {
+        *an = be_.analyze(path);
+        main_.push([this, path, replace, an] {
+            --busy_;
+            if (!an->ok) {
+                show_error(an->error);
+                return;
+            }
+            if (an->already_installed && !replace) {
+                ErrorInfo e;
+                e.code = 4;
+                e.subject = an->suggested_name;
+                Modal m;
+                m.kind = ModalKind::Error;
+                m.error = e;
+                m.error_mod = an->suggested_name;
+                m.install_path = path;
+                open_modal(std::move(m));
+                return;
+            }
+            if (an->needs_choice) {
+                Modal m;
+                m.kind = ModalKind::InstallVariants;
+                m.install_path = path;
+                m.install_name = an->suggested_name;
+                m.variants = an->variants;
+                m.pick = an->variants.empty() ? 0 : an->variants.front().index;
+                m.input = replace ? "replace" : "";
+                open_modal(std::move(m));
+                return;
+            }
+            run_install(path, an->suggested_name, -1, replace);
+        });
+    });
+}
+
+void App::run_install(const std::string& path, const std::string& name, int variant, bool replace) {
+    const bool was_empty = state_.lib.mods.empty();
+    start_job(
+        "install", name,
+        [this, path, variant, replace](const ProgressFn& p, const std::atomic<bool>* c) { return be_.install(path, "", variant, replace, p, c); },
+        [this, was_empty](const OpResult& r) {
+            if (r.cancelled) {
+                refresh_library();
+                return;
+            }
+            if (!r.ok) {
+                show_error(r.error);
+                refresh_library();
+                return;
+            }
+            if (was_empty && r.problem.empty()) state_.first_done = true;
+            refresh_library(r.name, [this, r] {
+                if (!r.problem.empty() && r.problem == "program") show_error({}, r.name, "err.eboot.title", "program");
+            });
+            set_toast(loc_.tr("toast.installed", {r.name}));
+        });
+}
+
+// --- restore --------------------------------------------------------------------------------------------------------
+
+void App::refresh_restore(bool reload_diff) {
+    ++busy_;
+    auto rows = std::make_shared<std::vector<RestoreRow>>();
+    auto err = std::make_shared<ErrorInfo>();
+    auto ok = std::make_shared<bool>(false);
+    worker_.submit([this, rows, err, ok, reload_diff] {
+        *ok = be_.restore_list(*rows, *err);
+        main_.push([this, rows, err, ok, reload_diff] {
+            --busy_;
+            if (*ok) {
+                state_.restore = std::move(*rows);
+                if (state_.rsel >= int(state_.restore.size())) state_.rsel = 0;
+                state_.diff.clear();
+                rebuild_regions();
+                if (reload_diff) load_diff();
+            } else {
+                show_error(*err);
+            }
+        });
+    });
+}
+
+void App::load_diff() {
+    if (state_.restore.empty() || size_t(state_.rsel) >= state_.restore.size()) return;
+    const std::string id = state_.restore[size_t(state_.rsel)].id;
+    const int want = state_.rsel;
+    ++busy_;
+    auto rows = std::make_shared<std::vector<DiffRow>>();
+    auto err = std::make_shared<ErrorInfo>();
+    auto ok = std::make_shared<bool>(false);
+    worker_.submit([this, id, want, rows, err, ok] {
+        *ok = be_.restore_diff(id, *rows, *err);
+        main_.push([this, want, rows, ok] {
+            --busy_;
+            if (*ok && state_.rsel == want) {
+                state_.diff = std::move(*rows);
+                rebuild_regions();
+            }
+        });
+    });
+}
+
+// --- game state -----------------------------------------------------------------------------------------------------
+
+void App::apply_game_state(bool running) {
+    if (state_.lib.game_running == running) return;
+    state_.lib.game_running = running;
+    if (!running) state_.game_notice_dismissed = false;
+    rebuild_regions();
+    if (!running) refresh_library();   // a queued change may apply now
+}
+
+void App::poll_game() {
+    if (poll_inflight_) return;
+    poll_inflight_ = true;
+    auto running = std::make_shared<bool>(false);
+    worker_.submit([this, running] {
+        *running = be_.game_running();
+        main_.push([this, running] {
+            poll_inflight_ = false;
+            apply_game_state(*running);
+        });
+    });
+}
+
+void App::set_toast(const std::string& t) {
+    state_.toast = t;
+    toast_left_ = 6.0;
+    if (doc_) set_inner(element("foot"), view_foot(state_, loc_));
+    dirty_ = true;
+}
+
+void App::change_language(const std::string& lang) {
+    if (!loc_.set_language(lang)) return;
+    state_.lang = lang;
+    settings_.lang = lang;
+    if (settings_save) settings_save(settings_);
+    rebuild_regions();
+}
+
+// --- actions --------------------------------------------------------------------------------------------------------
+
+namespace {
+std::vector<std::string> split_bar(const std::string& s) {
+    std::vector<std::string> out;
+    size_t i = 0;
+    for (;;) {
+        const size_t j = s.find('|', i);
+        if (j == std::string::npos) {
+            out.push_back(s.substr(i));
+            return out;
+        }
+        out.push_back(s.substr(i, j - i));
+        i = j + 1;
+    }
+}
+}  // namespace
+
+void App::dispatch(const std::string& action) { do_action(action); }
+
+void App::go(const std::string& where) {
+    if (where == "lib") state_.screen = Screen::Library;
+    else if (where == "explore") state_.screen = Screen::Explore;
+    else if (where == "restore") {
+        state_.screen = Screen::Restore;
+        rebuild_regions(false);
+        refresh_restore();
+        return;
+    }
+    rebuild_regions(false);
+}
+
+std::string App::typed_text(const char* id) const {
+    if (auto* t = element(id))
+        if (auto* fc = rmlui_dynamic_cast<Rml::ElementFormControl*>(t)) return fc->GetValue();
+    return {};
+}
+
+void App::do_action(const std::string& act) {
+    const auto p = split_bar(act);
+    const std::string& k = p[0];
+    const std::string a1 = p.size() > 1 ? p[1] : std::string();
+    const std::string a2 = p.size() > 2 ? p[2] : std::string();
+
+    // --- test hooks: only reachable from the snapshot driver's --do list ---
+    if (k == "testinstall") return begin_install(a1);
+    if (k == "dropat") return drop_mod_at(a1, std::atoi(a2.c_str()));   // what a finished drag does
+    if (k == "testreport") {
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, a1, res] {
+            *res = be_.make_report(a1);
+            main_.push([this, res, a1] {
+                if (!res->ok) show_error(res->error);
+                else set_toast(loc_.tr("toast.report", {a1}));
+            });
+        });
+        return;
+    }
+    if (k == "key") {
+        static const std::map<std::string, Key> keys = {{"Up", Key::Up}, {"Down", Key::Down}, {"Left", Key::Left}, {"Right", Key::Right}, {"Enter", Key::Enter},
+                                                        {"Escape", Key::Escape}, {"PageUp", Key::PageUp}, {"PageDown", Key::PageDown}, {"R", Key::R}, {"Tab", Key::Tab}};
+        auto it = keys.find(a1);
+        if (it != keys.end()) {
+            on_key(it->second, true);
+            on_key(it->second, false);
+        }
+        return;
+    }
+    if (k == "type") {
+        if (ctx_) ctx_->ProcessTextInput(a1);
+        return;
+    }
+    if (k == "focus") {   // focus a text field by id
+        if (Rml::Element* e = element(a1.c_str())) e->Focus();
+        return;
+    }
+    if (k == "go") return go(a1);
+    if (k == "sel") return select_mod(a1);
+    if (k == "stab") {
+        state_.stab = a1;
+        return rebuild_regions();
+    }
+    if (k == "tog") return toggle_mod(a1);
+    if (k == "mv") return move_mod(a1, std::atoi(a2.c_str()) < 0 ? 0 : 1, 1);
+    if (k == "above") {
+        for (const auto& m : state_.lib.mods)
+            if (m.name == a1 && !m.lose_to.empty()) {
+                // put it directly above the mod that wins its files
+                for (size_t i = 0; i < state_.lib.mods.size(); ++i)
+                    if (state_.lib.mods[i].name == m.lose_to) return drop_mod_at(a1, int(i));
+            }
+        return;
+    }
+    if (k == "color") {
+        for (auto& m : state_.lib.mods)
+            if (m.name == state_.sel) m.color = a1;
+        const std::string name = state_.sel;
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, name, a1, res] {
+            MetaChange c;
+            c.has_color = true;
+            c.color = a1;
+            *res = be_.set_meta(name, c);
+            main_.push([this, res] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+            });
+        });
+        return rebuild_regions();
+    }
+    if (k == "group") return set_group(state_.sel, a1);
+    if (k == "newgroup") {
+        Modal m;
+        m.kind = ModalKind::NewGroup;
+        return open_modal(std::move(m));
+    }
+    if (k == "ngok") {
+        std::string name = typed_text("modal-input");
+        if (name.empty()) name = state_.modal.input;
+        close_modal();
+        if (!name.empty()) set_group(state_.sel, name);
+        return;
+    }
+    if (k == "close") return close_modal();
+    if (k == "instfile") {
+        if (plat_.pick_zip) plat_.pick_zip([this](const std::string& path) {
+            if (!path.empty()) main_.push([this, path] { begin_install(path); });
+        });
+        return;
+    }
+    if (k == "updall") {
+        for (const auto& m : state_.lib.mods)
+            if (!m.update.empty()) do_action("upd|" + m.name);
+        return;
+    }
+    if (k == "upd") {
+        const std::string name = a1;
+        start_job(
+            "update", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.update(name, pr, c); },
+            [this](const OpResult& r) {
+                if (!r.ok && !r.cancelled) show_error(r.error);
+                refresh_library(r.name);
+            });
+        return;
+    }
+    if (k == "ignore") {
+        MetaChange c;
+        (void)c;   // the core has the field (ignored_update_version); wiring it needs the update checker (next milestone)
+        return;
+    }
+    if (k == "cancel") {
+        if (Job* j = find_job(std::atoi(a1.c_str()))) j->cancel->store(true);
+        return;
+    }
+    if (k == "rm") {
+        Modal m;
+        m.kind = ModalKind::Uninstall;
+        m.arg = a1;
+        return open_modal(std::move(m));
+    }
+    if (k == "rmok") {
+        close_modal();
+        const std::string name = a1;
+        start_job(
+            "uninstall", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.uninstall(name, pr, c); },
+            [this](const OpResult& r) {
+                if (!r.ok && !r.cancelled) show_error(r.error);
+                state_.sel.clear();
+                refresh_library();
+            });
+        return;
+    }
+    if (k == "fix") {
+        const std::string name = a1;
+        start_job(
+            "fix", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.fix(name, pr, c); },
+            [this](const OpResult& r) {
+                if (!r.ok && !r.cancelled) show_error(r.error);
+                refresh_library(r.name);
+            });
+        return;
+    }
+    if (k == "var") {
+        const std::string name = a1;
+        const int v = std::atoi(a2.c_str());
+        for (const auto& m : state_.lib.mods)
+            if (m.name == name && m.variant == v) return;
+        start_job(
+            "switch", name, [this, name, v](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.switch_variant(name, v, pr, c); },
+            [this](const OpResult& r) {
+                if (!r.ok && !r.cancelled) show_error(r.error);
+                refresh_library(r.name);
+            });
+        return;
+    }
+    if (k == "vpick") {
+        state_.modal.pick = std::atoi(a1.c_str());
+        return rebuild_regions();
+    }
+    if (k == "vok") {
+        const std::string path = state_.modal.install_path, name = state_.modal.install_name;
+        const int v = state_.modal.pick;
+        const bool replace = state_.modal.input == "replace";
+        close_modal();
+        return run_install(path, name, v, replace);
+    }
+    if (k == "replace") {   // the "a mod with that name exists" error: install over it
+        const std::string path = state_.modal.install_path;
+        close_modal();
+        return begin_install(path, true);
+    }
+    if (k == "retry") {
+        close_modal();
+        return refresh_library();
+    }
+    if (k == "openfolder") return be_.open_mod_folder(a1);
+    if (k == "openmods") return be_.open_mods_folder();
+    if (k == "play") {
+        auto res = std::make_shared<OpResult>();
+        ++busy_;
+        worker_.submit([this, res] {
+            *res = be_.launch_game();
+            main_.push([this, res] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+                else poll_in_ = 1.0;
+            });
+        });
+        return;
+    }
+    if (k == "foundok") {
+        state_.found_notice = false;
+        return rebuild_regions();
+    }
+    if (k == "firstok") {
+        state_.first_done = false;
+        return rebuild_regions();
+    }
+    if (k == "gameclosed") {
+        state_.game_notice_dismissed = true;
+        poll_in_ = 0;
+        return rebuild_regions();
+    }
+    if (k == "lang") return change_language(a1);
+    if (k == "winmin") {
+        if (plat_.minimize) plat_.minimize();
+        return;
+    }
+    if (k == "winclose") {
+        if (plat_.close) plat_.close();
+        return;
+    }
+    if (k == "setup_pick") {
+        if (plat_.pick_folder) plat_.pick_folder([this](const std::string& dir) {
+            if (dir.empty()) return;
+            main_.push([this, dir] {
+                ++busy_;
+                auto si = std::make_shared<SetupInfo>();
+                worker_.submit([this, dir, si] {
+                    *si = be_.choose_program(dir);
+                    main_.push([this, si] {
+                        --busy_;
+                        after_setup_info(*si);
+                        if (si->program_found) {
+                            settings_.program_dir = si->program_dir;
+                            if (settings_save) settings_save(settings_);
+                        }
+                        rebuild_regions(false);
+                    });
+                });
+            });
+        });
+        return;
+    }
+    if (k == "setup_retry") {
+        ++busy_;
+        auto si = std::make_shared<SetupInfo>();
+        worker_.submit([this, si] {
+            *si = be_.choose_program("");
+            main_.push([this, si] {
+                --busy_;
+                after_setup_info(*si);
+                rebuild_regions(false);
+            });
+        });
+        return;
+    }
+    if (k == "setup_continue") {
+        if (!state_.setup.mods_supported) return;
+        settings_.setup_done = true;
+        settings_.program_dir = state_.setup.program_dir;
+        if (settings_save) settings_save(settings_);
+        state_.screen = Screen::Library;
+        state_.show_stepper = true;
+        state_.found_notice = state_.setup.mods_present > 0;
+        rebuild_regions(false);
+        refresh_library();
+        return;
+    }
+    if (k == "rsel") {
+        state_.rsel = std::atoi(a1.c_str());
+        state_.diff.clear();
+        rebuild_regions();
+        return load_diff();
+    }
+    if (k == "rpnew") {
+        Modal m;
+        m.kind = ModalKind::RestoreNew;
+        m.input = loc_.tr("rpn.default");
+        return open_modal(std::move(m));
+    }
+    if (k == "rpok") {
+        std::string label = typed_text("modal-input");
+        if (label.empty()) label = state_.modal.input;
+        close_modal();
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, label, res] {
+            *res = be_.restore_create(label, nullptr);
+            main_.push([this, res] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+                state_.rsel = 0;
+                refresh_restore();
+                set_toast(loc_.tr("toast.rp_created"));
+            });
+        });
+        return;
+    }
+    if (k == "rpgo") {
+        state_.rsel = std::atoi(a1.c_str());
+        Modal m;
+        m.kind = ModalKind::RestoreApply;
+        m.arg = a1;
+        state_.diff.clear();
+        open_modal(std::move(m));
+        return load_diff();
+    }
+    if (k == "rpgook") {
+        const size_t i = size_t(std::atoi(a1.c_str()));
+        if (i >= state_.restore.size()) return;
+        const std::string id = state_.restore[i].id;
+        close_modal();
+        start_job(
+            "restore", loc_.tr("rp.job"), [this, id](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.restore_apply(id, pr, c); },
+            [this](const OpResult& r) {
+                if (!r.ok && !r.cancelled) show_error(r.error);
+                else if (r.ok) set_toast(loc_.tr("toast.rp_done"));
+                refresh_library();
+                refresh_restore();
+            });
+        return;
+    }
+    if (k == "report") {
+        Modal m;
+        m.kind = ModalKind::Report;
+        return open_modal(std::move(m));
+    }
+    if (k == "reportok") {
+        close_modal();
+        if (plat_.pick_save_zip) plat_.pick_save_zip("desmm-report.zip", [this](const std::string& path) {
+            if (path.empty()) return;
+            main_.push([this, path] {
+                ++busy_;
+                auto res = std::make_shared<OpResult>();
+                worker_.submit([this, path, res] {
+                    *res = be_.make_report(path);
+                    main_.push([this, res, path] {
+                        --busy_;
+                        if (!res->ok) show_error(res->error);
+                        else set_toast(loc_.tr("toast.report", {path}));
+                    });
+                });
+            });
+        });
+        return;
+    }
+    if (k == "about") {
+        Modal m;
+        m.kind = ModalKind::About;
+        return open_modal(std::move(m));
+    }
+}
+
+// --- timers ---------------------------------------------------------------------------------------------------------
+
+bool App::update(double dt) {
+    const int ran = main_.drain();
+    if (ran) dirty_ = true;
+    poll_in_ -= dt;
+    if (poll_in_ <= 0 && state_.screen != Screen::Setup) {
+        poll_in_ = 2.5;
+        poll_game();
+    }
+    if (toast_left_ > 0) {
+        toast_left_ -= dt;
+        if (toast_left_ <= 0) {
+            state_.toast.clear();
+            if (doc_) set_inner(element("foot"), view_foot(state_, loc_));
+            dirty_ = true;
+        }
+    }
+    std::vector<UiAction> acts;
+    router_.update(float(dt), acts);
+    for (UiAction a : acts) handle_ui_action(a);
+    if (ctx_) ctx_->Update();
+    const bool d = dirty_;
+    dirty_ = false;
+    return d || animating();
+}
+
+int App::next_wake_ms() const {
+    if (animating()) return 33;
+    int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
+    if (state_.screen == Screen::Setup) ms = -1;
+    if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
+    return ms;
+}
+
+bool App::animating() const {
+    // The Play button pulses after the first install; nothing else animates on its own (progress arrives as events).
+    return state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
+}
+
+// --- mouse / drag ---------------------------------------------------------------------------------------------------
+
+void App::on_mouse_move(int x, int y) {
+    if (kb_mode_) {
+        kb_mode_ = false;
+        clear_kb_focus();
+    }
+    std::vector<UiAction> none;
+    router_.feed(InputEvent::mouse_move(), none);   // device switch only (no actions)
+    if (drag_mouse_down_) drag_update(x, y);
+    dirty_ = true;
+}
+
+void App::on_mouse_button(int x, int y, bool down) {
+    kb_mode_ = false;
+    if (down) {
+        drag_mouse_down_ = false;
+        dragging_ = false;
+        if (ctx_ && state_.screen == Screen::Library && state_.modal.kind == ModalKind::None) {
+            Rml::Element* e = ctx_->GetElementAtPoint(Rml::Vector2f(float(x), float(y)));
+            Rml::Element* row = nullptr;
+            bool on_control = false;
+            for (Rml::Element* c = e; c; c = c->GetParentNode()) {
+                if (c->IsClassSet("switch") || c->IsClassSet("arr") || c->GetTagName() == "button") on_control = true;
+                if (c->IsClassSet("row")) {
+                    row = c;
+                    break;
+                }
+            }
+            if (row && !on_control) {
+                drag_name_ = row->GetAttribute<Rml::String>("data-mod", "");
+                drag_x0_ = x;
+                drag_y0_ = y;
+                drag_mouse_down_ = !drag_name_.empty();
+            }
+        }
+        suppress_click_ = false;
+    } else {
+        if (drag_mouse_down_ && dragging_) {
+            drag_finish(x, y);
+            suppress_click_ = true;
+        }
+        drag_mouse_down_ = false;
+        dragging_ = false;
+    }
+    dirty_ = true;
+}
+
+void App::drag_update(int x, int y) {
+    if (!dragging_) {
+        if (std::abs(x - drag_x0_) + std::abs(y - drag_y0_) < 8) return;
+        dragging_ = true;
+    }
+    // mark the row under the pointer as the drop target
+    drag_target_ = -1;
+    for (const auto& c : nav_elements_) {
+        if (c.second->IsClassSet("droptop")) c.second->SetClass("droptop", false);
+        if (c.second->IsClassSet("dropbottom")) c.second->SetClass("dropbottom", false);
+    }
+    Rml::Element* e = ctx_ ? ctx_->GetElementAtPoint(Rml::Vector2f(float(x), float(y))) : nullptr;
+    for (Rml::Element* c = e; c; c = c->GetParentNode())
+        if (c->IsClassSet("row")) {
+            const std::string name = c->GetAttribute<Rml::String>("data-mod", "");
+            const Rml::Vector2f off = c->GetAbsoluteOffset(Rml::BoxArea::Border);
+            const float h = c->GetBox().GetSize(Rml::BoxArea::Border).y;
+            const bool upper = float(y) < off.y + h * 0.5f;
+            for (size_t i = 0; i < state_.lib.mods.size(); ++i)
+                if (state_.lib.mods[i].name == name) drag_target_ = int(i) + (upper ? 0 : 1);
+            c->SetClass(upper ? "droptop" : "dropbottom", true);
+            break;
+        }
+    dirty_ = true;
+}
+
+void App::drag_finish(int x, int y) {
+    (void)x;
+    (void)y;
+    const int target = drag_target_;
+    const std::string name = drag_name_;
+    drag_cancel();
+    if (target >= 0) drop_mod_at(name, target);
+}
+
+void App::drag_cancel() {
+    for (const auto& c : nav_elements_) {
+        c.second->SetClass("droptop", false);
+        c.second->SetClass("dropbottom", false);
+    }
+    dragging_ = false;
+    drag_mouse_down_ = false;
+    drag_target_ = -1;
+}
+
+// --- drop files -----------------------------------------------------------------------------------------------------
+
+void App::on_drop_begin() {
+    if (state_.screen == Screen::Setup) return;
+    state_.dragging = true;
+    rebuild_regions();
+}
+
+void App::on_drop_end() {
+    if (!state_.dragging) return;
+    state_.dragging = false;
+    rebuild_regions();
+}
+
+void App::on_drop_file(const std::string& path) {
+    state_.dragging = false;
+    rebuild_regions();
+    begin_install(path);
+}
+
+// --- keyboard / controller ------------------------------------------------------------------------------------------
+
+bool App::text_field_focused() const {
+    if (!ctx_) return false;
+    Rml::Element* f = ctx_->GetFocusElement();
+    if (!f) return false;
+    const std::string& tag = f->GetTagName();
+    return tag == "input" || tag == "textarea";
+}
+
+bool App::on_key(Key k, bool down) {
+    if (text_field_focused()) {
+        // A text field has the keyboard: typing belongs to RmlUi. Only Esc and (in a one-line field) Enter are ours.
+        if (!down) return false;
+        if (k == Key::Escape) {
+            if (state_.modal.kind != ModalKind::None) close_modal();
+            else if (Rml::Element* f = ctx_->GetFocusElement()) f->Blur();
+            return true;
+        }
+        if (k == Key::Enter && ctx_->GetFocusElement()->GetTagName() == "input") {
+            if (state_.modal.kind == ModalKind::RestoreNew) do_action("rpok");
+            else if (state_.modal.kind == ModalKind::NewGroup) do_action("ngok");
+            return true;
+        }
+        return false;
+    }
+    std::vector<UiAction> acts;
+    if (down) router_.feed(InputEvent::key_down(k), acts);
+    else router_.feed(InputEvent::key_up(k), acts);
+    for (UiAction a : acts) handle_ui_action(a);
+    return !acts.empty();
+}
+
+void App::on_pad_button(PadButton b, bool down, PadFamily f) {
+    std::vector<UiAction> acts;
+    router_.feed(down ? InputEvent::pad_down(b, f) : InputEvent::pad_up(b, f), acts);
+    for (UiAction a : acts) handle_ui_action(a);
+}
+
+void App::on_pad_axis(PadAxis a, float v, PadFamily f) {
+    std::vector<UiAction> acts;
+    router_.feed(InputEvent::pad_axis(a, v, f), acts);
+    for (UiAction x : acts) handle_ui_action(x);
+}
+
+void App::on_pad_connected(PadFamily f) {
+    std::vector<UiAction> acts;
+    router_.feed(InputEvent::pad_connected(f), acts);
+}
+
+void App::move_focus(Dir d) {
+    if (nav_.focused().empty()) {
+        if (state_.modal.kind != ModalKind::None) nav_.focus_first("modal");
+        else if (state_.screen == Screen::Setup) nav_.focus_first("setup");
+        else nav_.focus_first("list");
+        if (nav_.focused().empty()) nav_.focus_first("main");
+        if (!nav_.focused().empty()) focus_node(nav_.focused());
+        return;
+    }
+    if (nav_.move(d)) focus_node(nav_.focused());
+}
+
+void App::click_focused() {
+    if (nav_.focused().empty()) return;
+    auto it = nav_elements_.find(nav_.focused());
+    if (it == nav_elements_.end()) return;
+    Rml::Element* e = it->second;
+    const std::string& tag = e->GetTagName();
+    if (tag == "input" || tag == "textarea") {
+        e->Focus();
+        return;
+    }
+    const std::string act = e->GetAttribute<Rml::String>("data-act", "");
+    if (!act.empty()) dispatch(act);
+}
+
+void App::handle_ui_action(UiAction a) {
+    const bool pad_or_key = true;
+    (void)pad_or_key;
+    if (a != UiAction::None) {
+        if (!kb_mode_) {
+            kb_mode_ = true;
+        }
+    }
+    const bool in_modal = state_.modal.kind != ModalKind::None;
+    switch (a) {
+        case UiAction::Up: move_focus(Dir::Up); break;
+        case UiAction::Down: move_focus(Dir::Down); break;
+        case UiAction::Left: move_focus(Dir::Left); break;
+        case UiAction::Right: move_focus(Dir::Right); break;
+        case UiAction::Accept: click_focused(); break;
+        case UiAction::Back:
+            if (in_modal) close_modal();
+            else if (state_.screen == Screen::Explore || state_.screen == Screen::Restore) go("lib");
+            break;
+        case UiAction::TabPrev:
+        case UiAction::TabNext: {
+            if (in_modal || state_.screen == Screen::Setup) break;
+            const Screen order[] = {Screen::Library, Screen::Explore, Screen::Restore};
+            int i = 0;
+            for (int j = 0; j < 3; ++j)
+                if (order[j] == state_.screen) i = j;
+            i = (i + (a == UiAction::TabNext ? 1 : 2)) % 3;
+            go(i == 0 ? "lib" : i == 1 ? "explore" : "restore");
+            break;
+        }
+        case UiAction::Context:
+            if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
+            break;
+        case UiAction::PageUp:
+        case UiAction::PageDown:
+            if (kb_focus_.rfind("row|", 0) == 0) {
+                const std::string name = kb_focus_.substr(4);
+                move_mod(name, a == UiAction::PageUp ? 0 : 1, 1);
+            }
+            break;
+        default: break;
+    }
+}
+
+}  // namespace desmm::ui

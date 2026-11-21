@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+// The few operating system calls the window needs that SDL does not cover.
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+namespace desmm::ui {
+
+/// Starts a program detached (the game), with its own folder as the working directory. False on failure.
+bool launch_detached(const std::filesystem::path& exe, const std::filesystem::path& work_dir);
+/// Opens a folder in the file manager.
+bool open_folder(const std::filesystem::path& folder);
+
+/// Only one window per user. Returns true if this process is the first; false if another one owns it (it was then asked
+/// to come to the front). `name` identifies the app. Never blocks.
+class SingleInstance {
+public:
+    SingleInstance() = default;
+    ~SingleInstance();
+    SingleInstance(const SingleInstance&) = delete;
+    SingleInstance& operator=(const SingleInstance&) = delete;
+    bool acquire(const std::string& name);
+
+private:
+    void* handle_ = nullptr;
+};
+
+/// Brings the other window of this app to the front (by its title). Best effort.
+void raise_other_window(const std::wstring& title);
+
+/// The app's own settings file: --settings, DESMM_SETTINGS, or %APPDATA%\DemonsSoulsModManager\settings.txt.
+std::filesystem::path default_settings_file();
+
+}  // namespace desmm::ui

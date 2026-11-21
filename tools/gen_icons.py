@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Draws the window's small icons (white on transparent, 32x32) into assets/icons/*.png.
+
+The shapes are the approved mockup's 16x16 line icons, redrawn here with a tiny anti-aliasing rasteriser (8x
+supersampling) so the repository needs no image tool and no third party art. The window tints them with the
+`image-color` style. Run:  python tools/gen_icons.py
+"""
+import math
+import os
+import struct
+import zlib
+
+SS = 8          # supersampling
+SIZE = 32       # output pixels (the 16-unit icon at 2x)
+SCALE = SIZE / 16.0
+
+
+def png(path, w, h, rgba):
+    raw = b"".join(b"\x00" + bytes(rgba[y * w * 4:(y + 1) * w * 4]) for y in range(h))
+    def chunk(t, d):
+        c = struct.pack(">I", len(d)) + t + d
+        return c + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def seg_dist(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+    qx, qy = ax + t * dx, ay + t * dy
+    return math.hypot(px - qx, py - qy)
+
+
+def in_poly(px, py, pts):
+    inside = False
+    n = len(pts)
+    for i in range(n):
+        x1, y1 = pts[i]
+        x2, y2 = pts[(i + 1) % n]
+        if (y1 > py) != (y2 > py) and px < (x2 - x1) * (py - y1) / (y2 - y1) + x1:
+            inside = not inside
+    return inside
+
+
+def arc(cx, cy, r, a0, a1, n=48):
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
+
+
+def draw(name, strokes=(), fills=(), width=1.3):
+    """strokes: list of polylines in 16-unit space; fills: list of polygons."""
+    n = SIZE * SS
+    out = bytearray(SIZE * SIZE * 4)
+    segs = []
+    for pl in strokes:
+        for a, b in zip(pl, pl[1:]):
+            segs.append((a[0], a[1], b[0], b[1]))
+    half = width / 2.0
+    for y in range(SIZE):
+        for x in range(SIZE):
+            hit = 0
+            for sy in range(SS):
+                for sx in range(SS):
+                    px = (x + (sx + 0.5) / SS) / SCALE
+                    py = (y + (sy + 0.5) / SS) / SCALE
+                    ok = False
+                    for poly in fills:
+                        if in_poly(px, py, poly):
+                            ok = True
+                            break
+                    if not ok:
+                        for s in segs:
+                            if seg_dist(px, py, *s) <= half:
+                                ok = True
+                                break
+                    hit += ok
+            a = int(round(255 * hit / (SS * SS)))
+            i = (y * SIZE + x) * 4
+            out[i:i + 4] = bytes((255, 255, 255, a))
+    here = os.path.dirname(os.path.abspath(__file__))
+    d = os.path.join(here, "..", "assets", "icons")
+    os.makedirs(d, exist_ok=True)
+    png(os.path.join(d, name + ".png"), SIZE, SIZE, out)
+
+
+def main():
+    draw("plus", [[(8, 2), (8, 14)], [(2, 8), (14, 8)]], width=1.5)
+    draw("refresh", [arc(8, 8, 5, 0, 314), [(13, 2.5), (13, 5.5), (10, 5.5)]], width=1.4)
+    draw("search", [arc(7, 7, 4.5, 0, 360), [(10.5, 10.5), (14, 14)]], width=1.3)
+    draw("down", [[(8, 2), (8, 11)], [(4, 7), (8, 11), (12, 7)], [(2, 14), (14, 14)]], width=1.4)
+    draw("play", [], [[(4, 2.5), (4, 13.5), (13, 8)]])
+    draw("check", [[(2.5, 8.5), (6, 12), (13.5, 4)]], width=1.7)
+    draw("undo", [[(5, 4), (2, 7), (5, 10)], [(2, 7), (10, 7)], arc(10, 11, 4, -90, 90), [(10, 15), (7, 15)]], width=1.4)
+    draw("trash", [[(3, 4), (13, 4)], [(6, 4), (6, 2.5), (10, 2.5), (10, 4)], [(4.5, 4), (5.2, 13.5), (10.8, 13.5), (11.5, 4)]], width=1.2)
+    draw("folder", [[(1.5, 3.5), (5.5, 3.5), (7, 5), (14.5, 5), (14.5, 13), (1.5, 13), (1.5, 3.5)]], width=1.2)
+    draw("flag", [[(3, 15), (3, 2)], [(3, 2), (12, 2), (10, 5), (12, 8), (3, 8)]], width=1.3)
+    draw("tri_up", [], [[(3, 11), (8, 4), (13, 11)]])
+    draw("tri_down", [], [[(3, 5), (8, 12), (13, 5)]])
+
+
+if __name__ == "__main__":
+    main()

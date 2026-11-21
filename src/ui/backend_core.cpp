@@ -1,0 +1,603 @@
+// SPDX-License-Identifier: MIT
+#include "ui/backend_core.hpp"
+
+#include <miniz.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+
+#include "desmm/platform.hpp"
+#include "desmm/util.hpp"
+#include "ui/platform_ui.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm::ui {
+
+namespace {
+
+uint32_t swatch_of(const std::string& name) {
+    uint32_t h = 2166136261u;
+    for (unsigned char c : name) h = (h ^ c) * 16777619u;
+    return 0x1a1a1a + (h & 0x3f3f3f);
+}
+
+std::string source_label(const ModSource& s, bool adopted) {
+    if (adopted && s.kind == "unknown") return "Pasta";
+    if (s.kind == "github") return "GitHub";
+    if (s.kind == "nexus") return "Nexus";
+    if (s.kind == "file") return "Arquivo";
+    return "Pasta";
+}
+
+std::string lower(std::string s) {
+    for (char& c : s) c = char(std::tolower((unsigned char)c));
+    return s;
+}
+
+std::string redact_home(std::string text) {
+    // A report goes to other people: keep the user's profile folder name out of it.
+    for (const char* var : {"USERPROFILE"}) {
+        const std::string home = env_get(var);
+        if (home.size() < 4) continue;
+        for (size_t pos = 0; (pos = text.find(home, pos)) != std::string::npos;) {
+            text.replace(pos, home.size(), "%USERPROFILE%");
+            pos += 13;
+        }
+    }
+    return text;
+}
+
+}  // namespace
+
+CoreBackend::CoreBackend(CoreBackendOptions opt) : opt_(std::move(opt)) {}
+
+ErrorInfo CoreBackend::to_error(const Diagnostic& d) {
+    ErrorInfo e;
+    e.code = int(d.code);
+    e.subject = d.subject;
+    e.message = d.message;
+    e.hint = d.hint;
+    return e;
+}
+
+OpResult CoreBackend::to_result(const Status& st) {
+    OpResult r;
+    if (!st.ok()) {
+        r.ok = false;
+        r.cancelled = st.error().code == ErrorCode::Cancelled;
+        r.error = to_error(st.error());
+        log("error " + std::to_string(r.error.code) + " [" + r.error.subject + "] " + r.error.message);
+    }
+    return r;
+}
+
+OpContext CoreBackend::make_ctx(const ProgressFn& p, const std::atomic<bool>* cancel) {
+    OpContext ctx;
+    ctx.cancel = cancel;
+    if (p)
+        ctx.on_progress = [p](const desmm::Progress& in) {
+            Progress out;
+            out.step = in.step;
+            out.percent = in.percent;
+            out.done = in.done;
+            out.total = in.total;
+            out.item = in.item;
+            p(out);
+        };
+    return ctx;
+}
+
+bool CoreBackend::open_locked(ErrorInfo* err) {
+    if (mgr_) return true;
+    ManagerOptions mo;
+    mo.locate = opt_.locate;
+    mo.app_version = opt_.app_version;
+    auto m = Manager::open(std::move(mo));
+    if (!m.ok()) {
+        open_failed_ = true;
+        open_error_ = m.error();
+        if (err) *err = to_error(m.error());
+        return false;
+    }
+    open_failed_ = false;
+    mgr_ = std::move(m.value());
+    return true;
+}
+
+Manager* CoreBackend::mgr(ErrorInfo* err) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (!open_locked(err)) return nullptr;
+    return mgr_.get();
+}
+
+fs::path CoreBackend::log_path() {
+    Manager* m = mgr(nullptr);
+    return m ? m->where().manager_dir / "logs" / opt_.log_name : fs::path();
+}
+
+void CoreBackend::log(const std::string& line) {
+    const fs::path p = log_path();
+    if (p.empty()) return;
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    if (fs::exists(p, ec) && fs::file_size(p, ec) > (1u << 20)) fs::rename(p, p.string() + ".1", ec);   // one old copy, 1 MB each
+    std::ofstream f(p, std::ios::app);
+    f << format_stamp(unix_now()) << ' ' << line << '\n';
+}
+
+// --- setup ----------------------------------------------------------------------------------------------------------
+
+SetupInfo CoreBackend::setup_info() {
+    SetupInfo si;
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return si;
+    const Locations& L = m->where();
+    si.program_found = L.program_found;
+    si.program_dir = path_to_utf8(L.program_dir);
+    si.version = L.version;
+    si.version_known = L.version_known;
+    si.mods_supported = L.mods_supported;
+    si.portable = L.portable;
+    si.mods_dir = path_to_utf8(L.mods_dir);
+    si.game_exe = L.exe_path.empty() ? std::string() : path_to_utf8(L.exe_path);
+    si.mods_present = subfolder_names(L.mods_dir).size();
+    return si;
+}
+
+SetupInfo CoreBackend::choose_program(const std::string& dir) {
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        mgr_.reset();
+        if (!dir.empty()) opt_.locate.program_dir = dir;
+    }
+    return setup_info();
+}
+
+bool CoreBackend::game_running() {
+    Manager* m = mgr(nullptr);
+    return m && m->game_running();
+}
+
+// --- the library ----------------------------------------------------------------------------------------------------
+
+bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    auto list = m->list(true);
+    if (!list.ok()) {
+        err = to_error(list.error());
+        return false;
+    }
+    auto cf = m->conflicts(true);
+    std::map<std::string, const FileConflict*> by_path;
+    if (cf.ok())
+        for (const auto& f : cf->files) by_path[f.path] = &f;
+
+    out = LibraryView{};
+    out.game_running = m->game_running();
+    constexpr size_t kMaxRows = 300;
+    for (const ModView& v : list.value()) {
+        ModRow r;
+        r.name = v.info.name;
+        r.on = v.info.enabled;
+        r.queued = v.queued;
+        out.any_queued = out.any_queued || v.queued;
+        r.version = v.meta.version;
+        r.source = source_label(v.meta.source, v.adopted);
+        r.online = v.info.online_ok();
+        r.note = v.meta.note;
+        r.color = v.meta.color;
+        r.group = v.meta.group;
+        r.files = v.info.files;
+        r.areas = v.info.areas;
+        r.swatch = swatch_of(r.name);
+        if (v.info.problem != Problem::None) {
+            r.problem = problem_code(v.info.problem);
+            r.reason = v.info.reason;
+            r.can_fix = v.info.problem == Problem::FixIt;
+        }
+        if (v.meta.variants.size() > 1) {
+            for (const auto& vr : v.meta.variants) r.variants.push_back(vr.label);
+            r.variant = v.meta.variant;
+        }
+        if (cf.ok()) {
+            auto it = cf->find(r.name);
+            if (it != cf->mods.end()) {
+                r.lose = int(it->loses.size());
+                r.win = int(it->wins.size());
+                if (!it->loses.empty()) r.lose_to = it->loses.front().winner;
+            }
+        }
+        // the conflict view: contested files first, then the rest, capped so a huge mod does not become a huge list
+        std::vector<FileRow> contested, plain;
+        for (const ModFile& f : v.info.file_list) {
+            auto bp = by_path.find(lower(f.rel));
+            FileRow row;
+            row.path = f.rel;
+            if (bp != by_path.end() && r.on) {
+                const FileConflict& c = *bp->second;
+                if (c.winner == r.name) {
+                    row.other = c.providers.size() > 1 ? c.providers[1] : std::string();
+                } else {
+                    row.lost = true;
+                    row.other = c.winner;
+                }
+                contested.push_back(std::move(row));
+            } else if (plain.size() + contested.size() < kMaxRows) {
+                plain.push_back(std::move(row));
+            } else {
+                ++r.files_hidden;
+            }
+        }
+        std::stable_sort(contested.begin(), contested.end(), [](const FileRow& a, const FileRow& b) { return a.lost > b.lost; });
+        r.file_rows = std::move(contested);
+        for (auto& p : plain) {
+            if (r.file_rows.size() >= kMaxRows) {
+                ++r.files_hidden;
+                continue;
+            }
+            r.file_rows.push_back(std::move(p));
+        }
+        out.mods.push_back(std::move(r));
+    }
+    return true;
+}
+
+OpResult CoreBackend::set_enabled(const std::string& name, bool on) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    OpResult r = to_result(m->set_enabled(name, on));
+    return r;
+}
+
+OpResult CoreBackend::move(const std::string& name, int how, unsigned amount) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    MoveSpec spec;
+    spec.amount = amount;
+    switch (how) {
+        case 0: spec.kind = MoveSpec::Kind::Up; break;
+        case 1: spec.kind = MoveSpec::Kind::Down; break;
+        case 2: spec.kind = MoveSpec::Kind::Top; break;
+        case 3: spec.kind = MoveSpec::Kind::Bottom; break;
+        default: spec.kind = MoveSpec::Kind::ToIndex; break;
+    }
+    return to_result(m->move(name, spec));
+}
+
+OpResult CoreBackend::set_meta(const std::string& name, const MetaChange& c) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    MetaPatch p;
+    if (c.has_note) p.note = c.note;
+    if (c.has_color) p.color = c.color;
+    if (c.has_group) p.group = c.group;
+    return to_result(m->set_meta(name, p));
+}
+
+// --- install and friends ---------------------------------------------------------------------------------------------
+
+AnalysisResult CoreBackend::analyze(const std::string& archive_path) {
+    AnalysisResult out;
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) {
+        out.ok = false;
+        out.error = err;
+        return out;
+    }
+    auto an = m->analyze(path_from_utf8(archive_path));
+    if (!an.ok()) {
+        out.ok = false;
+        out.error = to_error(an.error());
+        log("analyze failed: " + out.error.message);
+        return out;
+    }
+    out.suggested_name = an->suggested_name;
+    out.needs_choice = an->needs_choice;
+    out.loose = an->loose;
+    for (const auto& v : an->variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
+    std::error_code ec;
+    out.already_installed = !out.suggested_name.empty() && fs::is_directory(m->where().mods_dir / path_from_utf8(out.suggested_name), ec);
+    return out;
+}
+
+namespace {
+OpResult outcome_result(const InstallOutcome& o) {
+    OpResult r;
+    r.name = o.name;
+    r.enabled = o.enabled;
+    r.queued = o.order_queued;
+    if (o.info.problem != Problem::None) {
+        r.problem = problem_code(o.info.problem);
+        r.reason = o.info.reason;
+    }
+    return r;
+}
+}  // namespace
+
+OpResult CoreBackend::install(const std::string& archive_path, const std::string& name, int variant, bool replace, const ProgressFn& progress,
+                              const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    InstallRequest rq;
+    rq.archive = path_from_utf8(archive_path);
+    rq.name = name;
+    if (variant >= 0) rq.variant = variant;
+    rq.replace = replace;
+    rq.source.kind = "file";
+    rq.source.asset = path_to_utf8(rq.archive.filename());
+    auto res = m->install_archive(rq, make_ctx(progress, cancel));
+    if (!res.ok()) return to_result(Status(res.error()));
+    log("installed " + res->name);
+    return outcome_result(res.value());
+}
+
+OpResult CoreBackend::switch_variant(const std::string& name, int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    auto res = m->switch_variant(name, variant, make_ctx(progress, cancel));
+    if (!res.ok()) return to_result(Status(res.error()));
+    return outcome_result(res.value());
+}
+
+OpResult CoreBackend::uninstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    OpResult r = to_result(m->uninstall(name, make_ctx(progress, cancel)));
+    r.name = name;
+    return r;
+}
+
+OpResult CoreBackend::fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    OpResult r = to_result(m->fix(name, make_ctx(progress, cancel)));
+    r.name = name;
+    return r;
+}
+
+OpResult CoreBackend::update(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    auto st = m->state();
+    if (!st.ok()) return to_result(Status(st.error()));
+    auto it = st->mods.find(name);
+    if (it == st->mods.end() || it->second.source.kind != "github" || it->second.source.repo.empty())
+        return to_result(Status(make_error(ErrorCode::Unsupported, name, "This mod has no catalog source to update from.", "Install the newer version from a file.")));
+    GithubInstallRequest rq;
+    rq.repo = it->second.source.repo;
+    rq.name = name;
+    rq.replace = true;
+    rq.enable = true;
+    auto res = m->install_github(rq, make_ctx(progress, cancel));
+    if (!res.ok()) return to_result(Status(res.error()));
+    return outcome_result(res.value());
+}
+
+// --- restore ---------------------------------------------------------------------------------------------------------
+
+namespace {
+std::vector<OrderEntry> point_order(const fs::path& manager_dir, const std::string& id) {
+    auto text = read_text_file(manager_dir / "restore" / path_from_utf8(id) / "load_order.txt");
+    if (!text.ok()) return {};
+    return parse_load_order(text.value()).entries;
+}
+}  // namespace
+
+bool CoreBackend::restore_list(std::vector<RestoreRow>& out, ErrorInfo& err) {
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    auto pts = m->restore_points();
+    if (!pts.ok()) {
+        err = to_error(pts.error());
+        return false;
+    }
+    out.clear();
+    for (auto it = pts->rbegin(); it != pts->rend(); ++it) {   // newest first
+        RestoreRow r;
+        r.id = it->id;
+        r.label = it->label;
+        r.reason = it->reason;
+        r.created_unix = it->created_unix;
+        r.automatic = it->reason != "manual";
+        r.mods = int(it->folders.size());
+        std::set<std::string> present;
+        for (const auto& f : it->folders) present.insert(f.name);
+        for (const auto& e : point_order(m->where().manager_dir, it->id))
+            if (e.on && present.count(e.name)) ++r.on;
+        out.push_back(std::move(r));
+    }
+    return true;
+}
+
+bool CoreBackend::restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) {
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    auto pts = m->restore_points();
+    if (!pts.ok()) {
+        err = to_error(pts.error());
+        return false;
+    }
+    const RestorePoint* point = nullptr;
+    for (const auto& p : pts.value())
+        if (p.id == id) point = &p;
+    if (!point) {
+        err = {int(ErrorCode::RestorePointNotFound), id, "That restore point is gone.", ""};
+        return false;
+    }
+    auto now = m->list(false);
+    if (!now.ok()) {
+        err = to_error(now.error());
+        return false;
+    }
+    HashCache cache(m->where().manager_dir / "hashcache-ui.json");
+    std::map<std::string, std::pair<std::string, bool>> current;   // name -> (hash, on)
+    for (const ModView& v : now.value()) {
+        auto t = cache.tree(v.info.folder, v.info.name);
+        current[v.info.name] = {t.ok() ? t->tree_hash : std::string(), v.info.enabled};
+    }
+    cache.save();
+    std::map<std::string, bool> then_on;
+    for (const auto& e : point_order(m->where().manager_dir, id)) then_on[e.name] = e.on;
+    out.clear();
+    std::vector<DiffRow> same;
+    std::set<std::string> in_point;
+    for (const auto& f : point->folders) {
+        in_point.insert(f.name);
+        auto c = current.find(f.name);
+        const bool was_on = then_on.count(f.name) ? then_on[f.name] : false;
+        if (c == current.end()) {
+            out.push_back({'+', f.name, "diff.back"});
+        } else if (c->second.first != f.tree_hash) {
+            out.push_back({'~', f.name, "diff.other_version"});
+        } else if (c->second.second != was_on) {
+            out.push_back({'~', f.name, was_on ? "diff.turns_on" : "diff.turns_off"});
+        } else {
+            same.push_back({'=', f.name, "diff.same"});
+        }
+    }
+    for (const auto& [name, st] : current)
+        if (!in_point.count(name)) out.push_back({'-', name, "diff.gone"});
+    out.insert(out.end(), same.begin(), same.end());
+    return true;
+}
+
+OpResult CoreBackend::restore_create(const std::string& label, const ProgressFn& progress) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    auto r = m->create_restore_point(label, make_ctx(progress, nullptr));
+    if (!r.ok()) return to_result(Status(r.error()));
+    return {};
+}
+
+OpResult CoreBackend::restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    auto r = m->apply_restore_point(id, make_ctx(progress, cancel));
+    if (!r.ok()) return to_result(Status(r.error()));
+    return {};
+}
+
+// --- report -----------------------------------------------------------------------------------------------------------
+
+OpResult CoreBackend::make_report(const std::string& out_path) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    const Locations& L = m->where();
+
+    std::ostringstream info, mods, conflicts, check;
+    info << "Demon's Souls Mod Manager " << opt_.app_version << "\n";
+    info << "Created: " << format_stamp(unix_now()) << " (UTC)\n";
+    info << "Soulbrandt: " << (L.program_found ? (L.version.empty() ? "version unknown" : L.version) : "not found") << (L.portable ? " (portable)" : "") << "\n";
+    info << "Soulbrandt folder: " << path_to_utf8(L.program_dir) << "\n";
+    info << "Mods folder: " << path_to_utf8(L.mods_dir) << "\n";
+    info << "Game running: " << (m->game_running() ? "yes" : "no") << "\n";
+
+    auto list = m->list(false);
+    if (list.ok()) {
+        size_t n = 0;
+        for (const ModView& v : list.value()) {
+            mods << ++n << ". [" << (v.info.enabled ? "on " : "off") << "] " << v.info.name << "  version=" << (v.meta.version.empty() ? "-" : v.meta.version)
+                 << "  source=" << (v.adopted ? "folder" : v.meta.source.kind) << "  " << (v.info.online_ok() ? "online-ok" : "gameplay(offline)")
+                 << "  files=" << v.info.files;
+            if (v.info.problem != Problem::None) mods << "  problem=" << problem_code(v.info.problem) << " (" << v.info.reason << ")";
+            if (v.queued) mods << "  queued";
+            mods << "\n";
+        }
+    } else {
+        mods << "(could not list: " << list.error().message << ")\n";
+    }
+    auto cf = m->conflicts(true);
+    if (cf.ok()) {
+        conflicts << cf->files.size() << " contested files\n";
+        for (const auto& f : cf->files) {
+            conflicts << f.path << "  winner=" << f.winner << "  providers=";
+            for (size_t i = 0; i < f.providers.size(); ++i) conflicts << (i ? ", " : "") << f.providers[i];
+            conflicts << "\n";
+        }
+    }
+    auto ck = m->check();
+    if (ck.ok())
+        for (const auto& i : ck->issues) check << i.severity << " " << i.code << " [" << i.subject << "] " << i.message << "\n";
+    if (check.str().empty()) check << "no issues\n";
+
+    mz_zip_archive zip{};
+    const fs::path out = path_from_utf8(out_path);
+    if (!mz_zip_writer_init_file(&zip, out.string().c_str(), 0))
+        return to_result(Status(make_error(ErrorCode::IoError, out_path, "I could not create the report file there.", "Choose another folder.")));
+    auto add = [&](const std::string& name, const std::string& body) {
+        const std::string data = redact_home(body);
+        mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_DEFAULT_LEVEL);
+    };
+    auto add_file = [&](const std::string& name, const fs::path& p) {
+        auto t = read_text_file(p, 4u << 20);
+        if (t.ok()) add(name, t.value());
+    };
+    add("report.txt", info.str());
+    add("mods.txt", mods.str());
+    add("conflicts.txt", conflicts.str());
+    add("check.txt", check.str());
+    add_file("load_order.txt", L.mods_dir / kOrderFileName);
+    add_file("state.json", L.manager_dir / "state.json");
+    add_file("ui.log", log_path());
+    const bool ok = mz_zip_writer_finalize_archive(&zip) && mz_zip_writer_end(&zip);
+    if (!ok) return to_result(Status(make_error(ErrorCode::IoError, out_path, "I could not finish writing the report file.", "Choose another folder.")));
+    return {};
+}
+
+// --- game and folders ----------------------------------------------------------------------------------------------------
+
+OpResult CoreBackend::launch_game() {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    const Locations& L = m->where();
+    if (L.exe_path.empty()) return to_result(Status(make_error(ErrorCode::SoulbrandtNotFound, "", "Soulbrandt.exe was not found.", "Choose the Soulbrandt folder again.")));
+    if (m->game_running()) return to_result(Status(make_error(ErrorCode::GameRunning, "play", "Soulbrandt is already running.", "")));
+    if (!launch_detached(L.exe_path, L.program_dir))
+        return to_result(Status(make_error(ErrorCode::IoError, path_to_utf8(L.exe_path), "Windows would not start Soulbrandt.", "Try starting it from its folder.")));
+    return {};
+}
+
+void CoreBackend::open_mods_folder() {
+    if (Manager* m = mgr(nullptr)) {
+        std::error_code ec;
+        fs::create_directories(m->where().mods_dir, ec);
+        open_folder(m->where().mods_dir);
+    }
+}
+
+void CoreBackend::open_mod_folder(const std::string& name) {
+    if (Manager* m = mgr(nullptr)) open_folder(m->where().mods_dir / path_from_utf8(name));
+}
+
+std::string CoreBackend::art_dir() {
+    Manager* m = mgr(nullptr);
+    return m ? path_to_utf8(m->where().manager_dir / "art") : std::string();
+}
+
+std::string CoreBackend::program_version() {
+    Manager* m = mgr(nullptr);
+    return m ? m->where().version : std::string();
+}
+
+}  // namespace desmm::ui
