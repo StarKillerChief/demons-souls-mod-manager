@@ -21,6 +21,12 @@ struct ModSource {
     std::string tag;                // github: release tag
     std::string asset;              // github: asset name; file: the file name it came from
     int64_t nexus_mod_id = 0, nexus_file_id = 0;
+    // Added with the catalog (fields only ever get added): where in the catalog the mod came from.
+    std::string catalog;            // the catalog entry's id ("" = not installed from a catalog)
+    std::string variant_id;         // the catalog variant that was chosen ("" = the entry has none)
+    std::string extra;              // set when this folder is an optional extra of `catalog`
+    std::string asset_pattern;      // the release asset pattern of the choice, to find the same file in a newer release
+    std::string options;            // generated mods: "fonts=novas" (what the player chose; reused when it is rebuilt)
 };
 
 struct VariantRecord {

@@ -131,6 +131,27 @@ Result<std::vector<ReleaseInfo>> GitHubResolver::list(const std::string& repo) {
     return parse_github_releases(body.value(), repo);
 }
 
+bool glob_match_ci(const std::string& pattern, const std::string& text) {
+    const std::string p = ascii_lower(pattern), t = ascii_lower(text);
+    size_t pi = 0, ti = 0, star = std::string::npos, mark = 0;
+    while (ti < t.size()) {
+        if (pi < p.size() && (p[pi] == '?' || p[pi] == t[ti])) {
+            ++pi;
+            ++ti;
+        } else if (pi < p.size() && p[pi] == '*') {
+            star = pi++;
+            mark = ti;
+        } else if (star != std::string::npos) {
+            pi = star + 1;
+            ti = ++mark;
+        } else {
+            return false;
+        }
+    }
+    while (pi < p.size() && p[pi] == '*') ++pi;
+    return pi == p.size();
+}
+
 Result<ReleaseAsset> pick_asset(const ReleaseInfo& r, const std::string& wanted) {
     auto lower_ends = [](const std::string& s, const char* tail) {
         const std::string l = ascii_lower(s);
@@ -140,6 +161,24 @@ Result<ReleaseAsset> pick_asset(const ReleaseInfo& r, const std::string& wanted)
     if (!wanted.empty()) {
         for (const ReleaseAsset& a : r.assets)
             if (ascii_lower(a.name) == ascii_lower(wanted)) return a;
+        if (wanted.find_first_of("*?") != std::string::npos) {   // a pattern from a catalog: "Mod-*-soft.zip"
+            std::vector<const ReleaseAsset*> hits;
+            for (const ReleaseAsset& a : r.assets)
+                if (glob_match_ci(wanted, a.name)) hits.push_back(&a);
+            if (hits.size() > 1) {   // several: prefer the ones we can open
+                std::vector<const ReleaseAsset*> zips;
+                for (const ReleaseAsset* a : hits)
+                    if (lower_ends(a->name, ".zip") || lower_ends(a->name, ".bmod")) zips.push_back(a);
+                if (zips.size() == 1) return *zips[0];
+            }
+            if (hits.size() == 1) return *hits[0];
+            std::vector<std::string> names;
+            for (const ReleaseAsset* a : hits) names.push_back(a->name);
+            if (hits.empty())
+                for (const ReleaseAsset& a : r.assets) names.push_back(a.name);
+            return make_error(ErrorCode::AssetNotFound, wanted, hits.empty() ? "The release " + r.tag + " has no file that matches \"" + wanted + "\"." : "The release " + r.tag + " has several files that match \"" + wanted + "\".",
+                              "Pick one of the release's files.", names);
+        }
         std::vector<std::string> names;
         for (const ReleaseAsset& a : r.assets) names.push_back(a.name);
         return make_error(ErrorCode::AssetNotFound, wanted, "The release " + r.tag + " has no file named \"" + wanted + "\".", "Pick one of the release's files.", names);

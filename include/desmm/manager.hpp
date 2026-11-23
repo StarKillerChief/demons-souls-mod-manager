@@ -9,13 +9,16 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "desmm/catalog.hpp"
 #include "desmm/classify.hpp"
+#include "desmm/collection.hpp"
 #include "desmm/conflicts.hpp"
 #include "desmm/download.hpp"
 #include "desmm/error.hpp"
@@ -25,6 +28,7 @@
 #include "desmm/process_lock.hpp"
 #include "desmm/progress.hpp"
 #include "desmm/restore.hpp"
+#include "desmm/runner.hpp"
 #include "desmm/sources.hpp"
 #include "desmm/state.hpp"
 #include "desmm/zip_reader.hpp"
@@ -35,6 +39,9 @@ struct ManagerOptions {
     LocateOptions locate;
     IHttpClient* http = nullptr;            // not owned; null = the platform client, created when first needed
     IReleaseResolver* releases = nullptr;   // not owned; null = GitHub over `http`
+    IProcessRunner* runner = nullptr;       // not owned; null = the platform runner (only the PT-BR build tool is ever run)
+    bool builtin_catalog = true;            // the index the program carries (the PT-BR translation)
+    std::vector<std::string> default_catalog_urls;   // catalogs used when the player has not set any (none are shipped yet)
     INexusSource* nexus = nullptr;          // not owned; null = NexusUnavailable
     std::function<int64_t()> clock;         // unix seconds; null = the system clock
     std::function<bool()> game_running;     // null = look for Soulbrandt.exe's process
@@ -98,6 +105,7 @@ struct InstallRequest {
     ModSource source;                 // recorded as is (kind "file" when empty)
     std::string version;
     std::string reason;               // restore point reason override ("update"); default install / update
+    std::filesystem::path staged_folder;   // instead of an archive: a folder already built on this PC (same volume as the mods folder); it is moved into place
 };
 
 struct InstallOutcome {
@@ -120,10 +128,65 @@ struct GithubInstallRequest {
     bool enable = true;              // a catalog's mod lands on
     bool replace = false;
     bool allow_unverified = false;   // accept an asset the API gave no digest for
+    // Recorded with the mod when it comes from the catalog (see ModSource):
+    std::string catalog_id, variant_id, extra_id, asset_pattern;
 };
 
 struct MetaPatch {
     std::optional<std::string> note, color, group, ignored_update_version;
+};
+
+// --- catalog, updates, collections ----------------------------------------------------------------------------------------
+
+struct CatalogInstallRequest {
+    std::string id;                       // the catalog entry
+    std::string variant;                  // the main variant ("" = the author's recommended one, or the only one)
+    std::vector<std::string> extras;      // optional extras to install as well
+    std::map<std::string, std::string> options;   // generated mods: {"fonts": "novas"}
+    std::string tag;                      // a pinned release ("" = the latest)
+    std::optional<int> archive_variant;   // when the downloaded archive itself holds several versions
+    bool enable = true;
+    bool replace = false;
+    bool allow_unverified = false;       // the author published no SHA-256 for the file and the player said go on
+    bool with_requirements = true;       // install what the mod needs, in the same operation
+};
+
+struct CatalogInstallOutcome {
+    enum class Status { Installed, NeedsVariant } status = Status::Installed;
+    std::vector<std::string> names;       // the mod folders touched, in install order (requirements first)
+    std::vector<std::string> skipped;     // requirements that were already installed
+    std::vector<InstallOutcome> installed;
+    std::vector<std::string> notes;       // e.g. "the pinned version was not found, the latest was used"
+    ArchiveAnalysis needs_variant;        // when status is NeedsVariant: the choices
+};
+
+struct UpdateInfo {
+    std::string name;                     // the mod's folder
+    std::string source_kind;              // github | generated
+    std::string repo;
+    std::string installed_version, latest_version;
+    bool update_available = false;
+    bool ignored = false;                 // the player chose "ignore this version"
+    bool digest_missing = false;          // the author published no SHA-256 for the new file: ask before installing it
+    std::string release_url;              // the release page
+    std::string notes;                    // the release changelog, cut short
+    std::string error;                    // this one could not be checked (plain language)
+};
+
+struct PlanItem {
+    CollectionItem item;
+    // install: not installed, will be downloaded | present: installed already | differs: installed in another version
+    // unknown: no catalog entry (link to the author page) | unavailable: in the catalog but cannot be installed here
+    std::string state;
+    std::string name;                     // what to show
+    std::string installed_version;
+    std::string note;                     // plain language reason for "unknown" / "unavailable"
+    std::string homepage;
+};
+struct CollectionPlan {
+    Collection collection;
+    std::vector<PlanItem> items;
+    size_t to_install = 0;
 };
 
 struct CheckIssue {
@@ -179,6 +242,33 @@ public:
     Status uninstall(const std::string& name, const OpContext& ctx = {});
     Status fix(const std::string& name, const OpContext& ctx = {});
 
+    /// Installs a catalog entry: what it needs first, then the entry (a downloaded release, or a folder built on this PC
+    /// for a "generated" one), then the optional extras. One progress bar for the whole thing.
+    Result<CatalogInstallOutcome> install_catalog(const CatalogInstallRequest& request, const OpContext& ctx = {});
+    /// Updates one installed mod to its latest release (the same variant, the same options). Mods with no
+    /// catalog / GitHub source cannot be updated: a plain error says so.
+    Result<InstallOutcome> update_mod(const std::string& name, bool allow_unverified = false, const OpContext& ctx = {});
+
+    // --- the catalog ---
+    Result<std::vector<CatalogSourceCfg>> catalog_sources();
+    Status set_catalog_sources(const std::vector<CatalogSourceCfg>& sources);
+    /// Reads every catalog (the network when `network`, else the saved copies) and remembers the result.
+    Result<CatalogData> catalog_refresh(bool network, const OpContext& ctx = {});
+    /// What is loaded now (empty before the first refresh).
+    CatalogData catalog_loaded();
+
+    // --- updates ---
+    /// For every installed mod with a GitHub (or generated) source: the installed and the latest version. One request
+    /// per repository. A mod whose repository could not be reached carries `error` and no update.
+    Result<std::vector<UpdateInfo>> check_updates(const OpContext& ctx = {});
+
+    // --- collections ---
+    /// The player's game as a collection: every mod in load order with its version, variant and on/off state.
+    Result<Collection> export_collection(const std::string& name, const std::string& author);
+    Result<CollectionPlan> plan_collection(const Collection& collection);
+    /// Installs what is missing (one progress bar), then applies on/off and the order of the collection's mods.
+    Result<CatalogInstallOutcome> install_collection(const Collection& collection, bool allow_unverified = false, const OpContext& ctx = {});
+
     // --- restore points ---
     Result<std::vector<RestorePoint>> restore_points();
     Result<RestorePoint> create_restore_point(const std::string& label, const OpContext& ctx = {});
@@ -213,6 +303,17 @@ private:
     std::filesystem::path staging_dir() const;
     Result<ArchiveAnalysis> analyze_unlocked(const std::filesystem::path& archive, ZipArchive* open_zip = nullptr);
     Result<InstallOutcome> install_unlocked(const InstallRequest& request, const OpContext& ctx, double lo, double hi);
+    Result<InstallOutcome> install_github_unlocked(const GithubInstallRequest& request, const OpContext& ctx, double lo, double hi);
+    IReleaseResolver* resolver_unlocked();
+    DownloadOptions download_options_unlocked();
+    IProcessRunner* runner_unlocked();
+    CatalogLoadOptions catalog_options_unlocked(bool network);
+    Result<std::vector<CatalogSourceCfg>> sources_unlocked();
+    struct EntryInstall;
+    Result<InstallOutcome> install_entry_unlocked(const EntryInstall& what, const OpContext& ctx, double lo, double hi, std::vector<std::string>* notes);
+    Result<InstallOutcome> install_generated_unlocked(const EntryInstall& what, const OpContext& ctx, double lo, double hi);
+    Result<CatalogInstallOutcome> install_catalog_unlocked(const CatalogInstallRequest& request, const OpContext& ctx, double lo, double hi);
+    Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     void tidy_after_op();
     /// Takes the cross-process lock for a change (waiting up to opt_.lock_wait_ms) and re-reads state.json if another
@@ -228,6 +329,8 @@ private:
     std::unique_ptr<RestoreStore> restore_;
     std::unique_ptr<IHttpClient> owned_http_;
     std::unique_ptr<IReleaseResolver> owned_releases_;
+    std::unique_ptr<IProcessRunner> owned_runner_;
+    std::shared_ptr<const CatalogData> catalog_;
     NexusUnavailable nexus_stub_;
     std::optional<GameIndex> game_;
     bool game_loaded_ = false;

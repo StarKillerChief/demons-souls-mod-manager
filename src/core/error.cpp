@@ -43,6 +43,8 @@ const char* code_name(ErrorCode c) {
         case ErrorCode::NexusNotAvailable: return "nexus.not_available";
         case ErrorCode::RestorePointNotFound: return "restore.not_found";
         case ErrorCode::RestoreSourceMissing: return "restore.source_missing";
+        case ErrorCode::GeneratorFailed: return "generated.failed";
+        case ErrorCode::GameFilesMissing: return "generated.game_files_missing";
     }
     return "unknown";
 }

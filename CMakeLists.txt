@@ -40,6 +40,12 @@ add_library(desmm_core STATIC
     src/core/manager.cpp
     src/core/manager_install.cpp
     src/core/manager_json.cpp
+    src/core/manager_catalog.cpp
+    src/core/version.cpp
+    src/core/catalog.cpp
+    src/core/catalog_builtin.cpp
+    src/core/collection.cpp
+    src/core/runner.cpp
 )
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
@@ -160,6 +166,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_misc.cpp
         tests/test_lock.cpp
         tests/test_ui.cpp
+        tests/test_catalog.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(MSVC)

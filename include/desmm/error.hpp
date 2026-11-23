@@ -54,6 +54,9 @@ enum class ErrorCode : int {
     // Restore points.
     RestorePointNotFound = 60,
     RestoreSourceMissing = 61,
+    // Mods built on this PC (the PT-BR translation).
+    GeneratorFailed = 70,    // the build tool ran and failed
+    GameFilesMissing = 71,   // the player's own game folder is not known yet
 };
 
 /// Stable identifier such as "archive.unsafe_path"; never changes once published.

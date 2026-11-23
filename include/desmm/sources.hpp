@@ -64,8 +64,12 @@ private:
 Result<ReleaseInfo> parse_github_release(const std::string& json, const std::string& repo);
 Result<std::vector<ReleaseInfo>> parse_github_releases(const std::string& json, const std::string& repo);
 
-/// Picks the asset to install. `wanted` names it (case-insensitive); empty = the only .zip, else an error that
-/// lists the candidates in Diagnostic::related so the caller can ask.
+/// Case-insensitive wildcard match: '*' any run, '?' one character. Used for the asset patterns of a catalog.
+bool glob_match_ci(const std::string& pattern, const std::string& text);
+
+/// Picks the asset to install. `wanted` names it (case-insensitive) or is a pattern with '*' / '?' that matches
+/// exactly one asset; empty = the only .zip, else an error that lists the candidates in Diagnostic::related so the
+/// caller can ask.
 Result<ReleaseAsset> pick_asset(const ReleaseInfo& release, const std::string& wanted = {});
 
 // --- Nexus (interface only) --------------------------------------------------------------------------------------------

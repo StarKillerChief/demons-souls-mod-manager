@@ -117,6 +117,10 @@ Json to_json(const ModMeta& m) {
     s.set("asset", m.source.asset);
     s.set("nexus_mod_id", m.source.nexus_mod_id);
     s.set("nexus_file_id", m.source.nexus_file_id);
+    s.set("catalog", m.source.catalog);
+    s.set("variant_id", m.source.variant_id);
+    s.set("extra", m.source.extra);
+    s.set("options", m.source.options);
     j.set("source", std::move(s));
     j.set("version", m.version);
     j.set("note", m.note);

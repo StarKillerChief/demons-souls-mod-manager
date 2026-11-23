@@ -71,7 +71,9 @@ enum {
     DESMM_ERR_HASH_REQUIRED = 44,
     DESMM_ERR_NEXUS_NOT_AVAILABLE = 48,
     DESMM_ERR_RESTORE_NOT_FOUND = 60,
-    DESMM_ERR_RESTORE_SOURCE_MISSING = 61
+    DESMM_ERR_RESTORE_SOURCE_MISSING = 61,
+    DESMM_ERR_GENERATOR_FAILED = 70,      /* a mod built on this PC (the PT-BR translation) failed to build */
+    DESMM_ERR_GAME_FILES_MISSING = 71     /* the player's own game folder is not known yet */
 };
 
 /* Progress of a long operation. `step` is one of: resolve, download, verify, snapshot, extract, swap, restore, finish. */

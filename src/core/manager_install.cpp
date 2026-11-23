@@ -121,10 +121,23 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     const OpContext whole = slice(ctx, lo, hi);
     std::error_code ec;
 
-    // 1. read the archive's table of contents (no extraction), find its content root(s)
-    whole.report_step("verify", 0, 5, 0, 1, path_to_utf8(rq.archive.filename()));
+    // 1. read the archive's table of contents (no extraction), find its content root(s).
+    //    A staged folder (built on this PC, e.g. the PT-BR translation) has nothing to read: it is one version.
+    const bool staged = !rq.staged_folder.empty();
     ZipArchive zip;
-    auto an = analyze_unlocked(rq.archive, &zip);
+    Result<ArchiveAnalysis> an = ArchiveAnalysis{};
+    if (staged) {
+        ArchiveAnalysis a;
+        a.archive = rq.name;
+        a.suggested_name = sanitize_mod_name(rq.name);
+        ArchiveVariant v;
+        v.label = a.suggested_name;
+        a.variants.push_back(v);
+        an = std::move(a);
+    } else {
+        whole.report_step("verify", 0, 5, 0, 1, path_to_utf8(rq.archive.filename()));
+        an = analyze_unlocked(rq.archive, &zip);
+    }
     if (!an.ok()) return an.error();
     InstallOutcome out;
     out.analysis = an.value();
@@ -157,7 +170,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     // 3. keep the archive in the cache (so another version can be chosen later without downloading again)
     const fs::path cache_dir = loc_.manager_dir / "cache";
     std::string sha;
-    {
+    if (!staged) {
         const fs::path archives = (cache_dir / "archives").lexically_normal();
         if (rq.archive.lexically_normal().parent_path() == archives && rq.archive.extension() == ".zip") {
             sha = path_to_utf8(rq.archive.stem());
@@ -176,18 +189,25 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (!rp.ok()) return rp.error();
     RestorePoint point = rp.value();
     const fs::path staging_root = staging_dir();
-    fs::path staging = staging_root / path_from_utf8(name + "-" + std::to_string(now()));
+    fs::path staging = staged ? rq.staged_folder : staging_root / path_from_utf8(name + "-" + std::to_string(now()));
     auto abort_with = [&](Diagnostic d) -> Result<InstallOutcome> {
         remove_all_quiet(staging);
         if (point.displaced.empty()) restore_->remove(point.id);   // nothing was changed: the point is not needed
         return d;
     };
-    remove_all_quiet(staging);
+    if (!staged) remove_all_quiet(staging);
 
     // 5. extract into the staging folder (same volume as the mods folder, outside it)
-    auto st = zip.extract(staging, chosen.path, slice(whole, 30, 85), 0, 100);
-    if (!st.ok()) return abort_with(st.error());
-    if (st->files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The archive has no files to install.", "Check that it is the mod's archive."));
+    if (staged) {
+        size_t files = 0;
+        for (auto it = fs::recursive_directory_iterator(staging, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec)) ++files;
+        if (files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The build produced no files to install.", "Try again, or use Report a problem."));
+    } else {
+        auto st = zip.extract(staging, chosen.path, slice(whole, 30, 85), 0, 100);
+        if (!st.ok()) return abort_with(st.error());
+        if (st->files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The archive has no files to install.", "Check that it is the mod's archive."));
+    }
 
     // 6. swap it in: the old folder (if any) moves into the restore point, so a failure puts it back
     whole.report_step("swap", 85, 95, 0, 1, name);
@@ -267,25 +287,40 @@ Result<InstallOutcome> Manager::install_github(const GithubInstallRequest& rq, c
     if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
     ++proc_lock_depth_;
     struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
-    IHttpClient* client = http();
-    if (!client)
-        return make_error(ErrorCode::NetworkError, rq.repo, "This build has no way to reach the internet.", "Download the mod's .zip yourself and use Install from file.");
-    IReleaseResolver* resolver = opt_.releases;
-    if (!resolver) {
-        if (!owned_releases_) owned_releases_ = std::make_unique<GitHubResolver>(*client, opt_.url_policy);
-        resolver = owned_releases_.get();
-    }
-    ctx.report_step("resolve", 0, 5, 0, 1, rq.repo);
-    auto rel = rq.tag.empty() ? resolver->latest(rq.repo) : resolver->by_tag(rq.repo, rq.tag);
-    if (!rel.ok()) return rel.error();
-    auto asset = pick_asset(rel.value(), rq.asset);
-    if (!asset.ok()) return asset.error();
+    return install_github_unlocked(rq, ctx, 0, 100);
+}
 
+IReleaseResolver* Manager::resolver_unlocked() {
+    if (opt_.releases) return opt_.releases;
+    IHttpClient* client = http();
+    if (!client) return nullptr;
+    if (!owned_releases_) owned_releases_ = std::make_unique<GitHubResolver>(*client, opt_.url_policy);
+    return owned_releases_.get();
+}
+
+DownloadOptions Manager::download_options_unlocked() {
     DownloadOptions dopt;
     dopt.cache_dir = loc_.manager_dir / "cache";
     dopt.url_policy = opt_.url_policy;
     dopt.max_attempts = opt_.download_attempts;
     dopt.retry_delay_ms = opt_.download_retry_ms;
+    return dopt;
+}
+
+Result<InstallOutcome> Manager::install_github_unlocked(const GithubInstallRequest& rq, const OpContext& ctx_in, double lo, double hi) {
+    const OpContext ctx = slice(ctx_in, lo, hi);
+    IHttpClient* client = http();
+    IReleaseResolver* resolver = resolver_unlocked();
+    if (!client || !resolver)
+        return make_error(ErrorCode::NetworkError, rq.repo, "This build has no way to reach the internet.", "Download the mod's .zip yourself and use Install from file.");
+    ctx.report_step("resolve", 0, 5, 0, 1, rq.repo);
+    auto rel = rq.tag.empty() ? resolver->latest(rq.repo) : resolver->by_tag(rq.repo, rq.tag);
+    if (!rel.ok()) return rel.error();
+    const std::string wanted = rq.asset;
+    auto asset = pick_asset(rel.value(), wanted);
+    if (!asset.ok()) return asset.error();
+
+    const DownloadOptions dopt = download_options_unlocked();
     DownloadRequest dr;
     dr.url = asset->url;
     dr.sha256 = asset->sha256;
@@ -307,6 +342,10 @@ Result<InstallOutcome> Manager::install_github(const GithubInstallRequest& rq, c
     ir.source.tag = rel->tag;
     ir.source.asset = asset->name;
     ir.source.url = asset->url;
+    ir.source.catalog = rq.catalog_id;
+    ir.source.variant_id = rq.variant_id;
+    ir.source.extra = rq.extra_id;
+    ir.source.asset_pattern = rq.asset_pattern.empty() ? (wanted.find_first_of("*?") != std::string::npos ? wanted : std::string()) : rq.asset_pattern;
     ir.version = rel->tag;
     return install_unlocked(ir, ctx, 65, 100);
 }

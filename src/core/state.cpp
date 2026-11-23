@@ -18,6 +18,11 @@ Json source_json(const ModSource& s) {
     if (!s.asset.empty()) j.set("asset", s.asset);
     if (s.nexus_mod_id) j.set("nexus_mod_id", s.nexus_mod_id);
     if (s.nexus_file_id) j.set("nexus_file_id", s.nexus_file_id);
+    if (!s.catalog.empty()) j.set("catalog", s.catalog);
+    if (!s.variant_id.empty()) j.set("variant_id", s.variant_id);
+    if (!s.extra.empty()) j.set("extra", s.extra);
+    if (!s.asset_pattern.empty()) j.set("asset_pattern", s.asset_pattern);
+    if (!s.options.empty()) j.set("options", s.options);
     return j;
 }
 
@@ -31,6 +36,11 @@ ModSource source_from(const Json* j) {
     s.asset = j->str("asset");
     s.nexus_mod_id = j->int_or("nexus_mod_id");
     s.nexus_file_id = j->int_or("nexus_file_id");
+    s.catalog = j->str("catalog");
+    s.variant_id = j->str("variant_id");
+    s.extra = j->str("extra");
+    s.asset_pattern = j->str("asset_pattern");
+    s.options = j->str("options");
     return s;
 }
 
