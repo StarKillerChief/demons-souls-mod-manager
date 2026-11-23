@@ -20,6 +20,7 @@
 
 #include "RmlUi_Platform_SDL.h"
 #include "desmm/collection.hpp"
+#include "desmm/no_dialogs.hpp"
 #include "desmm/platform.hpp"
 #include "desmm/util.hpp"
 #include "ui/app.hpp"
@@ -611,7 +612,10 @@ int main(int argc, char** argv) {
     const Args args = parse_args(utf8_args(argc, argv));
     const fs::path assets = find_assets(args);
 
-    if (args.has("--snapshot")) return run_snapshot(args, assets);
+    if (args.has("--snapshot")) {
+        desmm::never_open_dialogs();   // a snapshot or test-hook run must never leave a dialog on the desktop
+        return run_snapshot(args, assets);
+    }
 
     SingleInstance single;
     if (!args.has("--no-single") && !single.acquire("DemonsSoulsModManager.UI")) {

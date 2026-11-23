@@ -99,6 +99,7 @@ add_library(desmm_ui_support STATIC
     src/ui/views.cpp
     src/ui/views_catalog.cpp
     src/ui/catalog_rows.cpp
+    src/ui/backend_fixture.cpp
 )
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
@@ -132,7 +133,6 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/backend_core.cpp
         src/ui/backend_core_catalog.cpp
         src/ui/fake_net.cpp
-        src/ui/backend_fixture.cpp
         src/ui/platform_ui.cpp
     )
     target_link_libraries(desmm_ui_lib PUBLIC desmm_ui_support desmm_core desmm_miniz desmm_ui_rml_sdl)

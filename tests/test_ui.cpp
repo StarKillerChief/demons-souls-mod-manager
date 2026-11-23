@@ -14,6 +14,10 @@
 #include "ui/loc.hpp"
 #include "ui/nav.hpp"
 #include "ui/views.hpp"
+#include "ui/views_catalog.hpp"
+#include "ui/catalog_rows.hpp"
+#include "ui/backend_fixture.hpp"
+#include "desmm/collection.hpp"
 
 using namespace desmm::ui;
 
@@ -59,7 +63,7 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
     std::set<std::string> used;
     const std::regex quoted(R"RE("([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)")RE");
     const std::regex bare(R"RE("(about|cancel|canonline|close|count|details|files|images|notes|fixit|instfile|more|newgroup|openfolder|play|profile|report|soon|understood|uninstall|updall|tryagain)")RE");
-    for (const char* f : {"views.cpp", "app.cpp"}) {
+    for (const char* f : {"views.cpp", "app.cpp", "views_catalog.cpp", "app_catalog.cpp"}) {
         const std::string text = slurp(source_dir() / "src" / "ui" / f);
         for (auto it = std::sregex_iterator(text.begin(), text.end(), quoted); it != std::sregex_iterator(); ++it) used.insert((*it)[1]);
         for (auto it = std::sregex_iterator(text.begin(), text.end(), bare); it != std::sregex_iterator(); ++it) used.insert((*it)[1]);
@@ -70,13 +74,13 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
         // key that is a prefix of table entries (a "_one"/"_many" pair) or a known non-key is fine.
         const bool plural = l.has(k + "_one") && l.has(k + "_many");
         const bool step = k.rfind("step.", 0) == 0;
-        const bool non_key = k == "main.rml" || k == "settings.txt";
+        const bool non_key = k == "main.rml" || k == "settings.txt" || k == "colecao.json";
         const bool ok = l.has(k) || plural || step || non_key;
         if (!ok) std::printf("    missing string key: %s\n", k.c_str());
         // Only dotted keys under the known prefixes are string keys; others are unrelated literals (like "kv.version" is).
         static const std::set<std::string> prefixes = {"tab", "step", "err", "rp", "diff", "toast", "tag", "kv", "var", "upd", "files", "notes", "vm", "rpn", "rpa", "ng", "rep", "about",
                                                        "found", "first", "open", "setup", "empty", "explore", "drop", "tray", "attn", "rm", "pill", "when", "group", "list", "offline", "src",
-                                                       "brand", "app", "img", "problem", "profile", "foot"};
+                                                       "brand", "app", "img", "problem", "profile", "foot", "ex", "gen", "cat", "coll", "req", "unv", "csrc", "art"};
         const std::string head = k.substr(0, k.find('.'));
         if (k.find('.') != std::string::npos && prefixes.count(head)) CHECK(ok);
     }
@@ -324,4 +328,303 @@ TEST(views_tray_shows_percent_and_cancel_for_a_running_job) {
     CHECK(t.find("INSTALANDO") != std::string::npos);
     s.jobs.clear();
     CHECK(view_tray(s, l).empty());
+}
+
+// --- the catalog screens ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+CatalogView fixture_catalog(bool* ok = nullptr) {
+    FixtureBackend fb;
+    fb.set_catalog_index((source_dir() / "tests" / "fixtures" / "catalog" / "index.json").string());
+    CatalogView v;
+    desmm::ui::ErrorInfo err;
+    const bool loaded = fb.catalog_load(false, v, err);
+    if (ok) *ok = loaded;
+    return v;
+}
+
+AppState explore_state() {
+    AppState s;
+    s.screen = Screen::Explore;
+    bool ok = false;
+    s.ex.view = fixture_catalog(&ok);
+    CHECK(ok);
+    s.ex.loaded = true;
+    return s;
+}
+
+std::vector<std::string> ids_of(const AppState& s) {
+    std::vector<std::string> out;
+    for (const CatalogRow* r : visible_catalog_rows(s)) out.push_back(r->id);
+    return out;
+}
+
+}  // namespace
+
+TEST(catalog_texts_in_two_languages_and_counts) {
+    CHECK_EQ(pick_text("Olá\tHello", "pt-BR"), std::string("Olá"));
+    CHECK_EQ(pick_text("Olá\tHello", "en"), std::string("Hello"));
+    CHECK_EQ(pick_text("same", "pt-BR"), std::string("same"));
+    CHECK_EQ(format_count(5400, "pt-BR"), std::string("5.400"));
+    CHECK_EQ(format_count(5400, "en"), std::string("5,400"));
+    CHECK_EQ(format_count(12, "en"), std::string("12"));
+    CHECK_EQ(format_count(1234567, "pt-BR"), std::string("1.234.567"));
+}
+
+TEST(explore_filters_search_sort_and_the_highlighted_entry) {
+    AppState s = explore_state();
+    CHECK(!s.ex.view.rows.empty());
+    // the default: most downloaded, the entry with a badge first, the hidden part not listed
+    auto ids = ids_of(s);
+    CHECK_EQ(ids.front(), std::string("ptbr"));
+    CHECK(std::find(ids.begin(), ids.end(), "fontlib") == ids.end());
+    CHECK_EQ(ids[1], std::string("hdui"));    // 5400 downloads
+    // accent-blind search over name, author and description, every word must match
+    s.ex.q = "traducao";
+    CHECK(ids_of(s) == std::vector<std::string>{"ptbr"});
+    s.ex.q = "NEVOA suave";
+    CHECK_EQ(ids_of(s).size(), size_t(0));      // "suave" is a variation label, not in the card's text
+    s.ex.q = "nevoa";
+    CHECK(ids_of(s) == std::vector<std::string>{"fog"});
+    s.ex.q = "";
+    s.ex.category = "visual";
+    for (const auto& id : ids_of(s)) CHECK(id == "hdui" || id == "fog" || id == "hdfont");
+    s.ex.category = "";
+    s.ex.source = "nexus";
+    CHECK(ids_of(s) == std::vector<std::string>({"hdui", "flare"}));
+    s.ex.source = "github";
+    for (const auto& id : ids_of(s)) CHECK(id != "hdui" && id != "flare");
+    const auto gh = ids_of(s);   // one container: iterators of two temporaries are not a range
+    CHECK(std::find(gh.begin(), gh.end(), "ptbr") != gh.end());   // generated counts as GitHub
+    s.ex.source = "";
+    s.ex.sort = "name";
+    CHECK(visible_catalog_rows(s).front()->id != std::string());
+    s.ex.sort = "recent";
+    CHECK_EQ(ids_of(s).front(), std::string("ptbr"));    // created 2026-11-11 is the newest
+    s.ex.sort = "updated";
+    CHECK_EQ(ids_of(s).front(), std::string("flare"));   // updated 2026-11-18 is the newest
+}
+
+TEST(explore_cards_show_the_state_of_each_mod) {
+    Localizer l = load_loc();
+    AppState s = explore_state();
+    ModRow flare;
+    flare.name = "Correção de reflexo de lente (exemplo)";
+    flare.catalog = "flare";
+    flare.on = true;
+    flare.update = "2.0";
+    s.lib.mods = {flare};
+    s.ex.sel = "fog";
+    Job j;
+    j.id = 4;
+    j.kind = "catalog";
+    j.key = "hdfont";
+    j.mod = "Fonte em alta resolução (exemplo)";
+    j.percent = 37;
+    j.step = "download";
+    s.jobs = {j};
+    const std::string h = view_screen(s, l);
+    CHECK(h.find("cinst|hdui") == std::string::npos);                // a Nexus entry cannot be installed from here
+    CHECK(h.find("data-act=\"cinst|rebal\"") != std::string::npos);  // a GitHub one can
+    CHECK(h.find("Instalado") != std::string::npos);                 // flare, by its catalog id
+    CHECK(h.find("data-act=\"upd|Correção de reflexo de lente (exemplo)\"") != std::string::npos);   // its update button
+    CHECK(h.find("3 variações") != std::string::npos);               // fog
+    CHECK(h.find("width:37%") != std::string::npos);                 // the running download, on its card
+    CHECK(h.find("Opcional") != std::string::npos);                  // the translation's badge
+    CHECK(h.find("2.200↓") != std::string::npos || h.find("2.200") != std::string::npos);
+    // the side panel of an entry with variations and an extra: the picker, the author's pick, the install button naming it
+    CHECK(h.find("ESCOLHA A VARIAÇÃO") != std::string::npos);
+    CHECK(h.find("recomendada pelo autor") != std::string::npos);
+    CHECK(h.find("EXTRAS OPCIONAIS") != std::string::npos);
+    CHECK(h.find("cvar|fog|strong") != std::string::npos);
+    CHECK(h.find("cx|fog|sky") != std::string::npos);
+    CHECK(h.find("Instalar &quot;Suave&quot;") != std::string::npos);
+    s.ex.pick["fog"] = "strong";
+    s.ex.extras["fog"] = {"sky"};
+    const std::string h2 = view_screen(s, l);
+    CHECK(h2.find("Instalar &quot;Forte&quot; + extra") != std::string::npos);
+    // a Nexus entry's side panel: display only, a disabled button and a way to the page
+    s.ex.sel = "hdui";
+    const std::string n = view_screen(s, l);
+    CHECK(n.find("curl|hdui") != std::string::npos);
+    CHECK(n.find("cinstgo|hdui") == std::string::npos);
+    // an announced one
+    s.ex.sel = "qol";
+    CHECK(view_screen(s, l).find("cinstgo|qol") == std::string::npos);
+    // the generated entry: the font choice
+    s.ex.sel = "ptbr";
+    const std::string g = view_screen(s, l);
+    CHECK(g.find("copt|ptbr|fonts|original") != std::string::npos);
+    CHECK(g.find("copt|ptbr|fonts|novas") != std::string::npos);
+    CHECK(g.find("no seu PC") != std::string::npos);
+}
+
+TEST(explore_while_loading_failing_and_with_nothing_found) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Explore;
+    s.ex.loading = true;
+    CHECK(view_screen(s, l).find("Carregando o catálogo") != std::string::npos);
+    s.ex.loading = false;
+    const std::string failed = view_screen(s, l);
+    CHECK(failed.find("O catálogo não abriu") != std::string::npos);
+    CHECK(failed.find("cretry") != std::string::npos);
+    s = explore_state();
+    s.ex.q = "zzzz";
+    CHECK(view_screen(s, l).find("Nenhum mod encontrado") != std::string::npos);
+    // a saved copy is said to be a saved copy
+    s.ex.q.clear();
+    s.ex.view.sources.push_back({"https://c.invalid/i.json", true, true, 3, ""});
+    CHECK(view_screen(s, l).find("última cópia salva") != std::string::npos);
+    s.ex.view.sources.push_back({"https://d.invalid/i.json", false, false, 0, "x"});
+    CHECK(view_screen(s, l).find("https://d.invalid/i.json") != std::string::npos);
+    // the typed text is escaped
+    s.ex.q = "<b>\"";
+    CHECK(view_screen(s, l).find("<b>\"") == std::string::npos);
+}
+
+TEST(explore_modals_say_what_they_do) {
+    Localizer l = load_loc();
+    AppState s = explore_state();
+    s.modal.kind = ModalKind::Requirements;
+    s.modal.arg = "hdfont";
+    std::string m = view_modal(s, l);
+    CHECK(m.find("Precisa de mais um mod") != std::string::npos);
+    CHECK(m.find("Biblioteca de fontes") != std::string::npos);
+    CHECK(m.find("creqgo|hdfont") != std::string::npos);
+    CHECK(m.find("7 MB") != std::string::npos);                 // both parts together
+    s.modal = Modal{};
+    s.modal.kind = ModalKind::Unverified;
+    s.modal.arg = "update";
+    s.modal.install_name = "A <mod>";
+    m = view_modal(s, l);
+    CHECK(m.find("código de conferência") != std::string::npos);
+    CHECK(m.find("unvgo") != std::string::npos);
+    CHECK(m.find("A &lt;mod&gt;") != std::string::npos);
+    s.modal = Modal{};
+    s.modal.kind = ModalKind::CatalogOptions;
+    s.modal.arg = "fog";
+    m = view_modal(s, l);
+    CHECK(m.find("Este mod tem 3 variações") != std::string::npos);
+    CHECK(m.find("cinstgo|fog") != std::string::npos);
+    // an error that carries a link to the author's page offers it
+    s.modal = Modal{};
+    s.modal.kind = ModalKind::Error;
+    s.modal.error.code = 48;
+    s.modal.error_related = {"https://www.nexusmods.com/demonssouls/mods/1"};
+    CHECK(view_modal(s, l).find("modalurl") != std::string::npos);
+    s.modal.error_related = {"javascript:alert(1)"};
+    CHECK(view_modal(s, l).find("modalurl") == std::string::npos);
+    // sources
+    s.modal = Modal{};
+    s.modal.kind = ModalKind::CatalogSources;
+    s.ex.sources = {{"https://a.invalid/i.json", true}, {"C:\\x\\i.json", false}};
+    m = view_modal(s, l);
+    CHECK(m.find("srcrm|1") != std::string::npos);
+    CHECK(m.find("C:\\x\\i.json") != std::string::npos);
+    CHECK(m.find("Embutido no programa") != std::string::npos);
+}
+
+TEST(collections_screen_and_the_plan_of_an_imported_collection) {
+    Localizer l = load_loc();
+    AppState s = explore_state();
+    s.screen = Screen::Collections;
+    std::string h = view_screen(s, l);
+    // the layout the owner asked for: the two buttons and the share section on the left, the list on the right
+    const size_t share = h.find("cshare"), open = h.find("copen"), section = h.find("COMPARTILHAR COLEÇÃO"), list = h.find("COLEÇÕES</div>");
+    CHECK(share != std::string::npos && open != std::string::npos && section != std::string::npos && list != std::string::npos);
+    CHECK(share < open && open < section && section < list);
+    CHECK(h.find("class=\"codebox empty\"") != std::string::npos);                    // no code yet
+    CHECK(h.find("cinstcoll|3") != std::string::npos);                                 // four collections from the fixture index
+    CHECK(h.find("Só a tradução") != std::string::npos);
+    s.coll.share_text = "{}";
+    s.coll.share_code = "DES-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH-IIII";
+    s.coll.share_mods = 3;
+    h = view_screen(s, l);
+    CHECK(h.find("id=\"sharecode\"") != std::string::npos);
+    CHECK(h.find("DES-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-") != std::string::npos);    // eight groups on the first line
+    CHECK(h.find("ccopy") != std::string::npos && h.find("csave") != std::string::npos);
+    s.coll.share_code.clear();                                                         // too long for a code: the file only
+    h = view_screen(s, l);
+    CHECK(h.find("ccopy") == std::string::npos && h.find("csave") != std::string::npos);
+    CHECK(h.find("São mods demais") != std::string::npos);
+    // the plan
+    s.modal = Modal{};
+    s.modal.kind = ModalKind::CollectionPlan;
+    s.coll.plan.name = "Visual";
+    s.coll.plan.rows = {{"fog", "Névoa", "install", "1.0", "", "", ""},
+                        {"", "Meu ajuste", "unknown", "", "", "no", "https://example.invalid/x"},
+                        {"hdui", "Ícones", "unavailable", "", "", "", "https://www.nexusmods.com/demonssouls/mods/1"},
+                        {"ptbr", "Tradução", "differs", "v0.1.2", "v0.1.1", "", ""}};
+    s.coll.plan.to_install = 1;
+    const std::string m = view_modal(s, l);
+    CHECK(m.find("Instalar a coleção (1)") != std::string::npos);
+    CHECK(m.find("será baixado e instalado") != std::string::npos);
+    CHECK(m.find("curlplan|1") != std::string::npos);                                  // a way to the author's page for the unknown one
+    CHECK(m.find("curlplan|2") != std::string::npos);
+    CHECK(m.find("1 mod não está em nenhum catálogo") != std::string::npos);
+    CHECK(m.find("instalado na versão v0.1.1 (a coleção testou v0.1.2)") != std::string::npos);
+    s.coll.plan.to_install = 0;
+    CHECK(view_modal(s, l).find("Aplicar a coleção") != std::string::npos);
+}
+
+TEST(the_footer_shows_the_header_art_progress_and_the_library_the_update_tags) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    s.art_busy = true;
+    s.art_pct = 44;
+    const std::string f = view_foot(s, l);
+    CHECK(f.find("Preparando as imagens do cabeçalho") != std::string::npos);
+    CHECK(f.find("width:44%") != std::string::npos);
+    s.art_busy = false;
+    CHECK(view_foot(s, l).find("Preparando as imagens") == std::string::npos);
+    ModRow m;
+    m.name = "A";
+    m.on = true;
+    m.update = "2.0";
+    s.lib.mods = {m};
+    s.sel = "A";
+    UpdateRow u;
+    u.name = "A";
+    u.available = true;
+    u.latest = "2.0";
+    u.digest_missing = true;
+    s.updates["A"] = u;
+    const std::string lib = view_screen(s, l);
+    CHECK(lib.find("Nova versão 2.0") != std::string::npos);
+    CHECK(lib.find("Atualizar tudo (1)") != std::string::npos);
+    CHECK(lib.find("upd|A") != std::string::npos);
+    CHECK(lib.find("não publicou o código de conferência") != std::string::npos);     // the plain warning before the click
+    // a generated mod: the font choice in the library
+    ModRow g;
+    g.name = "Tradução PT-BR";
+    g.on = true;
+    g.generated = true;
+    g.options = "fonts=novas";
+    s.lib.mods = {g};
+    s.sel = g.name;
+    const std::string gl = view_screen(s, l);
+    CHECK(gl.find("genopt|Tradução PT-BR|fonts|original") != std::string::npos);
+    CHECK(gl.find("genopt|Tradução PT-BR|fonts|novas") != std::string::npos);
+}
+
+TEST(the_fixture_catalog_parses_through_the_real_parser_and_in_english) {
+    bool ok = false;
+    const CatalogView v = fixture_catalog(&ok);
+    CHECK(ok);
+    CHECK_EQ(v.rows.size(), size_t(8));
+    CHECK_EQ(v.collections.size(), size_t(4));
+    CHECK(!v.collections[0].text.empty());                      // a collection carries its share file
+    Localizer l = load_loc("en");
+    AppState s = explore_state();
+    s.lang = "en";
+    s.ex.sel = "fog";
+    const std::string h = view_screen(s, l);
+    CHECK(h.find("Most downloaded") != std::string::npos);
+    CHECK(h.find("Example mod with three variations") != std::string::npos);
+    CHECK(h.find("3 variations") != std::string::npos);
+    s.screen = Screen::Collections;
+    CHECK(view_screen(s, l).find("SHARE A COLLECTION") != std::string::npos);
 }

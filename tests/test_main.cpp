@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <cstring>
 
+#include "desmm/no_dialogs.hpp"
 #include "testing.hpp"
 
 namespace testing {
@@ -19,6 +20,7 @@ void report_failure(const char* file, int line, const std::string& what) {
 }  // namespace testing
 
 int main(int argc, char** argv) {
+    desmm::never_open_dialogs();
     const char* filter = argc > 1 ? argv[1] : nullptr;
     int failed = 0, run = 0;
     for (const auto& c : testing::registry()) {
