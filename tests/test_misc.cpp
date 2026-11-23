@@ -473,3 +473,52 @@ TEST(abi_two_managers_do_not_share_anything) {
     desmm_close(ma);
     desmm_close(mb);
 }
+
+TEST(abi_catalog_sources_refresh_plan_and_errors_as_json) {
+    Env env;
+    put(env.root.path(), "index.json",
+        R"({"schema":1,"mods":[{"id":"nx","name":"Nexus mod","source":{"kind":"nexus","mod_id":7}},{"id":"a","name":"A","source":{"kind":"github","repo":"o/a"}}]})");
+    desmm_manager* m = nullptr;
+    char* out = nullptr;
+    CHECK_EQ(desmm_open(abi_options(env).c_str(), &m, &out), 0);
+    take(out);
+    // sources: a local file is fine, an http address is refused with the insecure-url code
+    const std::string good = "[{\"url\":" + Json::string_(path_to_utf8(env.root / "index.json")).dump() + ",\"enabled\":true}]";
+    CHECK_EQ(desmm_catalog_set_sources(m, good.c_str(), &out), 0);
+    take(out);
+    CHECK_EQ(desmm_catalog_set_sources(m, "[{\"url\":\"http://x.invalid/i.json\"}]", &out), DESMM_ERR_INSECURE_URL);
+    CHECK(take(out).get("error") != nullptr);
+    CHECK_EQ(desmm_catalog_sources(m, &out), 0);
+    CHECK_EQ(take(out).get("sources")->array.size(), size_t(1));
+    // refresh from the saved copies and files only (no network): the built-in PT-BR entry plus the two
+    CHECK_EQ(desmm_catalog_refresh(m, 0, nullptr, nullptr, nullptr, &out), 0);
+    Json cat = take(out);
+    CHECK_EQ(cat.get("entries")->array.size(), size_t(3));
+    CHECK_EQ(cat.get("entries")->array[0].str("id"), std::string("ptbr"));
+    CHECK(cat.get("entries")->array[0].bool_or("installable"));
+    // Nexus is display only
+    CHECK_EQ(desmm_install_catalog(m, R"({"id":"nx"})", nullptr, nullptr, nullptr, &out), DESMM_ERR_NEXUS_NOT_AVAILABLE);
+    CHECK(take(out).get("error") != nullptr);
+    CHECK_EQ(desmm_install_catalog(m, "not json", nullptr, nullptr, nullptr, &out), DESMM_ERR_INVALID_ARGUMENT);
+    take(out);
+    // updates: nothing installed from a source, so nothing is asked of the network
+    CHECK_EQ(desmm_check_updates(m, nullptr, nullptr, nullptr, &out), 0);
+    CHECK_EQ(take(out).get("updates")->array.size(), size_t(0));
+    CHECK_EQ(desmm_update(m, "Nope", 0, nullptr, nullptr, nullptr, &out), DESMM_ERR_UNSUPPORTED);
+    take(out);
+    // collections: a code made from a file plans as "unknown" for a mod that is nowhere
+    CHECK_EQ(desmm_collection_export(m, "Mine", "me", &out), DESMM_ERR_INVALID_ARGUMENT);   // no mods yet
+    take(out);
+    put(env.mods(), "Hand/menu/a.tpf");
+    CHECK_EQ(desmm_collection_export(m, "Mine", "me", &out), 0);
+    Json share = take(out);
+    CHECK(!share.str("code").empty());
+    CHECK_EQ(desmm_collection_plan(m, share.str("code").c_str(), &out), 0);
+    Json plan = take(out);
+    CHECK_EQ(plan.get("items")->array[0].str("state"), std::string("present"));   // the folder is there already
+    CHECK_EQ(desmm_collection_plan(m, share.str("file").c_str(), &out), 0);
+    take(out);
+    CHECK_EQ(desmm_collection_plan(m, "garbage", &out), DESMM_ERR_INVALID_ARGUMENT);
+    take(out);
+    desmm_close(m);
+}

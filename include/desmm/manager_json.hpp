@@ -26,5 +26,15 @@ Json to_json(const CheckReport& r);
 Json to_json(const PendingReport& r);
 Json to_json(const ModMeta& m);
 Json to_json(const ManagerState& s);
+Json to_json(const LText& t);
+Json to_json(const CatalogEntry& e);
+Json to_json(const CatalogData& d);
+Json to_json(const CatalogInstallOutcome& o);
+Json to_json(const UpdateInfo& u);
+Json to_json(const std::vector<UpdateInfo>& v);
+Json to_json(const std::vector<CatalogSourceCfg>& v);
+Json to_json(const CollectionPlan& p);
+/// {"collection": {...}, "file": "<the share file's text>", "code": "DES-..." or ""}
+Json collection_share_json(const Collection& c);
 
 }  // namespace desmm

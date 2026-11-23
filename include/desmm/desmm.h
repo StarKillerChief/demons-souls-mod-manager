@@ -140,6 +140,37 @@ DESMM_API int desmm_state(desmm_manager* m, char** out_json);
 DESMM_API int desmm_check(desmm_manager* m, char** out_json);
 DESMM_API int desmm_housekeeping(desmm_manager* m, char** out_json);
 
+/* ---- The catalog, updates and collections (added in milestone 3; nothing above changed) ---------------------------------
+ * The catalog only points at the authors' pages and files; downloads are HTTPS and checked with SHA-256. */
+
+/* {"sources":[{"url":"https://...","enabled":true}]}; a url may also be a path to an index.json on this PC. */
+DESMM_API int desmm_catalog_sources(desmm_manager* m, char** out_json);
+/* sources_json: [{"url":"...","enabled":true}, ...]. http:// addresses are refused. */
+DESMM_API int desmm_catalog_set_sources(desmm_manager* m, const char* sources_json, char** out_json);
+/* Reads every catalog (the network when `network` is not 0, else the saved copies) and returns
+ * {"entries":[...],"collections":[...],"sources":[{"url","ok","stale","entries","error"}],"warnings":[...]}. */
+DESMM_API int desmm_catalog_refresh(desmm_manager* m, int network, desmm_progress_fn progress, void* user,
+                                    const desmm_cancel* cancel, char** out_json);
+/* request_json: {"id":"fog","variant":"","extras":["sky"],"options":{"fonts":"novas"},"tag":"","archive_variant":0,
+ *   "enable":true,"replace":false,"allow_unverified":false,"with_requirements":true}. What the entry needs is installed
+ * first, in the same operation and the same progress bar. A release the author published with no SHA-256 returns
+ * DESMM_ERR_HASH_REQUIRED: ask the player, then call again with "allow_unverified":true. */
+DESMM_API int desmm_install_catalog(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user,
+                                    const desmm_cancel* cancel, char** out_json);
+/* {"updates":[{"name","source_kind","repo","installed_version","latest_version","update_available","ignored",
+ *   "digest_missing","release_url","notes","error"}]}: one request per repository. */
+DESMM_API int desmm_check_updates(desmm_manager* m, desmm_progress_fn progress, void* user, const desmm_cancel* cancel,
+                                  char** out_json);
+DESMM_API int desmm_update(desmm_manager* m, const char* name, int allow_unverified, desmm_progress_fn progress, void* user,
+                           const desmm_cancel* cancel, char** out_json);
+/* {"collection":{...},"file":"<text of the share file>","code":"DES-..." or "" when it does not fit} */
+DESMM_API int desmm_collection_export(desmm_manager* m, const char* name, const char* author, char** out_json);
+/* `text` is a share file's contents or a code. Returns what would be installed: per item
+ * "install" | "present" | "differs" | "unknown" (no catalog entry: "homepage" tells where to look) | "unavailable". */
+DESMM_API int desmm_collection_plan(desmm_manager* m, const char* text, char** out_json);
+DESMM_API int desmm_collection_install(desmm_manager* m, const char* text, int allow_unverified, desmm_progress_fn progress,
+                                       void* user, const desmm_cancel* cancel, char** out_json);
+
 #ifdef __cplusplus
 }
 #endif

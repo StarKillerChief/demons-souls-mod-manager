@@ -227,6 +227,173 @@ Json to_json(const InstallOutcome& o) {
     return j;
 }
 
+Json to_json(const LText& t) {
+    Json j = Json::object_();
+    for (const auto& p : t.by_lang) j.set(p.first, p.second);
+    return j;
+}
+
+Json to_json(const CatalogEntry& e) {
+    Json j = Json::object_();
+    j.set("id", e.id);
+    j.set("name", e.name);
+    j.set("author", e.author);
+    j.set("description", to_json(e.description));
+    j.set("changelog", to_json(e.changelog));
+    j.set("badge", to_json(e.badge));
+    j.set("category", e.category);
+    j.set("homepage", e.homepage);
+    j.set("thumbnail", e.thumbnail);
+    j.set("version", e.version);
+    j.set("size", e.size);
+    j.set("downloads", e.downloads);
+    j.set("updated", e.updated);
+    j.set("created", e.created);
+    j.set("online", e.online);
+    j.set("hidden", e.hidden);
+    j.set("soon", e.soon);
+    j.set("installable", e.installable());
+    j.set("origin", e.origin);
+    Json req = Json::array_();
+    for (const auto& r : e.requires_) req.push(r);
+    j.set("requires", std::move(req));
+    Json s = Json::object_();
+    s.set("kind", e.source.kind);
+    s.set("repo", e.source.repo);
+    s.set("asset", e.source.asset);
+    s.set("generator", e.source.generator);
+    s.set("game", e.source.game);
+    s.set("mod_id", e.source.mod_id);
+    Json files = Json::array_();
+    for (int64_t f : e.source.file_ids) files.push(Json::integer_(f));
+    s.set("file_ids", std::move(files));
+    j.set("source", std::move(s));
+    Json vs = Json::array_();
+    for (const auto& v : e.variants) {
+        Json x = Json::object_();
+        x.set("id", v.id);
+        x.set("label", to_json(v.label));
+        x.set("description", to_json(v.description));
+        x.set("asset", v.asset);
+        x.set("file_id", v.file_id);
+        x.set("size", v.size);
+        x.set("recommended", v.recommended);
+        x.set("optional", v.optional);
+        vs.push(std::move(x));
+    }
+    j.set("variants", std::move(vs));
+    return j;
+}
+
+Json to_json(const CatalogData& d) {
+    Json j = Json::object_();
+    Json es = Json::array_();
+    for (const auto& e : d.entries) es.push(to_json(e));
+    j.set("entries", std::move(es));
+    Json cs = Json::array_();
+    for (const auto& c : d.collections) cs.push(collection_to_json(c));
+    j.set("collections", std::move(cs));
+    Json ss = Json::array_();
+    for (const auto& s : d.sources) {
+        Json x = Json::object_();
+        x.set("url", s.url);
+        x.set("ok", s.ok);
+        x.set("stale", s.stale);
+        x.set("entries", uint64_t(s.entries));
+        x.set("error", s.error);
+        ss.push(std::move(x));
+    }
+    j.set("sources", std::move(ss));
+    Json ws = Json::array_();
+    for (const auto& w : d.warnings) ws.push(w);
+    j.set("warnings", std::move(ws));
+    return j;
+}
+
+Json to_json(const CatalogInstallOutcome& o) {
+    Json j = Json::object_();
+    j.set("status", o.status == CatalogInstallOutcome::Status::Installed ? "installed" : "needs_variant");
+    Json names = Json::array_();
+    for (const auto& n : o.names) names.push(n);
+    j.set("names", std::move(names));
+    Json skipped = Json::array_();
+    for (const auto& n : o.skipped) skipped.push(n);
+    j.set("skipped", std::move(skipped));
+    Json notes = Json::array_();
+    for (const auto& n : o.notes) notes.push(n);
+    j.set("notes", std::move(notes));
+    Json inst = Json::array_();
+    for (const auto& i : o.installed) inst.push(to_json(i));
+    j.set("installed", std::move(inst));
+    if (o.status == CatalogInstallOutcome::Status::NeedsVariant) j.set("analysis", to_json(o.needs_variant));
+    return j;
+}
+
+Json to_json(const UpdateInfo& u) {
+    Json j = Json::object_();
+    j.set("name", u.name);
+    j.set("source_kind", u.source_kind);
+    j.set("repo", u.repo);
+    j.set("installed_version", u.installed_version);
+    j.set("latest_version", u.latest_version);
+    j.set("update_available", u.update_available);
+    j.set("ignored", u.ignored);
+    j.set("digest_missing", u.digest_missing);
+    j.set("release_url", u.release_url);
+    j.set("notes", u.notes);
+    j.set("error", u.error);
+    return j;
+}
+
+Json to_json(const std::vector<UpdateInfo>& v) {
+    Json a = Json::array_();
+    for (const auto& u : v) a.push(to_json(u));
+    Json j = Json::object_();
+    j.set("updates", std::move(a));
+    return j;
+}
+
+Json to_json(const std::vector<CatalogSourceCfg>& v) {
+    Json a = Json::array_();
+    for (const auto& s : v) {
+        Json x = Json::object_();
+        x.set("url", s.url);
+        x.set("enabled", s.enabled);
+        a.push(std::move(x));
+    }
+    Json j = Json::object_();
+    j.set("sources", std::move(a));
+    return j;
+}
+
+Json to_json(const CollectionPlan& p) {
+    Json j = Json::object_();
+    j.set("collection", collection_to_json(p.collection));
+    j.set("to_install", uint64_t(p.to_install));
+    Json items = Json::array_();
+    for (const auto& i : p.items) {
+        Json x = Json::object_();
+        x.set("id", i.item.id);
+        x.set("name", i.name);
+        x.set("state", i.state);
+        x.set("version", i.item.version);
+        x.set("installed_version", i.installed_version);
+        x.set("note", i.note);
+        x.set("homepage", i.homepage);
+        items.push(std::move(x));
+    }
+    j.set("items", std::move(items));
+    return j;
+}
+
+Json collection_share_json(const Collection& c) {
+    Json j = Json::object_();
+    j.set("collection", collection_to_json(c));
+    j.set("file", collection_to_file_text(c));
+    j.set("code", collection_to_code(c));
+    return j;
+}
+
 Json to_json(const RestorePoint& p) {
     Json j = Json::object_();
     j.set("id", p.id);

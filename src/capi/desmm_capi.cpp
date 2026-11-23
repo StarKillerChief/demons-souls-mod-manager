@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The C ABI over desmm::Manager (include/desmm/desmm.h). No exception, and no C++ type, crosses it.
 #include <atomic>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -281,6 +282,87 @@ DESMM_API int desmm_check(desmm_manager* h, char** out) {
 }
 DESMM_API int desmm_housekeeping(desmm_manager* h, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_status(out, m.housekeeping()); });
+}
+
+DESMM_API int desmm_catalog_sources(desmm_manager* h, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.catalog_sources()); });
+}
+DESMM_API int desmm_catalog_set_sources(desmm_manager* h, const char* sources_json, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto j = Json::parse(s_or_empty(sources_json));
+        if (!j.ok() || !j->is_array()) return fail_msg(out, desmm::ErrorCode::InvalidArgument, "The sources must be a JSON array of {\"url\",\"enabled\"}.");
+        std::vector<desmm::CatalogSourceCfg> v;
+        for (const Json& e : j->array) v.push_back({e.str("url"), e.bool_or("enabled", true)});
+        return emit_status(out, m.set_catalog_sources(v));
+    });
+}
+DESMM_API int desmm_catalog_refresh(desmm_manager* h, int network, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.catalog_refresh(network != 0, make_ctx(cb, user, cancel))); });
+}
+DESMM_API int desmm_install_catalog(desmm_manager* h, const char* request_json, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto j = Json::parse(s_or_empty(request_json));
+        if (!j.ok() || !j->is_object()) return fail_msg(out, desmm::ErrorCode::InvalidArgument, "The install request is not a JSON object.");
+        desmm::CatalogInstallRequest rq;
+        rq.id = j->str("id");
+        rq.variant = j->str("variant");
+        rq.tag = j->str("tag");
+        if (const Json* x = j->get("extras"); x && x->is_array())
+            for (const Json& v : x->array)
+                if (v.is_string()) rq.extras.push_back(v.string);
+        if (const Json* o = j->get("options"); o && o->is_object())
+            for (const auto& [k, v] : o->object)
+                if (v.is_string()) rq.options[k] = v.string;
+        if (const Json* v = j->get("archive_variant"); v && v->type == Json::Type::Number && v->is_integer) rq.archive_variant = int(v->integer);
+        rq.enable = j->bool_or("enable", true);
+        rq.replace = j->bool_or("replace");
+        rq.allow_unverified = j->bool_or("allow_unverified");
+        rq.with_requirements = j->bool_or("with_requirements", true);
+        auto r = m.install_catalog(rq, make_ctx(cb, user, cancel));
+        if (!r.ok()) return fail(out, r.error());
+        const int code = r->status == desmm::CatalogInstallOutcome::Status::NeedsVariant ? int(desmm::ErrorCode::VariantRequired) : 0;
+        return emit(out, desmm::to_json(r.value()), code);
+    });
+}
+DESMM_API int desmm_check_updates(desmm_manager* h, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.check_updates(make_ctx(cb, user, cancel))); });
+}
+DESMM_API int desmm_update(desmm_manager* h, const char* name, int allow_unverified, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return install_result(out, m.update_mod(s_or_empty(name), allow_unverified != 0, make_ctx(cb, user, cancel))); });
+}
+DESMM_API int desmm_collection_export(desmm_manager* h, const char* name, const char* author, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto c = m.export_collection(s_or_empty(name), s_or_empty(author));
+        if (!c.ok()) return fail(out, c.error());
+        return emit(out, desmm::collection_share_json(c.value()));
+    });
+}
+
+extern "C++" {
+namespace {
+// A share file or a code: whichever the text is.
+desmm::Result<desmm::Collection> collection_from_any(const std::string& text) {
+    size_t i = 0;
+    while (i < text.size() && std::isspace((unsigned char)text[i])) ++i;
+    if (i < text.size() && text[i] == '{') return desmm::collection_from_file_text(text);
+    return desmm::collection_from_code(text);
+}
+}  // namespace
+}  // extern "C++"
+
+DESMM_API int desmm_collection_plan(desmm_manager* h, const char* text, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto c = collection_from_any(s_or_empty(text));
+        if (!c.ok()) return fail(out, c.error());
+        return emit_result(out, m.plan_collection(c.value()));
+    });
+}
+DESMM_API int desmm_collection_install(desmm_manager* h, const char* text, int allow_unverified, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto c = collection_from_any(s_or_empty(text));
+        if (!c.ok()) return fail(out, c.error());
+        return emit_result(out, m.install_collection(c.value(), allow_unverified != 0, make_ctx(cb, user, cancel)));
+    });
 }
 
 }  // extern "C"
