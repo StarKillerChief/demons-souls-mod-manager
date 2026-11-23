@@ -46,6 +46,7 @@ add_library(desmm_core STATIC
     src/core/catalog_builtin.cpp
     src/core/collection.cpp
     src/core/runner.cpp
+    src/core/art.cpp
 )
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
@@ -177,4 +178,7 @@ if(DESMM_BUILD_TESTS)
     add_test(NAME desmm_unit COMMAND desmm_tests)
     # a stand-in program for tools/ui_e2e.py (checks the Play button starts the right file from the right folder)
     add_executable(desmm_fake_soulbrandt tests/fake_soulbrandt.cpp)
+    # a harness for tools/art_compare.py (the art port against Pillow, on synthetic images) and for running the extraction by hand
+    add_executable(desmm_art_dev tests/art_dev.cpp)
+    target_link_libraries(desmm_art_dev PRIVATE desmm_core desmm_miniz)
 endif()
