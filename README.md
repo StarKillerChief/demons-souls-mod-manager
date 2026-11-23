@@ -4,8 +4,8 @@ An external mod manager for **Soulbrandt 0.2.0 and later** (JonathanDC64's nativ
 installs, updates, removes, orders and turns mods on or off by changing Soulbrandt's mods folder, which is the whole
 contract between a manager and the game.
 
-**Status: milestone 2.** This repository holds the UI-less core, a C ABI, a command line tool and the desktop window
-(`desmm-ui.exe`, RmlUi + SDL3). The catalog (GitHub and Nexus) is milestone 3. The same core is meant to be loadable
+**Status: milestone 3.** This repository holds the UI-less core, a C ABI, a command line tool and the desktop window
+(`desmm-ui.exe`, RmlUi + SDL3). The catalog (Explore tab: GitHub releases, Nexus listed but not downloadable yet), updates, collections and the header art from the player's own game are in (milestone 3). Nexus downloads are milestone 4. The same core is meant to be loadable
 inside the game.
 
 > **AI-assisted.** This project is built with AI assistance (Claude), directed and reviewed by its owner. No game data,

@@ -1,0 +1,37 @@
+# Catalog index format (schema 1)
+
+A catalog is a static `index.json`, fetched over HTTPS (or read from a file on the player's PC). It only points at the
+authors' pages and files; it never carries a file. Downloads come from the author's GitHub release and are checked
+with SHA-256. `tests/fixtures/catalog/index.json` is a complete example (made-up mods).
+
+```
+{ "schema": 1, "name": "...", "mods": [ <entry> ... ], "collections": [ <collection> ... ] }
+```
+
+Entry: `id` (`[a-z0-9._-]`, unique), `name`, `author`, `description` ({"pt-BR","en"} or a string), `category`
+(language | visual | fixes | gameplay | other), `homepage` and `thumbnail` (https only), `version`, `size`, `downloads`,
+`updated`, `created`, `online` (look | gameplay | unknown: shown before install; the real answer is computed from the
+files after), `badge`, `changelog`, `requires` (ids, installed first in the same operation), `soon`, `hidden`,
+`source`, `variants`.
+
+Sources: `{"kind":"github","repo":"owner/name","asset":"Mod-*.zip"}` (the asset may use `*` and `?`);
+`{"kind":"nexus","game":"demonssouls","mod_id":N,"file_ids":[...]}` (shown, download disabled until the app is
+registered with Nexus); `{"kind":"generated","generator":"ptbr","repo":"...","asset":"..."}` (files built on the player's
+PC; the generator, the program it runs and the one repository it may download from are fixed in the manager, so an index
+cannot make it run anything); no source = a listing that links to the author's page.
+
+Variants: `{"id","label","description","asset","file_id","size","recommended","optional"}`. Variants without `optional`
+are exclusive choices; `optional` ones are extras, each installed as its own folder just above the mod.
+
+Collections: `{"id","name","author","description","items":[{"id","version","variant","extras","options","on"}]}` in load
+order. Entries that fail validation are skipped with a warning; one bad entry never hides the rest.
+
+Several catalogs may be configured (`<data>\mods-manager\catalogs.json`, edited in Explore > Catalogs); the first entry
+with an id wins. The program carries one entry itself: the PT-BR translation. A failed fetch falls back to the last good
+copy (`cache\catalog`), marked as a saved copy.
+
+# Collections
+
+Share file: JSON (`"format":"desmm-collection"`). Short code: `DES-XXXX-...`, Crockford base32 of
+`[1][raw deflate of the list][CRC-16]`; made only when it fits in 520 characters. A catalog mod travels by id and
+version, a file mod by name and link. No server is involved.

@@ -256,3 +256,21 @@ reordering, installing (with a version choice), switching a version, uninstallin
 `<build>\test-tmp`). They cover every load-order rule, the classifier cases, conflicts, malicious zips built byte by
 byte, variants, the staged swap and swap failure (with a fault-injection seam in `ManagerOptions`), restore round
 trips, queued changes while the game "runs", downloads against a mock HTTP client, the GitHub resolver and the C ABI.
+
+## Milestone 3: catalog, updates, collections, header art
+
+* `catalog` (index parsing and validation, accent-blind search, sources saved in `catalogs.json`, built-in PT-BR entry,
+  last-good-copy cache), `version` (lenient comparison), `collection` (file and short code), `runner` (the only program
+  ever run: the PT-BR build tool, fixed in code), `art` (DCX/TPF/DXT1/PNG and the lettering cleaner, pixel-identical to
+  the launcher's Python; `tests/art_dev.cpp` + `tools/art_compare.py` compare every Pillow operation on synthetic images).
+  Format: `docs/catalog-index.md`.
+* `Manager`: `catalog_refresh`, `install_catalog` (requirements first, variants, extras, generated mods, one bar),
+  `check_updates` (one request per repo), `update_mod`, `export_collection`, `plan_collection`, `install_collection`.
+  `ModSource` gained `catalog`, `variant_id`, `extra`, `asset_pattern`, `options`. A release with no SHA-256 returns
+  `HashRequired`; the UI asks, then repeats with `allow_unverified`. The C ABI got the matching calls (additions only).
+* Generated mods: the pack is downloaded and verified like any release, unpacked once under `mods-manager\generated`,
+  its Python builds a folder in the staging area, and that folder is swapped in like an extracted archive.
+* UI: `views_catalog.cpp` / `app_catalog.cpp`; `Backend` gained the catalog calls; `FixtureBackend` reads the fixture index
+  through the real parser. The first-run art extraction runs on the worker with a footer progress line.
+  `--fake-net DIR --catalog FILE --game DIR` (with `--real`) serve releases and a stand-in build tool from a folder for
+  `tools/ui_e2e.py`. Test and CLI programs never open modal dialogs (`desmm/no_dialogs.hpp`).
