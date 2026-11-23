@@ -1,0 +1,526 @@
+// SPDX-License-Identifier: MIT
+// The Explore tab (cards, filters, the side panel with the variation picker), the Collections tab and the modals that
+// belong to them. Every visible text goes through the Localizer.
+#include "ui/views_catalog.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <set>
+
+#include "desmm/catalog.hpp"   // fold_text only: the same accent-blind search as the core
+#include "ui/views.hpp"
+#include "ui/views_detail.hpp"
+
+namespace desmm::ui {
+
+using namespace detail;
+
+// --- helpers --------------------------------------------------------------------------------------------------------
+
+std::string pick_text(const std::string& both, const std::string& lang) {
+    const size_t tab = both.find('\t');
+    if (tab == std::string::npos) return both;
+    const bool pt = lang.compare(0, 2, "pt") == 0;
+    return pt ? both.substr(0, tab) : both.substr(tab + 1);
+}
+
+std::string format_count(uint64_t n, const std::string& lang) {
+    std::string digits = std::to_string(n), out;
+    const char sep = lang.compare(0, 2, "pt") == 0 ? '.' : ',';
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i && (digits.size() - i) % 3 == 0) out.push_back(sep);
+        out.push_back(digits[i]);
+    }
+    return out;
+}
+
+const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id) {
+    for (const auto& r : ex.view.rows)
+        if (r.id == id) return &r;
+    return nullptr;
+}
+
+const ModRow* installed_row_of(const AppState& s, const CatalogRow& row) {
+    for (const auto& m : s.lib.mods)
+        if (!m.catalog.empty() && m.catalog == row.id && m.extra.empty()) return &m;
+    for (const auto& m : s.lib.mods)
+        if (m.name == row.folder_name && m.extra.empty()) return &m;
+    return nullptr;
+}
+
+namespace {
+
+const Job* catalog_job(const AppState& s, const std::string& id) {
+    for (const auto& j : s.jobs)
+        if ((j.kind == "catalog") && j.key == id) return &j;
+    return nullptr;
+}
+
+std::string category_label(const Localizer& loc, const std::string& c) {
+    const std::string key = "cat." + c;
+    if (loc.has(key)) return loc.tr(key);
+    if (c.empty()) return c;
+    return upper_utf8(c.substr(0, 1)) + c.substr(1);
+}
+
+std::string size_text(uint64_t bytes) { return bytes ? human_size(bytes) : std::string(); }
+
+// the chosen main variation of an entry: the player's pick, else the author's recommendation, else the first
+const CatalogVariantRow* chosen_variant(const ExploreState& ex, const CatalogRow& r) {
+    const CatalogVariantRow *first = nullptr, *rec = nullptr;
+    auto it = ex.pick.find(r.id);
+    for (const auto& v : r.variants) {
+        if (v.optional) continue;
+        if (!first) first = &v;
+        if (v.recommended && !rec) rec = &v;
+        if (it != ex.pick.end() && v.id == it->second) return &v;
+    }
+    return rec ? rec : first;
+}
+
+size_t main_variants(const CatalogRow& r) {
+    return size_t(std::count_if(r.variants.begin(), r.variants.end(), [](const CatalogVariantRow& v) { return !v.optional; }));
+}
+size_t extra_variants(const CatalogRow& r) { return r.variants.size() - main_variants(r); }
+
+std::string option_choice(const ExploreState& ex, const CatalogRow& r, const GenOptionRow& o) {
+    auto it = ex.options.find(r.id);
+    if (it != ex.options.end()) {
+        auto jt = it->second.find(o.id);
+        if (jt != it->second.end() && std::find(o.choices.begin(), o.choices.end(), jt->second) != o.choices.end()) return jt->second;
+    }
+    return o.default_choice;
+}
+
+std::string online_text(const Localizer& loc, const std::string& online) {
+    if (online == "look") return "<span class=\"okc\">" + html_escape(loc.tr("ex.online.yes")) + "</span>";
+    if (online == "gameplay") return "<span class=\"warnc\">" + html_escape(loc.tr("ex.online.no")) + "</span>";
+    return "<span class=\"muted\">" + html_escape(loc.tr("ex.online.unknown")) + "</span>";
+}
+
+// 0 downloading, 1 checking, 2 installing / building
+int phase_of(const Job& j) {
+    if (j.step == "download" || j.step == "resolve" || j.step.empty()) return 0;
+    if (j.step == "verify") return 1;
+    return 2;
+}
+
+std::string phases_html(const Localizer& loc, const Job& j, bool generated) {
+    const int cur = phase_of(j);
+    const char* names[3] = {"ex.phase.download", "ex.phase.verify", generated ? "ex.phase.generate" : "ex.phase.install"};
+    std::string h = "<div class=\"steps\">";
+    for (int i = 0; i < 3; ++i) h += std::string("<span class=\"") + (i < cur ? "d" : i == cur ? "c" : "") + "\">" + html_escape(loc.tr(names[i])) + "</span>";
+    return h + "</div>";
+}
+
+}  // namespace
+
+std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s) {
+    const ExploreState& ex = s.ex;
+    std::vector<std::string> words;
+    {
+        const std::string folded = fold_text(ex.q);
+        size_t i = 0;
+        while (i < folded.size()) {
+            while (i < folded.size() && folded[i] == ' ') ++i;
+            size_t j = i;
+            while (j < folded.size() && folded[j] != ' ') ++j;
+            if (j > i) words.push_back(folded.substr(i, j - i));
+            i = j;
+        }
+    }
+    std::vector<const CatalogRow*> out;
+    for (const auto& r : ex.view.rows) {
+        if (r.hidden) continue;
+        if (!ex.category.empty() && r.category != ex.category) continue;
+        if (!ex.source.empty()) {
+            const std::string kind = r.kind == "generated" ? "github" : r.kind;
+            if (kind != ex.source) continue;
+        }
+        if (!words.empty()) {
+            const std::string hay = fold_text(r.name + " " + r.author + " " + r.id + " " + r.category + " " + pick_text(r.description, s.lang) + " " + pick_text(r.description, "en"));
+            bool all = true;
+            for (const auto& w : words)
+                if (hay.find(w) == std::string::npos) all = false;
+            if (!all) continue;
+        }
+        out.push_back(&r);
+    }
+    auto by_name = [](const CatalogRow* a, const CatalogRow* b) { return fold_text(a->name) < fold_text(b->name); };
+    if (ex.sort == "name") {
+        std::stable_sort(out.begin(), out.end(), by_name);
+    } else if (ex.sort == "recent" || ex.sort == "updated") {
+        const bool recent = ex.sort == "recent";
+        std::stable_sort(out.begin(), out.end(), [&](const CatalogRow* a, const CatalogRow* b) {
+            const std::string& x = recent && !a->created.empty() ? a->created : a->updated;
+            const std::string& y = recent && !b->created.empty() ? b->created : b->updated;
+            if (x != y) return x > y;
+            return by_name(a, b);
+        });
+    } else {
+        std::stable_sort(out.begin(), out.end(), [&](const CatalogRow* a, const CatalogRow* b) {
+            if (a->downloads != b->downloads) return a->downloads > b->downloads;
+            return by_name(a, b);
+        });
+        // an entry the catalog highlights (it carries a badge, like "Optional") leads the default order
+        if (words.empty()) std::stable_partition(out.begin(), out.end(), [](const CatalogRow* r) { return !r->badge.empty(); });
+    }
+    return out;
+}
+
+// --- the cards ------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow& c) {
+    const ModRow* inst = installed_row_of(s, c);
+    const Job* job = catalog_job(s, c.id);
+    std::string foot;
+    if (job) {
+        foot = "<div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(*job)) + "%\"></i></div><span class=\"muted small pct\">" + std::to_string(job_percent(*job)) + "%</span>";
+    } else if (c.soon) {
+        foot = "<span class=\"muted small\">" + html_escape(loc.tr("soon")) + "</span>";
+    } else if (inst) {
+        foot = "<span class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("ex.installed")) + "</span></span>";
+        if (!inst->update.empty()) foot += btn("small", "upd|" + inst->name, "cards", html_escape(loc.tr("ex.update")));
+    } else {
+        std::string meta = size_text(c.size);
+        if (c.downloads) meta += std::string(meta.empty() ? "" : " · ") + format_count(c.downloads, s.lang) + "↓";
+        foot = "<span class=\"muted small\">" + html_escape(meta) + "</span>";
+        if (!c.installable) foot += btn("small disabled", "", "cards", html_escape(loc.tr("soon")), true);
+        else foot += btn("small primary", "cinst|" + c.id, "cards", html_escape(loc.tr("ex.install")));
+    }
+    std::string badges = "<span class=\"src\">" + html_escape(c.source) + "</span>";
+    const std::string badge = pick_text(c.badge, s.lang);
+    if (!badge.empty()) badges += "<span class=\"feat\">" + html_escape(badge) + "</span>";
+    if (main_variants(c) > 1) badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.variants_n", {std::to_string(main_variants(c))})) + "</span>";
+    std::string ca = html_escape(c.author) + " · " + html_escape(category_label(loc, c.category));
+    if (c.online == "look") ca += " · <span class=\"okc\">" + html_escape(loc.tr("ex.online.short")) + "</span>";
+    else if (c.online == "gameplay") ca += " · <span class=\"warnc\">" + html_escape(loc.tr("ex.offline.short")) + "</span>";
+    return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
+           "<div class=\"img\" style=\"background-color:" + hex6(c.swatch) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(c.name) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
+           html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
+}
+
+}  // namespace
+
+std::string explore_grid_html(const AppState& s, const Localizer& loc) {
+    if (!s.ex.loaded) {
+        if (s.ex.loading) return "<p class=\"muted exmsg\">" + html_escape(loc.tr("ex.loading")) + "</p>";
+        return "<div class=\"exmsg\"><p>" + html_escape(loc.tr("ex.failed")) + "</p><div class=\"sbtns\">" + btn("primary", "cretry", "cards", ico("refresh") + html_escape(loc.tr("tryagain"))) + "</div></div>";
+    }
+    const auto rows = visible_catalog_rows(s);
+    if (rows.empty()) return "<p class=\"muted exmsg\">" + html_escape(loc.tr("ex.nothing")) + "</p>";
+    std::string h;
+    for (const CatalogRow* r : rows) h += card_html(s, loc, *r);
+    return h;
+}
+
+// --- the side panel -------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string variant_picker(const AppState& s, const Localizer& loc, const CatalogRow& c, bool with_button) {
+    const ExploreState& ex = s.ex;
+    std::string h;
+    if (main_variants(c) > 1) {
+        h += "<div class=\"sect\">" + html_escape(loc.tr("ex.pick")) + "</div>";
+        const CatalogVariantRow* cur = chosen_variant(ex, c);
+        for (const auto& v : c.variants) {
+            if (v.optional) continue;
+            const bool on = cur && cur->id == v.id;
+            std::string detail = pick_text(v.description, s.lang);
+            if (v.size) detail += std::string(detail.empty() ? "" : " · ") + human_size(v.size);
+            h += std::string("<div class=\"opt") + (on ? " cur" : "") + "\" data-act=\"cvar|" + html_escape(c.id) + "|" + html_escape(v.id) + "\" data-nav=\"" + (with_button ? "side" : "modal") + "\"><span class=\"rad\"></span><div><b>" +
+                 html_escape(pick_text(v.label, s.lang)) + "</b>" + (v.recommended ? " <span class=\"tag on\">" + html_escape(loc.tr("ex.rec")) + "</span>" : "") + "<div>" + html_escape(detail) + "</div></div></div>";
+        }
+    }
+    if (extra_variants(c) > 0) {
+        h += "<div class=\"sect\">" + html_escape(loc.tr("ex.extras")) + "</div>";
+        auto it = ex.extras.find(c.id);
+        for (const auto& v : c.variants) {
+            if (!v.optional) continue;
+            const bool on = it != ex.extras.end() && it->second.count(v.id);
+            std::string detail = pick_text(v.description, s.lang);
+            if (v.size) detail += std::string(detail.empty() ? "" : " · ") + human_size(v.size);
+            h += std::string("<div class=\"opt chk") + (on ? " cur" : "") + "\" data-act=\"cx|" + html_escape(c.id) + "|" + html_escape(v.id) + "\" data-nav=\"" + (with_button ? "side" : "modal") + "\"><span class=\"box\">" +
+                 (on ? ico("check") : std::string()) + "</span><div><b>" + html_escape(pick_text(v.label, s.lang)) + "</b><div>" + html_escape(detail) + "</div></div></div>";
+        }
+    }
+    return h;
+}
+
+std::string install_button_label(const AppState& s, const Localizer& loc, const CatalogRow& c) {
+    const CatalogVariantRow* cur = chosen_variant(s.ex, c);
+    std::string label = cur && main_variants(c) > 1 ? loc.tr("ex.install_var", {pick_text(cur->label, s.lang)}) : loc.tr("ex.install");
+    auto it = s.ex.extras.find(c.id);
+    if (it != s.ex.extras.end() && !it->second.empty()) label += " " + loc.tr("ex.plus_extra");
+    return label;
+}
+
+std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow& c) {
+    const ModRow* inst = installed_row_of(s, c);
+    const Job* job = catalog_job(s, c.id);
+    std::string h = "<div class=\"pic\" style=\"background-color:" + hex6(c.swatch) + "\"></div><h2>" + html_escape(c.name) + "</h2>";
+    h += "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(c.source) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
+    h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
+    h += "<div class=\"kv\">";
+    if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
+    if (c.size) h += "<div>" + html_escape(loc.tr("ex.kv.size")) + "</div><div>" + html_escape(human_size(c.size)) + "</div>";
+    h += "<div>" + html_escape(loc.tr("ex.kv.category")) + "</div><div>" + html_escape(category_label(loc, c.category)) + "</div>";
+    h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + online_text(loc, c.online) + "</div>";
+    if (!c.requires_names.empty()) {
+        std::string names;
+        for (size_t i = 0; i < c.requires_names.size(); ++i) names += (i ? ", " : "") + c.requires_names[i];
+        h += "<div>" + html_escape(loc.tr("ex.kv.needs")) + "</div><div>" + html_escape(loc.tr("ex.needs.value", {names})) + "</div>";
+    }
+    if (main_variants(c) > 1 || extra_variants(c) > 0) {
+        std::string v = std::to_string(main_variants(c));
+        if (extra_variants(c)) v += " + " + loc.tr("ex.extras_n", {std::to_string(extra_variants(c))});
+        h += "<div>" + html_escape(loc.tr("ex.kv.variants")) + "</div><div>" + html_escape(v) + "</div>";
+    }
+    h += "</div>";
+
+    if (c.generated) {
+        h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.note") + "</span>");
+        if (c.id == "ptbr") h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.standalone") + "</span>");
+        if (!inst && !job)
+            for (const auto& o : c.gen_options) {
+                h += "<div class=\"sect\">" + html_escape(loc.tr("gen." + o.id + ".title")) + "</div><div class=\"sbtns\">";
+                const std::string cur = option_choice(s.ex, c, o);
+                for (const auto& ch : o.choices)
+                    h += btn(std::string("small") + (cur == ch ? " primary" : ""), "copt|" + c.id + "|" + o.id + "|" + ch, "side", html_escape(loc.tr("gen." + o.id + "." + ch)));
+                h += "</div>";
+            }
+    }
+
+    if (job) {
+        h += "<div class=\"prog\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + "</span><span>" + std::to_string(job_percent(*job)) + "%</span></div><div class=\"bar\"><i style=\"width:" +
+             std::to_string(job_percent(*job)) + "%\"></i></div>" + phases_html(loc, *job, c.generated) + "</div>";
+        h += "<div class=\"sbtns\">" + btn("small ghost", "cancel|" + std::to_string(job->id), "side", html_escape(loc.tr("cancel"))) + "</div>";
+    } else if (c.soon) {
+        h += "<div class=\"sbtns\">" + btn("disabled", "", "side", html_escape(loc.tr("soon")), true) + "</div>";
+    } else if (inst) {
+        h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr(inst->on ? "ex.installed_on" : "ex.installed_off")) + "</span></div>";
+        h += "<div class=\"sbtns\">" + btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib")));
+        if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
+        h += "</div>";
+    } else if (c.kind == "nexus") {
+        h += "<div class=\"sbtns\">" + btn("primary disabled", "", "side", ico("down") + html_escape(loc.tr("ex.install")), true) + "</div>";
+        h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.nexus.note") + "</span>");
+        if (!c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", ico("folder") + html_escape(loc.tr("ex.nexus.open"))) + "</div>";
+    } else if (!c.installable) {
+        if (!c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", html_escape(loc.tr("ex.page.open"))) + "</div>";
+    } else {
+        h += variant_picker(s, loc, c, true);
+        h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + "<span class=\"muted small enters\">" + html_escape(loc.tr("ex.enters")) + "</span></div>";
+    }
+    const std::string news = pick_text(c.changelog, s.lang);
+    if (!news.empty()) h += "<div class=\"sect\">" + html_escape(loc.tr("ex.news")) + "</div><p class=\"small\">" + html_escape(news) + "</p>";
+    return h;
+}
+
+}  // namespace
+
+std::string explore_html(const AppState& s, const Localizer& loc) {
+    const ExploreState& ex = s.ex;
+    std::string h = "<div class=\"body\"><div class=\"main\">";
+    // notices about the sources
+    bool stale = false;
+    for (const auto& src : ex.view.sources) stale = stale || src.stale;
+    if (ex.loaded && stale) h += notice("info", "i", html_escape(loc.tr("ex.stale")));
+    if (ex.loaded)
+        for (const auto& src : ex.view.sources)
+            if (!src.ok && src.url != "(built in)") h += notice("warn", "!", html_escape(loc.tr("ex.srcfail", {src.url})));
+    // search, sort and source
+    h += "<div class=\"filters\"><div class=\"search\">" + ico("search") + "<input type=\"text\" id=\"q\" value=\"" + html_escape(ex.q) + "\" placeholder=\"" + html_escape(loc.tr("ex.search")) + "\" data-nav=\"filters\"/></div>";
+    h += "<span class=\"seg\">";
+    for (const char* k : {"popular", "recent", "updated"})
+        h += std::string("<span class=\"segb") + (ex.sort == k ? " cur" : "") + "\" data-act=\"csort|" + k + "\" data-nav=\"filters\">" + html_escape(loc.tr(std::string("ex.sort.") + k)) + "</span>";
+    h += "</span><span class=\"seg\">";
+    struct Src { const char* v; const char* key; };
+    for (const Src x : {Src{"", "ex.src.all"}, Src{"github", "ex.src.github"}, Src{"nexus", "ex.src.nexus"}})
+        h += std::string("<span class=\"segb") + (ex.source == x.v ? " cur" : "") + "\" data-act=\"csrc|" + x.v + "\" data-nav=\"filters\">" + html_escape(loc.tr(x.key)) + "</span>";
+    h += "</span></div>";
+    // categories present in the catalog
+    std::vector<std::string> cats;
+    for (const auto& r : ex.view.rows)
+        if (!r.hidden && std::find(cats.begin(), cats.end(), r.category) == cats.end()) cats.push_back(r.category);
+    std::sort(cats.begin(), cats.end(), [](const std::string& a, const std::string& b) {
+        static const char* order[] = {"language", "visual", "fixes", "gameplay", "other"};
+        auto rank = [](const std::string& c) {
+            for (size_t i = 0; i < 5; ++i)
+                if (c == order[i]) return int(i);
+            return 9;
+        };
+        return rank(a) != rank(b) ? rank(a) < rank(b) : a < b;
+    });
+    h += "<div class=\"chips\"><span class=\"chip" + std::string(ex.category.empty() ? " cur" : "") + "\" data-act=\"ccat|\" data-nav=\"filters\">" + html_escape(loc.tr("ex.all")) + "</span>";
+    for (const auto& c : cats)
+        h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + html_escape(category_label(loc, c)) + "</span>";
+    h += "<span class=\"grow\"></span>" + btn("small ghost", "csources", "filters", html_escape(loc.tr("ex.sources"))) + "</div><div class=\"scroll\" id=\"listscroll\"><div class=\"grid\" id=\"catgrid\">" + explore_grid_html(s, loc) + "</div></div></div><div class=\"side\" id=\"sidescroll\">";
+    const CatalogRow* sel = find_catalog_row(ex, ex.sel);
+    if (!sel) {
+        const auto rows = visible_catalog_rows(s);
+        if (!rows.empty()) sel = rows.front();
+    }
+    if (sel) h += side_html(s, loc, *sel);
+    return h + "</div></div>";
+}
+
+// --- collections ----------------------------------------------------------------------------------------------------
+
+std::string collections_html(const AppState& s, const Localizer& loc) {
+    const CollectionsState& cs = s.coll;
+    std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + btn("", "cshare", "main", ico("flag") + html_escape(loc.tr("coll.share"))) +
+                    btn("", "copen", "main", ico("plus") + html_escape(loc.tr("coll.open"))) + "</div>";
+    h += "<div class=\"sect tight\">" + html_escape(loc.tr("coll.section")) + "</div>";
+    h += "<p class=\"cp\">" + html_escape(loc.tr("coll.what")) + "</p><p class=\"cp\">" + html_escape(loc.tr("coll.how")) + "</p>";
+    if (!cs.share_text.empty()) {
+        if (!cs.share_code.empty()) {
+            // the code in lines of eight groups, so no line depends on the engine's wrapping
+            std::string lines, line;
+            size_t groups = 0, start = 0;
+            const std::string& c = cs.share_code;
+            for (size_t i = 0; i <= c.size(); ++i)
+                if (i == c.size() || c[i] == '-') {
+                    line += c.substr(start, i - start) + (i == c.size() ? "" : "-");
+                    start = i + 1;
+                    if (++groups % 8 == 0 || i == c.size()) {
+                        lines += "<div>" + html_escape(line) + "</div>";
+                        line.clear();
+                    }
+                }
+            h += "<div class=\"codebox\" id=\"sharecode\">" + lines + "</div>";
+        }
+        else h += notice("info", "i", html_escape(loc.tr("coll.code.toobig")));
+        h += "<div class=\"sbtns\">";
+        if (!cs.share_code.empty()) h += btn("small", "ccopy", "main", html_escape(loc.tr("coll.copy")));
+        h += btn("small", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + "</div>";
+        h += "<p class=\"small muted\">" + html_escape(loc.tr("coll.shared", {std::to_string(cs.share_mods)})) + "</p>";
+    } else {
+        h += "<div class=\"codebox empty\">" + html_escape(loc.tr("coll.code.empty")) + "</div>";
+    }
+    h += "<p class=\"small muted\">" + html_escape(loc.tr("coll.note1")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("coll.note2")) + "</p>";
+    h += "</div><div class=\"side\" id=\"sidescroll\"><div class=\"sect tight\">" + html_escape(loc.tr("coll.list")) + "</div>";
+    if (!s.ex.loaded) h += "<p class=\"muted small\">" + html_escape(loc.tr(s.ex.loading ? "ex.loading" : "ex.failed")) + "</p>";
+    else if (s.ex.view.collections.empty()) h += "<p class=\"muted small\">" + html_escape(loc.tr("coll.none")) + "</p>";
+    for (size_t i = 0; i < s.ex.view.collections.size(); ++i) {
+        const CollectionRow& c = s.ex.view.collections[i];
+        h += "<div class=\"row col\"><div class=\"rinfo\"><div class=\"rname\">" + html_escape(c.name) + "</div><div class=\"rmeta\"><span>" + html_escape(loc.tr("coll.by", {c.author})) + " · " +
+             html_escape(plural(loc, "coll.mods", c.items.size())) + "</span></div><div class=\"small cdesc\">" + html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"rmeta ctags\">";
+        for (const auto& it : c.items) {
+            bool have = false;
+            for (const auto& m : s.lib.mods) have = have || (!it.id.empty() && m.catalog == it.id) || m.name == it.name;
+            h += std::string("<span class=\"tag") + (have ? " on" : "") + "\">" + html_escape(it.name) + "</span>";
+        }
+        h += "</div></div><div>" + btn("small primary", "cinstcoll|" + std::to_string(i), "side", ico("down") + html_escape(loc.tr("coll.install"))) + "</div></div>";
+    }
+    return h + "</div></div>";
+}
+
+// --- modals ---------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::string foot(const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; }
+
+std::string state_row(const Localizer& loc, const PlanRow& r, size_t index) {
+    std::string mark, text, cls;
+    if (r.state == "install") {
+        mark = "+";
+        cls = "w";
+        text = loc.tr("coll.st.install");
+    } else if (r.state == "present") {
+        mark = "=";
+        cls = "m";
+        text = loc.tr("coll.st.present");
+    } else if (r.state == "differs") {
+        mark = "~";
+        cls = "g";
+        text = loc.tr("coll.st.differs", {r.installed_version, r.version});
+    } else if (r.state == "unavailable") {
+        mark = "!";
+        cls = "l";
+        text = loc.tr("coll.st.unavailable");
+    } else {
+        mark = "?";
+        cls = "l";
+        text = loc.tr("coll.st.unknown");
+    }
+    std::string h = "<div><span class=\"" + cls + "\">" + html_escape(mark) + "</span><span class=\"fp\">" + html_escape(r.name) + (r.version.empty() ? "" : " <span class=\"muted\">" + html_escape(r.version) + "</span>") + "</span><span class=\"muted\">" + html_escape(text) + "</span>";
+    if ((r.state == "unknown" || r.state == "unavailable") && !r.homepage.empty()) h += "<span class=\"link\" data-act=\"curlplan|" + std::to_string(index) + "\" data-nav=\"modal\">" + html_escape(loc.tr("coll.page")) + "</span>";
+    return h + "</div>";
+}
+
+}  // namespace
+
+std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
+    const Modal& m = s.modal;
+    switch (m.kind) {
+        case ModalKind::CatalogOptions: {
+            const CatalogRow* c = find_catalog_row(s.ex, m.arg);
+            if (!c) return {};
+            std::string h = "<h3>" + html_escape(loc.tr("ex.opt.title", {std::to_string(main_variants(*c))})) + "</h3><p>" + loc.tr("ex.opt.body", {html_escape(c->name)}) + "</p>";
+            h += variant_picker(s, loc, *c, false);
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "cinstgo|" + c->id, "modal", ico("down") + html_escape(install_button_label(s, loc, *c))));
+        }
+        case ModalKind::Requirements: {
+            const CatalogRow* c = find_catalog_row(s.ex, m.arg);
+            if (!c) return {};
+            uint64_t total = c->size;
+            std::string names;
+            for (size_t i = 0; i < c->requires_ids.size(); ++i) {
+                names += (i ? ", " : "") + c->requires_names[i];
+                if (const CatalogRow* r = find_catalog_row(s.ex, c->requires_ids[i])) total += r->size;
+            }
+            const std::string size = total ? " (" + human_size(total) + ")" : std::string();
+            return "<h3>" + html_escape(loc.tr("req.title")) + "</h3><p>" + loc.tr("req.body", {html_escape(c->name), html_escape(names)}) + "</p><p class=\"small muted\">" + html_escape(loc.tr("req.note")) + "</p>" +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "creqgo|" + c->id, "modal", ico("down") + html_escape(loc.tr("req.go")) + html_escape(size)));
+        }
+        case ModalKind::Unverified:
+            return "<h3>" + html_escape(loc.tr("unv.title")) + "</h3><p>" + loc.tr("unv.body", {html_escape(m.install_name)}) + "</p><p class=\"small muted\">" + html_escape(loc.tr("unv.note")) + "</p>" +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "unvgo", "modal", html_escape(loc.tr("unv.go"))));
+        case ModalKind::CatalogSources: {
+            std::string h = "<h3>" + html_escape(loc.tr("csrc.title")) + "</h3><p>" + html_escape(loc.tr("csrc.body")) + "</p><div class=\"srclist\">";
+            h += "<div class=\"srcrow\"><span class=\"dot\"></span><span class=\"fp\">" + html_escape(loc.tr("csrc.builtin")) + "</span></div>";
+            for (size_t i = 0; i < s.ex.sources.size(); ++i) {
+                const auto& src = s.ex.sources[i];
+                std::string status;
+                for (const auto& st : s.ex.view.sources)
+                    if (st.url == src.url) status = st.ok ? (st.stale ? loc.tr("csrc.stale") : loc.tr("csrc.ok", {std::to_string(st.entries)})) : loc.tr("csrc.fail");
+                h += std::string("<div class=\"srcrow\"><span class=\"switch") + (src.enabled ? " on" : "") + "\" data-act=\"srctog|" + std::to_string(i) + "\" data-nav=\"modal\"><span class=\"knob\"></span></span><span class=\"fp\">" +
+                     html_escape(src.url) + "</span><span class=\"muted small\">" + html_escape(status) + "</span><span class=\"jb\" data-act=\"srcrm|" + std::to_string(i) + "\" data-nav=\"modal\" title=\"" + html_escape(loc.tr("csrc.remove")) + "\">×</span></div>";
+            }
+            h += "</div>";
+            if (!m.note.empty()) h += notice("warn", "!", html_escape(m.note));
+            h += "<input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" placeholder=\"" + html_escape(loc.tr("csrc.add.hint")) + "\" data-nav=\"modal\"/>";
+            return h + "<p class=\"small muted\">" + html_escape(loc.tr("csrc.note")) + "</p>" +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("", "srcadd", "modal", ico("plus") + html_escape(loc.tr("csrc.add"))) + btn("primary", "srcsave", "modal", html_escape(loc.tr("csrc.save"))));
+        }
+        case ModalKind::CollectionOpen: {
+            std::string h = "<h3>" + html_escape(loc.tr("coll.open.title")) + "</h3><p>" + html_escape(loc.tr("coll.open.body")) + "</p>";
+            if (!m.note.empty()) h += notice("warn", "!", html_escape(m.note));
+            h += "<input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>";
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("", "copenfile", "modal", ico("folder") + html_escape(loc.tr("coll.open.file"))) + btn("primary", "copengo", "modal", html_escape(loc.tr("coll.open.go"))));
+        }
+        case ModalKind::CollectionPlan: {
+            const PlanView& p = s.coll.plan;
+            std::string h = "<h3>" + html_escape(loc.tr("coll.plan.title", {p.name})) + "</h3>";
+            if (!p.author.empty()) h += "<div class=\"by\">" + html_escape(loc.tr("ex.by", {p.author})) + "</div>";
+            h += "<p>" + html_escape(loc.tr("coll.plan.intro")) + "</p><div class=\"files modalfiles\">";
+            size_t unknown = 0;
+            for (size_t i = 0; i < p.rows.size(); ++i) {
+                h += state_row(loc, p.rows[i], i);
+                if (p.rows[i].state == "unknown") ++unknown;
+            }
+            h += "</div>";
+            if (unknown) h += notice("warn", "!", "<span class=\"small\">" + html_escape(plural(loc, "coll.plan.unknown", unknown)) + "</span>");
+            const std::string go = p.to_install > 0 ? loc.tr("coll.plan.go", {std::to_string(p.to_install)}) : loc.tr("coll.plan.apply");
+            return h + "<p class=\"small muted\">" + html_escape(loc.tr("coll.plan.undo")) + "</p>" + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "cplango", "modal", ico("down") + html_escape(go)));
+        }
+        default: return {};
+    }
+}
+
+}  // namespace desmm::ui

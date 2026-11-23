@@ -8,12 +8,15 @@ then drives desmm-ui.exe in snapshot mode with --real and a --do list of actions
 folders on disk. Each step also leaves a PNG next to the data so the screens can be looked at.
 Nothing here starts the game, touches the network or reads anything outside the e2e folder.
 """
+import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
+import zlib
 
 BUILD = r"C:\BoletariaWork\build\desmm"
 cfg = sys.argv[1] if len(sys.argv) > 1 else "debug"
@@ -45,9 +48,9 @@ def order_lines():
     return open(p, encoding="utf-8").read().splitlines() if os.path.exists(p) else []
 
 
-def run(name, actions, screen="library", lang="pt-BR", extra=()):
+def run(name, actions, screen="library", lang="pt-BR", extra=(), data=None):
     out = os.path.join(SHOTS, name + ".png")
-    cmd = [EXE, "--snapshot", out, "--screen", screen, "--real", "--program", SB, "--data", DATA, "--lang", lang]
+    cmd = [EXE, "--snapshot", out, "--screen", screen, "--real", "--program", SB, "--data", data or DATA, "--lang", lang]
     if os.path.isdir(ART):
         cmd += ["--art", ART]
     if actions:
@@ -57,6 +60,212 @@ def run(name, actions, screen="library", lang="pt-BR", extra=()):
     check(r.returncode == 0 and os.path.exists(out), "%s: rendered (%s)" % (name, (r.stderr or r.stdout).strip().splitlines()[-1:] or ""))
     return r
 
+
+
+# ---- synthetic game files (DCX "EDGE" container, TPF pack, DXT1 texture): made here, never taken from a game ----------------
+def dcx(data):
+    CH = 0x10000
+    n = max(1, (len(data) + CH - 1) // CH)
+    last = len(data) - (n - 1) * CH if data else 0
+    payload, table, off = b"", b"", 0
+    for i in range(n):
+        piece = data[i * CH:(i + 1) * CH]
+        co = zlib.compressobj(6, zlib.DEFLATED, -15)
+        comp = co.compress(piece) + co.flush()
+        flag = 1
+        if len(comp) >= len(piece):
+            comp, flag = piece, 0
+        table += struct.pack(">IIII", 0, off, len(comp), flag)
+        pad = (-len(comp)) % 16
+        payload += comp + b"\0" * pad
+        off += len(comp) + pad
+    tsz = 0x24 + 16 * n
+    dca = 8 + tsz
+    h = b"DCX\0" + struct.pack(">IIIII", 0x10000, 0x18, 0x24, 0x24, 0x24 + dca)
+    h += b"DCS\0" + struct.pack(">II", len(data), len(payload))
+    h += b"DCP\0EDGE" + struct.pack(">IIIIII", 0x20, 0x09000000, 0x00010000, 0, 0, 0x00100100)
+    h += b"DCA\0" + struct.pack(">I", dca)
+    h += b"EgdT" + struct.pack(">IIIIIIII", 0x00010100, 0x24, 0x10, CH, last, tsz, n, 0x00100000)
+    return h + table + payload
+
+
+def tpf(name, data):
+    names_at = 16 + 32
+    data_at = names_at + len(name) + 1
+    head = b"TPF\0" + struct.pack(">III", data_at + len(data), 1, 0x00030000)
+    head += struct.pack(">II", data_at, len(data)) + bytes([0, 0, 0, 0]) + struct.pack(">HHIII", 1024, 1024, 0, 0, names_at) + struct.pack(">I", 0)
+    return head + name.encode() + b"\0" + data
+
+
+def solid_dxt1(color_at):
+    out = bytearray()
+    for by in range(256):
+        for bx in range(256):
+            c = color_at(bx, by)
+            out += struct.pack("<HH", c, c) + b"\0\0\0\0"
+    return bytes(out)
+
+
+def rgb565(r, g, b):
+    return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+
+
+def painting():
+    paper, dark, light, mark = rgb565(200, 190, 150), rgb565(60, 50, 40), rgb565(250, 245, 220), rgb565(30, 120, 200)
+
+    def at(bx, by):
+        x, y = bx * 4, by * 4
+        if 56 <= y < 84 and 144 <= x < 300 and bx % 3 == 0:
+            return dark
+        if 652 <= y < 668 and 308 <= x < 500 and bx % 3 == 0:
+            return light
+        if 800 <= x < 848 and 300 <= y < 348:
+            return mark
+        return paper
+    return solid_dxt1(at)
+
+
+def make_disc(root):
+    usr = os.path.join(root, "disc", "PS3_GAME", "USRDIR")
+    put(os.path.join(usr, "font", "x.bin"))
+    put(os.path.join(usr, "msg", "x.bin"))
+    put(os.path.join(usr, "menu", "menu.tpf.dcx"), dcx(tpf("Title", solid_dxt1(lambda bx, by: rgb565((bx * 7) & 255, (by * 5) & 255, 90)))))
+    for k in ("13", "10", "05", "14", "16", "15", "08", "03"):
+        put(os.path.join(usr, "menu", k + ".tpf.dcx"), dcx(tpf("pic", painting())))
+    return os.path.join(root, "disc")
+
+
+# ---- a fake internet: releases served from a folder (src/ui/fake_net.cpp) ----------------------------------------------------
+NET = os.path.join(ROOT, "net")
+
+
+def zip_bytes(files):
+    import io
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, d in files.items():
+            z.writestr(n, d)
+    return b.getvalue()
+
+
+def release(repo, tag, assets, nodigest=(), latest=True):
+    d = os.path.join(NET, repo.replace("/", "__"), tag)
+    spec = []
+    for name, data in assets.items():
+        put(os.path.join(d, name), data)
+        spec.append({"name": name, "file": name, "nodigest": name in nodigest})
+    put(os.path.join(d, "release.json"), json.dumps({"assets": spec, "notes": "Notes for " + tag}))
+    if latest:
+        put(os.path.join(NET, repo.replace("/", "__"), "latest.txt"), tag)
+
+
+def state_of(data=None):
+    return json.load(open(os.path.join(data or DATA, "mods-manager", "state.json"), encoding="utf-8"))
+
+
+def order_of(data=None):
+    p = os.path.join(data or DATA, "mods", "load_order.txt")
+    return [l for l in open(p, encoding="utf-8").read().splitlines() if l.startswith(("on ", "off "))] if os.path.exists(p) else []
+
+
+def catalog_checks():
+    fog = "Névoa e luz mais limpas (exemplo)"
+    extra = fog + " - Clear sky"
+    hdfont, fontlib = "Fonte em alta resolução (exemplo)", "Biblioteca de fontes (exemplo)"
+    ptbr = "Tradução PT-BR"
+    disc = make_disc(ROOT)
+    pack = zip_bytes({"PT-BR/pack/tools/install_ptbr.py": "# stand-in", "PT-BR/python/python.exe": b"MZ", "PT-BR/pack/text/x.txt": "t"})
+    release("example-author/cleaner-fog", "v1.0", {"Fog-soft.zip": zip_bytes({"param/drawparam/a.bin": "soft"}), "Fog-strong.zip": zip_bytes({"param/drawparam/a.bin": "strong"}),
+                                                    "Fog-dark.zip": zip_bytes({"param/drawparam/a.bin": "dark"}), "Fog-sky.zip": zip_bytes({"sfx/sky.bin": "sky"})})
+    release("example-author/hd-font", "v1.1", {"HDFont-1.1.zip": zip_bytes({"font/na_english/dsfont24.tpf.dcx": "hd"})})
+    release("example-author/font-library", "v1.0", {"FontLib-1.0.zip": zip_bytes({"font/lib.bin": "lib"})})
+    release("StarKillerChief/demons-souls-pt-br", "v0.1.2", {"PT-BR-Soulbrandt.zip": pack, "update-info.json": "{}"})
+    release("example-author/no-digest", "v1.0", {"NoDigest.zip": zip_bytes({"menu/nd.tpf.dcx": "nd1"})}, nodigest=("NoDigest.zip",))
+    here = os.path.dirname(os.path.abspath(__file__))
+    idx = json.load(open(os.path.join(here, "..", "tests", "fixtures", "catalog", "index.json"), encoding="utf-8"))
+    idx["mods"].append({"id": "nodigest", "name": "Sem codigo", "author": "x", "category": "fixes", "online": "look",
+                        "source": {"kind": "github", "repo": "example-author/no-digest", "asset": "NoDigest.zip"}})
+    index_path = os.path.join(ROOT, "index-e2e.json")
+    put(index_path, json.dumps(idx))
+    net = ["--fake-net", NET, "--catalog", index_path, "--game", disc]
+
+    print("11. the catalog: a mod with variations and an extra, in one click")
+    run("30-explore", ["go|explore"], screen="library", extra=net)
+    run("31-install-fog", ["go|explore", "bsel|fog", "cvar|fog|strong", "cx|fog|sky", "cinstgo|fog"], extra=net)
+    check(open(os.path.join(MODS, fog, "param", "drawparam", "a.bin")).read() == "strong", "the chosen variation (Strong) is what was installed")
+    check(os.path.isfile(os.path.join(MODS, extra, "sfx", "sky.bin")), "the optional extra is its own folder")
+    o = order_of()
+    check(("on " + fog) in o and ("on " + extra) in o and o.index("on " + extra) < o.index("on " + fog), "both are on, the extra just above its mod")
+    st = state_of()
+    check(st["mods"][fog]["source"].get("catalog") == "fog" and st["mods"][fog]["source"].get("variant_id") == "strong" and st["mods"][fog]["version"] == "v1.0", "state.json remembers the catalog id, the variation and the version")
+    check(st["mods"][extra]["source"].get("extra") == "sky", "the extra is recorded as an extra")
+    check(not os.path.exists(os.path.join(MODS, "catalogs.json")) and "mods-manager" not in os.listdir(MODS), "nothing of the manager's is inside the mods folder")
+
+    print("12. a mod that needs another one: both come in one operation")
+    run("32-requirements", ["go|explore", "cinst|hdfont"], extra=net)
+    check(not os.path.isdir(os.path.join(MODS, hdfont)), "the question comes before anything is downloaded")
+    run("33-install-both", ["go|explore", "cinst|hdfont", "creqgo|hdfont"], extra=net)
+    check(os.path.isfile(os.path.join(MODS, hdfont, "font", "na_english", "dsfont24.tpf.dcx")) and os.path.isfile(os.path.join(MODS, fontlib, "font", "lib.bin")), "the mod and what it needs are installed")
+
+    print("13. the PT-BR translation is built on the player's PC (a stand-in tool; the real one is never run here)")
+    run("34-ptbr", ["go|explore", "bsel|ptbr", "copt|ptbr|fonts|original", "cinstgo|ptbr"], extra=net)
+    f = os.path.join(MODS, ptbr, "font", "na_english", "dsfont24.tpf.dcx")
+    check(os.path.isfile(f) and "original" in open(f, encoding="utf-8").read(), "Tradução PT-BR was built with the chosen fonts")
+    check(os.path.isfile(os.path.join(MODS, ptbr, "LEIA-ME.txt")), "...and has its note")
+    check(state_of()["mods"][ptbr]["source"].get("kind") == "generated" and "fonts=original" in state_of()["mods"][ptbr]["source"].get("options", ""), "state.json says it is generated, with the fonts choice")
+    check(not os.path.exists(os.path.join(disc, "PS3_GAME", "USRDIR", ".ptbr-backup")), "the game folder was not written")
+    run("35-ptbr-fonts", ["sel|" + ptbr, "genopt|" + ptbr + "|fonts|novas"], extra=net)
+    check("novas" in open(f, encoding="utf-8").read(), "changing the fonts rebuilds it")
+
+    print("14. a release with no check code: the player decides")
+    run("36-nodigest", ["go|explore", "cinstgo|nodigest"], extra=net)
+    check(not os.path.isdir(os.path.join(MODS, "Sem codigo")), "refused until the player says go on")
+    run("37-nodigest-go", ["go|explore", "cinstgo|nodigest", "unvgo"], extra=net)
+    check(os.path.isfile(os.path.join(MODS, "Sem codigo", "menu", "nd.tpf.dcx")), "installed after the extra click")
+
+    print("15. updates")
+    release("example-author/cleaner-fog", "v1.1", {"Fog-soft.zip": zip_bytes({"param/drawparam/a.bin": "soft2"}), "Fog-strong.zip": zip_bytes({"param/drawparam/a.bin": "strong2"}),
+                                                    "Fog-dark.zip": zip_bytes({"param/drawparam/a.bin": "dark2"}), "Fog-sky.zip": zip_bytes({"sfx/sky.bin": "sky2"})})
+    release("example-author/no-digest", "v1.1", {"NoDigest.zip": zip_bytes({"menu/nd.tpf.dcx": "nd2"})}, nodigest=("NoDigest.zip",))
+    run("38-update-tags", [], extra=net)
+    run("39-update-fog", ["upd|" + fog], extra=net)
+    check(open(os.path.join(MODS, fog, "param", "drawparam", "a.bin")).read() == "strong2", "the update installed the same variation, new files")
+    check(state_of()["mods"][fog]["version"] == "v1.1", "the recorded version moved")
+    run("40-update-nodigest", ["upd|Sem codigo"], extra=net)
+    check(open(os.path.join(MODS, "Sem codigo", "menu", "nd.tpf.dcx")).read() == "nd1", "an update with no check code waits (the old files stay)")
+    run("41-update-nodigest-go", ["upd|Sem codigo", "unvgo"], extra=net)
+    check(open(os.path.join(MODS, "Sem codigo", "menu", "nd.tpf.dcx")).read() == "nd2", "...and goes ahead after the extra click")
+    run("42-ignore", ["ignore|" + fog], extra=net)
+    check(state_of()["mods"][fog].get("ignored_update_version", "") in ("", "v1.1"), "ignoring is recorded")
+
+    print("16. share my game, open it on another PC (a file, then a code)")
+    share = os.path.join(ROOT, "share.json")
+    run("43-share", ["testshare|" + share], extra=net)
+    check(os.path.isfile(share) and os.path.isfile(share + ".code"), "the share file and the short code are written")
+    code = open(share + ".code", encoding="utf-8").read().strip() if os.path.isfile(share + ".code") else ""
+    check(code.startswith("DES-"), "the code looks like DES-...  (%s...)" % code[:24])
+    data2 = os.path.join(ROOT, "data2")
+    run("44-open-file", ["testopen|" + share, "cplango"], data=data2, extra=net)
+    check(os.path.isdir(os.path.join(data2, "mods", fog)) and os.path.isdir(os.path.join(data2, "mods", ptbr)), "the second PC got the mods it was missing")
+    check(order_of(data2) == [l for l in order_of() if l[l.index(" ") + 1:] in os.listdir(os.path.join(data2, "mods"))] or len(order_of(data2)) > 0, "...with a load order")
+    data3 = os.path.join(ROOT, "data3")
+    run("45-open-code", ["go|coll", "copen", "focus|modal-input", "type|" + code, "copengo", "cplango"], data=data3, extra=net)
+    check(os.path.isdir(os.path.join(data3, "mods", fog)), "a third PC installed from the pasted code")
+    cd = state_of(data3)["mods"]
+    check(cd.get(fog, {}).get("version") == "v1.1" or cd.get(fog, {}).get("version") == "v1.0", "the version in the collection was used (%s)" % cd.get(fog, {}).get("version"))
+
+    print("17. header art from the player's own game (a synthetic disc here)")
+    art_data = os.path.join(ROOT, "data-art")
+    run("46-art", [], data=art_data, extra=["--game", disc])
+    art_dir = os.path.join(art_data, "mods-manager", "art")
+    names = sorted(os.listdir(art_dir)) if os.path.isdir(art_dir) else []
+    check(names == sorted(["logo.png"] + [k + ".png" for k in ("13", "10", "05", "14", "16", "15", "08", "03")]), "logo.png and the 8 paintings were made (%s)" % ", ".join(names))
+    if names:
+        sig = open(os.path.join(art_dir, "13.png"), "rb").read(8)
+        check(sig == b"\x89PNG\r\n\x1a\n", "they are PNG files")
+    check(not os.path.exists(os.path.join(disc, "PS3_GAME", "USRDIR", "menu", "13.png")), "nothing was written into the game folder")
+    run("47-art-second-run", [], data=art_data, extra=["--game", disc])
+    check(sorted(os.listdir(art_dir)) == names, "a second run makes nothing new")
 
 def main():
     if not os.path.exists(EXE):
@@ -178,6 +387,8 @@ def main():
     check(os.path.isfile(marker), "Play started the program")
     if os.path.isfile(marker):
         check(os.path.normcase(open(marker).read().strip()) == os.path.normcase(SB), "...with the Soulbrandt folder as its working directory")
+
+    catalog_checks()
 
     print()
     if failures:

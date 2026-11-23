@@ -29,7 +29,7 @@ uint32_t swatch_of(const std::string& name) {
 
 std::string source_label(const ModSource& s, bool adopted) {
     if (adopted && s.kind == "unknown") return "Pasta";
-    if (s.kind == "github") return "GitHub";
+    if (s.kind == "github" || s.kind == "generated") return "GitHub";
     if (s.kind == "nexus") return "Nexus";
     if (s.kind == "file") return "Arquivo";
     return "Pasta";
@@ -98,6 +98,11 @@ bool CoreBackend::open_locked(ErrorInfo* err) {
     ManagerOptions mo;
     mo.locate = opt_.locate;
     mo.app_version = opt_.app_version;
+    mo.http = opt_.http;
+    mo.releases = opt_.releases;
+    mo.runner = opt_.runner;
+    mo.builtin_catalog = opt_.builtin_catalog;
+    mo.default_catalog_urls = opt_.default_catalog_urls;
     auto m = Manager::open(std::move(mo));
     if (!m.ok()) {
         open_failed_ = true;
@@ -148,6 +153,7 @@ SetupInfo CoreBackend::setup_info() {
     si.mods_dir = path_to_utf8(L.mods_dir);
     si.game_exe = L.exe_path.empty() ? std::string() : path_to_utf8(L.exe_path);
     si.mods_present = subfolder_names(L.mods_dir).size();
+    si.game_dir = L.game_usrdir.empty() ? std::string() : path_to_utf8(L.game_usrdir);
     return si;
 }
 
@@ -193,6 +199,10 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.source = source_label(v.meta.source, v.adopted);
         r.online = v.info.online_ok();
         r.note = v.meta.note;
+        r.catalog = v.meta.source.catalog;
+        r.generated = v.meta.source.kind == "generated";
+        r.options = v.meta.source.options;
+        r.extra = v.meta.source.extra;
         r.color = v.meta.color;
         r.group = v.meta.group;
         r.files = v.info.files;
@@ -372,22 +382,13 @@ OpResult CoreBackend::fix(const std::string& name, const ProgressFn& progress, c
     return r;
 }
 
-OpResult CoreBackend::update(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+OpResult CoreBackend::update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) {
     ErrorInfo err;
     Manager* m = mgr(&err);
     if (!m) return {false, false, err};
-    auto st = m->state();
-    if (!st.ok()) return to_result(Status(st.error()));
-    auto it = st->mods.find(name);
-    if (it == st->mods.end() || it->second.source.kind != "github" || it->second.source.repo.empty())
-        return to_result(Status(make_error(ErrorCode::Unsupported, name, "This mod has no catalog source to update from.", "Install the newer version from a file.")));
-    GithubInstallRequest rq;
-    rq.repo = it->second.source.repo;
-    rq.name = name;
-    rq.replace = true;
-    rq.enable = true;
-    auto res = m->install_github(rq, make_ctx(progress, cancel));
+    auto res = m->update_mod(name, allow_unverified, make_ctx(progress, cancel));
     if (!res.ok()) return to_result(Status(res.error()));
+    log("updated " + res->name);
     return outcome_result(res.value());
 }
 
@@ -550,7 +551,7 @@ OpResult CoreBackend::make_report(const std::string& out_path) {
         mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_DEFAULT_LEVEL);
     };
     auto add_file = [&](const std::string& name, const fs::path& p) {
-        auto t = read_text_file(p, 4u << 20);
+        auto t = desmm::read_text_file(p, 4u << 20);
         if (t.ok()) add(name, t.value());
     };
     add("report.txt", info.str());

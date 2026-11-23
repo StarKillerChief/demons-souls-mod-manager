@@ -104,6 +104,9 @@ public:
         } else if (ev.GetId() == Rml::EventId::Blur) {
             Rml::Element* t = ev.GetTargetElement();
             if (t && t->GetId() == "note-input") app_->commit_note();
+        } else if (ev.GetId() == Rml::EventId::Change) {
+            Rml::Element* t = ev.GetTargetElement();
+            if (t && t->GetId() == "q") app_->on_search_changed();
         }
     }
 
@@ -127,6 +130,7 @@ void App::detach() {
     if (ctx_ && doc_ && listener_) {
         doc_->RemoveEventListener(Rml::EventId::Click, listener_.get());
         doc_->RemoveEventListener(Rml::EventId::Blur, listener_.get(), true);
+        doc_->RemoveEventListener(Rml::EventId::Change, listener_.get(), true);
     }
     doc_ = nullptr;
     ctx_ = nullptr;
@@ -140,6 +144,7 @@ bool App::attach(Rml::Context* ctx, const std::string& ui_dir) {
     listener_ = std::make_unique<ActionListener>(this);
     doc_->AddEventListener(Rml::EventId::Click, listener_.get());
     doc_->AddEventListener(Rml::EventId::Blur, listener_.get(), true);
+    doc_->AddEventListener(Rml::EventId::Change, listener_.get(), true);
     doc_->Show();
     return true;
 }
@@ -271,6 +276,8 @@ void App::start() {
     state_.lib_loaded = false;
     rebuild();
     refresh_library();
+    check_updates_async();
+    maybe_prepare_art();
 }
 
 // --- library ---------------------------------------------------------------------------------------------------------
@@ -287,6 +294,7 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
             if (*ok) {
                 state_.lib = std::move(*lib);
                 state_.lib_loaded = true;
+                apply_updates_to_library();
                 if (!select_after.empty()) state_.sel = select_after;
                 bool have = false;
                 for (const auto& m : state_.lib.mods) have = have || m.name == state_.sel;
@@ -441,11 +449,13 @@ Job* App::find_job(int id) {
 }
 
 void App::start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
-                    std::function<void(const OpResult&)> done) {
+                    std::function<void(const OpResult&)> done, const std::string& key, bool generated) {
     Job job;
     job.id = state_.next_job++;
     job.kind = kind;
     job.mod = mod;
+    job.key = key;
+    job.generated = generated;
     job.step = "snapshot";
     const int id = job.id;
     auto cancel = job.cancel;
@@ -478,10 +488,11 @@ void App::start_job(const std::string& kind, const std::string& mod, std::functi
     });
 }
 
-void App::show_error(const ErrorInfo& e, const std::string& mod, const std::string& title_key, const std::string& problem) {
+void App::show_error(const ErrorInfo& e, const std::string& mod, const std::string& title_key, const std::string& problem, const std::vector<std::string>& related) {
     Modal m;
     m.kind = ModalKind::Error;
     m.error = e;
+    m.error_related = related;
     m.error_mod = mod;
     m.error_title_key = title_key;
     m.error_problem = problem;
@@ -671,8 +682,13 @@ void App::dispatch(const std::string& action) { do_action(action); }
 
 void App::go(const std::string& where) {
     if (where == "lib") state_.screen = Screen::Library;
-    else if (where == "explore") state_.screen = Screen::Explore;
-    else if (where == "restore") {
+    else if (where == "explore") {
+        state_.screen = Screen::Explore;
+        ensure_catalog();
+    } else if (where == "coll") {
+        state_.screen = Screen::Collections;
+        ensure_catalog();
+    } else if (where == "restore") {
         state_.screen = Screen::Restore;
         rebuild_regions(false);
         refresh_restore();
@@ -692,6 +708,7 @@ void App::do_action(const std::string& act) {
     const std::string& k = p[0];
     const std::string a1 = p.size() > 1 ? p[1] : std::string();
     const std::string a2 = p.size() > 2 ? p[2] : std::string();
+    if (do_catalog_action(p)) return;
 
     // --- test hooks: only reachable from the snapshot driver's --do list ---
     if (k == "testinstall") return begin_install(a1);
@@ -780,27 +797,14 @@ void App::do_action(const std::string& act) {
         });
         return;
     }
-    if (k == "updall") {
-        for (const auto& m : state_.lib.mods)
-            if (!m.update.empty()) do_action("upd|" + m.name);
-        return;
-    }
-    if (k == "upd") {
-        const std::string name = a1;
-        start_job(
-            "update", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.update(name, pr, c); },
-            [this](const OpResult& r) {
-                if (!r.ok && !r.cancelled) show_error(r.error);
-                refresh_library(r.name);
-            });
-        return;
-    }
+
     if (k == "ignore") {
         std::string version;
         for (auto& m : state_.lib.mods)
             if (m.name == a1) {
                 version = m.update;
                 m.update.clear();   // hide the badge now; the record below keeps it hidden until a newer version appears
+                state_.updates.erase(a1);
             }
         ++busy_;
         auto res = std::make_shared<OpResult>();
@@ -866,6 +870,12 @@ void App::do_action(const std::string& act) {
         return rebuild_regions();
     }
     if (k == "vok") {
+        if (state_.modal.arg.rfind("cat|", 0) == 0) {   // a catalog download that holds several versions inside
+            const std::string id = state_.modal.arg.substr(4);
+            const int pick = state_.modal.pick;
+            close_modal();
+            return start_catalog_install(id, false, pick);
+        }
         const std::string path = state_.modal.install_path, name = state_.modal.install_name;
         const int v = state_.modal.pick;
         const bool replace = state_.modal.input == "replace";
@@ -963,6 +973,8 @@ void App::do_action(const std::string& act) {
         state_.found_notice = state_.setup.mods_present > 0;
         rebuild_regions(false);
         refresh_library();
+        check_updates_async();
+        maybe_prepare_art();
         return;
     }
     if (k == "rsel") {
@@ -1225,6 +1237,8 @@ bool App::on_key(Key k, bool down) {
         if (k == Key::Enter && ctx_->GetFocusElement()->GetTagName() == "input") {
             if (state_.modal.kind == ModalKind::RestoreNew) do_action("rpok");
             else if (state_.modal.kind == ModalKind::NewGroup) do_action("ngok");
+            else if (state_.modal.kind == ModalKind::CollectionOpen) do_action("copengo");
+            else if (state_.modal.kind == ModalKind::CatalogSources) do_action("srcadd");
             return true;
         }
         return false;
@@ -1258,6 +1272,7 @@ void App::move_focus(Dir d) {
         if (state_.modal.kind != ModalKind::None) nav_.focus_first("modal");
         else if (state_.screen == Screen::Setup) nav_.focus_first("setup");
         else nav_.focus_first("list");
+        if (nav_.focused().empty()) nav_.focus_first("cards");
         if (nav_.focused().empty()) nav_.focus_first("main");
         if (!nav_.focused().empty()) focus_node(nav_.focused());
         return;
@@ -1296,17 +1311,17 @@ void App::handle_ui_action(UiAction a) {
         case UiAction::Accept: click_focused(); break;
         case UiAction::Back:
             if (in_modal) close_modal();
-            else if (state_.screen == Screen::Explore || state_.screen == Screen::Restore) go("lib");
+            else if (state_.screen == Screen::Explore || state_.screen == Screen::Collections || state_.screen == Screen::Restore) go("lib");
             break;
         case UiAction::TabPrev:
         case UiAction::TabNext: {
             if (in_modal || state_.screen == Screen::Setup) break;
-            const Screen order[] = {Screen::Library, Screen::Explore, Screen::Restore};
+            const Screen order[] = {Screen::Library, Screen::Explore, Screen::Collections, Screen::Restore};
             int i = 0;
-            for (int j = 0; j < 3; ++j)
+            for (int j = 0; j < 4; ++j)
                 if (order[j] == state_.screen) i = j;
-            i = (i + (a == UiAction::TabNext ? 1 : 2)) % 3;
-            go(i == 0 ? "lib" : i == 1 ? "explore" : "restore");
+            i = (i + (a == UiAction::TabNext ? 1 : 3)) % 4;
+            go(i == 0 ? "lib" : i == 1 ? "explore" : i == 2 ? "coll" : "restore");
             break;
         }
         case UiAction::Context:

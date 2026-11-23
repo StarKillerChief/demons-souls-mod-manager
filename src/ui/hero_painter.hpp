@@ -20,6 +20,8 @@ public:
     HeroPainter(SDL_Renderer* renderer, std::string art_dir);
     ~HeroPainter();
 
+    /// Forgets every picture, so load() can be called again (the first-run extraction just made them).
+    void reset();
     /// Looks for logo.png and the paintings. Returns true if any art was found.
     bool load(bool synchronous, int first_index = 0);
     bool has_art() const { return has_art_; }

@@ -50,6 +50,24 @@ SDL_Texture* HeroPainter::make_texture(const Rgba& img) {
     return t;
 }
 
+void HeroPainter::reset() {
+    if (pending_valid_) {
+        pending_.wait();
+        pending_valid_ = false;
+    }
+    for (SDL_Texture* t : cache_)
+        if (t) SDL_DestroyTexture(t);
+    cache_.clear();
+    if (logo_) SDL_DestroyTexture(logo_);
+    logo_ = nullptr;
+    cur_ = {};
+    prev_ = {};
+    has_art_ = false;
+    started_ = false;
+    fading_ = false;
+    index_ = 0;
+}
+
 bool HeroPainter::load(bool synchronous, int first_index) {
     sync_ = synchronous;
     std::error_code ec;

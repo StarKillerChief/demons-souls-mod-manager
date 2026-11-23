@@ -11,6 +11,10 @@ namespace desmm::ui {
 bool launch_detached(const std::filesystem::path& exe, const std::filesystem::path& work_dir);
 /// Opens a folder in the file manager.
 bool open_folder(const std::filesystem::path& folder);
+/// The working set of this process, in bytes (now and at its peak). False when the system will not say.
+bool process_memory(size_t* working_set, size_t* peak_working_set);
+/// Opens an https link in the default browser. Anything that is not https is refused (false).
+bool open_url(const std::string& url);
 
 /// Only one window per user. Returns true if this process is the first; false if another one owns it (it was then asked
 /// to come to the front). `name` identifies the app. Never blocks.

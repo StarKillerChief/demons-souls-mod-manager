@@ -16,7 +16,7 @@ if /i "%CFG%"=="release" (set "EXE=%BIN%\Release\desmm-ui.exe") else (set "EXE=%
 if not exist "%EXE%" (echo %EXE% not found. Run tools\build.bat %CFG% first. & exit /b 1)
 set "OUT=%BIN%\snapshots"
 if not exist "%OUT%" mkdir "%OUT%"
-for %%S in (setup empty found firstdone library files variants restore install-progress error modal-uninstall open modal-variants modal-restore-new modal-restore-apply report notes explore setup-notfound setup-old drop about error-generic) do (
+for %%S in (setup empty found firstdone library files variants restore install-progress error modal-uninstall open modal-variants modal-restore-new modal-restore-apply report notes explore setup-notfound setup-old drop about error-generic explore-variants explore-installing updates modal-unverified modal-options modal-requirements modal-sources collections collections-import setup-art) do (
   call :run %%S "%DESMM_SNAPSHOT_ART%" || exit /b 1
 )
 call :run noart "" || exit /b 1

@@ -2,8 +2,16 @@
 #include "ui/backend_fixture.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <ctime>
+#include <fstream>
 #include <map>
+#include <sstream>
+
+#include "desmm/collection.hpp"
+#include "desmm/util.hpp"
+#include "desmm/version.hpp"
+#include "ui/catalog_rows.hpp"
 
 namespace desmm::ui {
 
@@ -73,6 +81,13 @@ FixtureBackend::FixtureBackend(Fixture f) {
     ModRow rebal = mod(kRebal, false, "Arquivo", "0.4", false, {"param/gameparam/gameparamna.parambnd.dcx"});
     rebal.color = "#8a3227";
     rebal.group = "Testes";
+    ptbr.catalog = "ptbr";
+    ptbr.generated = true;
+    ptbr.options = "fonts=novas";
+    flare.catalog = "flare";
+    fog.catalog = "fog";
+    fog.variants = {"Suave", "Forte", "Noite escura"};
+    hdui.catalog = "hdui";
     lib_.mods = {ptbr, flare, fog, hdui, rebal};
     for (auto& m : lib_.mods) {
         m.areas.clear();
@@ -231,7 +246,7 @@ OpResult FixtureBackend::fix(const std::string& name, const ProgressFn&, const s
     return r;
 }
 
-OpResult FixtureBackend::update(const std::string& name, const ProgressFn& progress, const std::atomic<bool>*) {
+OpResult FixtureBackend::update(const std::string& name, bool, const ProgressFn& progress, const std::atomic<bool>*) {
     if (progress) progress({"download", 50, 1, 2, ""});
     for (auto& m : lib_.mods)
         if (m.name == name && !m.update.empty()) {
@@ -263,6 +278,266 @@ OpResult FixtureBackend::restore_create(const std::string& label, const Progress
 
 OpResult FixtureBackend::restore_apply(const std::string&, const ProgressFn& progress, const std::atomic<bool>*) {
     if (progress) progress({"restore", 70, 1, 2, ""});
+    return {};
+}
+
+// --- the catalog, updates, collections (all made up) -------------------------------------------------------------------------
+
+namespace {
+std::string find_fixture_index(const std::string& given) {
+    if (!given.empty()) return given;
+    if (const char* e = std::getenv("DESMM_FIXTURE_INDEX"); e && *e) return e;
+    return {};
+}
+}  // namespace
+
+const CatalogData& FixtureBackend::catalog_data() {
+    if (catalog_loaded_) return catalog_;
+    catalog_loaded_ = true;
+    const std::string path = find_fixture_index(index_path_);
+    if (path.empty()) return catalog_;
+    auto text = desmm::read_text_file(path_from_utf8(path));
+    if (!text.ok()) return catalog_;
+    auto d = parse_catalog_index(text.value(), "fixture");
+    if (d.ok()) {
+        catalog_ = std::move(d.value());
+        catalog_.sources.push_back({"(fixture)", true, false, catalog_.entries.size(), ""});
+    }
+    return catalog_;
+}
+
+bool FixtureBackend::catalog_load(bool, CatalogView& out, ErrorInfo& err) {
+    const CatalogData& d = catalog_data();
+    if (d.entries.empty()) {
+        err.code = 41;
+        err.message = "The fixture catalog file was not found.";
+        return false;
+    }
+    out = catalog_view_of(d);
+    return true;
+}
+
+void FixtureBackend::remove_mod(const std::string& name) {
+    lib_.mods.erase(std::remove_if(lib_.mods.begin(), lib_.mods.end(), [&](const ModRow& m) { return m.name == name; }), lib_.mods.end());
+    recompute_conflicts();
+}
+
+OpResult FixtureBackend::install_catalog(const CatalogRequest& rq, const ProgressFn& progress, const std::atomic<bool>*) {
+    const CatalogData& d = catalog_data();
+    const CatalogEntry* e = d.find(rq.id);
+    OpResult r;
+    if (!e) {
+        r.ok = false;
+        r.error.code = 3;
+        return r;
+    }
+    if (e->source.kind == "nexus") {
+        r.ok = false;
+        r.error.code = 48;
+        r.related = {e->homepage};
+        return r;
+    }
+    auto add = [&](const CatalogEntry& x, const std::string& variant_id, const std::string& extra, const std::string& folder) {
+        ModRow m = mod(folder.c_str(), true, "GitHub", x.version.c_str(), x.online != "gameplay", {"menu/example.tpf.dcx"});
+        m.areas = {"menu"};
+        m.catalog = x.id;
+        m.extra = extra;
+        if (!variant_id.empty() && x.main_variants() > 1) {
+            for (const auto& v : x.variants)
+                if (!v.optional) m.variants.push_back(v.label.get("pt-BR"));
+            int i = 0;
+            for (const auto& v : x.variants) {
+                if (v.optional) continue;
+                if (v.id == variant_id) m.variant = i;
+                ++i;
+            }
+        }
+        lib_.mods.push_back(std::move(m));
+    };
+    for (const auto& id : e->requires_) {
+        const CatalogEntry* q = d.find(id);
+        bool have = false;
+        for (const auto& m : lib_.mods) have = have || m.catalog == id;
+        if (q && !have) {
+            add(*q, "", "", q->folder_name());
+            r.names.push_back(q->folder_name());
+        }
+    }
+    std::string variant = rq.variant;
+    if (variant.empty())
+        for (const auto& v : e->variants)
+            if (!v.optional && v.recommended) variant = v.id;
+    lib_.mods.erase(std::remove_if(lib_.mods.begin(), lib_.mods.end(), [&](const ModRow& m) { return rq.replace && m.catalog == e->id && m.extra.empty(); }), lib_.mods.end());
+    add(*e, variant, "", e->folder_name());
+    r.names.push_back(e->folder_name());
+    for (const auto& x : rq.extras) {
+        for (const auto& v : e->variants)
+            if (v.optional && v.id == x) {
+                add(*e, "", x, e->folder_name() + " - " + v.label.get("en"));
+                r.names.push_back(e->folder_name() + " - " + v.label.get("en"));
+            }
+    }
+    for (const char* step : {"resolve", "download", "verify", "extract", "swap", "finish"})
+        if (progress) progress({step, 50, 1, 2, ""});
+    recompute_conflicts();
+    r.name = e->folder_name();
+    r.enabled = true;
+    return r;
+}
+
+bool FixtureBackend::check_updates(std::vector<UpdateRow>& out, ErrorInfo&) {
+    out.clear();
+    for (const auto& m : lib_.mods)
+        if (!m.update.empty()) {
+            UpdateRow u;
+            u.name = m.name;
+            u.installed = m.version;
+            u.latest = m.update;
+            u.available = true;
+            u.notes = "Example notes.";
+            out.push_back(u);
+        }
+    return true;
+}
+
+bool FixtureBackend::catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo&) {
+    out = sources_;
+    return true;
+}
+
+OpResult FixtureBackend::set_catalog_sources(const std::vector<SourceCfgRow>& s) {
+    for (const auto& x : s)
+        if (x.url.compare(0, 7, "http://") == 0) {
+            OpResult r;
+            r.ok = false;
+            r.error.code = 40;
+            r.error.subject = x.url;
+            return r;
+        }
+    sources_ = s;
+    return {};
+}
+
+OpResult FixtureBackend::collection_export(const std::string& name, const std::string& author, ShareResult& out) {
+    Collection c;
+    c.name = name;
+    c.author = author;
+    for (const auto& m : lib_.mods) {
+        if (!m.extra.empty()) continue;
+        CollectionItem it;
+        it.id = m.catalog;
+        it.name = m.name;
+        it.version = m.version;
+        it.on = m.on;
+        c.items.push_back(std::move(it));
+    }
+    if (c.items.empty()) {
+        OpResult r;
+        r.ok = false;
+        r.error.code = 1;
+        return r;
+    }
+    out.code = collection_to_code(c);
+    out.file_text = collection_to_file_text(c);
+    out.mods = int(c.items.size());
+    return {};
+}
+
+bool FixtureBackend::collection_plan(const std::string& text, PlanView& out, ErrorInfo& err) {
+    size_t i = 0;
+    while (i < text.size() && std::isspace((unsigned char)text[i])) ++i;
+    auto c = (i < text.size() && text[i] == '{') ? collection_from_file_text(text) : collection_from_code(text);
+    if (!c.ok()) {
+        err.code = int(c.error().code);
+        err.message = c.error().message;
+        err.hint = c.error().hint;
+        return false;
+    }
+    const CatalogData& d = catalog_data();
+    out = PlanView{};
+    out.name = c->name;
+    out.author = c->author;
+    out.text = collection_to_file_text(c.value());
+    for (const auto& it : c->items) {
+        PlanRow p;
+        p.id = it.id;
+        p.name = it.name;
+        p.version = it.version;
+        p.homepage = it.homepage;
+        const CatalogEntry* e = it.id.empty() ? nullptr : d.find(it.id);
+        if (e) {
+            p.name = e->name;
+            if (p.homepage.empty()) p.homepage = e->homepage;
+        }
+        const ModRow* have = nullptr;
+        for (const auto& m : lib_.mods)
+            if ((!it.id.empty() && m.catalog == it.id && m.extra.empty()) || m.name == p.name) have = &m;
+        if (have) {
+            p.installed_version = have->version;
+            bool comparable = false;
+            const bool same = it.version == have->version || (compare_versions(it.version, have->version, &comparable) == 0 && comparable);
+            p.state = !it.version.empty() && !have->version.empty() && !same ? "differs" : "present";
+        } else if (e) {
+            p.state = e->installable() ? "install" : "unavailable";
+            if (p.state == "install") ++out.to_install;
+            else p.note = "Downloads from Nexus Mods are not available yet.";
+        } else {
+            p.state = "unknown";
+            p.note = "This mod is not in any catalog.";
+        }
+        out.rows.push_back(std::move(p));
+    }
+    return true;
+}
+
+OpResult FixtureBackend::collection_install(const std::string& text, bool, const ProgressFn& progress, const std::atomic<bool>*) {
+    PlanView plan;
+    ErrorInfo err;
+    if (!collection_plan(text, plan, err)) {
+        OpResult r;
+        r.ok = false;
+        r.error = err;
+        return r;
+    }
+    OpResult res;
+    for (const auto& row : plan.rows)
+        if (row.state == "install") {
+            CatalogRequest rq;
+            rq.id = row.id;
+            auto r = install_catalog(rq, progress, nullptr);
+            if (!r.ok) return r;
+            for (auto& n : r.names) res.names.push_back(n);
+        }
+    if (!res.names.empty()) res.name = res.names.front();
+    return res;
+}
+
+OpResult FixtureBackend::read_text_file(const std::string& path, std::string& out) {
+    auto t = desmm::read_text_file(path_from_utf8(path), 4u << 20);
+    OpResult r;
+    if (!t.ok()) {
+        r.ok = false;
+        r.error.code = 2;
+        return r;
+    }
+    out = std::move(t.value());
+    return r;
+}
+
+OpResult FixtureBackend::write_text_file(const std::string& path, const std::string& text) {
+    OpResult r;
+    if (!write_file_atomic(path_from_utf8(path), text).ok()) {
+        r.ok = false;
+        r.error.code = 2;
+    }
+    return r;
+}
+
+OpResult FixtureBackend::prepare_art(const ProgressFn& progress, const std::atomic<bool>*, int* made) {
+    for (int i = 0; i <= 9; ++i)
+        if (progress) progress({"art", i * 100.0 / 9, uint64_t(i), 9, i == 0 ? "logo.png" : "13.png"});
+    art_needed_ = false;
+    if (made) *made = 9;
     return {};
 }
 

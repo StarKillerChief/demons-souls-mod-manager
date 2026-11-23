@@ -4,7 +4,9 @@
 #pragma once
 
 #include <atomic>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -12,7 +14,7 @@
 
 namespace desmm::ui {
 
-enum class Screen { Setup, Library, Explore, Restore };
+enum class Screen { Setup, Library, Explore, Collections, Restore };
 
 enum class ModalKind {
     None,
@@ -24,15 +26,23 @@ enum class ModalKind {
     Error,            // error + the buttons that fix it
     NewGroup,
     About,
+    CatalogOptions,   // arg = catalog id: pick the variation and extras, then install
+    Requirements,     // arg = catalog id: it needs other mods; install them together
+    Unverified,       // the author published no SHA-256: arg = "catalog" | "update" | "collection", install_name = what
+    CatalogSources,   // the list of catalog addresses
+    CollectionOpen,   // type or paste a code, or open a file
+    CollectionPlan,   // what a collection would install
 };
 
 struct Job {
     int id = 0;
-    std::string kind;        // install | update | switch | uninstall | fix | restore
-    std::string mod;         // the mod it is about (may be the suggested name before the install lands)
+    std::string kind;        // install | catalog | collection | update | switch | uninstall | fix | restore
+    std::string mod;         // what the tray shows (the mod's name; may be the suggested name before the install lands)
+    std::string key;         // catalog jobs: the catalog entry's id (the card and the side panel find their job by it)
     double percent = 0;
     std::string step;
     bool finishing = false;
+    bool generated = false;  // the last step builds files on this PC ("Building on your PC")
     std::shared_ptr<std::atomic<bool>> cancel = std::make_shared<std::atomic<bool>>(false);
 };
 
@@ -47,7 +57,36 @@ struct Modal {
     std::string error_title_key;        // optional: a more specific title than the generic one
     std::string error_mod;              // the mod the error is about, when there is one
     std::string error_problem;          // Error: the problem code of an installed-but-unusable mod ("program", ...)
-    std::string input;                  // RestoreNew / NewGroup: the typed text
+    std::vector<std::string> error_related;   // Error: links / names the core attached
+    std::string input;                  // RestoreNew / NewGroup / CollectionOpen / CatalogSources: the typed text
+    std::string note;                   // CollectionOpen: what went wrong with the last attempt
+};
+
+/// What the Explore tab remembers: the search, the filters, the selection and the choices made on each card.
+struct ExploreState {
+    std::string q;                      // search words
+    std::string category;               // "" = all
+    std::string sort = "popular";       // popular | recent | updated | name
+    std::string source;                 // "" | github | nexus
+    std::string sel;                    // selected catalog id
+    std::map<std::string, std::string> pick;                 // entry id -> chosen main variation id
+    std::map<std::string, std::set<std::string>> extras;     // entry id -> ticked optional extras
+    std::map<std::string, std::map<std::string, std::string>> options;   // entry id -> {"fonts": "novas"}
+    std::set<std::string> confirmed_requirements;            // entry ids whose "needs other mods" question was answered
+    bool loaded = false;
+    bool loading = false;
+    bool offline_copy = false;          // the network failed and a saved copy is shown
+    CatalogView view;
+    std::vector<SourceCfgRow> sources;  // the list in the sources modal (edited, saved with a button)
+};
+
+struct CollectionsState {
+    std::string share_code;
+    std::string share_text;
+    int share_mods = 0;
+    PlanView plan;
+    std::string plan_source;            // "code" | "file" | "catalog"
+    bool plan_loading = false;
 };
 
 struct AppState {
@@ -75,6 +114,17 @@ struct AppState {
     Modal modal;
     bool art_present = false;           // the header paintings loaded
     std::string toast;                  // a short message in the footer (e.g. "Report saved")
+
+    ExploreState ex;
+    CollectionsState coll;
+    std::map<std::string, UpdateRow> updates;   // by mod folder name: what the last check found (only mods with a source)
+    bool updates_checked = false;
+    bool updates_checking = false;
+
+    // first run: the header pictures are being made from the player's own game
+    bool art_busy = false;
+    int art_pct = 0;
+    std::string art_item;
 };
 
 }  // namespace desmm::ui

@@ -16,6 +16,12 @@ struct CoreBackendOptions {
     LocateOptions locate;       // --mods / --data / --program / DESMM_* (the environment is read by the core)
     std::string app_version = "0.1.0";
     std::string log_name = "ui.log";
+    // Seams for tests and the end-to-end checks (null / empty = the real thing).
+    IHttpClient* http = nullptr;
+    IReleaseResolver* releases = nullptr;
+    IProcessRunner* runner = nullptr;
+    bool builtin_catalog = true;
+    std::vector<std::string> default_catalog_urls;
 };
 
 class CoreBackend final : public Backend {
@@ -35,7 +41,20 @@ public:
     OpResult switch_variant(const std::string& name, int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult uninstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
-    OpResult update(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
+    OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err) override;
+    bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
+    OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;
+    OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) override;
+    bool collection_plan(const std::string& text, PlanView& out, ErrorInfo& err) override;
+    OpResult collection_install(const std::string& text, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult read_text_file(const std::string& path, std::string& out) override;
+    OpResult write_text_file(const std::string& path, const std::string& text) override;
+    void open_url(const std::string& url) override;
+    OpResult prepare_art(const ProgressFn& progress, const std::atomic<bool>* cancel, int* made) override;
+    bool art_needed() override;
     bool restore_list(std::vector<RestoreRow>& out, ErrorInfo& err) override;
     bool restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) override;
     OpResult restore_create(const std::string& label, const ProgressFn& progress) override;

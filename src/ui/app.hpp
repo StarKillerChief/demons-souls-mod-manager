@@ -10,8 +10,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "ui/app_state.hpp"
 #include "ui/input.hpp"
@@ -74,7 +76,10 @@ struct Platform {
     std::function<void(const std::function<void(const std::string&)>& chosen)> pick_folder;     // calls back with "" if cancelled
     std::function<void(const std::function<void(const std::string&)>& chosen)> pick_zip;        // open file
     std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_zip;
+    std::function<void(const std::function<void(const std::string&)>& chosen)> pick_json;           // a collection file to open
+    std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_json;
     std::function<void(const std::string& text)> set_clipboard;
+    std::function<void()> art_ready;     // the header pictures were just made: load them
 };
 
 class App {
@@ -143,8 +148,23 @@ private:
     void begin_install(const std::string& path, bool replace = false);
     void run_install(const std::string& path, const std::string& name, int variant, bool replace);
     void start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
-                   std::function<void(const OpResult&)> done);
-    void show_error(const ErrorInfo& e, const std::string& mod = {}, const std::string& title_key = {}, const std::string& problem = {});
+                   std::function<void(const OpResult&)> done, const std::string& key = {}, bool generated = false);
+    // --- the catalog, updates, collections, header art (app_catalog.cpp) ---
+    bool do_catalog_action(const std::vector<std::string>& p);
+    void ensure_catalog();
+    void catalog_load(bool network);
+    void on_search_changed();
+    void begin_catalog_install(const std::string& id);
+    void start_catalog_install(const std::string& id, bool allow_unverified, std::optional<int> archive_variant = std::nullopt);
+    void check_updates_async();
+    void apply_updates_to_library();
+    void start_update(const std::string& name, bool allow_unverified);
+    void plan_collection_from(const std::string& text, const std::string& source);
+    void start_collection_install(bool allow_unverified);
+    void open_catalog_sources();
+    void maybe_prepare_art();
+    void open_url_for(const std::string& url);
+    void show_error(const ErrorInfo& e, const std::string& mod = {}, const std::string& title_key = {}, const std::string& problem = {}, const std::vector<std::string>& related = {});
     void open_modal(Modal m);
     void close_modal();
     void commit_note();
@@ -192,6 +212,7 @@ private:
     bool poll_inflight_ = false;
     bool dirty_ = false;
     double toast_left_ = 0;
+    std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256
 
     // drag-to-reorder
     std::string drag_name_;

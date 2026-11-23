@@ -9,6 +9,7 @@
 #  define NOMINMAX
 #  include <windows.h>
 #  include <shellapi.h>
+#  include <psapi.h>
 #endif
 
 namespace desmm::ui {
@@ -29,6 +30,23 @@ bool launch_detached(const std::filesystem::path& exe, const std::filesystem::pa
 
 bool open_folder(const std::filesystem::path& folder) {
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
+bool process_memory(size_t* working_set, size_t* peak_working_set) {
+    PROCESS_MEMORY_COUNTERS pmc{};
+    if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) return false;
+    if (working_set) *working_set = pmc.WorkingSetSize;
+    if (peak_working_set) *peak_working_set = pmc.PeakWorkingSetSize;
+    return true;
+}
+
+bool open_url(const std::string& url) {
+    // only https links, with nothing that could pass for another command
+    if (url.size() < 9 || url.size() > 400 || url.compare(0, 8, "https://") != 0 || url.find_first_of(" \t\r\n\"<>^|") != std::string::npos) return false;
+    const int n = MultiByteToWideChar(CP_UTF8, 0, url.data(), int(url.size()), nullptr, 0);
+    std::wstring w(size_t(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, url.data(), int(url.size()), w.data(), n);
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
 SingleInstance::~SingleInstance() {
@@ -58,6 +76,8 @@ void raise_other_window(const std::wstring& title) {
 
 bool launch_detached(const std::filesystem::path&, const std::filesystem::path&) { return false; }
 bool open_folder(const std::filesystem::path&) { return false; }
+bool open_url(const std::string&) { return false; }
+bool process_memory(size_t*, size_t*) { return false; }
 SingleInstance::~SingleInstance() = default;
 bool SingleInstance::acquire(const std::string&) { return true; }
 void raise_other_window(const std::wstring&) {}

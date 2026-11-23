@@ -97,8 +97,11 @@ add_library(desmm_ui_support STATIC
     src/ui/input.cpp
     src/ui/hero.cpp
     src/ui/views.cpp
+    src/ui/views_catalog.cpp
+    src/ui/catalog_rows.cpp
 )
 target_include_directories(desmm_ui_support PUBLIC src)
+target_link_libraries(desmm_ui_support PUBLIC desmm_core)
 target_compile_features(desmm_ui_support PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(desmm_ui_support PRIVATE /W4 /permissive- /utf-8)
@@ -123,13 +126,19 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
 
     add_library(desmm_ui_lib STATIC
         src/ui/app.cpp
+        src/ui/app_catalog.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
         src/ui/backend_core.cpp
+        src/ui/backend_core_catalog.cpp
+        src/ui/fake_net.cpp
         src/ui/backend_fixture.cpp
         src/ui/platform_ui.cpp
     )
     target_link_libraries(desmm_ui_lib PUBLIC desmm_ui_support desmm_core desmm_miniz desmm_ui_rml_sdl)
+    if(WIN32)
+        target_link_libraries(desmm_ui_lib PUBLIC psapi)
+    endif()
     if(MSVC)
         target_compile_options(desmm_ui_lib PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(desmm_ui_lib PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -145,7 +154,8 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
     endif()
     # The window loads its layout, strings, fonts and icons from an assets folder beside the program.
     add_custom_command(TARGET desmm_ui POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:desmm_ui>/assets")
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:desmm_ui>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/tests/fixtures/catalog/index.json" "$<TARGET_FILE_DIR:desmm_ui>/fixtures/catalog-index.json")
     set(DESMM_UI_BUILT TRUE)
 else()
     message(STATUS "UI window not built (set DESMM_UI_DEPS_DIR to the folder with the pinned sources)")

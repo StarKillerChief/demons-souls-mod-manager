@@ -262,7 +262,7 @@ TEST(collection_file_and_code_round_trip) {
     CHECK_EQ(dec->items.size(), size_t(3));
     CHECK_EQ(dec->items[0].id, std::string("ptbr"));
     CHECK_EQ(dec->items[0].version, std::string("v0.1.2"));
-    CHECK_EQ(dec->items[0].name, std::string("Tradução PT-BR"));
+    CHECK_EQ(dec->items[0].name, std::string("ptbr"));        // a catalog mod travels by id; its name comes from the catalog
     CHECK_EQ(dec->items[1].variant, std::string("soft"));
     CHECK_EQ(dec->items[1].extras[0], std::string("sky"));
     CHECK(!dec->items[2].on);

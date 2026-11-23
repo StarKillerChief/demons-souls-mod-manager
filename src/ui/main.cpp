@@ -10,6 +10,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -18,11 +19,13 @@
 #include <sstream>
 
 #include "RmlUi_Platform_SDL.h"
+#include "desmm/collection.hpp"
 #include "desmm/platform.hpp"
 #include "desmm/util.hpp"
 #include "ui/app.hpp"
 #include "ui/backend_core.hpp"
 #include "ui/backend_fixture.hpp"
+#include "ui/fake_net.hpp"
 #include "ui/hero_painter.hpp"
 #include "ui/platform_ui.hpp"
 #include "ui/render_sdl.hpp"
@@ -297,7 +300,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         Fixture fx = Fixture::Library;
         bool setup_done = true;
         if (screen == "setup" || screen == "setup-old" || screen == "setup-notfound") setup_done = false;
-        if (screen == "empty") fx = Fixture::Empty;
+        if (screen == "empty" || screen == "setup-art") fx = Fixture::Empty;
         else if (screen == "found") fx = Fixture::Found;
         else if (screen == "firstdone") fx = Fixture::FirstDone;
         else if (screen == "open") fx = Fixture::Open;
@@ -305,11 +308,25 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         // unless the caller points it there.
         std::unique_ptr<Backend> owned;
         const bool real = a.has("--real");
+        FixtureBackend* fixture = nullptr;
+        std::unique_ptr<FolderHttp> fake_http;
+        std::unique_ptr<FolderReleases> fake_releases;
+        std::unique_ptr<FakeBuildTool> fake_tool;
         if (real) {
             CoreBackendOptions bo;
             bo.locate.mods_dir = a.get("--mods");
             bo.locate.data_dir = a.get("--data");
             bo.locate.program_dir = a.get("--program");
+            bo.locate.game_dir = a.get("--game");
+            if (a.has("--fake-net")) {   // the end-to-end check: releases and the build tool come from a folder
+                fake_http = std::make_unique<FolderHttp>(path_from_utf8(a.get("--fake-net")));
+                fake_releases = std::make_unique<FolderReleases>(path_from_utf8(a.get("--fake-net")));
+                fake_tool = std::make_unique<FakeBuildTool>();
+                bo.http = fake_http.get();
+                bo.releases = fake_releases.get();
+                bo.runner = fake_tool.get();
+            }
+            if (a.has("--catalog")) bo.default_catalog_urls = {a.get("--catalog")};
             bo.locate.use_environment = false;
             bo.locate.probe_running_process = false;
             bo.locate.search_near_executable = false;
@@ -317,6 +334,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             owned = std::make_unique<CoreBackend>(bo);
         } else {
             auto fb = std::make_unique<FixtureBackend>(fx);
+            fixture = fb.get();
+            fb->set_catalog_index(a.get("--fixture-index", (assets.parent_path() / "fixtures" / "catalog-index.json").string()));
+            if (screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements" || screen == "collections-import") fb->remove_mod("Névoa e luz mais limpas (exemplo)");
+            if (screen == "collections-import") fb->remove_mod("Ícones de interface em HD (exemplo)");
             if (screen == "setup-notfound") {
                 SetupInfo si;
                 fb->set_setup_override(si);
@@ -358,7 +379,92 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "variants") app.dispatch("sel|Névoa e luz mais limpas (exemplo)");
             if (screen == "notes") app.dispatch("sel|Ícones de interface em HD (exemplo)"), app.dispatch("stab|notes");
             if (screen == "restore") app.dispatch("go|restore");
-            if (screen == "explore") app.dispatch("go|explore");
+            const bool explore_fog = screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements";
+            if (screen == "explore" || explore_fog) {
+                app.dispatch("go|explore");
+                settle();
+            }
+            if (screen == "explore") app.dispatch("bsel|ptbr");
+            if (screen == "explore-variants") app.dispatch("bsel|fog"), app.dispatch("cx|fog|sky");
+            if (screen == "explore-installing") {
+                Job j1;
+                j1.id = 1;
+                j1.kind = "catalog";
+                j1.mod = "Névoa e luz mais limpas (exemplo)";
+                j1.key = "fog";
+                j1.percent = 46;
+                j1.step = "download";
+                Job j2;
+                j2.id = 2;
+                j2.kind = "catalog";
+                j2.mod = "Fonte em alta resolução (exemplo)";
+                j2.key = "hdfont";
+                j2.percent = 82;
+                j2.step = "extract";
+                st.jobs = {j1, j2};
+                st.next_job = 3;
+                app.dispatch("bsel|fog");
+            }
+            if (screen == "modal-options") app.dispatch("bsel|fog"), app.dispatch("cinst|fog");
+            if (screen == "modal-requirements") {
+                app.dispatch("cinst|hdfont");
+                app.dispatch("cinstgo|hdfont");
+            }
+            if (screen == "modal-unverified") {
+                Modal m;
+                m.kind = ModalKind::Unverified;
+                m.arg = "update";
+                m.install_name = "Correção de reflexo de lente (exemplo)";
+                st.modal = m;
+            }
+            if (screen == "updates") {
+                UpdateRow u;
+                u.name = "Correção de reflexo de lente (exemplo)";
+                u.installed = "1.9";
+                u.latest = "2.0";
+                u.available = true;
+                u.digest_missing = true;
+                u.url = "https://example.invalid/releases/2.0";
+                st.updates[u.name] = u;
+                st.updates_checked = true;
+                app.dispatch("sel|Correção de reflexo de lente (exemplo)");
+            }
+            if (screen == "collections" || screen == "collections-import" || screen == "modal-sources") {
+                app.dispatch("go|coll");
+                settle();
+                app.dispatch("cshare");
+            }
+            if (screen == "collections-import") {
+                // a collection from someone else: one mod is installed, one is to be downloaded, one is Nexus only, one is in no catalog
+                Collection c;
+                c.name = "Visual limpo do Fábio";
+                c.author = "StarKillerChief";
+                c.items = {{"ptbr", "Tradução PT-BR", "v0.1.2", "", {}, "fonts=novas", true, ""},
+                           {"fog", "Névoa e luz mais limpas (exemplo)", "1.0", "soft", {}, "", true, ""},
+                           {"hdui", "Ícones de interface em HD (exemplo)", "1.3", "", {}, "", true, ""},
+                           {"", "Meu ajuste de texturas", "", "", {}, "", false, "https://example.invalid/meu-ajuste"}};
+                PlanView pv;
+                ErrorInfo pe;
+                if (fixture && fixture->collection_plan(collection_to_file_text(c), pv, pe)) {
+                    st.coll.plan = pv;
+                    st.coll.plan_source = "code";
+                    Modal m;
+                    m.kind = ModalKind::CollectionPlan;
+                    st.modal = m;
+                }
+            }
+            if (screen == "modal-sources") {
+                st.ex.sources = {{"https://catalogo.exemplo.invalid/index.json", true}, {"C:\\Users\\Fábio\\mods-teste\\index.json", false}};
+                Modal m;
+                m.kind = ModalKind::CatalogSources;
+                st.modal = m;
+            }
+            if (screen == "setup-art") {
+                st.show_stepper = true;
+                st.art_busy = true;
+                st.art_pct = 44;
+                st.art_item = "10.png";
+            }
             if (screen == "install-progress") {
                 Job j1;
                 j1.id = 1;
@@ -471,6 +577,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     SDL_BlitSurfaceScaled(surf, &src, z, nullptr, SDL_SCALEMODE_NEAREST);
                     result = z;
                 }
+            }
+            if (a.has("--stats")) {
+                size_t ws = 0, peak = 0;
+                if (process_memory(&ws, &peak)) std::printf("memory: working set %.1f MB, peak %.1f MB (screen %s)\n", double(ws) / 1048576.0, double(peak) / 1048576.0, screen.c_str());
             }
             const bool saved = result && save_surface(result, out);
             if (result != surf && result) SDL_DestroySurface(result);
@@ -588,6 +698,22 @@ int main(int argc, char** argv) {
     plat.pick_save_zip = [window](const std::string& name, const Chosen& cb) {
         static const SDL_DialogFileFilter filters[] = {{"Report (.zip)", "zip"}};
         SDL_ShowSaveFileDialog(dialog_cb, new Chosen(cb), window, filters, 1, name.c_str());
+    };
+    plat.pick_json = [window](const Chosen& cb) {
+        static const SDL_DialogFileFilter filters[] = {{"Collection (.json)", "json"}, {"All files", "*"}};
+        SDL_ShowOpenFileDialog(dialog_cb, new Chosen(cb), window, filters, 2, nullptr, false);
+    };
+    plat.pick_save_json = [window](const std::string& name, const Chosen& cb) {
+        static const SDL_DialogFileFilter filters[] = {{"Collection (.json)", "json"}};
+        SDL_ShowSaveFileDialog(dialog_cb, new Chosen(cb), window, filters, 1, name.c_str());
+    };
+    plat.set_clipboard = [](const std::string& text) { SDL_SetClipboardText(text.c_str()); };
+    std::atomic<bool> reload_hero{false};
+    plat.art_ready = [&reload_hero, wake_event] {
+        reload_hero = true;
+        SDL_Event e{};
+        e.type = wake_event;
+        SDL_PushEvent(&e);
     };
 
     App app(backend, loc, settings, plat, false);
@@ -717,6 +843,12 @@ int main(int argc, char** argv) {
         const double dt = std::min(0.25, now - last);
         last = now;
         const bool ui_changed = app.update(dt);
+        if (reload_hero.exchange(false)) {   // the first-run extraction just made the header pictures
+            hero.reset();
+            hero.load(false);
+            repaint = true;
+            ui_dirty = true;
+        }
         repaint = ui_changed || repaint;
         ui_dirty = ui_dirty || ui_changed;
         repaint = hero.update(now) || repaint;

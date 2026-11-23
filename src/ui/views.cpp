@@ -2,6 +2,8 @@
 // RML builders. Every visible text goes through the Localizer (assets/lang/*.json); nothing is hard coded except mod
 // names, paths and versions, which are data.
 #include "ui/views.hpp"
+#include "ui/views_detail.hpp"
+#include "ui/views_catalog.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -57,7 +59,7 @@ uint32_t swatch_for(const std::string& name) {
     return (q(r) << 16) | (q(g) << 8) | q(b);
 }
 
-namespace {
+namespace detail {
 
 std::string hex6(uint32_t c) {
     char b[16];
@@ -87,7 +89,7 @@ std::string lowered(std::string s) {
 }
 
 // A button / focusable. `nav` is the focus group.
-std::string btn(const std::string& cls, const std::string& act, const std::string& nav, const std::string& inner, bool disabled = false) {
+std::string btn(const std::string& cls, const std::string& act, const std::string& nav, const std::string& inner, bool disabled) {
     std::string s = "<button class=\"btn " + cls + (disabled ? " disabled" : "") + "\"";
     if (!disabled) s += " data-act=\"" + html_escape(act) + "\" data-nav=\"" + nav + "\"";
     return s + ">" + inner + "</button>";
@@ -95,11 +97,11 @@ std::string btn(const std::string& cls, const std::string& act, const std::strin
 
 std::string ico(const std::string& name) { return "<span class=\"ic ic-" + name + "\"></span>"; }
 
-std::string notice(const std::string& kind, const std::string& bang, const std::string& body, const std::string& extra = {}) {
+std::string notice(const std::string& kind, const std::string& bang, const std::string& body, const std::string& extra) {
     return "<div class=\"notice " + kind + "\"><span class=\"bang\">" + bang + "</span><div class=\"grow\">" + body + "</div>" + extra + "</div>";
 }
 
-std::string plural(const Localizer& loc, const std::string& key, size_t n, std::vector<std::string> args = {}) {
+std::string plural(const Localizer& loc, const std::string& key, size_t n, std::vector<std::string> args) {
     args.insert(args.begin(), std::to_string(n));
     return loc.tr(key + (n == 1 ? "_one" : "_many"), args);
 }
@@ -137,6 +139,11 @@ const Job* job_for(const AppState& s, const std::string& mod, const char* kind =
         if (j.mod == mod && (!kind || j.kind == kind)) return &j;
     return nullptr;
 }
+
+}  // namespace detail
+
+namespace {
+using namespace detail;
 
 }  // namespace
 
@@ -200,10 +207,13 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         case 43: case 44: case 45: key = "err.hash"; break;
         case 46: case 47: key = "err.release"; break;
         case 48: key = "err.nexus"; break;
+        case 70: key = "err.generated"; break;
+        case 71: key = "err.game_files"; break;
         case 60: key = "err.rp_missing"; break;
         case 61: key = "err.rp_source"; break;
         default: break;
     }
+    if (e.code == 1 && e.subject == "collection") key = "err.collection";
     if (key && loc.has(key)) return loc.tr(key, {e.subject});
     // No translation for this one: show the core's plain English message and its hint rather than a bare code.
     std::string s = e.message;
@@ -245,6 +255,9 @@ std::string view_gamepill(const AppState& s, const Localizer& loc) {
 
 std::string view_foot(const AppState& s, const Localizer& loc) {
     std::string h = "<span>" + html_escape(loc.tr("foot.version")) + "</span>";
+    if (s.art_busy)
+        h += "<span class=\"artline\">" + html_escape(loc.tr("art.making")) + "</span><div class=\"artbar\"><i style=\"width:" + std::to_string(std::clamp(s.art_pct, 0, 100)) + "%\"></i></div><span class=\"muted\">" +
+             std::to_string(std::clamp(s.art_pct, 0, 100)) + "%</span>";
     if (!s.toast.empty()) h += "<span class=\"toast\">" + html_escape(s.toast) + "</span>";
     h += "<span class=\"sp\"></span>";
     if (s.screen != Screen::Setup) {
@@ -258,7 +271,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
 std::string view_tray(const AppState& s, const Localizer& loc) {
     if (s.jobs.empty()) return "";
     auto all_kind = [&](const char* k) {
-        return std::all_of(s.jobs.begin(), s.jobs.end(), [&](const Job& j) { return j.kind == k; });
+        return std::all_of(s.jobs.begin(), s.jobs.end(), [&](const Job& j) { return j.kind == k || (std::string(k) == "install" && (j.kind == "catalog" || j.kind == "collection")); });
     };
     std::string title = loc.tr("tray.working");
     if (all_kind("switch")) title = loc.tr("tray.switch");
@@ -275,7 +288,7 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
     for (const auto& j : s.jobs) {
         h += "<div class=\"job\"><span class=\"jn\">" + html_escape(j.mod) + "</span><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span class=\"jp\">" +
              std::to_string(job_percent(j)) + "% · " + html_escape(step_text(loc, j)) + "</span>";
-        if (j.kind == "install" || j.kind == "update" || j.kind == "switch" || j.kind == "restore" || j.kind == "uninstall" || j.kind == "fix")
+        if (j.kind == "install" || j.kind == "catalog" || j.kind == "collection" || j.kind == "update" || j.kind == "switch" || j.kind == "restore" || j.kind == "uninstall" || j.kind == "fix")
             h += "<span class=\"jb\" data-act=\"cancel|" + std::to_string(j.id) + "\" data-nav=\"tray\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span>";
         h += "</div>";
     }
@@ -296,7 +309,7 @@ std::string nav_bar(const AppState& s, const Localizer& loc) {
     for (const auto& m : s.lib.mods)
         if (!m.update.empty()) ++upd;
     struct T { Screen sc; const char* go; const char* key; size_t badge; };
-    const T tabs[] = {{Screen::Library, "lib", "tab.lib", upd}, {Screen::Explore, "explore", "tab.explore", 0}, {Screen::Restore, "restore", "tab.restore", 0}};
+    const T tabs[] = {{Screen::Library, "lib", "tab.lib", upd}, {Screen::Explore, "explore", "tab.explore", 0}, {Screen::Collections, "coll", "tab.coll", 0}, {Screen::Restore, "restore", "tab.restore", 0}};
     std::string h = "<div class=\"nav\">";
     for (const auto& t : tabs) {
         h += std::string("<div class=\"tab") + (s.screen == t.sc ? " cur" : "") + "\" data-act=\"go|" + t.go + "\" data-nav=\"tabs\">" + html_escape(loc.tr(t.key));
@@ -372,7 +385,7 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
          btn("", "instfile", "main", html_escape(loc.tr("instfile"))) + "</div>";
     h += "<div class=\"ecard sug\"><div class=\"et\"><span class=\"tag\">" + html_escape(loc.tr("empty.sug.tag")) + "</span></div><div class=\"pic\" style=\"background-color:#2f5a26\"></div>";
     h += "<div class=\"et\"><span>" + html_escape(loc.tr("empty.sug.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.sug.body")) + "</div>";
-    h += "<div class=\"sbtns\">" + btn("small", "", "main", html_escape(loc.tr("soon")), true) + "</div></div>";
+    h += "<div class=\"sbtns\">" + btn("small primary", "sugptbr", "main", html_escape(loc.tr("empty.sug.btn"))) + "</div></div>";
     h += "</div>";
     h += "<p class=\"muted small\">" + html_escape(loc.tr("empty.folder", {s.setup.mods_dir})) + "</p>";
     return h + "</div></div>";
@@ -441,7 +454,28 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             h += "<div class=\"sbtns tight\">" + btn("small ghost", "cancel|" + std::to_string(uj->id), "side", html_escape(loc.tr("cancel"))) + "</div><div class=\"muted small\">" + html_escape(loc.tr("upd.safe", {m.version})) + "</div>";
         } else if (!m.update.empty()) {
             h += "<div class=\"sbtns\">" + btn("primary", "upd|" + m.name, "side", ico("down") + html_escape(loc.tr("upd.to", {m.update}))) + btn("small ghost", "ignore|" + m.name, "side", html_escape(loc.tr("upd.ignore"))) + "</div>";
+            auto up = s.updates.find(m.name);
+            if (up != s.updates.end() && up->second.digest_missing) h += notice("warn", "!", "<span class=\"small\">" + html_escape(loc.tr("unv.short")) + "</span>");
             h += "<div class=\"muted small tight\">" + html_escape(loc.tr("upd.point")) + "</div>";
+        }
+        if (m.generated) {
+            h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.note") + " " + html_escape(loc.tr("ex.gen.rebuild")) + "</span>");
+            auto parse = [&](const std::string& key) {
+                const std::string want = key + "=";
+                const size_t at = m.options.find(want);
+                if (at == std::string::npos) return std::string();
+                const size_t end = m.options.find(';', at);
+                return m.options.substr(at + want.size(), end == std::string::npos ? std::string::npos : end - at - want.size());
+            };
+            const std::string fonts = parse("fonts");
+            if (const Job* sj = job_for(s, m.name, "switch")) {
+                h += job_bar(loc, *sj);
+            } else {
+                h += "<div class=\"sect\">" + html_escape(loc.tr("gen.fonts.title")) + "</div><div class=\"sbtns\">";
+                for (const char* ch : {"original", "novas"})
+                    h += btn(std::string("small") + (fonts == ch ? " primary" : ""), std::string("genopt|") + m.name + "|fonts|" + ch, "side", html_escape(loc.tr(std::string("gen.fonts.") + ch)));
+                h += "</div>";
+            }
         }
         if (m.variants.size() > 1) {
             h += "<div class=\"sect\">" + html_escape(loc.tr("var.title")) + "</div>";
@@ -530,6 +564,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     for (const auto& m : s.lib.mods)
         if (!m.update.empty()) ++nupd;
     h += btn("", "updall", "main", ico("refresh") + html_escape(loc.tr("updall")) + " (" + std::to_string(nupd) + ")", nupd == 0);
+    h += btn("small ghost", "updcheck", "main", html_escape(loc.tr(s.updates_checking ? "upd.checking" : "upd.check")), s.updates_checking);
     h += "<span class=\"sp\"></span><span class=\"muted small\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(s.lib.mods.size())})) + " · " +
          (offline ? "<span class=\"warnc\">offline</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     if (offline) {
@@ -552,15 +587,6 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     if (!sel) sel = &s.lib.mods.front();
     h += side_html(s, loc, *sel);
     return h + "</div></div>";
-}
-
-// --- explore (the catalog is the next milestone) ---------------------------------------------------------------------
-
-std::string explore_html(const AppState& s, const Localizer& loc) {
-    (void)s;
-    std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"soonbox\"><h2>" + html_escape(loc.tr("explore.title")) + "</h2><p>" + loc.tr("explore.body") + "</p>";
-    h += "<div class=\"sbtns\">" + btn("primary", "instfile", "main", ico("plus") + html_escape(loc.tr("instfile"))) + "</div></div></div></div>";
-    return h;
 }
 
 // --- restore --------------------------------------------------------------------------------------------------------
@@ -598,6 +624,7 @@ std::string view_screen(const AppState& s, const Localizer& loc) {
         case Screen::Setup: return setup_html(s, loc);
         case Screen::Library: return nav_bar(s, loc) + library_html(s, loc);
         case Screen::Explore: return nav_bar(s, loc) + explore_html(s, loc);
+        case Screen::Collections: return nav_bar(s, loc) + collections_html(s, loc);
         case Screen::Restore: return nav_bar(s, loc) + restore_html(s, loc);
     }
     return {};
@@ -610,6 +637,12 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
     auto foot = [](const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; };
     switch (m.kind) {
         case ModalKind::None: return {};
+        case ModalKind::CatalogOptions:
+        case ModalKind::Requirements:
+        case ModalKind::Unverified:
+        case ModalKind::CatalogSources:
+        case ModalKind::CollectionOpen:
+        case ModalKind::CollectionPlan: return catalog_modal_html(s, loc);
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));
@@ -656,6 +689,11 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
             if (m.error.code == 5) buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
             else if (m.error.code == 41 || m.error.code == 42) buttons += btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
+            for (const auto& link : m.error_related)
+                if (link.compare(0, 8, "https://") == 0) {
+                    buttons += btn("", "modalurl", "modal", ico("folder") + html_escape(loc.tr("err.open_page")));
+                    break;
+                }
             if (!m.error_mod.empty() && m.error_problem == "program") buttons += btn("danger", "rm|" + m.error_mod, "modal", ico("trash") + html_escape(loc.tr("uninstall")));
             return "<h3>" + html_escape(title) + "</h3>" + body + foot(buttons);
         }

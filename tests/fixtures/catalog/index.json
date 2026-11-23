@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "name": "Fixture catalog (made-up example mods)",
+  "mods": [
+    {
+      "id": "ptbr",
+      "name": "Tradução PT-BR",
+      "author": "StarKillerChief",
+      "description": {
+        "pt-BR": "O jogo inteiro em português do Brasil: menus, itens, diálogos, legendas, letreiros e telas de carregamento.",
+        "en": "The whole game in Brazilian Portuguese: menus, items, dialogue, subtitles, banners and loading screens."
+      },
+      "category": "language",
+      "homepage": "https://github.com/StarKillerChief/demons-souls-pt-br",
+      "version": "0.1.2",
+      "size": 19080622,
+      "downloads": 1820,
+      "updated": "2026-11-15",
+      "created": "2026-11-11",
+      "online": "look",
+      "badge": { "pt-BR": "Opcional", "en": "Optional" },
+      "source": { "kind": "generated", "generator": "ptbr", "repo": "StarKillerChief/demons-souls-pt-br", "asset": "PT-BR-Soulbrandt.zip" }
+    },
+    {
+      "id": "hdui",
+      "name": "Ícones de interface em HD (exemplo)",
+      "author": "autor_exemplo",
+      "description": {
+        "pt-BR": "Mod de exemplo: redesenha os ícones dos menus em alta resolução.",
+        "en": "Example mod: redraws the menu icons in high resolution."
+      },
+      "category": "visual",
+      "version": "1.3",
+      "size": 240000000,
+      "downloads": 5400,
+      "updated": "2026-10-20",
+      "created": "2026-09-02",
+      "online": "look",
+      "source": { "kind": "nexus", "game": "demonssouls", "mod_id": 1001, "file_ids": [11] }
+    },
+    {
+      "id": "flare",
+      "name": "Correção de reflexo de lente (exemplo)",
+      "author": "autor_exemplo2",
+      "description": {
+        "pt-BR": "Mod de exemplo: um efeito visual corrigido. Só aparência, continua online.",
+        "en": "Example mod: a visual effect fixed. Looks only, stays online."
+      },
+      "category": "fixes",
+      "version": "2.0",
+      "size": 1000000,
+      "downloads": 3100,
+      "updated": "2026-11-18",
+      "created": "2026-08-14",
+      "online": "look",
+      "source": { "kind": "nexus", "game": "demonssouls", "mod_id": 1002, "file_ids": [21] }
+    },
+    {
+      "id": "rebal",
+      "name": "Armas rebalanceadas (exemplo)",
+      "author": "autor_exemplo3",
+      "description": {
+        "pt-BR": "Mod de exemplo que muda números do jogo. Enquanto estiver ligado, você joga offline.",
+        "en": "Example mod that changes the game's numbers. While it is on, you play offline."
+      },
+      "category": "gameplay",
+      "version": "0.4",
+      "size": 2000000,
+      "downloads": 900,
+      "updated": "2026-09-30",
+      "created": "2026-09-30",
+      "online": "gameplay",
+      "source": { "kind": "github", "repo": "example-author/rebalanced-weapons", "asset": "Rebalanced-*.zip" }
+    },
+    {
+      "id": "qol",
+      "name": "Arquipedras práticas (em breve)",
+      "author": "StarKillerChief",
+      "description": {
+        "pt-BR": "Viajar entre mundos de qualquer arquipedra. Nosso primeiro mod de qualidade de vida; ainda em estudo.",
+        "en": "Travel between worlds from any Archstone. Our first quality-of-life mod; still being studied."
+      },
+      "category": "gameplay",
+      "online": "gameplay",
+      "soon": true,
+      "source": { "kind": "github", "repo": "StarKillerChief/archstone-travel", "asset": "Archstone-*.zip" }
+    },
+    {
+      "id": "fog",
+      "name": "Névoa e luz mais limpas (exemplo)",
+      "author": "autor_exemplo4",
+      "description": {
+        "pt-BR": "Mod de exemplo com três variações e um extra opcional. Só aparência.",
+        "en": "Example mod with three variations and one optional extra. Looks only."
+      },
+      "category": "visual",
+      "version": "1.0",
+      "size": 3000000,
+      "downloads": 2200,
+      "updated": "2026-11-02",
+      "created": "2026-10-05",
+      "online": "look",
+      "source": { "kind": "github", "repo": "example-author/cleaner-fog", "asset": "Fog-*.zip" },
+      "variants": [
+        { "id": "soft", "label": { "pt-BR": "Suave", "en": "Soft" }, "description": { "pt-BR": "Névoa um pouco mais clara; mais perto do original.", "en": "Slightly clearer fog; closer to the original." }, "asset": "Fog-soft.zip", "size": 3000000, "recommended": true },
+        { "id": "strong", "label": { "pt-BR": "Forte", "en": "Strong" }, "description": { "pt-BR": "Névoa bem mais clara e luz mais quente.", "en": "Much clearer fog and warmer light." }, "asset": "Fog-strong.zip", "size": 3000000 },
+        { "id": "dark", "label": { "pt-BR": "Noite escura", "en": "Dark night" }, "description": { "pt-BR": "Áreas escuras ficam ainda mais escuras.", "en": "Dark areas become darker still." }, "asset": "Fog-dark.zip", "size": 4000000 },
+        { "id": "sky", "label": { "pt-BR": "Céu sem nuvens", "en": "Clear sky" }, "description": { "pt-BR": "Extra opcional: funciona com qualquer variação.", "en": "Optional extra: works with any variation." }, "asset": "Fog-sky.zip", "size": 1000000, "optional": true }
+      ]
+    },
+    {
+      "id": "hdfont",
+      "name": "Fonte em alta resolução (exemplo)",
+      "author": "autor_exemplo5",
+      "description": {
+        "pt-BR": "Mod de exemplo que precisa da \"Biblioteca de fontes\" para funcionar.",
+        "en": "Example mod that needs the \"Font library\" to work."
+      },
+      "category": "visual",
+      "version": "1.1",
+      "size": 6000000,
+      "downloads": 700,
+      "updated": "2026-10-11",
+      "created": "2026-10-11",
+      "online": "look",
+      "requires": ["fontlib"],
+      "source": { "kind": "github", "repo": "example-author/hd-font", "asset": "HDFont-*.zip" }
+    },
+    {
+      "id": "fontlib",
+      "name": "Biblioteca de fontes (exemplo)",
+      "author": "autor_exemplo5",
+      "description": {
+        "pt-BR": "Peça usada por outros mods de fonte.",
+        "en": "A part other font mods use."
+      },
+      "category": "visual",
+      "version": "1.0",
+      "size": 1000000,
+      "downloads": 650,
+      "updated": "2026-10-09",
+      "online": "look",
+      "hidden": true,
+      "source": { "kind": "github", "repo": "example-author/font-library", "asset": "FontLib-*.zip" }
+    }
+  ],
+  "collections": [
+    {
+      "id": "only-ptbr",
+      "name": "Só a tradução",
+      "author": "StarKillerChief",
+      "description": { "pt-BR": "Para quem quer o jogo em português e nada mais.", "en": "For those who want the game in Portuguese and nothing else." },
+      "items": [ { "id": "ptbr", "version": "v0.1.2", "options": "fonts=novas", "on": true } ]
+    },
+    {
+      "id": "challenge",
+      "name": "Desafio (exemplo)",
+      "author": "autor_exemplo3",
+      "description": { "pt-BR": "Armas rebalanceadas com névoa forte: joga offline.", "en": "Rebalanced weapons with strong fog: plays offline." },
+      "items": [ { "id": "rebal", "version": "0.4", "on": true }, { "id": "fog", "version": "1.0", "variant": "strong", "on": true } ]
+    },
+    {
+      "id": "fixes-only",
+      "name": "Só correções (exemplo)",
+      "author": "autor_exemplo2",
+      "description": { "pt-BR": "Correções visuais sem mudar o estilo do jogo.", "en": "Visual fixes that do not change the game's style." },
+      "items": [ { "id": "flare", "version": "2.0", "on": true }, { "id": "hdui", "version": "1.3", "on": true } ]
+    },
+    {
+      "id": "clean-look",
+      "name": "Visual limpo (exemplo)",
+      "author": "autor_exemplo",
+      "description": { "pt-BR": "Tradução, ícones em HD, reflexo corrigido e névoa suave, com as versões testadas juntas.", "en": "Translation, HD icons, fixed lens flare and soft fog, with the versions tested together." },
+      "items": [ { "id": "ptbr", "version": "v0.1.2", "on": true }, { "id": "hdui", "version": "1.3", "on": true }, { "id": "flare", "version": "2.0", "on": true }, { "id": "fog", "version": "1.0", "variant": "soft", "on": true } ]
+    }
+  ]
+}

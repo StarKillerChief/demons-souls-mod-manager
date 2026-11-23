@@ -663,7 +663,9 @@ Result<CollectionPlan> Manager::plan_collection_unlocked(const Collection& colle
             p.name = have;
             auto m = state_.mods.find(have);
             p.installed_version = m != state_.mods.end() ? m->second.version : std::string();
-            const bool differs = !item.version.empty() && !p.installed_version.empty() && item.version != p.installed_version;
+            bool comparable = false;
+            const bool same = item.version == p.installed_version || (compare_versions(item.version, p.installed_version, &comparable) == 0 && comparable);
+            const bool differs = !item.version.empty() && !p.installed_version.empty() && !same;
             p.state = differs ? "differs" : "present";
         } else if (e) {
             if (e->installable()) {
