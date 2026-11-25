@@ -30,6 +30,9 @@ struct HttpRequest {
     std::string url;
     std::optional<uint64_t> range_from;  // "Range: bytes=N-"
     std::string if_none_match;           // ETag for conditional GET
+    /// "GET" (the default) or "POST". A body is only sent with POST; `Content-Type` goes in `headers`.
+    std::string method = "GET";
+    std::string body;
     /// Extra request headers (name, value), e.g. `Accept` or an API token for a private catalog. The caller owns
     /// the secret; the client never logs header values. Names and values must not contain CR or LF (such a
     /// request fails with InsecureUrl instead of being sent).
@@ -43,6 +46,14 @@ struct HttpHead {
     std::optional<uint64_t> total_length;    // full resource length (from Content-Range on a 206, else content_length)
     uint64_t range_start = 0;                // first byte of the body within the resource
     std::string etag;
+    /// Every response header, names lower-cased. Used for rate-limit information; values are never logged.
+    std::vector<std::pair<std::string, std::string>> headers;
+    /// The first value of `name` (lower case), or "".
+    std::string header(const std::string& name) const {
+        for (const auto& h : headers)
+            if (h.first == name) return h.second;
+        return {};
+    }
 };
 
 struct HttpCallbacks {

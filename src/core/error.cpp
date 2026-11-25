@@ -41,6 +41,10 @@ const char* code_name(ErrorCode c) {
         case ErrorCode::ReleaseNotFound: return "github.release_not_found";
         case ErrorCode::AssetNotFound: return "github.asset_not_found";
         case ErrorCode::NexusNotAvailable: return "nexus.not_available";
+        case ErrorCode::NexusSignInRequired: return "nexus.sign_in_required";
+        case ErrorCode::NexusNeedsWebsite: return "nexus.needs_website";
+        case ErrorCode::NexusRateLimited: return "nexus.rate_limited";
+        case ErrorCode::NexusLinkExpired: return "nexus.link_expired";
         case ErrorCode::RestorePointNotFound: return "restore.not_found";
         case ErrorCode::RestoreSourceMissing: return "restore.source_missing";
         case ErrorCode::GeneratorFailed: return "generated.failed";

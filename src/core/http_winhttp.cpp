@@ -7,6 +7,8 @@
 #include <windows.h>
 #include <winhttp.h>
 
+#include <cctype>
+#include <string>
 #include <vector>
 
 #include "desmm/http.hpp"
@@ -63,7 +65,9 @@ public:
         const bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
         Handle con(WinHttpConnect(session_.h, host.c_str(), uc.nPort, 0));
         if (!con.h) return net_error(rq.url, "connect", GetLastError());
-        Handle req(WinHttpOpenRequest(con.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
+        const bool post = rq.method == "POST";
+        if (!post && rq.method != "GET") return make_error(ErrorCode::InvalidArgument, rq.url.substr(0, 120), "The request method is not supported.", "This is a bug in the application.");
+        Handle req(WinHttpOpenRequest(con.h, post ? L"POST" : L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
         if (!req.h) return net_error(rq.url, "request", GetLastError());
         const int t = rq.timeout_ms;
         WinHttpSetTimeouts(req.h, t, t, t, t);
@@ -84,7 +88,10 @@ public:
             const std::wstring h = widen(name) + L": " + widen(value);
             WinHttpAddRequestHeaders(req.h, h.c_str(), DWORD(-1), WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
         }
-        if (!WinHttpSendRequest(req.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) return net_error(rq.url, "send", GetLastError());
+        const bool sent = post && !rq.body.empty()
+                              ? WinHttpSendRequest(req.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, const_cast<char*>(rq.body.data()), DWORD(rq.body.size()), DWORD(rq.body.size()), 0)
+                              : WinHttpSendRequest(req.h, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+        if (!sent) return net_error(rq.url, "send", GetLastError());
         if (!WinHttpReceiveResponse(req.h, nullptr)) return net_error(rq.url, "receive", GetLastError());
 
         HttpHead head;
@@ -107,6 +114,30 @@ public:
             const int n = WideCharToMultiByte(CP_UTF8, 0, et.data(), int(et.size()), nullptr, 0, nullptr, nullptr);
             head.etag.assign(size_t(n), '\0');
             WideCharToMultiByte(CP_UTF8, 0, et.data(), int(et.size()), head.etag.data(), n, nullptr, nullptr);
+        }
+        // every response header, lower-cased names ("x-rl-hourly-remaining: 96")
+        {
+            const std::wstring raw = query_header(req.h, WINHTTP_QUERY_RAW_HEADERS_CRLF);
+            size_t pos = 0;
+            while (pos < raw.size()) {
+                size_t end = raw.find(L"\r\n", pos);
+                if (end == std::wstring::npos) end = raw.size();
+                const std::wstring line = raw.substr(pos, end - pos);
+                pos = end + 2;
+                const size_t colon = line.find(L':');
+                if (colon == std::wstring::npos || colon == 0) continue;
+                auto narrow = [](const std::wstring& w) {
+                    if (w.empty()) return std::string();
+                    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr);
+                    std::string o(size_t(n), '\0');
+                    WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), o.data(), n, nullptr, nullptr);
+                    return o;
+                };
+                std::string name = narrow(line.substr(0, colon)), value = narrow(line.substr(colon + 1));
+                for (char& c : name) c = char(std::tolower((unsigned char)c));
+                while (!value.empty() && (value.front() == ' ' || value.front() == '\t')) value.erase(value.begin());
+                head.headers.emplace_back(std::move(name), std::move(value));
+            }
         }
         if (cb.on_head && !cb.on_head(head)) return ok_status();
 

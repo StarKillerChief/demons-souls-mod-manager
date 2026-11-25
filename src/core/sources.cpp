@@ -206,9 +206,4 @@ std::vector<std::pair<std::string, std::string>> nexus_headers(const std::string
     return {{"Application-Name", kNexusApplicationName}, {"Application-Version", application_version}};
 }
 
-Result<ReleaseAsset> NexusUnavailable::resolve(const NexusRequest&) {
-    return make_error(ErrorCode::NexusNotAvailable, "nexus", "Nexus Mods is not connected in this version yet.",
-                      "Download the mod's file from the Nexus website and use Install from file.");
-}
-
 }  // namespace desmm

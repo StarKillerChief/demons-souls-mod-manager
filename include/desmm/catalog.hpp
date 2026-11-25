@@ -75,7 +75,7 @@ struct CatalogEntry {
 
     /// The mod's folder name.
     std::string folder_name() const;
-    bool installable() const { return !soon && (source.kind == "github" || source.kind == "generated"); }
+    bool installable() const { return !soon && (source.kind == "github" || source.kind == "generated" || (source.kind == "nexus" && source.mod_id > 0)); }
     size_t main_variants() const;
     size_t extra_variants() const;
 };

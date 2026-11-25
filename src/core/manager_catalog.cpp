@@ -19,6 +19,20 @@ namespace {
 
 std::string github_page(const std::string& repo) { return "https://github.com/" + repo; }
 
+// The file an installed Nexus mod should be at: what replaced its file (the author's update chain), else the newest main
+// file when that one has a newer version number. nullptr when the installed file is not listed any more and nothing fits.
+const NexusFile* nexus_latest_file(const NexusFileList& list, const ModMeta& meta) {
+    const int64_t installed = meta.source.nexus_file_id;
+    const NexusFile* cur = list.find(list.latest_of(installed));
+    const NexusFile* best = nullptr;
+    if (meta.source.extra.empty())
+        for (const NexusFile& f : list.files)
+            if (f.is_main() && (!best || (f.primary && !best->primary))) best = &f;
+    if (cur && cur->file_id != installed) return cur;   // replaced by a newer upload
+    if (best && best->file_id != installed && is_newer_version(best->version, meta.version)) return best;
+    return cur;
+}
+
 std::string cut(const std::string& s, size_t n) {
     if (s.size() <= n) return s;
     std::string o = s.substr(0, n);
@@ -142,8 +156,39 @@ Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what,
     const CatalogEntry& e = *what.entry;
     if (e.soon || e.source.kind == "none")
         return make_error(ErrorCode::Unsupported, e.id, "\"" + e.name + "\" can't be installed from here: the author only has a page for it.", "Open the author's page.", {e.homepage});
-    if (e.source.kind == "nexus")
-        return make_error(ErrorCode::NexusNotAvailable, e.id, "Downloads from Nexus Mods are not available in this version yet.", "Open the mod's page on Nexus and install the file with Install from file.", {e.homepage});
+    if (e.source.kind == "nexus") {
+        if (e.source.mod_id <= 0) return make_error(ErrorCode::Unsupported, e.id, "\"" + e.name + "\" has no Nexus page number in the catalog.", "Open the author's page.", {e.homepage});
+        if (!nexus_unlocked()->available())
+            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.", {e.homepage});
+        NexusInstallRequest nr;
+        nr.mod_id = e.source.mod_id;
+        nr.mod_name = e.name;
+        nr.enable = what.enable;
+        nr.replace = what.replace;
+        nr.archive_variant = what.archive_variant;
+        NexusFilePick pick;
+        pick.folder = what.name;
+        pick.extra = !what.extra_id.empty();
+        const std::string vid = pick.extra ? what.extra_id : what.variant_id;
+        for (const auto& v : e.variants)
+            if (!vid.empty() && v.id == vid) pick.file_id = v.file_id;
+        if (pick.file_id <= 0 && !e.source.file_ids.empty()) pick.file_id = e.source.file_ids.front();
+        if (pick.file_id <= 0)
+            if (auto fl = nexus_unlocked()->files(e.source.mod_id); fl.ok())
+                for (const NexusFile& f : fl->files)
+                    if (pick.file_id <= 0 && f.is_main() && f.primary) pick.file_id = f.file_id;
+        if (pick.file_id <= 0) return make_error(ErrorCode::Unsupported, e.id, "The catalog does not say which Nexus file to install for \"" + e.name + "\".", "Open the mod's page.", {e.homepage});
+        nr.files.push_back(pick);
+        auto r = install_nexus_unlocked(nr, ctx, lo, hi);
+        if (!r.ok()) return r.error();
+        if (r->status == CatalogInstallOutcome::Status::NeedsVariant) {
+            InstallOutcome o;
+            o.status = InstallOutcome::Status::NeedsVariant;
+            o.analysis = r->needs_variant;
+            return o;
+        }
+        return r->installed.front();
+    }
     if (e.source.kind == "generated") return install_generated_unlocked(what, ctx, lo, hi);
 
     GithubInstallRequest g;
@@ -479,23 +524,25 @@ Result<CatalogInstallOutcome> Manager::install_catalog_unlocked(const CatalogIns
 
 // ------------------------------------------------------------------------------------------------------------ updates
 
-Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx) {
+Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, bool include_nexus) {
     struct Cand {
         std::string name;
         ModMeta meta;
     };
-    std::vector<Cand> cands;
+    std::vector<Cand> cands, nexus_cands;
     IReleaseResolver* resolver = nullptr;
     {
         std::lock_guard<std::mutex> lock(mu_);
         refresh_state_unlocked();
         std::error_code ec;
-        for (const auto& [name, meta] : state_.mods)
+        for (const auto& [name, meta] : state_.mods) {
             if ((meta.source.kind == "github" || meta.source.kind == "generated") && !meta.source.repo.empty() && fs::is_directory(loc_.mods_dir / path_from_utf8(name), ec)) cands.push_back({name, meta});
+            if (include_nexus && meta.source.kind == "nexus" && meta.source.nexus_mod_id > 0 && fs::is_directory(loc_.mods_dir / path_from_utf8(name), ec)) nexus_cands.push_back({name, meta});
+        }
         resolver = resolver_unlocked();
     }
     std::vector<UpdateInfo> out;
-    if (cands.empty()) return out;
+    if (cands.empty() && nexus_cands.empty()) return out;
     std::map<std::string, Result<ReleaseInfo>> releases;
     size_t done = 0;
     for (const Cand& c : cands) {
@@ -542,6 +589,52 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx) {
         }
         out.push_back(std::move(u));
     }
+    if (!nexus_cands.empty()) {
+        INexusSource* nx = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            nx = nexus_unlocked();
+        }
+        std::map<int64_t, Result<NexusFileList>> lists;
+        size_t ndone = 0;
+        for (const Cand& c : nexus_cands) {
+            if (ctx.cancelled()) return make_error(ErrorCode::Cancelled, "updates", "Cancelled.", "");
+            ctx.report_step("resolve", 0, 100, ndone++, nexus_cands.size(), c.name);
+            UpdateInfo u;
+            u.name = c.name;
+            u.source_kind = "nexus";
+            u.installed_version = c.meta.version;
+            u.nexus_mod_id = c.meta.source.nexus_mod_id;
+            u.release_url = nexus_mod_page(u.nexus_mod_id);
+            if (!nx->available()) {
+                u.error = "Sign in to Nexus to check this mod.";
+                out.push_back(std::move(u));
+                continue;
+            }
+            auto it = lists.find(u.nexus_mod_id);
+            if (it == lists.end()) it = lists.emplace(u.nexus_mod_id, nx->files(u.nexus_mod_id)).first;
+            if (!it->second.ok()) {
+                u.error = it->second.error().message;
+                out.push_back(std::move(u));
+                continue;
+            }
+            const NexusFile* latest = nexus_latest_file(it->second.value(), c.meta);
+            if (!latest) {
+                u.error = "The file is no longer listed on the mod's page.";
+                out.push_back(std::move(u));
+                continue;
+            }
+            u.latest_version = latest->version;
+            u.nexus_file_id = latest->file_id;
+            u.release_url = nexus_mod_page(u.nexus_mod_id, latest->file_id);
+            u.update_available = latest->file_id != c.meta.source.nexus_file_id;
+            if (u.update_available && !c.meta.ignored_update_version.empty() && c.meta.ignored_update_version == latest->version) {
+                u.update_available = false;
+                u.ignored = true;
+            }
+            out.push_back(std::move(u));
+        }
+    }
     return out;
 }
 
@@ -553,6 +646,44 @@ Result<InstallOutcome> Manager::update_mod(const std::string& name, bool allow_u
     struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
     auto it = state_.mods.find(name);
+    if (it != state_.mods.end() && it->second.source.kind == "nexus" && it->second.source.nexus_mod_id > 0) {
+        const ModMeta nmeta = it->second;
+        if (auto st = refuse_while_running("updating \"" + name + "\""); !st.ok()) return st.error();
+        INexusSource* nx = nexus_unlocked();
+        if (!nx->available()) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.");
+        auto list = nx->files(nmeta.source.nexus_mod_id);
+        if (!list.ok()) return list.error();
+        const NexusFile* latest = nexus_latest_file(list.value(), nmeta);
+        if (!latest) return make_error(ErrorCode::NotFound, name, "The file is no longer listed on the mod's Nexus page.", "Open the page.", {nexus_mod_page(nmeta.source.nexus_mod_id)});
+        NexusInstallRequest rq;
+        rq.mod_id = nmeta.source.nexus_mod_id;
+        rq.mod_name = name;
+        rq.replace = true;
+        NexusFilePick pick;
+        pick.file_id = latest->file_id;
+        pick.extra = !nmeta.source.extra.empty();
+        pick.label = latest->name;
+        pick.folder = name;
+        rq.files.push_back(pick);
+        auto r = install_nexus_unlocked(rq, ctx, 0, 100);
+        if (r.ok() && r->status == CatalogInstallOutcome::Status::NeedsVariant && nmeta.variant >= 0 && size_t(nmeta.variant) < nmeta.variants.size()) {
+            const std::string label = nmeta.variants[size_t(nmeta.variant)].label;
+            for (const ArchiveVariant& v : r->needs_variant.variants)
+                if (v.label == label) {
+                    rq.archive_variant = v.index;
+                    r = install_nexus_unlocked(rq, ctx, 0, 100);
+                    break;
+                }
+        }
+        if (!r.ok()) return r.error();
+        if (r->status == CatalogInstallOutcome::Status::NeedsVariant) {
+            InstallOutcome o;
+            o.status = InstallOutcome::Status::NeedsVariant;
+            o.analysis = r->needs_variant;
+            return o;
+        }
+        return r->installed.front();
+    }
     if (it == state_.mods.end() || (it->second.source.kind != "github" && it->second.source.kind != "generated") || it->second.source.repo.empty())
         return make_error(ErrorCode::Unsupported, name, "\"" + name + "\" was not installed from a place the manager can check for updates.", "Install the newer version from a file.");
     const ModMeta meta = it->second;
@@ -667,13 +798,23 @@ Result<CollectionPlan> Manager::plan_collection_unlocked(const Collection& colle
             const bool same = item.version == p.installed_version || (compare_versions(item.version, p.installed_version, &comparable) == 0 && comparable);
             const bool differs = !item.version.empty() && !p.installed_version.empty() && !same;
             p.state = differs ? "differs" : "present";
+        } else if (item.id.compare(0, 6, "nexus-") == 0) {
+            const int64_t mid = std::atoll(item.id.c_str() + 6);
+            if (p.homepage.empty() && mid > 0) p.homepage = nexus_mod_page(mid);
+            if (mid > 0 && nexus_unlocked()->available()) {
+                p.state = "install";
+                ++plan.to_install;
+            } else {
+                p.state = "page";
+                p.note = "Open the mod's page on Nexus and download it there.";
+            }
         } else if (e) {
             if (e->installable()) {
                 p.state = "install";
                 ++plan.to_install;
             } else {
                 p.state = "unavailable";
-                p.note = e->source.kind == "nexus" ? "Downloads from Nexus Mods are not available yet." : "Only the author's page is available.";
+                p.note = e->source.kind == "nexus" ? "Open the mod's page on Nexus and download it there." : "Only the author's page is available.";
             }
         } else {
             p.state = "unknown";
@@ -700,6 +841,44 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
     const size_t n = todo.size();
     for (size_t i = 0; i < n; ++i) {
         const PlanItem& p = *todo[i];
+        if (p.item.id.compare(0, 6, "nexus-") == 0) {
+            NexusInstallRequest nr;
+            nr.mod_id = std::atoll(p.item.id.c_str() + 6);
+            nr.mod_name = p.name;
+            nr.enable = p.item.on;
+            const double na = 100.0 * double(i) / double(n), nb = 100.0 * double(i + 1) / double(n);
+            auto fl = nexus_unlocked()->files(nr.mod_id);
+            if (!fl.ok()) return fl.error();
+            NexusFilePick main_pick;
+            main_pick.file_id = p.item.variant.empty() ? 0 : std::atoll(p.item.variant.c_str());
+            if (main_pick.file_id <= 0)
+                for (const NexusFile& f : fl->files)
+                    if (main_pick.file_id <= 0 && f.is_main() && f.primary) main_pick.file_id = f.file_id;
+            if (main_pick.file_id <= 0)
+                for (const NexusFile& f : fl->files)
+                    if (main_pick.file_id <= 0 && f.is_main()) main_pick.file_id = f.file_id;
+            if (main_pick.file_id > 0) nr.files.push_back(main_pick);
+            for (const std::string& x : p.item.extras) {
+                NexusFilePick xp;
+                xp.file_id = std::atoll(x.c_str());
+                xp.extra = true;
+                if (const NexusFile* f = fl->find(xp.file_id)) xp.label = f->name;
+                if (xp.file_id > 0) nr.files.push_back(xp);
+            }
+            auto r = install_nexus_unlocked(nr, ctx_in, na, nb);
+            if (!r.ok()) {
+                if (r.error().code == ErrorCode::NexusNeedsWebsite) {
+                    out.notes.push_back("\"" + p.name + "\" needs the Nexus website (free account): open its page and download it there.");
+                    continue;
+                }
+                return r.error();
+            }
+            if (r->status == CatalogInstallOutcome::Status::NeedsVariant)
+                return make_error(ErrorCode::VariantRequired, p.name, "\"" + p.name + "\" has several versions inside its file, so it cannot be installed with a collection.", "Install it from the Explore tab, then open the collection again.");
+            for (auto& sname : r->names) out.names.push_back(sname);
+            for (auto& inst : r->installed) out.installed.push_back(std::move(inst));
+            continue;
+        }
         CatalogInstallRequest rq;
         rq.id = p.item.id;
         rq.variant = p.item.variant;

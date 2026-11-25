@@ -25,6 +25,7 @@
 #include "desmm/http.hpp"
 #include "desmm/load_order.hpp"
 #include "desmm/locator.hpp"
+#include "desmm/nexus.hpp"
 #include "desmm/process_lock.hpp"
 #include "desmm/progress.hpp"
 #include "desmm/restore.hpp"
@@ -42,7 +43,12 @@ struct ManagerOptions {
     IProcessRunner* runner = nullptr;       // not owned; null = the platform runner (only the PT-BR build tool is ever run)
     bool builtin_catalog = true;            // the index the program carries (the PT-BR translation)
     std::vector<std::string> default_catalog_urls;   // catalogs used when the player has not set any (none are shipped yet)
-    INexusSource* nexus = nullptr;          // not owned; null = NexusUnavailable
+    INexusSource* nexus = nullptr;          // not owned; null = the real NexusClient over `http`
+    IKeyStore* nexus_keys = nullptr;        // not owned; null = the key encrypted with Windows DPAPI in <manager>/nexus.key
+    std::string nexus_sso_slug;             // issued by Nexus; empty = signing in through the website is off
+    std::function<std::unique_ptr<IWebSocket>()> websocket;   // null = the platform one
+    std::function<void(int ms)> nexus_sleep;                  // tests: record the pauses instead of sleeping
+    bool nexus_cache = true;                // saved Nexus answers on disk (<manager>/cache/nexus)
     std::function<int64_t()> clock;         // unix seconds; null = the system clock
     std::function<bool()> game_running;     // null = look for Soulbrandt.exe's process
     ZipLimits zip_limits;
@@ -168,6 +174,7 @@ struct UpdateInfo {
     bool update_available = false;
     bool ignored = false;                 // the player chose "ignore this version"
     bool digest_missing = false;          // the author published no SHA-256 for the new file: ask before installing it
+    int64_t nexus_mod_id = 0, nexus_file_id = 0;   // nexus: the mod and the NEWER file to install
     std::string release_url;              // the release page
     std::string notes;                    // the release changelog, cut short
     std::string error;                    // this one could not be checked (plain language)
@@ -187,6 +194,38 @@ struct CollectionPlan {
     Collection collection;
     std::vector<PlanItem> items;
     size_t to_install = 0;
+};
+
+struct NexusStatus {
+    bool signed_in = false;
+    bool user_known = false;
+    NexusUser user;
+    NexusRate rate;
+    bool sso_available = false;
+};
+
+struct NexusFilePick {
+    int64_t file_id = 0;
+    bool extra = false;               // an optional file: its own folder "<mod> - <label>"
+    std::string label;                // the file's title (for an extra's folder name)
+    std::string folder;               // "" = from the mod's name (or the label); set to update an installed folder
+    std::string key;                  // an nxm link's key and expiry (free accounts)
+    int64_t expires = 0;
+};
+
+struct NexusInstallRequest {
+    int64_t mod_id = 0;
+    std::string mod_name;             // the page's title: the main folder's name
+    std::vector<NexusFilePick> files; // the main file first, then extras
+    std::optional<int> archive_variant;
+    bool enable = true;
+    bool replace = false;
+};
+
+struct NexusLinkInfo {
+    int64_t mod_id = 0, file_id = 0;
+    std::string file_name, version;
+    std::string matched_by;           // name | version | main | newest
 };
 
 struct CheckIssue {
@@ -260,7 +299,36 @@ public:
     // --- updates ---
     /// For every installed mod with a GitHub (or generated) source: the installed and the latest version. One request
     /// per repository. A mod whose repository could not be reached carries `error` and no update.
-    Result<std::vector<UpdateInfo>> check_updates(const OpContext& ctx = {});
+    /// `include_nexus` adds the mods installed from Nexus (one request each, and only when signed in): that is a request
+    /// the player asked for, so the window sets it only for the "Check for updates" button, not for the check at startup.
+    Result<std::vector<UpdateInfo>> check_updates(const OpContext& ctx = {}, bool include_nexus = false);
+
+    // --- Nexus Mods (docs/nexus.md) ---
+    /// Who is signed in, without any network call (`user_known` is false until the key was checked this session).
+    Result<NexusStatus> nexus_status();
+    /// Checks the saved key with Nexus (the account name and Premium) and reports the status.
+    Result<NexusStatus> nexus_refresh_user();
+    /// Checks the personal key the player pasted and, only when Nexus accepts it, keeps it (encrypted for this Windows user).
+    Result<NexusStatus> nexus_sign_in(const std::string& key);
+    /// The browser sign-in. Only when ManagerOptions::nexus_sso_slug is set.
+    Result<NexusStatus> nexus_sign_in_sso(const std::function<void(const std::string& url)>& open_browser, const OpContext& ctx = {});
+    Status nexus_sign_out();
+    Result<NexusSearchPage> nexus_search(const NexusSearchQuery& query);
+    Result<NexusModDetail> nexus_mod(int64_t mod_id);
+    Result<NexusFileList> nexus_files(int64_t mod_id);
+    /// A picture of a Nexus mod, downloaded once into the cache; returns the local file.
+    Result<std::filesystem::path> nexus_thumbnail(const std::string& url);
+    /// Installs files of one Nexus mod: the main file, then optional extras (each its own folder). Premium accounts and
+    /// files with direct download go through the API; otherwise the call fails with NexusNeedsWebsite and the player
+    /// starts the download on the page (see install_nexus_link).
+    Result<CatalogInstallOutcome> install_nexus(const NexusInstallRequest& request, const OpContext& ctx = {});
+    /// The nxm link of the website's "Mod Manager Download" button: installs that one file.
+    Result<CatalogInstallOutcome> install_nexus_link(const NxmLink& link, const OpContext& ctx = {});
+    /// For a mod that came from a file the player downloaded by hand: remembers its Nexus page so updates work.
+    /// `file_id` 0 = find the file by its name and version.
+    Result<NexusLinkInfo> link_nexus(const std::string& name, int64_t mod_id, int64_t file_id = 0);
+    /// What the file's name says about its Nexus page (0 = nothing), without any network call.
+    int64_t nexus_guess_mod(const std::string& name);
 
     // --- collections ---
     /// The player's game as a collection: every mod in load order with its version, variant and on/off state.
@@ -307,6 +375,12 @@ private:
     IReleaseResolver* resolver_unlocked();
     DownloadOptions download_options_unlocked();
     IProcessRunner* runner_unlocked();
+    NexusClient* nexus_client_unlocked();
+    INexusSource* nexus_unlocked();
+    Result<InstallOutcome> install_nexus_file_unlocked(const NexusInstallRequest& rq, const NexusFilePick& pick, const NexusFileList& files, const std::string& folder,
+                                                       const OpContext& ctx, double lo, double hi);
+    Result<CatalogInstallOutcome> install_nexus_unlocked(const NexusInstallRequest& rq, const OpContext& ctx, double lo, double hi);
+    std::string nexus_folder_of(int64_t mod_id, const NexusFilePick& pick, const NexusFileList& files);
     CatalogLoadOptions catalog_options_unlocked(bool network);
     Result<std::vector<CatalogSourceCfg>> sources_unlocked();
     struct EntryInstall;
@@ -331,7 +405,8 @@ private:
     std::unique_ptr<IReleaseResolver> owned_releases_;
     std::unique_ptr<IProcessRunner> owned_runner_;
     std::shared_ptr<const CatalogData> catalog_;
-    NexusUnavailable nexus_stub_;
+    std::unique_ptr<IKeyStore> owned_keys_;
+    std::unique_ptr<NexusClient> owned_nexus_;
     std::optional<GameIndex> game_;
     bool game_loaded_ = false;
     int proc_lock_depth_ = 0;       // > 0 while this object holds the process lock for a change

@@ -1,0 +1,842 @@
+// SPDX-License-Identifier: MIT
+// The Nexus Mods client: parsers, disk cache, rate limits, downloads links. See nexus.hpp and docs/nexus.md.
+#include "desmm/nexus.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <fstream>
+#include <thread>
+
+#include "desmm/json.hpp"
+#include "desmm/sha256.hpp"
+#include "desmm/util.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm {
+namespace {
+
+int64_t num_of(const Json* j) {
+    if (!j) return 0;
+    if (j->type == Json::Type::Number) return j->is_integer ? j->integer : int64_t(j->number);
+    if (j->is_string()) {
+        char* end = nullptr;
+        const long long v = std::strtoll(j->string.c_str(), &end, 10);
+        return end && end != j->string.c_str() ? v : 0;
+    }
+    return 0;
+}
+
+int64_t num(const Json& j, std::string_view key) { return num_of(j.get(key)); }
+
+std::string trim_copy(std::string s) {
+    while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();
+    size_t i = 0;
+    while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
+    return s.substr(i);
+}
+
+bool ends_with_ci(const std::string& s, const char* tail) {
+    const std::string l = ascii_lower(s), t = tail;
+    return l.size() >= t.size() && l.compare(l.size() - t.size(), t.size(), t) == 0;
+}
+
+// days since 1970-01-01 of a civil date (Howard Hinnant's algorithm)
+int64_t days_from_civil(int64_t y, unsigned m, unsigned d) {
+    y -= m <= 2;
+    const int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = unsigned(y - era * 400);
+    const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + int64_t(doe) - 719468;
+}
+
+// "2019-02-01T12:00:00+00:00" / "2019-02-02 00:00:00 +0000" / "2019-02-01T12:00:00Z" -> unix seconds, 0 when it does not parse
+int64_t parse_iso_utc(const std::string& s) {
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, se = 0;
+    if (std::sscanf(s.c_str(), "%d-%d-%d%*[T ]%d:%d:%d", &y, &mo, &d, &h, &mi, &se) != 6) return 0;
+    if (y < 1970 || mo < 1 || mo > 12 || d < 1 || d > 31) return 0;
+    int64_t t = days_from_civil(y, unsigned(mo), unsigned(d)) * 86400 + h * 3600 + mi * 60 + se;
+    // a numeric offset after the time: +hh:mm / +hhmm / -hh:mm
+    const size_t tpos = s.find_first_of("T ");
+    if (tpos != std::string::npos) {
+        const size_t sign = s.find_first_of("+-", tpos + 1);
+        if (sign != std::string::npos) {
+            int oh = 0, om = 0;
+            if (std::sscanf(s.c_str() + sign + 1, "%2d:%2d", &oh, &om) == 2 || std::sscanf(s.c_str() + sign + 1, "%2d%2d", &oh, &om) == 2) {
+                const int64_t off = oh * 3600 + om * 60;
+                t += s[sign] == '+' ? -off : off;
+            }
+        }
+    }
+    return t;
+}
+
+std::string url_encode(const std::string& s) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string o;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            o.push_back(char(c));
+        } else {
+            o.push_back('%');
+            o.push_back(hex[c >> 4]);
+            o.push_back(hex[c & 15]);
+        }
+    }
+    return o;
+}
+
+NexusModSummary summary_of(const Json& m) {
+    NexusModSummary s;
+    s.mod_id = num(m, "game_scoped_id");
+    s.name = m.str("name");
+    s.summary = m.str("summary");
+    s.version = m.str("version");
+    if (const Json* a = m.get("author"); a && a->is_object()) s.author = a->str("name");
+    else s.author = m.str("author");
+    if (const Json* c = m.get("category"); c && c->is_object()) s.category = c->str("name");
+    s.thumbnail_url = m.str("thumbnail_url");
+    s.endorsements = uint64_t(num(m, "endorsements"));
+    s.downloads = uint64_t(num(m, "downloads"));
+    s.size_kb = uint64_t(num(m, "file_size_kilobytes"));
+    s.created_at = m.str("created_at");
+    s.updated_at = m.str("updated_at");
+    s.adult = m.bool_or("adult");
+    s.supports_manager = m.bool_or("supports_vortex");
+    return s;
+}
+
+Diagnostic bad_answer(const std::string& what) {
+    return make_error(ErrorCode::NetworkError, "nexus", "Nexus's answer (" + what + ") could not be understood.", "Try again later.");
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------------------- text helpers
+
+std::string markup_to_text(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    auto starts_ci = [&](size_t i, const char* w) {
+        const size_t n = std::char_traits<char>::length(w);
+        if (i + n > in.size()) return false;
+        for (size_t k = 0; k < n; ++k)
+            if (std::tolower((unsigned char)in[i + k]) != w[k]) return false;
+        return true;
+    };
+    size_t i = 0;
+    while (i < in.size()) {
+        const char c = in[i];
+        if (c == '[') {
+            const size_t close = in.find(']', i + 1);
+            if (close != std::string::npos && close - i <= 300 && close > i + 1) {
+                std::string tag = in.substr(i + 1, close - i - 1);
+                const bool closing = tag[0] == '/';
+                std::string name = ascii_lower(closing ? tag.substr(1) : tag);
+                name = name.substr(0, name.find_first_of("= "));
+                const bool looks_like_tag = !name.empty() && (name == "*" || std::all_of(name.begin(), name.end(), [](char x) { return std::isalnum((unsigned char)x) != 0; }));
+                if (looks_like_tag) {
+                    static const char* skipped[] = {"img", "youtube", "video", "spoiler_dummy"};
+                    bool skip = false;
+                    for (const char* s : skipped) skip = skip || name == s;
+                    if (!closing && skip) {
+                        const std::string endtag = "[/" + name + "]";
+                        const size_t e = ascii_lower(in).find(endtag, close);
+                        i = e == std::string::npos ? close + 1 : e + endtag.size();
+                        continue;
+                    }
+                    if (name == "*" || name == "li") out += "\n- ";
+                    else if (name == "br" || name == "line" || (closing && (name == "list" || name == "quote" || name == "spoiler" || name == "code" || name == "heading" || name == "center"))) out += "\n";
+                    i = close + 1;
+                    continue;
+                }
+            }
+        } else if (c == '<') {
+            const size_t close = in.find('>', i + 1);
+            if (close != std::string::npos && close - i <= 300 && close > i + 1 && (std::isalpha((unsigned char)in[i + 1]) || in[i + 1] == '/')) {
+                if (starts_ci(i, "<br") || starts_ci(i, "</p") || starts_ci(i, "</div") || starts_ci(i, "</h") || starts_ci(i, "</ul") || starts_ci(i, "</ol")) out += "\n";
+                else if (starts_ci(i, "<li")) out += "\n- ";
+                i = close + 1;
+                continue;
+            }
+        } else if (c == '&') {
+            struct E { const char* name; const char* text; };
+            static const E ents[] = {{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&apos;", "'"}, {"&nbsp;", " "}};
+            bool done = false;
+            for (const E& e : ents)
+                if (in.compare(i, std::char_traits<char>::length(e.name), e.name) == 0) {
+                    out += e.text;
+                    i += std::char_traits<char>::length(e.name);
+                    done = true;
+                    break;
+                }
+            if (done) continue;
+        } else if (c == '\r') {
+            ++i;
+            continue;
+        }
+        out.push_back(c);
+        ++i;
+    }
+    // tidy: no more than one blank line in a row, no trailing blanks
+    std::string tidy;
+    int newlines = 0;
+    for (char c : out) {
+        if (c == '\n') {
+            if (++newlines <= 2) tidy.push_back(c);
+        } else {
+            if (c == ' ' && (tidy.empty() || tidy.back() == '\n') && newlines > 0) continue;
+            newlines = 0;
+            tidy.push_back(c);
+        }
+    }
+    return trim_copy(tidy);
+}
+
+bool plausible_nexus_key(const std::string& key) {
+    if (key.size() < 8 || key.size() > 512) return false;
+    for (unsigned char c : key)
+        if (c <= 32 || c >= 127) return false;
+    return true;
+}
+
+// -------------------------------------------------------------------------------------------------------------- nxm links
+
+Result<NxmLink> parse_nxm_link(const std::string& text) {
+    auto bad = [&](const std::string& why) {
+        return make_error(ErrorCode::InvalidArgument, "nxm", "That Nexus link is not one this program can use (" + why + ").", "Click \"Mod Manager Download\" on the mod's file again.");
+    };
+    std::string s = trim_copy(text);
+    if (s.size() > 2000) return bad("too long");
+    if (ascii_lower(s.substr(0, 6)) != "nxm://") return bad("not an nxm link");
+    for (unsigned char c : s)
+        if (c < 33 || c == 127) return bad("it has a space or a control character");
+    s = s.substr(6);
+    std::string query;
+    if (const size_t q = s.find('?'); q != std::string::npos) {
+        query = s.substr(q + 1);
+        s = s.substr(0, q);
+    }
+    if (const size_t h = query.find('#'); h != std::string::npos) query = query.substr(0, h);
+    if (const size_t h = s.find('#'); h != std::string::npos) s = s.substr(0, h);
+    while (!s.empty() && s.back() == '/') s.pop_back();
+    const size_t slash = s.find('/');
+    if (slash == std::string::npos || slash == 0 || slash > 60) return bad("no game");
+    NxmLink l;
+    l.game = ascii_lower(s.substr(0, slash));
+    for (char c : l.game)
+        if (!(std::isalnum((unsigned char)c) || c == '_' || c == '-')) return bad("the game name is odd");
+    int64_t mod = 0, file = 0;
+    char tail = 0;
+    const std::string path = s.substr(slash);
+    if (std::sscanf(path.c_str(), "/mods/%lld/files/%lld%c", reinterpret_cast<long long*>(&mod), reinterpret_cast<long long*>(&file), &tail) != 2 || mod <= 0 || file <= 0)
+        return bad("it is not a link to a mod file");
+    l.mod_id = mod;
+    l.file_id = file;
+    size_t pos = 0;
+    while (pos < query.size()) {
+        size_t amp = query.find('&', pos);
+        if (amp == std::string::npos) amp = query.size();
+        const std::string kv = query.substr(pos, amp - pos);
+        pos = amp + 1;
+        const size_t eq = kv.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = kv.substr(0, eq), v = kv.substr(eq + 1);
+        if (k == "key") {
+            if (v.empty() || v.size() > 200) return bad("the key is not valid");
+            for (unsigned char c : v)
+                if (!(std::isalnum(c) || c == '-' || c == '_')) return bad("the key is not valid");
+            l.key = v;
+        } else if (k == "expires" || k == "user_id") {
+            if (v.empty() || v.size() > 12 || !std::all_of(v.begin(), v.end(), [](char c) { return c >= '0' && c <= '9'; })) return bad(k + " is not a number");
+            (k == "expires" ? l.expires : l.user_id) = std::atoll(v.c_str());
+        }
+    }
+    return l;
+}
+
+std::string nexus_mod_page(int64_t mod_id, int64_t file_id) {
+    std::string u = std::string("https://www.nexusmods.com/") + kNexusGameDomain + "/mods/" + std::to_string(mod_id);
+    if (file_id > 0) u += "?tab=files&file_id=" + std::to_string(file_id);
+    return u;
+}
+
+std::optional<int64_t> parse_nexus_mod_url(const std::string& text) {
+    const std::string s = trim_copy(text);
+    if (s.empty() || s.size() > 500) return std::nullopt;
+    if (std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        const long long v = std::atoll(s.c_str());
+        return v > 0 && s.size() <= 10 ? std::optional<int64_t>(v) : std::nullopt;
+    }
+    const std::string l = ascii_lower(s);
+    size_t at = std::string::npos;
+    for (const char* prefix : {"https://www.nexusmods.com/", "https://nexusmods.com/", "http://www.nexusmods.com/", "www.nexusmods.com/", "nexusmods.com/"}) {
+        const std::string p = prefix;
+        if (l.compare(0, p.size(), p) == 0) {
+            at = p.size();
+            break;
+        }
+    }
+    if (at == std::string::npos) return std::nullopt;
+    const std::string rest = l.substr(at);
+    const std::string head = std::string(kNexusGameDomain) + "/mods/";
+    if (rest.compare(0, head.size(), head) != 0) return std::nullopt;
+    size_t i = head.size();
+    size_t j = i;
+    while (j < rest.size() && rest[j] >= '0' && rest[j] <= '9') ++j;
+    if (j == i || j - i > 10) return std::nullopt;
+    if (j < rest.size() && rest[j] != '/' && rest[j] != '?' && rest[j] != '#') return std::nullopt;
+    return int64_t(std::atoll(rest.substr(i, j - i).c_str()));
+}
+
+int64_t guess_mod_id_from_file_name(const std::string& file_name) {
+    // <name>-<mod id>-<v1>-<v2>...-<timestamp>.<ext>: the mod id is the first all-digit part after a name part, followed by
+    // at least one more digit part (the version) and the 10-digit upload time.
+    std::string stem = file_name;
+    if (const size_t dot = stem.rfind('.'); dot != std::string::npos) stem = stem.substr(0, dot);
+    std::vector<std::string> parts;
+    size_t pos = 0;
+    while (pos <= stem.size()) {
+        size_t d = stem.find('-', pos);
+        if (d == std::string::npos) d = stem.size();
+        parts.push_back(stem.substr(pos, d - pos));
+        pos = d + 1;
+    }
+    auto digits = [](const std::string& p) { return !p.empty() && std::all_of(p.begin(), p.end(), [](char c) { return c >= '0' && c <= '9'; }); };
+    if (parts.size() < 4 || !digits(parts.back()) || parts.back().size() < 9) return 0;
+    for (size_t i = 1; i + 2 < parts.size(); ++i)
+        if (digits(parts[i]) && digits(parts[i + 1]) && parts[i].size() <= 9) return std::atoll(parts[i].c_str());
+    return 0;
+}
+
+// -------------------------------------------------------------------------------------------------------------- parsers
+
+Result<NexusSearchPage> parse_nexus_search(const std::string& json) {
+    auto j = Json::parse(json);
+    if (!j.ok() || !j->is_object()) return bad_answer("search");
+    const Json* data = j->get("data");
+    const Json* mods = data ? data->get("mods") : nullptr;
+    if (!mods || !mods->is_array()) return bad_answer("search");
+    NexusSearchPage p;
+    for (const Json& m : mods->array) {
+        if (!m.is_object()) continue;
+        NexusModSummary s = summary_of(m);
+        if (s.mod_id <= 0 || s.name.empty()) continue;
+        p.mods.push_back(std::move(s));
+    }
+    if (const Json* meta = j->get("meta"); meta && meta->is_object()) {
+        p.page = int(num(*meta, "page"));
+        p.page_size = int(num(*meta, "page_size"));
+        p.total = num(*meta, "total_count");
+    }
+    return p;
+}
+
+Result<NexusModDetail> parse_nexus_mod(const std::string& json) {
+    auto j = Json::parse(json);
+    if (!j.ok() || !j->is_object()) return bad_answer("mod");
+    const Json* d = j->get("data");
+    if (!d || !d->is_object()) return bad_answer("mod");
+    NexusModDetail m;
+    m.info.mod_id = num(*d, "game_scoped_id");
+    m.info.name = d->str("name");
+    m.info.version = d->str("version");
+    m.info.author = d->str("author");
+    if (m.info.author.empty())
+        if (const Json* u = d->get("uploader"); u && u->is_object()) m.info.author = u->str("name");
+    if (const Json* c = d->get("category"); c && c->is_object()) m.info.category = c->str("name");
+    if (const Json* st = d->get("stats"); st && st->is_object()) {
+        m.info.downloads = uint64_t(num(*st, "downloads"));
+        m.info.endorsements = uint64_t(num(*st, "endorsements"));
+    }
+    m.info.adult = d->bool_or("adult_content");
+    if (const Json* pi = d->get("primary_image"); pi && pi->is_object()) m.info.thumbnail_url = !pi->str("large_thumbnail_url").empty() ? pi->str("large_thumbnail_url") : pi->str("thumbnail_url");
+    if (const Json* g = d->get("gallery_images"); g && g->is_array())
+        for (const Json& e : g->array)
+            if (e.is_object() && !e.str("thumbnail_url").empty() && m.gallery.size() < 12) m.gallery.push_back(e.str("thumbnail_url"));
+    if (const Json* mf = d->get("main_file_version"); mf && mf->is_object()) m.info.supports_manager = mf->bool_or("supports_mod_managers");
+    if (m.info.mod_id <= 0 || m.info.name.empty()) return bad_answer("mod");
+    const std::string raw = d->str("description");
+    m.description = markup_to_text(raw);
+    if (m.description.size() > 6000) {
+        m.description.resize(6000);
+        while (!m.description.empty() && (static_cast<unsigned char>(m.description.back()) & 0xC0) == 0x80) m.description.pop_back();
+        m.description += "...";
+    }
+    m.page_url = nexus_mod_page(m.info.mod_id);
+    return m;
+}
+
+Result<NexusFileList> parse_nexus_files(const std::string& json) {
+    auto j = Json::parse(json);
+    if (!j.ok() || !j->is_object()) return bad_answer("files");
+    const Json* files = j->get("files");
+    if (!files || !files->is_array()) return bad_answer("files");
+    NexusFileList out;
+    for (const Json& f : files->array) {
+        if (!f.is_object()) continue;
+        NexusFile x;
+        x.file_id = num(f, "file_id");
+        if (x.file_id <= 0)
+            if (const Json* id = f.get("id"); id && id->is_array() && !id->array.empty()) x.file_id = num_of(&id->array[0]);
+        if (x.file_id <= 0) continue;
+        x.name = f.str("name");
+        x.file_name = f.str("file_name");
+        x.version = !f.str("version").empty() ? f.str("version") : f.str("mod_version");
+        x.category = ascii_lower(f.str("category_name"));
+        if (x.category.empty()) x.category = "miscellaneous";
+        x.description = markup_to_text(f.str("description"));
+        x.primary = f.bool_or("is_primary");
+        x.size_bytes = uint64_t(num(f, "size_in_bytes"));
+        if (!x.size_bytes) x.size_bytes = uint64_t(num(f, "size_kb")) * 1024;
+        x.uploaded = num(f, "uploaded_timestamp");
+        x.can_open = x.file_name.empty() || ends_with_ci(x.file_name, ".zip") || ends_with_ci(x.file_name, ".bmod");
+        if (x.name.empty()) x.name = x.file_name;
+        out.files.push_back(std::move(x));
+    }
+    if (const Json* u = j->get("file_updates"); u && u->is_array())
+        for (const Json& e : u->array)
+            if (e.is_object() && num(e, "old_file_id") > 0 && num(e, "new_file_id") > 0) out.updates.emplace_back(num(e, "old_file_id"), num(e, "new_file_id"));
+    return out;
+}
+
+Result<NexusUser> parse_nexus_user(const std::string& json) {
+    auto j = Json::parse(json);
+    if (!j.ok() || !j->is_object() || !j->get("name")) return bad_answer("account");
+    NexusUser u;
+    u.id = num(j.value(), "user_id");
+    u.name = j->str("name");
+    u.premium = j->bool_or("is_premium");
+    u.supporter = j->bool_or("is_supporter");
+    return u;
+}
+
+int64_t NexusFileList::latest_of(int64_t file_id) const {
+    int64_t cur = file_id;
+    for (int hops = 0; hops < 64; ++hops) {
+        int64_t next = 0;
+        for (const auto& [o, n] : updates)
+            if (o == cur) next = n;
+        if (!next || next == cur) break;
+        cur = next;
+    }
+    return cur;
+}
+
+const NexusFile* NexusFileList::find(int64_t file_id) const {
+    for (const auto& f : files)
+        if (f.file_id == file_id) return &f;
+    return nullptr;
+}
+
+// ----------------------------------------------------------------------------------------------------------- the client
+
+NexusClient::NexusClient(NexusClientOptions options) : o_(std::move(options)) {}
+
+int64_t NexusClient::now() const { return o_.clock ? o_.clock() : unix_now(); }
+
+bool NexusClient::available() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (key_cache_) return !key_cache_->empty();
+    if (!o_.keys) return false;
+    auto k = o_.keys->load();
+    return k.ok() && !k.value().empty();
+}
+
+Result<std::string> NexusClient::key() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (key_cache_ && !key_cache_->empty()) return *key_cache_;
+    }
+    if (!o_.keys) return std::string();
+    auto k = o_.keys->load();
+    if (!k.ok()) return k.error();
+    std::lock_guard<std::mutex> lock(mu_);
+    key_cache_ = k.value();
+    return k.value();
+}
+
+NexusRate NexusClient::rate() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return rate_;
+}
+
+std::optional<NexusUser> NexusClient::user() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return user_;
+}
+
+void NexusClient::note_headers(const HttpHead& head) {
+    auto ival = [&](const char* name, int* out) {
+        const std::string v = head.header(name);
+        if (!v.empty() && std::all_of(v.begin(), v.end(), [](char c) { return c >= '0' && c <= '9'; })) *out = std::atoi(v.c_str());
+    };
+    std::lock_guard<std::mutex> lock(mu_);
+    ival("x-rl-hourly-limit", &rate_.hourly_limit);
+    ival("x-rl-hourly-remaining", &rate_.hourly_remaining);
+    ival("x-rl-daily-limit", &rate_.daily_limit);
+    ival("x-rl-daily-remaining", &rate_.daily_remaining);
+    if (const int64_t reset = parse_iso_utc(head.header("x-rl-hourly-reset")); reset > 0) rate_.hourly_reset = reset;
+    if (rate_.hourly_remaining == 0) {
+        rate_.blocked_until = std::max(rate_.blocked_until, rate_.hourly_reset > now() ? rate_.hourly_reset : now() + 60);
+    }
+}
+
+Diagnostic NexusClient::rate_error(int64_t wait) const {
+    const std::string mins = wait >= 90 ? std::to_string((wait + 59) / 60) + " minutes" : std::to_string(std::max<int64_t>(wait, 1)) + " seconds";
+    return make_error(ErrorCode::NexusRateLimited, "nexus", "Nexus asked this program to slow down. Try again in about " + mins + ".",
+                      "Wait a little and try again. Nexus limits how many requests one account can make.", {std::to_string(wait)});
+}
+
+fs::path NexusClient::cache_file(const Call& c) const {
+    if (o_.cache_dir.empty()) return {};
+    return o_.cache_dir / "api" / path_from_utf8(sha256_hex(c.method + "\n" + c.url + "\n" + c.body + (c.send_key ? "\nk" : "\nn")).substr(0, 40) + ".json");
+}
+
+bool NexusClient::read_cache(const Call& c, int64_t max_age, Reply* out) const {
+    const fs::path f = cache_file(c);
+    if (f.empty()) return false;
+    auto text = read_text_file(f, 8u << 20);
+    if (!text.ok()) return false;
+    auto j = Json::parse(text.value(), 8u << 20);
+    if (!j.ok() || !j->is_object()) return false;
+    const int64_t t = j->int_or("t");
+    if (max_age >= 0 && now() - t > max_age) return false;
+    out->status = int(j->int_or("status", 200));
+    out->body = j->str("body");
+    out->from_cache = true;
+    return !out->body.empty();
+}
+
+void NexusClient::write_cache(const Call& c, const Reply& r) const {
+    const fs::path f = cache_file(c);
+    if (f.empty()) return;
+    std::error_code ec;
+    fs::create_directories(f.parent_path(), ec);
+    Json j = Json::object_();
+    j.set("t", now());
+    j.set("status", r.status);
+    j.set("body", r.body);
+    (void)write_file_atomic(f, j.dump());
+}
+
+void NexusClient::clear_cache() {
+    if (o_.cache_dir.empty()) return;
+    remove_all_quiet(o_.cache_dir / "api");
+}
+
+Result<NexusClient::Reply> NexusClient::call(const Call& c) {
+    if (auto st = validate_url(c.url, o_.url_policy); !st.ok()) return st.error();
+    std::string apikey;
+    if (c.send_key) {
+        auto k = key();
+        if (!k.ok()) return k.error();
+        apikey = k.value();
+        if (c.need_key && apikey.empty())
+            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.");
+    }
+    Reply cached;
+    const bool cacheable = c.ttl > 0 && !cache_file(c).empty();
+    if (cacheable && read_cache(c, c.ttl, &cached)) return cached;
+
+    auto stale_or = [&](Diagnostic why) -> Result<Reply> {
+        Reply r;
+        if (cacheable && read_cache(c, -1, &r)) {
+            r.stale = true;
+            return r;
+        }
+        return why;
+    };
+    int64_t blocked_for = 0;
+    bool low_budget = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (rate_.hourly_reset > 0 && now() >= rate_.hourly_reset) {   // a new hour: what we knew about the old one is stale
+            rate_.hourly_remaining = -1;
+            rate_.hourly_reset = 0;
+        }
+        if (rate_.blocked_until > now()) blocked_for = rate_.blocked_until - now();
+        low_budget = !c.essential && ((rate_.hourly_remaining >= 0 && rate_.hourly_remaining < 5) || (rate_.daily_remaining >= 0 && rate_.daily_remaining < 5));
+    }
+    if (blocked_for > 0) return stale_or(rate_error(blocked_for));
+    if (low_budget) return stale_or(rate_error(60));
+
+    IHttpClient* http = o_.http;
+    if (!http) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
+    bool waited_once = false;
+    for (;;) {
+        // keep a polite gap between two requests
+        {
+            const int64_t t = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            int64_t gap = 0;
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                gap = last_request_ms_ ? o_.min_gap_ms - (t - last_request_ms_) : 0;
+                last_request_ms_ = t + std::max<int64_t>(gap, 0);
+            }
+            if (gap > 0) {
+                if (o_.sleep) o_.sleep(int(gap));
+                else std::this_thread::sleep_for(std::chrono::milliseconds(gap));
+            }
+        }
+        HttpRequest rq;
+        rq.url = c.url;
+        rq.method = c.method;
+        rq.body = c.body;
+        rq.timeout_ms = o_.timeout_ms;
+        rq.headers = nexus_headers(o_.app_version);
+        rq.headers.emplace_back("User-Agent", "DemonsSoulsModManager/" + o_.app_version + " (Windows)");
+        rq.headers.emplace_back("Accept", "application/json");
+        if (c.method == "POST") rq.headers.emplace_back("Content-Type", "application/json");
+        if (c.send_key && !apikey.empty()) rq.headers.emplace_back("apikey", apikey);
+        Reply r;
+        HttpHead head;
+        HttpCallbacks cb;
+        cb.on_head = [&](const HttpHead& h) {
+            head = h;
+            r.status = h.status;
+            return true;
+        };
+        cb.on_data = [&](const void* d, size_t n) {
+            r.body.append(static_cast<const char*>(d), n);
+            return r.body.size() < (16u << 20);
+        };
+        Status st = http->get(rq, cb);
+        if (!st.ok()) return stale_or(st.error());
+        note_headers(head);
+
+        if (r.status == 429) {
+            int64_t wait = 60;
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                const int64_t hourly = parse_iso_utc(head.header("x-rl-hourly-reset")), daily = parse_iso_utc(head.header("x-rl-daily-reset"));
+                int64_t until = 0;
+                if (rate_.hourly_remaining == 0 && hourly > now()) until = hourly;
+                else if (rate_.daily_remaining == 0 && daily > now()) until = daily;
+                else until = now() + 60;
+                rate_.blocked_until = until;
+                wait = until - now();
+            }
+            if (!waited_once && wait <= o_.max_wait_seconds) {
+                waited_once = true;
+                if (o_.sleep) o_.sleep(int(wait * 1000));
+                else std::this_thread::sleep_for(std::chrono::seconds(wait));
+                std::lock_guard<std::mutex> lock(mu_);
+                rate_.blocked_until = 0;
+                rate_.hourly_remaining = -1;
+                continue;
+            }
+            return stale_or(rate_error(wait));
+        }
+        if (r.status == 401 || (r.status == 403 && c.send_key && c.need_key && r.body.find("apikey") != std::string::npos))
+            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept your key.", "Sign in again with your personal key.");
+        if (r.status >= 500) return stale_or(make_error(ErrorCode::HttpStatus, "nexus", "Nexus is having trouble right now (error " + std::to_string(r.status) + ").", "Try again in a few minutes."));
+        if (r.status == 200 && cacheable) write_cache(c, r);
+        return r;
+    }
+}
+
+Result<NexusUser> NexusClient::validate() {
+    Call c;
+    c.url = o_.v1_base + "/users/validate.json";
+    c.send_key = c.need_key = c.essential = true;
+    auto r = call(c);
+    if (!r.ok()) return r.error();
+    if (r->status != 200) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept your key.", "Sign in again with your personal key.");
+    auto u = parse_nexus_user(r->body);
+    if (!u.ok()) return u.error();
+    std::lock_guard<std::mutex> lock(mu_);
+    user_ = u.value();
+    return u;
+}
+
+Result<NexusUser> NexusClient::sign_in(const std::string& candidate) {
+    const std::string k = trim_copy(candidate);
+    if (!plausible_nexus_key(k))
+        return make_error(ErrorCode::NexusSignInRequired, "nexus", "That does not look like a Nexus personal key.", "Copy the whole key from nexusmods.com/settings/api-keys (Personal API Key) and paste it again.");
+    if (!o_.keys) return make_error(ErrorCode::Unsupported, "nexus", "This build cannot keep a key safely.", "");
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        key_cache_ = k;   // used by validate(); put back below when it fails
+    }
+    auto prior = o_.keys->load();
+    auto u = validate();
+    if (!u.ok()) {
+        std::lock_guard<std::mutex> lock(mu_);
+        key_cache_ = prior.ok() ? std::optional<std::string>(prior.value()) : std::nullopt;
+        user_.reset();
+        if (u.error().code == ErrorCode::NexusSignInRequired)
+            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept that key.", "Check that you copied the whole Personal API Key and that it was not revoked.");
+        return u.error();
+    }
+    if (auto st = o_.keys->save(k); !st.ok()) {
+        std::lock_guard<std::mutex> lock(mu_);
+        key_cache_ = prior.ok() ? std::optional<std::string>(prior.value()) : std::nullopt;
+        return st.error();
+    }
+    return u;
+}
+
+Status NexusClient::sign_out() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        key_cache_ = std::string();
+        user_.reset();
+    }
+    clear_cache();
+    if (o_.keys) return o_.keys->clear();
+    return ok_status();
+}
+
+Result<NexusSearchPage> NexusClient::search(const NexusSearchQuery& q) {
+    Json body = Json::object_();
+    const std::string text = trim_copy(q.text);
+    if (text.size() >= 2 && text.size() <= 100) body.set("query", text);
+    Json games = Json::array_();
+    games.push(o_.game);
+    Json filters = Json::object_();
+    filters.set("games", std::move(games));
+    filters.set("adult", "exclude");   // this program is not an adult-content browser
+    body.set("filters", std::move(filters));
+    const std::string sort = (q.sort == "new" || q.sort == "updated" || q.sort == "endorsements") ? q.sort : "downloads";
+    Json s = Json::object_();
+    s.set("field", sort);
+    s.set("direction", "desc");
+    body.set("sort", std::move(s));
+    Json pg = Json::object_();
+    pg.set("type", "page");
+    pg.set("page", std::clamp(q.page, 1, 100));
+    pg.set("page_size", std::clamp(q.page_size, 1, 100));
+    body.set("pagination", std::move(pg));
+    Call c;
+    c.url = o_.v3_base + "/mods/search";
+    c.method = "POST";
+    c.body = body.dump();
+    c.ttl = o_.ttl_search;
+    auto r = call(c);
+    if (!r.ok()) return r.error();
+    if (r->status == 422) return make_error(ErrorCode::InvalidArgument, "nexus", "Nexus did not accept that search.", "Try other words (at least 2 letters).");
+    if (r->status != 200) return make_error(ErrorCode::HttpStatus, "nexus", "Nexus answered with error " + std::to_string(r->status) + ".", "Try again later.");
+    auto p = parse_nexus_search(r->body);
+    if (!p.ok()) return p.error();
+    p->from_cache = r->from_cache;
+    p->stale = r->stale;
+    return p;
+}
+
+Result<NexusModDetail> NexusClient::mod(int64_t mod_id) {
+    if (mod_id <= 0) return make_error(ErrorCode::InvalidArgument, "nexus", "That is not a mod number.", "");
+    Call c;
+    c.url = o_.v3_base + "/games/" + o_.game + "/mods/" + std::to_string(mod_id);
+    c.ttl = o_.ttl_mod;
+    auto r = call(c);
+    if (!r.ok()) return r.error();
+    if (r->status == 404) return make_error(ErrorCode::NotFound, std::to_string(mod_id), "Nexus has no mod with that number for Demon's Souls.", "Check the link.");
+    if (r->status == 403 || r->status == 451) return make_error(ErrorCode::HttpStatus, std::to_string(mod_id), "Nexus does not show this mod to this program (it may be hidden or for adults only).", "Open its page in the browser.");
+    if (r->status != 200) return make_error(ErrorCode::HttpStatus, "nexus", "Nexus answered with error " + std::to_string(r->status) + ".", "Try again later.");
+    auto d = parse_nexus_mod(r->body);
+    if (!d.ok()) return d.error();
+    d->from_cache = r->from_cache;
+    return d;
+}
+
+Result<NexusFileList> NexusClient::files(int64_t mod_id) {
+    if (mod_id <= 0) return make_error(ErrorCode::InvalidArgument, "nexus", "That is not a mod number.", "");
+    Call c;
+    c.url = o_.v1_base + "/games/" + o_.game + "/mods/" + std::to_string(mod_id) + "/files.json";
+    c.send_key = c.need_key = true;
+    c.ttl = o_.ttl_files;
+    auto r = call(c);
+    if (!r.ok()) return r.error();
+    if (r->status == 404) return make_error(ErrorCode::NotFound, std::to_string(mod_id), "Nexus has no files for that mod.", "Check the link.");
+    if (r->status != 200) return make_error(ErrorCode::HttpStatus, "nexus", "Nexus answered with error " + std::to_string(r->status) + ".", "Try again later.");
+    auto f = parse_nexus_files(r->body);
+    if (!f.ok()) return f.error();
+    f->from_cache = r->from_cache;
+    return f;
+}
+
+Result<ReleaseAsset> NexusClient::resolve(const NexusRequest& rq) {
+    if (rq.mod_id <= 0 || rq.file_id <= 0) return make_error(ErrorCode::InvalidArgument, "nexus", "That is not a Nexus file.", "");
+    const bool with_key = !rq.key.empty() && rq.expires > 0;
+    if (with_key)
+        for (unsigned char ch : rq.key)
+            if (!(std::isalnum(ch) || ch == '-' || ch == '_')) return make_error(ErrorCode::InvalidArgument, "nexus", "The Nexus link's key is not valid.", "Click the download on the page again.");
+    Call c;
+    c.url = o_.v1_base + "/games/" + o_.game + "/mods/" + std::to_string(rq.mod_id) + "/files/" + std::to_string(rq.file_id) + "/download_link.json";
+    if (with_key) c.url += "?key=" + url_encode(rq.key) + "&expires=" + std::to_string(rq.expires);
+    c.send_key = c.need_key = c.essential = true;
+    auto r = call(c);
+    if (!r.ok()) return r.error();
+    if (r->status == 403)
+        return with_key ? make_error(ErrorCode::NexusLinkExpired, "nexus", "Nexus refused this download link.", "Click the download on the mod's page again.")
+                        : make_error(ErrorCode::NexusNeedsWebsite, "nexus", "Nexus only gives this file to a free account from the mod's page.", "Open the page and click \"Mod Manager Download\".");
+    if (r->status == 410 || r->status == 400)
+        return make_error(ErrorCode::NexusLinkExpired, "nexus", "The Nexus download link has expired.", "Click the download on the mod's page again.");
+    if (r->status == 404) return make_error(ErrorCode::NotFound, std::to_string(rq.file_id), "Nexus no longer has that file.", "The author may have removed it. Open the mod's page.");
+    if (r->status != 200) return make_error(ErrorCode::HttpStatus, "nexus", "Nexus answered with error " + std::to_string(r->status) + ".", "Try again later.");
+    auto j = Json::parse(r->body);
+    if (!j.ok() || !j->is_array() || j->array.empty()) return bad_answer("download link");
+    for (const Json& e : j->array) {
+        const std::string uri = e.str("URI");
+        if (uri.empty() || !validate_url(uri, o_.url_policy).ok()) continue;
+        ReleaseAsset a;
+        a.url = uri;
+        a.name = e.str("short_name");
+        return a;
+    }
+    return bad_answer("download link");
+}
+
+Result<fs::path> NexusClient::thumbnail(const std::string& url) {
+    if (o_.cache_dir.empty()) return make_error(ErrorCode::NotFound, "nexus", "No picture cache.", "");
+    if (auto st = validate_url(url, o_.url_policy); !st.ok()) return st.error();
+    // only Nexus's own image servers
+    const size_t hs = url.find("://") + 3;
+    size_t he = url.find_first_of("/?#:", hs);
+    if (he == std::string::npos) he = url.size();
+    const std::string host = ascii_lower(url.substr(hs, he - hs));
+    if (!(host == "nexusmods.com" || ends_with_ci(host, ".nexusmods.com")))
+        return make_error(ErrorCode::InsecureUrl, host, "That picture is not on Nexus's servers.", "");
+    const std::string base = sha256_hex(url).substr(0, 40);
+    std::error_code ec;
+    for (const char* ext : {".jpg", ".png"}) {
+        const fs::path f = o_.cache_dir / "thumbs" / path_from_utf8(base + ext);
+        if (fs::is_regular_file(f, ec)) {
+            const auto age = std::chrono::system_clock::now() - std::chrono::clock_cast<std::chrono::system_clock>(fs::last_write_time(f, ec));
+            if (!ec && age < std::chrono::seconds(o_.ttl_thumb)) return f;
+        }
+    }
+    IHttpClient* http = o_.http;
+    if (!http) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
+    HttpRequest rq;
+    rq.url = url;
+    rq.timeout_ms = o_.timeout_ms;
+    rq.headers = {{"User-Agent", "DemonsSoulsModManager/" + o_.app_version + " (Windows)"}};
+    std::string body;
+    int status = 0;
+    HttpCallbacks cb;
+    cb.on_head = [&](const HttpHead& h) {
+        status = h.status;
+        return h.status == 200 && (!h.content_length || *h.content_length <= (4u << 20));
+    };
+    cb.on_data = [&](const void* d, size_t n) {
+        body.append(static_cast<const char*>(d), n);
+        return body.size() <= (4u << 20);
+    };
+    Status st = http->get(rq, cb);
+    if (!st.ok()) return st.error();
+    if (status != 200 || body.empty() || body.size() > (4u << 20)) return make_error(ErrorCode::HttpStatus, "nexus", "The picture could not be loaded.", "");
+    const unsigned char* b = reinterpret_cast<const unsigned char*>(body.data());
+    const bool jpg = body.size() > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+    const bool png = body.size() > 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
+    if (!jpg && !png) return make_error(ErrorCode::Unsupported, "nexus", "The picture is in a format the window cannot show.", "");
+    const fs::path out = o_.cache_dir / "thumbs" / path_from_utf8(base + (png ? ".png" : ".jpg"));
+    fs::create_directories(out.parent_path(), ec);
+    if (auto w = write_file_atomic(out, body); !w.ok()) return w.error();
+    return out;
+}
+
+}  // namespace desmm

@@ -496,8 +496,8 @@ TEST(abi_catalog_sources_refresh_plan_and_errors_as_json) {
     CHECK_EQ(cat.get("entries")->array.size(), size_t(3));
     CHECK_EQ(cat.get("entries")->array[0].str("id"), std::string("ptbr"));
     CHECK(cat.get("entries")->array[0].bool_or("installable"));
-    // Nexus is display only
-    CHECK_EQ(desmm_install_catalog(m, R"({"id":"nx"})", nullptr, nullptr, nullptr, &out), DESMM_ERR_NEXUS_NOT_AVAILABLE);
+    // Nexus needs the player's key (none here)
+    CHECK_EQ(desmm_install_catalog(m, R"({"id":"nx"})", nullptr, nullptr, nullptr, &out), DESMM_ERR_NEXUS_SIGN_IN);
     CHECK(take(out).get("error") != nullptr);
     CHECK_EQ(desmm_install_catalog(m, "not json", nullptr, nullptr, nullptr, &out), DESMM_ERR_INVALID_ARGUMENT);
     take(out);

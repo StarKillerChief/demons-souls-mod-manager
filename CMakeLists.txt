@@ -36,11 +36,15 @@ add_library(desmm_core STATIC
     src/core/process_lock.cpp
     src/core/download.cpp
     src/core/sources.cpp
+    src/core/nexus.cpp
+    src/core/nexus_platform.cpp
+    src/core/websocket_winhttp.cpp
     src/core/restore.cpp
     src/core/manager.cpp
     src/core/manager_install.cpp
     src/core/manager_json.cpp
     src/core/manager_catalog.cpp
+    src/core/manager_nexus.cpp
     src/core/version.cpp
     src/core/catalog.cpp
     src/core/catalog_builtin.cpp
@@ -51,7 +55,7 @@ add_library(desmm_core STATIC
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
 if(WIN32)
-    target_link_libraries(desmm_core PUBLIC winhttp version)
+    target_link_libraries(desmm_core PUBLIC winhttp version crypt32 advapi32)
     target_compile_definitions(desmm_core PUBLIC UNICODE _UNICODE)
 endif()
 if(MSVC)
@@ -178,6 +182,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_lock.cpp
         tests/test_ui.cpp
         tests/test_catalog.cpp
+        tests/test_nexus.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(MSVC)

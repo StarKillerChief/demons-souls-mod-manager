@@ -146,7 +146,7 @@ TEST(catalog_index_parses_entries_variants_and_collections) {
     const CatalogEntry* hd = d->find("hdui");
     CHECK_EQ(hd->source.kind, std::string("nexus"));
     CHECK_EQ(hd->homepage, std::string("https://www.nexusmods.com/demonssouls/mods/4321"));
-    CHECK(!hd->installable());                                // Nexus is display only
+    CHECK(hd->installable());                                 // a Nexus entry installs through the Nexus client
     CHECK(d->find("ptbr")->installable());
     CHECK_EQ(d->collections.size(), size_t(1));
     CHECK_EQ(d->collections[0].items.size(), size_t(2));
@@ -489,7 +489,7 @@ TEST(catalog_install_brings_what_a_mod_needs_in_one_operation) {
     CHECK_ERR(m.install_catalog(rq), ErrorCode::NotFound);
 }
 
-TEST(catalog_install_never_downloads_from_nexus_or_listing_only_entries) {
+TEST(catalog_install_from_nexus_needs_a_key_and_listing_only_entries_never_download) {
     Env env;
     MockHttp http;
     use_index(env, index_json(R"([
@@ -502,8 +502,7 @@ TEST(catalog_install_never_downloads_from_nexus_or_listing_only_entries) {
     CatalogInstallRequest rq;
     rq.id = "nx";
     auto a = m.install_catalog(rq);
-    CHECK_ERR(a, ErrorCode::NexusNotAvailable);
-    CHECK_EQ(a.error().related[0], std::string("https://www.nexusmods.com/demonssouls/mods/99"));
+    CHECK_ERR(a, ErrorCode::NexusSignInRequired);                  // not signed in: nothing is asked of Nexus
     rq.id = "page";
     CHECK_ERR(m.install_catalog(rq), ErrorCode::Unsupported);
     rq.id = "later";

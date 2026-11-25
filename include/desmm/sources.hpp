@@ -79,24 +79,4 @@ inline constexpr const char* kNexusApplicationName = "Demons Souls Mod Manager";
 /// The headers every Nexus API request must send (Application-Name and Application-Version).
 std::vector<std::pair<std::string, std::string>> nexus_headers(const std::string& application_version);
 
-struct NexusRequest {
-    int64_t mod_id = 0;
-    int64_t file_id = 0;
-};
-
-class INexusSource {
-public:
-    virtual ~INexusSource() = default;
-    virtual bool available() const = 0;
-    /// The download for a Nexus file (a free user's links need a website confirmation: see the NXM handler later).
-    virtual Result<ReleaseAsset> resolve(const NexusRequest& request) = 0;
-};
-
-/// The stand-in until the application is registered: always "not available", never calls out.
-class NexusUnavailable final : public INexusSource {
-public:
-    bool available() const override { return false; }
-    Result<ReleaseAsset> resolve(const NexusRequest&) override;
-};
-
 }  // namespace desmm

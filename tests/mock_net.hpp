@@ -23,6 +23,8 @@ struct Route {
     int fail_after = -1;          // send this many body bytes, then drop the connection (a NetworkError)
     std::string content_range_total_override;
     std::string etag;             // sent as the ETag; a request carrying it back gets a 304
+    std::vector<std::pair<std::string, std::string>> headers;   // response headers (lower-case names)
+    bool network_error = false;   // the request fails before any answer (the connection is down)
 };
 
 class MockHttp final : public IHttpClient {
@@ -41,10 +43,12 @@ public:
         }
         Route r = it->second.front();
         if (it->second.size() > 1) it->second.pop_front();   // the last route repeats
+        if (r.network_error) return make_error(ErrorCode::NetworkError, rq.url, "The connection failed (simulated).", "Check your internet connection.");
         std::string body = r.body;
         HttpHead h;
         h.status = r.status;
         h.etag = r.etag;
+        h.headers = r.headers;
         if (!r.etag.empty() && rq.if_none_match == r.etag) {
             h.status = 304;
             if (cb.on_head) cb.on_head(h);

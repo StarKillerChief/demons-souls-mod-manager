@@ -340,6 +340,10 @@ Json to_json(const UpdateInfo& u) {
     j.set("ignored", u.ignored);
     j.set("digest_missing", u.digest_missing);
     j.set("release_url", u.release_url);
+    if (u.nexus_mod_id) {
+        j.set("nexus_mod_id", u.nexus_mod_id);
+        j.set("nexus_file_id", u.nexus_file_id);
+    }
     j.set("notes", u.notes);
     j.set("error", u.error);
     return j;

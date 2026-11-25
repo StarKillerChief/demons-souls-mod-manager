@@ -244,7 +244,9 @@ std::string collection_to_code(const Collection& c) {
         std::vector<std::string> extras;
         for (const auto& e : it.extras) extras.push_back(no_tabs(e));
         // a catalog mod's name comes from the catalog on the other side: the code carries it only for the others
-        text += no_tabs(it.id) + "\t" + no_tabs(it.id.empty() ? it.name : std::string()) + "\t" + no_tabs(it.version) + "\t" + no_tabs(it.variant) + "\t" + join(extras, ',') + "\t" + no_tabs(it.options) + "\t" +
+        // (a Nexus mod is in no catalog: its page is rebuilt from its id, but its name travels)
+        const bool nexus = it.id.compare(0, 6, "nexus-") == 0;
+        text += no_tabs(it.id) + "\t" + no_tabs(it.id.empty() || nexus ? it.name : std::string()) + "\t" + no_tabs(it.version) + "\t" + no_tabs(it.variant) + "\t" + join(extras, ',') + "\t" + no_tabs(it.options) + "\t" +
                 (it.on ? "1" : "0") + "\t" + (it.id.empty() ? no_tabs(it.homepage) : std::string()) + "\n";
     }
     std::vector<uint8_t> comp(text.size() + text.size() / 8 + 64);

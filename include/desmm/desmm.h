@@ -70,6 +70,10 @@ enum {
     DESMM_ERR_HASH_MISMATCH = 43,
     DESMM_ERR_HASH_REQUIRED = 44,
     DESMM_ERR_NEXUS_NOT_AVAILABLE = 48,
+    DESMM_ERR_NEXUS_SIGN_IN = 49,         /* needs the player's Nexus key (or Nexus refused it) */
+    DESMM_ERR_NEXUS_NEEDS_WEBSITE = 50,   /* a free account: start the download from the mod's page (nxm link) */
+    DESMM_ERR_NEXUS_RATE_LIMITED = 51,    /* Nexus asked for a pause; error.related[0] = seconds to wait */
+    DESMM_ERR_NEXUS_LINK_EXPIRED = 52,    /* the nxm link's key expired */
     DESMM_ERR_RESTORE_NOT_FOUND = 60,
     DESMM_ERR_RESTORE_SOURCE_MISSING = 61,
     DESMM_ERR_GENERATOR_FAILED = 70,      /* a mod built on this PC (the PT-BR translation) failed to build */
