@@ -422,6 +422,17 @@ def nexus_checks():
         pass
     check(real_nxm() == real_before, "the real HKCU\\Software\\Classes\\nxm handler was never touched")
 
+    print("24b. Nexus: a download link that arrives before the player is signed in waits for the sign-in")
+    late = "Late thing (e2e)"
+    zlate = zip_bytes({"menu/late.tpf.dcx": "late"})
+    js("v3/games/demonssouls/mods/94.json", mod(94, late))
+    js("v1/games/demonssouls/mods/94/files.json", {"files": [file_entry(4001, "Late thing", "Late-94-1-0-1700000003.zip", "1.0", "MAIN", len(zlate), True)], "file_updates": []})
+    link(94, 4001, "f4001.zip")
+    put(os.path.join(NX, "cdn", "f4001.zip"), zlate)
+    expires2 = int(time.time()) + 600
+    run("62-nexus-nxm-signed-out", ["nxlogout", "testnxm|nxm://demonssouls/mods/94/files/4001?key=LATEKEY&expires=%d" % expires2, "focus|modal-input", "type|" + KEY, "nxlogingo"], data=data, extra=net)
+    check(os.path.isfile(os.path.join(mods, late, "menu", "late.tpf.dcx")), "signing in afterwards installed the file the link was for")
+
     print("25. Nexus: sign out forgets the key")
     run("61-nexus-logout", ["nxlogin", "nxlogout"], data=data, extra=net)
     check(not os.path.exists(keyfile), "the key file is gone")

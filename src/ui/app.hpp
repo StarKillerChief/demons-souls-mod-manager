@@ -229,6 +229,7 @@ private:
     std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256
     std::set<std::string> thumbs_tried_;  // Nexus rows whose picture was asked for (one try each)
     std::set<std::string> detail_pending_;   // Nexus rows whose page is being fetched
+    std::string pending_nxm_;                // a download link that arrived before the player was signed in (kept in memory only, used once)
 
     // drag-to-reorder
     std::string drag_name_;

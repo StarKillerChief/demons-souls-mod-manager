@@ -263,12 +263,13 @@ void App::on_nxm_link(const std::string& link) {
     if (plat_.raise) plat_.raise();
     start_job(
         "catalog", loc_.tr("nx.job.link"), [this, link](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus_link(link, pr, c); },
-        [this](const OpResult& res) {
+        [this, link](const OpResult& res) {
             if (res.cancelled) {
                 refresh_library();
                 return;
             }
             if (!res.ok) {
+                if (res.error.code == 49) pending_nxm_ = link;   // sign in, and the same link is tried again
                 nexus_failed(res, {}, {});
                 refresh_library();
                 return;
@@ -381,6 +382,11 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
                 state_.nexus_checked = true;
                 set_toast(loc_.tr("nxa.done", {acc->name}));
                 close_modal();
+                if (!pending_nxm_.empty()) {   // a website download link was waiting for the sign-in
+                    const std::string link = pending_nxm_;
+                    pending_nxm_.clear();
+                    on_nxm_link(link);
+                }
                 for (auto& r : state_.ex.nexus_rows) {   // the files of the selected mod can be listed now
                     r.detail_loaded = false;
                     r.variants.clear();
