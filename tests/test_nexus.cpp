@@ -917,6 +917,81 @@ TEST(nexus_the_nxm_handler_is_set_under_hkcu_only_when_asked_and_removed_only_if
     CHECK_EQ(real_before.command, real_after.command);
 }
 
+
+namespace {
+// Plays another manager (Mod Organizer 2, Vortex): writes a handler under the TEST root only.
+void put_value(const std::wstring& key, const wchar_t* name, const std::wstring& v, const char* what = "") {
+    HKEY k = nullptr;
+    CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS);
+    CHECK(RegSetValueExW(k, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()), DWORD((v.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
+    RegCloseKey(k);
+    (void)what;
+}
+std::wstring test_nxm_key() { return std::wstring(L"Software\\DesmmTest\\") + std::to_wstring(GetCurrentProcessId()) + L"\\Classes\\nxm"; }
+void install_other_handler(const std::wstring& command) {
+    put_value(test_nxm_key(), nullptr, L"URL:NXM Protocol");
+    put_value(test_nxm_key(), L"URL Protocol", L"");
+    put_value(test_nxm_key() + L"\\DefaultIcon", nullptr, L"C:\\Modding\\icon.ico,0");
+    put_value(test_nxm_key() + L"\\shell\\open\\command", nullptr, command);
+}
+}  // namespace
+
+TEST(nexus_the_nxm_switch_saves_another_programs_handler_and_gives_it_back_exactly) {
+    const fs::path ours = "C:\\Test Folder\\desmm-ui.exe";
+    const std::wstring mo2 = L"\"C:\\Modding\\The Best of Times\\nxmhandler.exe\" \"%1\"";
+    NxmProtocol p(test_classes_root());
+    install_other_handler(mo2);
+    const NxmPrevious before = p.snapshot();
+    CHECK(before.existed && before.has_default && before.has_url_protocol && before.has_icon);
+    CHECK(before.command.find("nxmhandler.exe") != std::string::npos);
+    CHECK(!p.query(ours).ours);
+    NxmPrevious saved;
+    CHECK_OK(p.register_for(ours, &saved));
+    CHECK(p.query(ours).ours);
+    CHECK_EQ(saved.to_json(), before.to_json());                       // everything it had was kept before we wrote
+    // it survives a round trip through the file the program keeps
+    auto reread = NxmPrevious::from_json(saved.to_json());
+    CHECK_OK(reread);
+    // turning it on again while already ours must not overwrite what was saved
+    NxmPrevious again;
+    CHECK_OK(p.register_for(ours, &again));
+    CHECK(!again.existed);
+    CHECK_OK(p.restore(ours, reread.value()));
+    CHECK_EQ(p.snapshot().to_json(), before.to_json());                // byte for byte (every value as it was)
+    CHECK(!p.query(ours).ours);
+    CHECK(p.query(ours).registered);
+    drop_test_root();
+}
+
+TEST(nexus_the_nxm_switch_changes_nothing_when_someone_else_took_over_meanwhile) {
+    const fs::path ours = "C:\\Test Folder\\desmm-ui.exe";
+    NxmProtocol p(test_classes_root());
+    install_other_handler(L"\"C:\\Other\\old.exe\" \"%1\"");
+    NxmPrevious saved;
+    CHECK_OK(p.register_for(ours, &saved));
+    install_other_handler(L"\"C:\\Vortex\\Vortex.exe\" -d \"%1\"");   // another manager takes the links
+    const NxmPrevious now = p.snapshot();
+    CHECK_ERR(p.restore(ours, saved), ErrorCode::AlreadyExists);
+    CHECK_EQ(p.snapshot().to_json(), now.to_json());                   // untouched
+    CHECK_ERR(p.unregister(ours), ErrorCode::AlreadyExists);
+    drop_test_root();
+}
+
+TEST(nexus_the_nxm_switch_with_no_previous_handler_removes_its_key_on_restore) {
+    const fs::path ours = "C:\\Test Folder\\desmm-ui.exe";
+    NxmProtocol p(test_classes_root());
+    NxmPrevious saved;
+    CHECK(!p.snapshot().existed);
+    CHECK_OK(p.register_for(ours, &saved));
+    CHECK(!saved.existed);                                             // nothing to keep
+    CHECK(p.query(ours).ours);
+    CHECK_OK(p.restore(ours, saved));
+    CHECK(!p.query(ours).registered);
+    CHECK(!p.snapshot().existed);
+    CHECK_OK(p.restore(ours, saved));                                  // already gone: fine
+    drop_test_root();
+}
+
 #endif
 
 TEST(nexus_a_second_copy_hands_its_link_to_the_first_through_the_mailbox) {

@@ -74,7 +74,7 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
         // key that is a prefix of table entries (a "_one"/"_many" pair) or a known non-key is fine.
         const bool plural = l.has(k + "_one") && l.has(k + "_many");
         const bool step = k.rfind("step.", 0) == 0;
-        const bool non_key = k == "main.rml" || k == "settings.txt" || k == "colecao.json";
+        const bool non_key = k == "nxmhandler.exe" || k == "nexusmods.app" || k == "main.rml" || k == "settings.txt" || k == "colecao.json";
         const bool ok = l.has(k) || plural || step || non_key;
         if (!ok) std::printf("    missing string key: %s\n", k.c_str());
         // Only dotted keys under the known prefixes are string keys; others are unrelated literals (like "kv.version" is).

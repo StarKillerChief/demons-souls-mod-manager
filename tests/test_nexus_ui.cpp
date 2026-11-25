@@ -307,7 +307,13 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     CHECK(!has(h, "nxhandler|on"));
     s.nexus.handler_ours = false;
     h = view_modal(s, l);
-    CHECK(has(h, "Outro programa abre os links"));
+    CHECK(has(h, "Hoje os links do Nexus abrem em outro programa"));
+    s.nexus.handler_other = "\"C:\\Modding\\The Best of Times\\nxmhandler.exe\" \"%1\"";
+    h = view_modal(s, l);
+    CHECK(has(h, "Hoje os links do Nexus abrem em Mod Organizer 2 (nxmhandler.exe). Ao ligar, eles passam a abrir neste programa; desligar devolve para Mod Organizer 2 (nxmhandler.exe)."));
+    CHECK(has(h, "nxhandler|on"));
+    s.nexus.handler_registered = false;
+    CHECK(!has(view_modal(s, l), "Hoje os links"));                       // nobody has them: no warning
     CHECK(has(h, "nxhandler|on"));
     s.nexus.handler_supported = false;
     CHECK(has(view_modal(s, l), "não deixa o programa abrir links"));

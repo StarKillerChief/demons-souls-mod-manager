@@ -98,6 +98,7 @@ NexusAccount CoreBackend::account_of(Manager* m) {
         const NxmRegistration reg = NxmProtocol(opt_.nxm_root).query(opt_.exe_path);
         a.handler_registered = reg.registered;
         a.handler_ours = reg.ours;
+        if (reg.registered && !reg.ours) a.handler_other = reg.command;
     }
 #endif
     return a;
@@ -160,7 +161,28 @@ OpResult CoreBackend::nexus_set_handler(bool on, NexusAccount& out) {
     if (!m) return fail_with(err);
     if (opt_.exe_path.empty()) return to_result(Status(make_error(ErrorCode::Unsupported, "nxm", "This program cannot take over Nexus links here.", "")));
     NxmProtocol p(opt_.nxm_root);
-    Status st = on ? p.register_for(opt_.exe_path) : p.unregister(opt_.exe_path);
+    const fs::path saved = m->where().manager_dir / "nxm-previous.json";
+    Status st = ok_status();
+    if (on) {
+        // another program's handler (Mod Organizer 2, Vortex...) is saved in full BEFORE ours is written, and given back on "off"
+        NxmPrevious prev;
+        st = p.register_for(opt_.exe_path, &prev);
+        if (st.ok() && prev.existed) {
+            std::error_code ec;
+            fs::create_directories(saved.parent_path(), ec);
+            if (auto w = write_file_atomic(saved, prev.to_json()); !w.ok()) {
+                (void)p.restore(opt_.exe_path, prev);   // could not keep it: put it back and do not switch
+                st = w;
+            }
+        }
+    } else {
+        std::error_code ec;
+        auto text = fs::exists(saved, ec) ? desmm::read_text_file(saved, 1u << 16) : Result<std::string>(std::string());
+        auto prev = text.ok() && !text.value().empty() ? NxmPrevious::from_json(text.value()) : Result<NxmPrevious>(NxmPrevious{});
+        if (!prev.ok()) st = prev.error();
+        else st = p.restore(opt_.exe_path, prev.value());   // nothing before: removes our key; someone else took over: changes nothing
+        if (st.ok() || st.error().code == ErrorCode::AlreadyExists) fs::remove(saved, ec);
+    }
     out = account_of(m);
     if (!st.ok()) return to_result(st);
     log(on ? "this program now handles nxm links (current Windows user only)" : "this program no longer handles nxm links");

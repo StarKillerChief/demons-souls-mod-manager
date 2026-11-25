@@ -250,6 +250,7 @@ struct NexusAccount {
     bool handler_supported = false;   // this system can register the nxm:// handler
     bool handler_registered = false;  // some program handles nxm:// for this Windows user
     bool handler_ours = false;        // ... and it is this one
+    std::string handler_other;        // when another program has it: its command line (the window shows a friendly name)
     int hourly_remaining = -1, hourly_limit = -1;
 };
 

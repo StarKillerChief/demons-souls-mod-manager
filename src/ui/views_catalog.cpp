@@ -657,6 +657,33 @@ std::string state_row(const Localizer& loc, const PlanRow& r, size_t index) {
 
 }  // namespace
 
+// The program that has the nxm links today, in plain words, from its command line (empty when nobody has them or it is ours).
+std::string other_handler_name(const std::string& command) {
+    std::string exe;
+    if (!command.empty() && command[0] == '"') {
+        const size_t q = command.find('"', 1);
+        exe = command.substr(1, q == std::string::npos ? std::string::npos : q - 1);
+    } else {
+        exe = command.substr(0, command.find(' '));
+    }
+    const size_t slash = exe.find_last_of("/\\");
+    const std::string leaf = slash == std::string::npos ? exe : exe.substr(slash + 1);
+    const std::string l = fold_text(leaf);
+    std::string name;
+    if (l == "nxmhandler.exe" || l.find("modorganizer") != std::string::npos) name = "Mod Organizer 2";
+    else if (l.find("vortex") != std::string::npos) name = "Vortex";
+    else if (l.find("nexusmods.app") != std::string::npos || l.find("nexusmods_app") != std::string::npos) name = "Nexus Mods App";
+    if (leaf.empty()) return {};
+    return name.empty() ? leaf : name + " (" + leaf + ")";
+}
+
+// "Today Nexus links open in X. Turning this on makes them open here; turning it off gives them back to X."
+std::string handler_warning_html(const NexusAccount& a, const Localizer& loc) {
+    if (!a.handler_registered || a.handler_ours) return {};
+    const std::string who = other_handler_name(a.handler_other);
+    return "<div class=\"warnbox\">" + notice("warn", "!", "<span class=\"small\">" + html_escape(loc.tr(who.empty() ? "nxh.other.unknown" : "nxh.other.named", {who.empty() ? a.handler_other : who})) + "</span>") + "</div>";
+}
+
 std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
     const Modal& m = s.modal;
     const NexusAccount& a = s.nexus;
@@ -682,7 +709,9 @@ std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
     } else if (a.handler_ours) {
         h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr("nxh.on")) + "</span></div><div class=\"sbtns tight\">" + btn("small", "nxhandler|off", "modal", html_escape(loc.tr("nxh.stop"))) + "</div>";
     } else {
-        h += "<p class=\"small muted\">" + html_escape(loc.tr(a.handler_registered ? "nxh.other" : "nxh.off")) + "</p><div class=\"sbtns tight\">" + btn("small", "nxhandler|on", "modal", html_escape(loc.tr("nxh.use"))) + "</div>";
+        h += handler_warning_html(a, loc);
+        if (!a.handler_registered) h += "<p class=\"small muted\">" + html_escape(loc.tr("nxh.off")) + "</p>";
+        h += "<div class=\"sbtns tight\">" + btn("small", "nxhandler|on", "modal", html_escape(loc.tr("nxh.use"))) + "</div>";
     }
     h += "<p class=\"small muted\">" + html_escape(loc.tr("nxh.note")) + "</p>";
     std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
@@ -761,7 +790,7 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
             std::string h = "<h3>" + html_escape(loc.tr("nxs.title")) + "</h3><p>" + html_escape(loc.tr(button ? "nxs.body.button" : "nxs.body.manual", {m.install_name})) + "</p>";
             h += "<p class=\"small muted\">" + html_escape(loc.tr("nxs.note")) + "</p>";
             if (button && !s.nexus.handler_ours)
-                h += "<p class=\"small\">" + html_escape(loc.tr("nxs.handler.ask")) + "</p><div class=\"sbtns tight\">" + btn("small", "nxhandler|on|keep", "modal", html_escape(loc.tr("nx.handler.use"))) + "</div>";
+                h += handler_warning_html(s.nexus, loc) + "<p class=\"small\">" + html_escape(loc.tr("nxs.handler.ask")) + "</p><div class=\"sbtns tight\">" + btn("small", "nxhandler|on|keep", "modal", html_escape(loc.tr("nx.handler.use"))) + "</div>";
             else if (button)
                 h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr("nxh.on")) + "</span></div>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("cancel")));

@@ -403,7 +403,11 @@ def nexus_checks():
     check(sh.get("source", {}).get("kind") == "nexus" and sh.get("source", {}).get("nexus_mod_id") == 93 and sh.get("source", {}).get("nexus_file_id") == 3001, "the mod now points at its Nexus page and file (found by the file's name)")
 
     print("24. Nexus: the nxm handler is a switch, under a throw-away registry path, and reversible")
+    mo2 = '"C:\\Modding\\The Best of Times\\nxmhandler.exe" "%1"'   # another manager already has the links (in the throw-away root)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, nxroot + r"\nxm\shell\open\command") as k:
+        winreg.SetValueEx(k, "", 0, winreg.REG_SZ, mo2)
     run("59-nexus-handler-on", ["nxlogin", "nxhandler|on"], data=data, extra=net + ["--nxm-root", nxroot])
+    check(os.path.isfile(os.path.join(data, "mods-manager", "nxm-previous.json")) and "nxmhandler.exe" in open(os.path.join(data, "mods-manager", "nxm-previous.json"), encoding="utf-8").read(), "the other manager's handler was saved before ours was written")
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, nxroot + r"\nxm\shell\open\command") as k:
             cmd = winreg.QueryValueEx(k, "")[0]
@@ -412,10 +416,12 @@ def nexus_checks():
         check(False, "the handler was registered")
     run("60-nexus-handler-off", ["nxlogin", "nxhandler|off"], data=data, extra=net + ["--nxm-root", nxroot])
     try:
-        winreg.OpenKey(winreg.HKEY_CURRENT_USER, nxroot + r"\nxm")
-        check(False, "the handler was removed")
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, nxroot + r"\nxm\shell\open\command") as k:
+            back = winreg.QueryValueEx(k, "")[0]
+        check(back == mo2, "turning it off gave the links back to the other manager, exactly (%s)" % back)
     except OSError:
-        check(True, "the handler was removed again")
+        check(False, "the other manager's handler is back")
+    check(not os.path.exists(os.path.join(data, "mods-manager", "nxm-previous.json")), "the saved copy was used up")
     try:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, nxroot)
     except OSError:

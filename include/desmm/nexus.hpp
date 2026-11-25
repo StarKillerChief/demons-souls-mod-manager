@@ -328,13 +328,30 @@ struct NxmRegistration {
 
 /// `root` is the registry path below HKEY_CURRENT_USER that holds the protocol keys: "Software\\Classes" for real use; tests
 /// pass their own throw-away path, so the real nxm handler is never touched.
+/// What another program (Mod Organizer 2, Vortex, ...) had in the nxm key before this program took the links over, so turning
+/// the switch off can give them back exactly. Strings are the registry values as they were; `has_*` says the value existed.
+struct NxmPrevious {
+    bool existed = false;             // there was a handler (a command) at all
+    bool has_default = false, has_url_protocol = false, has_icon = false;
+    std::string default_value, url_protocol, command, icon;
+    std::string to_json() const;
+    static Result<NxmPrevious> from_json(const std::string& text);
+};
+
 class NxmProtocol {
 public:
     explicit NxmProtocol(std::string root = "Software\\Classes") : root_(std::move(root)) {}
     NxmRegistration query(const std::filesystem::path& exe) const;
-    Status register_for(const std::filesystem::path& exe);
+    /// What is in the key now (existed = false when there is no handler).
+    NxmPrevious snapshot() const;
+    /// Takes the links over. When another program's handler is there, its full contents go to `previous` (if given) BEFORE
+    /// anything is written; when the key is already ours, `previous` is left untouched.
+    Status register_for(const std::filesystem::path& exe, NxmPrevious* previous = nullptr);
     /// Removes the key, but only when it is ours (another manager's handler is left alone).
     Status unregister(const std::filesystem::path& exe);
+    /// Gives the links back: writes `previous` exactly as it was (value by value). Only when the handler is still ours: when
+    /// someone else took over meanwhile nothing is changed (AlreadyExists). `previous.existed == false` removes our key.
+    Status restore(const std::filesystem::path& exe, const NxmPrevious& previous);
 
 private:
     std::string root_;
