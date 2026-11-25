@@ -32,6 +32,9 @@ enum class ModalKind {
     CatalogSources,   // the list of catalog addresses
     CollectionOpen,   // type or paste a code, or open a file
     CollectionPlan,   // what a collection would install
+    NexusLogin,       // sign in with the personal key, the nxm:// handler switch
+    NexusSite,        // a free account: the file has to be started from the mod's page (arg = row id, input = page address, pick = 1 when the page has the button)
+    NexusLink,        // link a hand-installed mod to its Nexus page (arg = mod folder)
 };
 
 struct Job {
@@ -76,6 +79,17 @@ struct ExploreState {
     bool loaded = false;
     bool loading = false;
     bool offline_copy = false;          // the network failed and a saved copy is shown
+    // Nexus Mods: what the last search returned (one page at a time; "Load more" asks for the next)
+    std::vector<CatalogRow> nexus_rows;
+    bool nexus_loaded = false;
+    bool nexus_loading = false;
+    bool nexus_stale = false;           // Nexus could not be reached: saved answers
+    std::string nexus_error;            // plain language, "" when the last search worked
+    int nexus_pages = 0;                // pages loaded so far
+    int64_t nexus_total = 0;
+    std::string nexus_q, nexus_sort;    // what the rows on screen were searched with
+    int nexus_gen = 0;                  // bumped by every new search; late answers for an old search are dropped
+    std::set<std::string> waiting;      // row ids whose file the player is downloading on the website (an nxm link will come)
     CatalogView view;
     std::vector<SourceCfgRow> sources;  // the list in the sources modal (edited, saved with a button)
 };
@@ -84,6 +98,7 @@ struct CollectionsState {
     std::string share_code;
     std::string share_text;
     int share_mods = 0;
+    double copied_left = 0;             // "Copied" is shown on the Copy button while this runs (seconds)
     PlanView plan;
     std::string plan_source;            // "code" | "file" | "catalog"
     bool plan_loading = false;
@@ -106,6 +121,8 @@ struct AppState {
     bool setup_checked = false;
     std::string program_version;        // for the pill
 
+    NexusAccount nexus;                 // who is signed in (no key is ever kept here)
+    bool nexus_checked = false;         // the saved key was checked with Nexus this session
     LibraryView lib;
     bool lib_loaded = false;
     std::vector<RestoreRow> restore;

@@ -63,6 +63,7 @@ ErrorInfo CoreBackend::to_error(const Diagnostic& d) {
     e.subject = d.subject;
     e.message = d.message;
     e.hint = d.hint;
+    if (d.code == ErrorCode::NexusRateLimited && !d.related.empty()) e.subject = d.related.front();   // the seconds to wait
     return e;
 }
 
@@ -103,6 +104,8 @@ bool CoreBackend::open_locked(ErrorInfo* err) {
     mo.runner = opt_.runner;
     mo.builtin_catalog = opt_.builtin_catalog;
     mo.default_catalog_urls = opt_.default_catalog_urls;
+    mo.nexus_keys = opt_.nexus_keys;
+    mo.nexus_sso_slug = opt_.nexus_sso_slug;
     auto m = Manager::open(std::move(mo));
     if (!m.ok()) {
         open_failed_ = true;
@@ -387,7 +390,11 @@ OpResult CoreBackend::update(const std::string& name, bool allow_unverified, con
     Manager* m = mgr(&err);
     if (!m) return {false, false, err};
     auto res = m->update_mod(name, allow_unverified, make_ctx(progress, cancel));
-    if (!res.ok()) return to_result(Status(res.error()));
+    if (!res.ok()) {
+        OpResult out = to_result(Status(res.error()));
+        out.related = res.error().related;
+        return out;
+    }
     log("updated " + res->name);
     return outcome_result(res.value());
 }

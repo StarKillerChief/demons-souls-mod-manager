@@ -207,6 +207,9 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         case 43: case 44: case 45: key = "err.hash"; break;
         case 46: case 47: key = "err.release"; break;
         case 48: key = "err.nexus"; break;
+        case 49: key = "err.nx_signin"; break;
+        case 50: key = "err.nx_site"; break;
+        case 52: key = "err.nx_expired"; break;
         case 70: key = "err.generated"; break;
         case 71: key = "err.game_files"; break;
         case 60: key = "err.rp_missing"; break;
@@ -214,6 +217,11 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         default: break;
     }
     if (e.code == 1 && e.subject == "collection") key = "err.collection";
+    if (e.code == 51) {   // Nexus asked for a pause: the core put the seconds in `subject`
+        const long secs = std::max(1L, std::atol(e.subject.c_str()));
+        const std::string when = secs >= 90 ? loc.tr("time.minutes", {std::to_string((secs + 59) / 60)}) : loc.tr("time.seconds", {std::to_string(secs)});
+        return loc.tr("err.nx_rate", {when});
+    }
     if (key && loc.has(key)) return loc.tr(key, {e.subject});
     // No translation for this one: show the core's plain English message and its hint rather than a bare code.
     std::string s = e.message;
@@ -304,6 +312,12 @@ std::string view_drop(const AppState& s, const Localizer& loc) {
 
 namespace {
 
+std::string nexus_chip(const AppState& s, const Localizer& loc) {
+    const NexusAccount& a = s.nexus;
+    const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {a.name}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
+    return std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\">" + html_escape(label) + "</div>";
+}
+
 std::string nav_bar(const AppState& s, const Localizer& loc) {
     size_t upd = 0;
     for (const auto& m : s.lib.mods)
@@ -316,7 +330,7 @@ std::string nav_bar(const AppState& s, const Localizer& loc) {
         if (t.badge) h += "<span class=\"badge\">" + std::to_string(t.badge) + "</span>";
         h += "</div>";
     }
-    h += "<span class=\"sp\"></span><div class=\"profile\">" + html_escape(loc.tr("profile")) + " <span class=\"profname\">" + html_escape(loc.tr("profile.default")) + "</span></div></div>";
+    h += "<span class=\"sp\"></span>" + nexus_chip(s, loc) + "<div class=\"profile\">" + html_escape(loc.tr("profile")) + " <span class=\"profname\">" + html_escape(loc.tr("profile.default")) + "</span></div></div>";
     return h;
 }
 
@@ -492,6 +506,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
         }
         h += "<div class=\"sect\">" + html_escape(loc.tr("more")) + "</div><div class=\"sbtns\">";
         h += btn("small", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder")));
+        // a mod that came from a file or a folder can be tied to its Nexus page, so it gets update notices
+        if ((m.source == "Arquivo" || m.source == "Pasta") && !m.generated && m.catalog.empty()) h += btn("small", "nxlink|" + m.name, "side", ico("flag") + html_escape(loc.tr("nxl.title")));
         h += btn("small", "go|restore", "side", ico("undo") + html_escape(loc.tr("rp.see")));
         h += btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall")));
         h += "</div>";
@@ -642,6 +658,9 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
         case ModalKind::Unverified:
         case ModalKind::CatalogSources:
         case ModalKind::CollectionOpen:
+        case ModalKind::NexusLogin:
+        case ModalKind::NexusSite:
+        case ModalKind::NexusLink:
         case ModalKind::CollectionPlan: return catalog_modal_html(s, loc);
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" +

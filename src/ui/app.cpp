@@ -277,6 +277,7 @@ void App::start() {
     rebuild();
     refresh_library();
     check_updates_async();
+    refresh_nexus_account(false);   // who is signed in (no network: only the saved key's presence)
     maybe_prepare_art();
 }
 
@@ -685,6 +686,7 @@ void App::go(const std::string& where) {
     else if (where == "explore") {
         state_.screen = Screen::Explore;
         ensure_catalog();
+        ensure_nexus();
     } else if (where == "coll") {
         state_.screen = Screen::Collections;
         ensure_catalog();
@@ -1072,6 +1074,14 @@ bool App::update(double dt) {
         poll_in_ = 2.5;
         poll_game();
     }
+    if (state_.coll.copied_left > 0) {
+        state_.coll.copied_left -= dt;
+        if (state_.coll.copied_left <= 0) {
+            state_.coll.copied_left = 0;
+            rebuild_regions();
+            dirty_ = true;
+        }
+    }
     if (toast_left_ > 0) {
         toast_left_ -= dt;
         if (toast_left_ <= 0) {
@@ -1094,6 +1104,7 @@ int App::next_wake_ms() const {
     int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
     if (state_.screen == Screen::Setup) ms = -1;
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
+    if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
     return ms;
 }
 
@@ -1239,6 +1250,9 @@ bool App::on_key(Key k, bool down) {
             else if (state_.modal.kind == ModalKind::NewGroup) do_action("ngok");
             else if (state_.modal.kind == ModalKind::CollectionOpen) do_action("copengo");
             else if (state_.modal.kind == ModalKind::CatalogSources) do_action("srcadd");
+            else if (state_.modal.kind == ModalKind::NexusLogin) do_action("nxlogingo");
+            else if (state_.modal.kind == ModalKind::NexusLink) do_action("nxlinkgo");
+            else if (state_.modal.kind == ModalKind::None && state_.screen == Screen::Explore) do_action("nxsearch");
             return true;
         }
         return false;

@@ -22,6 +22,12 @@ struct CoreBackendOptions {
     IProcessRunner* runner = nullptr;
     bool builtin_catalog = true;
     std::vector<std::string> default_catalog_urls;
+    // Nexus (docs/nexus.md)
+    IKeyStore* nexus_keys = nullptr;              // null = the key encrypted with DPAPI in the manager's folder
+    std::string nexus_sso_slug;                   // issued by Nexus; empty = signing in through the website is off
+    std::string nxm_root = "Software\\Classes";   // below HKCU: tests and the end-to-end check use a throw-away path
+    std::filesystem::path exe_path;               // this program (what the nxm:// handler runs)
+    NxmInbox* inbox = nullptr;                    // links handed over by a second copy of the program
 };
 
 class CoreBackend final : public Backend {
@@ -44,7 +50,7 @@ public:
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
-    bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err) override;
+    bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) override;
     bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
     OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;
     OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) override;
@@ -63,6 +69,21 @@ public:
     OpResult launch_game() override;
     void open_mods_folder() override;
     void open_mod_folder(const std::string& name) override;
+    NexusAccount nexus_account() override;
+    OpResult nexus_refresh_account(NexusAccount& out) override;
+    OpResult nexus_sign_in(const std::string& key, NexusAccount& out) override;
+    OpResult nexus_sign_in_sso(const std::atomic<bool>* cancel, NexusAccount& out) override;
+    OpResult nexus_sign_out(NexusAccount& out) override;
+    OpResult nexus_set_handler(bool on, NexusAccount& out) override;
+    bool nexus_search(const NexusQuery& query, NexusPage& out, ErrorInfo& err) override;
+    bool nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) override;
+    std::string nexus_thumb(const std::string& url) override;
+    std::string thumb_dir() override;
+    OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult nexus_link_mod(const std::string& name, const std::string& page) override;
+    int64_t nexus_guess(const std::string& name) override;
+    std::vector<std::string> take_nxm_links() override;
     std::string art_dir() override;
     std::string program_version() override;
 
@@ -73,6 +94,7 @@ private:
     ErrorInfo to_error(const Diagnostic& d);
     OpContext make_ctx(const ProgressFn& p, const std::atomic<bool>* cancel);
     void log(const std::string& line);
+    NexusAccount account_of(Manager* m);
     std::filesystem::path log_path();
 
     CoreBackendOptions opt_;

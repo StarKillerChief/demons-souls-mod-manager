@@ -32,7 +32,7 @@ public:
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
-    bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err) override;
+    bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) override;
     bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
     OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;
     OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) override;
@@ -51,6 +51,21 @@ public:
     OpResult launch_game() override { return {}; }
     void open_mods_folder() override {}
     void open_mod_folder(const std::string&) override {}
+    NexusAccount nexus_account() override { return nx_; }
+    OpResult nexus_refresh_account(NexusAccount& out) override;
+    OpResult nexus_sign_in(const std::string& key, NexusAccount& out) override;
+    OpResult nexus_sign_in_sso(const std::atomic<bool>* cancel, NexusAccount& out) override;
+    OpResult nexus_sign_out(NexusAccount& out) override;
+    OpResult nexus_set_handler(bool on, NexusAccount& out) override;
+    bool nexus_search(const NexusQuery& query, NexusPage& out, ErrorInfo& err) override;
+    bool nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) override;
+    std::string nexus_thumb(const std::string& url) override;
+    std::string thumb_dir() override { return thumb_dir_; }
+    OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult nexus_link_mod(const std::string& name, const std::string& page) override;
+    int64_t nexus_guess(const std::string& name) override;
+    std::vector<std::string> take_nxm_links() override;
     std::string art_dir() override { return art_dir_; }
     std::string program_version() override { return setup_.version; }
 
@@ -62,6 +77,12 @@ public:
     void set_catalog_index(std::string path) { index_path_ = std::move(path); }
     void remove_mod(const std::string& name);
     void set_art_needed(bool v) { art_needed_ = v; }
+    /// Nexus, for the snapshots: signed in or not, Premium or free; where the made-up pictures are written.
+    void set_nexus_account(bool signed_in, bool premium);
+    void set_nexus_handler(bool registered) { nx_.handler_registered = nx_.handler_ours = registered; }
+    void set_thumb_dir(std::string d) { thumb_dir_ = std::move(d); }
+    std::vector<std::string> pending_links;     // what take_nxm_links hands out (tests)
+    std::string last_nexus_link;                // the last link install_nexus_link was given (tests)
     std::string last_url;                       // what open_url was asked to open
 
 private:
@@ -77,6 +98,9 @@ private:
     SetupInfo setup_;
     std::string art_dir_;
     bool running_ = false;
+    NexusAccount nx_;
+    std::string thumb_dir_;
+    std::vector<CatalogRow> nexus_catalog();
 };
 
 }  // namespace desmm::ui

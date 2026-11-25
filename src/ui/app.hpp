@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -80,6 +81,7 @@ struct Platform {
     std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_json;
     std::function<void(const std::string& text)> set_clipboard;
     std::function<void()> art_ready;     // the header pictures were just made: load them
+    std::function<void()> raise;         // bring the window to the front (a download link arrived from the browser)
 };
 
 class App {
@@ -105,6 +107,8 @@ public:
     void on_drop_begin();
     void on_drop_end();
     void on_drop_file(const std::string& path);
+    /// A Nexus download link (nxm://) from the browser: installs that file.
+    void on_nxm_link(const std::string& link);
     /// True when a text field has the keyboard: key events then belong to RmlUi, apart from Esc / Enter / Tab.
     bool text_field_focused() const;
 
@@ -156,7 +160,17 @@ private:
     void on_search_changed();
     void begin_catalog_install(const std::string& id);
     void start_catalog_install(const std::string& id, bool allow_unverified, std::optional<int> archive_variant = std::nullopt);
-    void check_updates_async();
+    void check_updates_async(bool include_nexus = false);
+    // --- Nexus Mods (app_nexus.cpp) ---
+    bool do_nexus_action(const std::vector<std::string>& p);
+    void ensure_nexus();
+    void nexus_search(bool reset);
+    void nexus_fetch_thumbs();
+    void nexus_fetch_detail(const std::string& id);
+    void refresh_nexus_account(bool validate);
+    void open_nexus_login(const std::string& note = {});
+    void start_nexus_install(const std::string& id, std::optional<int> archive_variant = std::nullopt);
+    void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name);
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
     void plan_collection_from(const std::string& text, const std::string& source);
@@ -213,6 +227,8 @@ private:
     bool dirty_ = false;
     double toast_left_ = 0;
     std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256
+    std::set<std::string> thumbs_tried_;  // Nexus rows whose picture was asked for (one try each)
+    std::set<std::string> detail_pending_;   // Nexus rows whose page is being fetched
 
     // drag-to-reorder
     std::string drag_name_;

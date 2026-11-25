@@ -41,7 +41,7 @@ CatalogRow catalog_row_of(const CatalogEntry& e, const CatalogData& d) {
     r.updated = e.updated;
     r.created = e.created;
     r.kind = e.source.kind;
-    r.source = e.source.kind == "nexus" ? "Nexus" : e.source.kind == "none" ? "Página" : "GitHub";
+    r.source = e.source.kind == "nexus" ? "Nexus" : e.source.kind == "none" ? "Página" : e.source.kind == "generated" ? "Incluído" : "GitHub";
     r.online = e.online;
     r.size = e.size;
     r.downloads = e.downloads;

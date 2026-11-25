@@ -104,7 +104,10 @@ add_library(desmm_ui_support STATIC
     src/ui/views_catalog.cpp
     src/ui/catalog_rows.cpp
     src/ui/backend_fixture.cpp
+    src/ui/backend_fixture_nexus.cpp
+    src/ui/image_decode.cpp
 )
+target_include_directories(desmm_ui_support PRIVATE third_party/stb)
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
 target_compile_features(desmm_ui_support PUBLIC cxx_std_20)
@@ -132,10 +135,12 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
     add_library(desmm_ui_lib STATIC
         src/ui/app.cpp
         src/ui/app_catalog.cpp
+        src/ui/app_nexus.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
         src/ui/backend_core.cpp
         src/ui/backend_core_catalog.cpp
+        src/ui/backend_core_nexus.cpp
         src/ui/fake_net.cpp
         src/ui/platform_ui.cpp
     )
@@ -183,6 +188,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_ui.cpp
         tests/test_catalog.cpp
         tests/test_nexus.cpp
+        tests/test_nexus_ui.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(MSVC)

@@ -331,14 +331,14 @@ OpResult FixtureBackend::install_catalog(const CatalogRequest& rq, const Progres
         r.error.code = 3;
         return r;
     }
-    if (e->source.kind == "nexus") {
+    if (e->source.kind == "nexus" && !nx_.signed_in) {
         r.ok = false;
-        r.error.code = 48;
+        r.error.code = 49;
         r.related = {e->homepage};
         return r;
     }
     auto add = [&](const CatalogEntry& x, const std::string& variant_id, const std::string& extra, const std::string& folder) {
-        ModRow m = mod(folder.c_str(), true, "GitHub", x.version.c_str(), x.online != "gameplay", {"menu/example.tpf.dcx"});
+        ModRow m = mod(folder.c_str(), true, x.source.kind == "nexus" ? "Nexus" : "GitHub", x.version.c_str(), x.online != "gameplay", {"menu/example.tpf.dcx"});
         m.areas = {"menu"};
         m.catalog = x.id;
         m.extra = extra;
@@ -385,7 +385,7 @@ OpResult FixtureBackend::install_catalog(const CatalogRequest& rq, const Progres
     return r;
 }
 
-bool FixtureBackend::check_updates(std::vector<UpdateRow>& out, ErrorInfo&) {
+bool FixtureBackend::check_updates(std::vector<UpdateRow>& out, ErrorInfo&, bool) {
     out.clear();
     for (const auto& m : lib_.mods)
         if (!m.update.empty()) {

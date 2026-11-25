@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // desmm-ui: the desktop window of the Demon's Souls Mod Manager (RmlUi + SDL3).
 //
-//   desmm-ui.exe [--mods DIR] [--data DIR] [--program DIR] [--settings FILE] [--lang pt-BR|en]
+//   desmm-ui.exe [--mods DIR] [--data DIR] [--program DIR] [--settings FILE] [--lang pt-BR|en] [nxm://...]
+//   (an nxm:// link is what the Nexus website's "Mod Manager Download" button hands to the registered program; a second copy
+//    passes it to the first through the mailbox in <settings folder>\nxm-inbox, or --inbox DIR)
 //   desmm-ui.exe --snapshot out.png --screen <name> [--lang en] [--art DIR] [--size WxH] [--hero N] [--do act,act]
 //
 // The snapshot mode renders one screen of fixture data (nothing real is read or written) to a PNG and exits; it is how
@@ -82,6 +84,10 @@ std::vector<std::string> utf8_args(int argc, char** argv) {
 Args parse_args(const std::vector<std::string>& v) {
     Args a;
     for (size_t i = 0; i < v.size(); ++i) {
+        if (v[i].rfind("nxm://", 0) == 0 || v[i].rfind("NXM://", 0) == 0) {
+            if (!a.has("--nxm")) a.opt["--nxm"] = v[i];   // the first link; Windows passes one per start
+            continue;
+        }
         if (v[i].rfind("--", 0) != 0) continue;
         const std::string key = v[i];
         if (i + 1 < v.size() && v[i + 1].rfind("--", 0) != 0) {
@@ -283,9 +289,12 @@ int run_snapshot(const Args& a, const fs::path& assets) {
     const std::string renderer_name = SDL_GetRendererName(renderer) ? SDL_GetRendererName(renderer) : "?";
     if (target) SDL_SetRenderTarget(renderer, target);
     int rc = 0;
+    // the made-up pictures of the snapshot's Nexus mods go next to the PNG, never anywhere else
+    const fs::path thumb_dir = path_from_utf8(out).parent_path() / "snapshot-thumbs";
     {
         HeadlessSystem sys;
         SdlRenderInterface render(renderer);
+        render.set_thumb_dir(thumb_dir);
         Rml::SetSystemInterface(&sys);
         Rml::SetRenderInterface(&render);
         Rml::Initialise();
@@ -336,6 +345,13 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         } else {
             auto fb = std::make_unique<FixtureBackend>(fx);
             fixture = fb.get();
+            fb->set_thumb_dir(path_to_utf8(thumb_dir));
+            // Nexus: a made-up account for the screens that need one (Premium for the ones that install, free for the website flow)
+            const bool nx_premium = screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "nexus-link" || screen == "nexus-account";
+            const bool nx_free = screen == "nexus-free-download" || screen == "nexus-site-manual";
+            if (nx_premium || nx_free) fb->set_nexus_account(true, nx_premium);
+            else fb->set_nexus_account(false, false);
+            if (screen == "nexus-account") fb->set_nexus_handler(true);
             fb->set_catalog_index(a.get("--fixture-index", (assets.parent_path() / "fixtures" / "catalog-index.json").string()));
             if (screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements" || screen == "collections-import") fb->remove_mod("Névoa e luz mais limpas (exemplo)");
             if (screen == "collections-import") fb->remove_mod("Ícones de interface em HD (exemplo)");
@@ -353,6 +369,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             owned = std::move(fb);
         }
         Backend& backend = *owned;
+        if (real && !backend.thumb_dir().empty()) render.set_thumb_dir(path_from_utf8(backend.thumb_dir()));
         AppSettings settings;
         settings.lang = lang;
         settings.setup_done = setup_done;
@@ -380,6 +397,36 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "variants") app.dispatch("sel|Névoa e luz mais limpas (exemplo)");
             if (screen == "notes") app.dispatch("sel|Ícones de interface em HD (exemplo)"), app.dispatch("stab|notes");
             if (screen == "restore") app.dispatch("go|restore");
+            // --- Nexus (made-up mods; see backend_fixture_nexus.cpp) ---
+            if (screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "explore-nexus-signedout" || screen == "explore-github-soon" || screen == "nexus-free-download" ||
+                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link") {
+                app.dispatch("go|explore");
+                settle();
+                if (screen == "explore-nexus") app.dispatch("bsel|nexus-4821");
+                if (screen == "explore-nexus-signedout") app.dispatch("bsel|nexus-4821");
+                if (screen == "explore-nexus-files") {
+                    app.dispatch("bsel|nexus-4821");
+                    settle();
+                    app.dispatch("cx|nexus-4821|f48213");
+                }
+                if (screen == "nexus-free-download") {
+                    app.dispatch("bsel|nexus-1377");
+                    settle();
+                    app.dispatch("cinstgo|nexus-1377");
+                }
+                if (screen == "nexus-site-manual") {
+                    app.dispatch("bsel|nexus-4821");
+                    settle();
+                    app.dispatch("cinstgo|nexus-4821");
+                }
+                if (screen == "nexus-login" || screen == "nexus-account") app.dispatch("nxlogin");
+                if (screen == "nexus-link") {
+                    app.dispatch("go|lib");
+                    settle();
+                    app.dispatch("nxlink|Ícones de interface em HD (exemplo)");
+                }
+                settle();
+            }
             const bool explore_fog = screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements";
             if (screen == "explore" || explore_fog) {
                 app.dispatch("go|explore");
@@ -617,8 +664,13 @@ int main(int argc, char** argv) {
         return run_snapshot(args, assets);
     }
 
+    // The mailbox between two copies of the program: a link from the browser starts a second copy, which hands it to the
+    // first and leaves. Test runs name their own folder and event so they never touch the real ones.
+    const fs::path inbox_dir = args.has("--inbox") ? path_from_utf8(args.get("--inbox")) : default_settings_file().parent_path() / "nxm-inbox";
+    NxmInbox inbox(inbox_dir, args.get("--inbox-event", "DemonsSoulsModManager.Nxm"));
     SingleInstance single;
     if (!args.has("--no-single") && !single.acquire("DemonsSoulsModManager.UI")) {
+        if (args.has("--nxm")) (void)inbox.post(args.get("--nxm"));   // the first copy installs it
         raise_other_window(L"Demon's Souls Mod Manager");
         return 0;
     }
@@ -651,7 +703,8 @@ int main(int argc, char** argv) {
     }
     SDL_SetRenderVSync(renderer, 1);
 
-    const Uint32 wake_event = SDL_RegisterEvents(1);
+    const Uint32 wake_event = SDL_RegisterEvents(2);
+    const Uint32 nxm_event = wake_event + 1;
 
     LogSystem sys(window);
     SdlRenderInterface render(renderer);
@@ -680,7 +733,18 @@ int main(int argc, char** argv) {
     bo.locate.data_dir = args.get("--data");
     bo.locate.program_dir = args.has("--program") ? args.get("--program") : settings.program_dir;
     bo.app_version = kAppVersion;
+    bo.nexus_sso_slug = args.get("--nexus-sso-slug", env_get("DESMM_NEXUS_SSO_SLUG"));   // empty until Nexus issues one
+    bo.nxm_root = args.get("--nxm-root", "Software\\Classes");
+    bo.inbox = &inbox;
+#ifdef _WIN32
+    {
+        wchar_t exe[MAX_PATH * 4];
+        const DWORD n = GetModuleFileNameW(nullptr, exe, DWORD(sizeof exe / sizeof exe[0]));
+        if (n > 0 && n < sizeof exe / sizeof exe[0]) bo.exe_path = fs::path(std::wstring(exe, n));
+    }
+#endif
     CoreBackend backend(bo);
+    if (!backend.thumb_dir().empty()) render.set_thumb_dir(path_from_utf8(backend.thumb_dir()));
 
     Platform plat;
     plat.minimize = [&] { SDL_MinimizeWindow(window); };
@@ -712,6 +776,10 @@ int main(int argc, char** argv) {
         SDL_ShowSaveFileDialog(dialog_cb, new Chosen(cb), window, filters, 1, name.c_str());
     };
     plat.set_clipboard = [](const std::string& text) { SDL_SetClipboardText(text.c_str()); };
+    plat.raise = [window] {
+        SDL_RestoreWindow(window);
+        SDL_RaiseWindow(window);
+    };
     std::atomic<bool> reload_hero{false};
     plat.art_ready = [&reload_hero, wake_event] {
         reload_hero = true;
@@ -730,6 +798,14 @@ int main(int argc, char** argv) {
     HeroPainter hero(renderer, backend.art_dir());
     app.set_art_present(hero.load(false));
     app.start();
+    // a second copy hands links over through the mailbox; the event wakes this loop (links left by an earlier crash too)
+    inbox.listen([nxm_event] {
+        SDL_Event e{};
+        e.type = nxm_event;
+        SDL_PushEvent(&e);
+    });
+    if (args.has("--nxm")) app.on_nxm_link(args.get("--nxm"));
+    for (const std::string& l : backend.take_nxm_links()) app.on_nxm_link(l);
 
     std::vector<SDL_Gamepad*> pads;
     int gp_count = 0;
@@ -837,6 +913,10 @@ int main(int argc, char** argv) {
                     break;
                 default:
                     if (ev.type == wake_event) break;   // the worker finished something; update() below picks it up
+                    if (ev.type == nxm_event) {         // a second copy of the program handed over a Nexus download link
+                        for (const std::string& l : backend.take_nxm_links()) app.on_nxm_link(l);
+                        break;
+                    }
                     RmlSDL::InputEventHandler(ctx, window, ev);
                     break;
             }

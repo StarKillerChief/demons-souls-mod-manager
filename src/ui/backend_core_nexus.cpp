@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: MIT
+// The Nexus Mods parts of the Backend over the real core (docs/nexus.md). Nothing here logs a key, a signed download link or
+// an nxm key; the log gets only what happened ("signed in as ...", "installed ...").
+#include <algorithm>
+
+#include "desmm/nexus.hpp"
+#include "desmm/util.hpp"
+#include "ui/backend_core.hpp"
+#include "ui/platform_ui.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm::ui {
+
+namespace {
+
+OpResult fail_with(const ErrorInfo& e) {
+    OpResult r;
+    r.ok = false;
+    r.error = e;
+    return r;
+}
+
+uint32_t swatch_of(const std::string& name) {
+    uint32_t h = 2166136261u;
+    for (unsigned char c : name) h = (h ^ c) * 16777619u;
+    return 0x1a1a1a + (h & 0x3f3f3f);
+}
+
+std::string no_tabs(std::string s) {
+    for (char& c : s)
+        if (c == '\t') c = ' ';
+    return s;
+}
+
+// Nexus's category names to the window's
+std::string category_of(const std::string& nexus_name) {
+    const std::string n = ascii_lower(nexus_name);
+    auto has = [&](const char* w) { return n.find(w) != std::string::npos; };
+    if (has("language") || has("translation")) return "language";
+    if (has("visual") || has("graphic") || has("texture") || has("model") || has("animation") || has("audio") || has("sound") || has("user interface") || has("music")) return "visual";
+    if (has("fix") || has("patch") || has("bug") || has("utilit") || has("tool")) return "fixes";
+    if (has("gameplay") || has("difficulty") || has("balance") || has("weapon") || has("armor") || has("item") || has("magic") || has("character") || has("enemy") || has("cheat")) return "gameplay";
+    return "other";
+}
+
+CatalogRow row_of(const NexusModSummary& s) {
+    CatalogRow r;
+    r.id = "nexus-" + std::to_string(s.mod_id);
+    r.nexus_mod_id = s.mod_id;
+    r.name = s.name;
+    r.author = s.author;
+    r.description = no_tabs(s.summary);
+    r.category = category_of(s.category);
+    r.page_url = nexus_mod_page(s.mod_id);
+    r.homepage = r.page_url;
+    r.version = s.version;
+    r.updated = s.updated_at;
+    r.created = s.created_at;
+    r.kind = "nexus";
+    r.source = "Nexus";
+    r.online = "unknown";
+    r.size = s.size_kb * 1024;
+    r.downloads = s.downloads;
+    r.installable = true;
+    r.thumb_url = s.thumbnail_url;
+    r.supports_manager = s.supports_manager;
+    r.folder_name = sanitize_mod_name(s.name);
+    r.swatch = swatch_of(s.name);
+    return r;
+}
+
+std::string cut_text(const std::string& s, size_t n) {
+    if (s.size() <= n) return s;
+    std::string o = s.substr(0, n);
+    while (!o.empty() && (static_cast<unsigned char>(o.back()) & 0xC0) == 0x80) o.pop_back();
+    return o + "...";
+}
+
+}  // namespace
+
+NexusAccount CoreBackend::account_of(Manager* m) {
+    NexusAccount a;
+    auto st = m->nexus_status();
+    if (st.ok()) {
+        a.signed_in = st->signed_in;
+        a.user_known = st->user_known;
+        a.name = st->user.name;
+        a.premium = st->user.premium;
+        a.supporter = st->user.supporter;
+        a.sso_available = st->sso_available;
+        a.hourly_remaining = st->rate.hourly_remaining;
+        a.hourly_limit = st->rate.hourly_limit;
+    }
+#ifdef _WIN32
+    a.handler_supported = !opt_.exe_path.empty();
+    if (a.handler_supported) {
+        const NxmRegistration reg = NxmProtocol(opt_.nxm_root).query(opt_.exe_path);
+        a.handler_registered = reg.registered;
+        a.handler_ours = reg.ours;
+    }
+#endif
+    return a;
+}
+
+NexusAccount CoreBackend::nexus_account() {
+    Manager* m = mgr(nullptr);
+    if (!m) return {};
+    return account_of(m);
+}
+
+OpResult CoreBackend::nexus_refresh_account(NexusAccount& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    auto st = m->nexus_refresh_user();
+    out = account_of(m);
+    if (!st.ok()) return to_result(Status(st.error()));
+    return {};
+}
+
+OpResult CoreBackend::nexus_sign_in(const std::string& key, NexusAccount& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    auto st = m->nexus_sign_in(key);   // the key goes nowhere but into the request header and the DPAPI file
+    out = account_of(m);
+    if (!st.ok()) return to_result(Status(st.error()));
+    log("signed in to Nexus" + std::string(out.premium ? " (Premium)" : ""));
+    return {};
+}
+
+OpResult CoreBackend::nexus_sign_in_sso(const std::atomic<bool>* cancel, NexusAccount& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    OpContext ctx;
+    ctx.cancel = cancel;
+    auto st = m->nexus_sign_in_sso([](const std::string& url) { ui::open_url(url); }, ctx);
+    out = account_of(m);
+    if (!st.ok()) return to_result(Status(st.error()));
+    log("signed in to Nexus through the website");
+    return {};
+}
+
+OpResult CoreBackend::nexus_sign_out(NexusAccount& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    auto st = m->nexus_sign_out();
+    out = account_of(m);
+    if (!st.ok()) return to_result(st);
+    log("signed out of Nexus");
+    return {};
+}
+
+OpResult CoreBackend::nexus_set_handler(bool on, NexusAccount& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    if (opt_.exe_path.empty()) return to_result(Status(make_error(ErrorCode::Unsupported, "nxm", "This program cannot take over Nexus links here.", "")));
+    NxmProtocol p(opt_.nxm_root);
+    Status st = on ? p.register_for(opt_.exe_path) : p.unregister(opt_.exe_path);
+    out = account_of(m);
+    if (!st.ok()) return to_result(st);
+    log(on ? "this program now handles nxm links (current Windows user only)" : "this program no longer handles nxm links");
+    return {};
+}
+
+bool CoreBackend::nexus_search(const NexusQuery& q, NexusPage& out, ErrorInfo& err) {
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    NexusSearchQuery nq;
+    nq.text = q.text;
+    nq.sort = q.sort == "recent" ? "new" : q.sort == "updated" ? "updated" : "downloads";
+    nq.page = q.page;
+    auto r = m->nexus_search(nq);
+    if (!r.ok()) {
+        err = to_error(r.error());
+        log("nexus search failed: " + r.error().message);
+        return false;
+    }
+    out = NexusPage{};
+    out.page = r->page;
+    out.total = r->total;
+    out.stale = r->stale;
+    for (const auto& s : r->mods) out.rows.push_back(row_of(s));
+    return true;
+}
+
+bool CoreBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) {
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    auto d = m->nexus_mod(mod_id);
+    if (!d.ok()) {
+        err = to_error(d.error());
+        return false;
+    }
+    CatalogRow r = row_of(d->info);
+    r.description = no_tabs(cut_text(d->description, 1800));
+    if (r.description.empty()) r.description = "";
+    r.detail_loaded = true;
+    r.supports_manager = d->info.supports_manager;
+    r.thumb_url = d->info.thumbnail_url;
+    r.size = 0;
+    out.row = r;
+    if (!m->nexus_status()->signed_in) {
+        out.row.files_note = "signin";
+        return true;
+    }
+    auto files = m->nexus_files(mod_id);
+    if (!files.ok()) {
+        out.row.files_note = files.error().code == ErrorCode::NexusSignInRequired ? "signin" : "error: " + files.error().message;
+        return true;
+    }
+    // main files are the choices; the rest worth showing are extras. Old versions and archived files are the author's
+    // history, not something to install.
+    std::vector<const NexusFile*> mains, extras;
+    for (const NexusFile& f : files->files) {
+        if (f.category == "main") mains.push_back(&f);
+        else if (f.category == "update" || f.category == "optional" || f.category == "miscellaneous") extras.push_back(&f);
+    }
+    if (mains.empty() && !extras.empty()) {   // a page with only update files: those are the choices
+        for (const NexusFile* f : extras)
+            if (f->category == "update") mains.push_back(f);
+        extras.erase(std::remove_if(extras.begin(), extras.end(), [](const NexusFile* f) { return f->category == "update"; }), extras.end());
+    }
+    auto add = [&](const NexusFile* f, bool optional) {
+        CatalogVariantRow v;
+        v.id = "f" + std::to_string(f->file_id);
+        v.file_id = f->file_id;
+        v.label = no_tabs(f->name.empty() ? f->file_name : f->name);
+        v.description = no_tabs(cut_text(f->description, 160));
+        v.size = f->size_bytes;
+        v.recommended = f->primary && !optional;
+        v.optional = optional;
+        v.file_name = f->file_name;
+        v.version = f->version;
+        v.unsupported = !f->can_open;
+        out.row.variants.push_back(std::move(v));
+    };
+    for (const NexusFile* f : mains) add(f, false);
+    for (const NexusFile* f : extras) add(f, true);
+    for (const auto& v : out.row.variants)
+        if (!v.optional && v.recommended) out.row.size = v.size;
+    if (out.row.size == 0)
+        for (const auto& v : out.row.variants)
+            if (!v.optional && out.row.size == 0) out.row.size = v.size;
+    if (out.row.version.empty() && !mains.empty()) out.row.version = mains.front()->version;
+    return true;
+}
+
+std::string CoreBackend::nexus_thumb(const std::string& url) {
+    Manager* m = mgr(nullptr);
+    if (!m || url.empty()) return {};
+    auto p = m->nexus_thumbnail(url);
+    if (!p.ok()) return {};
+    return path_to_utf8(p->filename());
+}
+
+std::string CoreBackend::thumb_dir() {
+    Manager* m = mgr(nullptr);
+    if (!m) return {};
+    return path_to_utf8(m->where().manager_dir / "cache" / "nexus" / "thumbs");
+}
+
+OpResult CoreBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    NexusInstallRequest r;
+    r.mod_id = rq.mod_id;
+    r.mod_name = rq.mod_name;
+    r.replace = rq.replace;
+    r.archive_variant = rq.archive_variant;
+    if (rq.main_file > 0) {
+        NexusFilePick p;
+        p.file_id = rq.main_file;
+        r.files.push_back(p);
+    }
+    for (size_t i = 0; i < rq.extra_files.size(); ++i) {
+        NexusFilePick p;
+        p.file_id = rq.extra_files[i];
+        p.extra = true;
+        if (i < rq.extra_labels.size()) p.label = rq.extra_labels[i];
+        r.files.push_back(p);
+    }
+    auto res = m->install_nexus(r, make_ctx(progress, cancel));
+    if (!res.ok()) {
+        OpResult out = to_result(Status(res.error()));
+        out.related = res.error().related;
+        return out;
+    }
+    OpResult out;
+    if (res->status == CatalogInstallOutcome::Status::NeedsVariant) {
+        out.needs_variant = true;
+        for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
+        out.name = res->needs_variant.suggested_name;
+        return out;
+    }
+    out.names = res->names;
+    out.notes = res->notes;
+    if (!out.names.empty()) out.name = out.names.front();
+    for (const auto& i : res->installed)
+        if (i.name == out.name) {
+            out.enabled = i.enabled;
+            out.queued = i.order_queued;
+            if (i.info.problem != Problem::None) {
+                out.problem = problem_code(i.info.problem);
+                out.reason = i.info.reason;
+            }
+        }
+    log("installed from Nexus: mod " + std::to_string(rq.mod_id));
+    return out;
+}
+
+OpResult CoreBackend::install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    auto parsed = parse_nxm_link(link);
+    if (!parsed.ok()) return to_result(Status(parsed.error()));
+    auto res = m->install_nexus_link(parsed.value(), make_ctx(progress, cancel));   // the link's key is used once, not logged
+    if (!res.ok()) {
+        OpResult out = to_result(Status(res.error()));
+        out.related = res.error().related;
+        return out;
+    }
+    OpResult out;
+    if (res->status == CatalogInstallOutcome::Status::NeedsVariant) {
+        out.needs_variant = true;
+        for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
+        out.name = res->needs_variant.suggested_name;
+        return out;
+    }
+    out.names = res->names;
+    if (!out.names.empty()) out.name = out.names.front();
+    for (const auto& i : res->installed)
+        if (i.name == out.name) {
+            out.enabled = i.enabled;
+            out.queued = i.order_queued;
+            if (i.info.problem != Problem::None) {
+                out.problem = problem_code(i.info.problem);
+                out.reason = i.info.reason;
+            }
+        }
+    log("installed from a Nexus download link: mod " + std::to_string(parsed->mod_id));
+    return out;
+}
+
+OpResult CoreBackend::nexus_link_mod(const std::string& name, const std::string& page) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    auto id = parse_nexus_mod_url(page);
+    if (!id)
+        return to_result(Status(make_error(ErrorCode::InvalidArgument, "nexus", "That is not the address of a Demon's Souls mod page on Nexus.",
+                                           "Paste the address from the browser, like nexusmods.com/demonssouls/mods/91.")));
+    auto r = m->link_nexus(name, *id, 0);
+    if (!r.ok()) {
+        OpResult out = to_result(Status(r.error()));
+        out.related = r.error().related;
+        return out;
+    }
+    log("linked \"" + name + "\" to its Nexus page");
+    OpResult out;
+    out.name = name;
+    out.notes = {r->file_name, r->version};
+    return out;
+}
+
+int64_t CoreBackend::nexus_guess(const std::string& name) {
+    Manager* m = mgr(nullptr);
+    return m ? m->nexus_guess_mod(name) : 0;
+}
+
+std::vector<std::string> CoreBackend::take_nxm_links() {
+    return opt_.inbox ? opt_.inbox->drain() : std::vector<std::string>{};
+}
+
+}  // namespace desmm::ui

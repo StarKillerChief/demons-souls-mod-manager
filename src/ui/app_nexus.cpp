@@ -1,0 +1,511 @@
+// SPDX-License-Identifier: MIT
+// The window's controller for Nexus Mods: the account, searching, pictures, a mod's files, installing (Premium through the
+// API, free accounts through the website's download link), linking a hand-installed mod, and the nxm:// handler switch.
+// The player's key is read from the sign-in field once, handed to the Backend and never kept in the state.
+#include <RmlUi/Core.h>
+#include <RmlUi/Core/Elements/ElementFormControl.h>
+
+#include <algorithm>
+
+#include "desmm/catalog.hpp"   // fold_text
+#include "ui/app.hpp"
+#include "ui/views_catalog.hpp"
+
+namespace desmm::ui {
+
+namespace {
+
+std::string trim(std::string s) {
+    while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();
+    size_t i = 0;
+    while (i < s.size() && std::isspace((unsigned char)s[i])) ++i;
+    return s.substr(i);
+}
+
+}  // namespace
+
+// --- the account ----------------------------------------------------------------------------------------------------
+
+void App::refresh_nexus_account(bool validate) {
+    ++busy_;
+    auto acc = std::make_shared<NexusAccount>();
+    const bool checked = state_.nexus_checked;
+    worker_.submit([this, acc, validate, checked] {
+        *acc = be_.nexus_account();
+        bool did_check = false;
+        if (validate && acc->signed_in && !checked) {   // a short request that also tells Premium from free
+            NexusAccount fresh;
+            if (be_.nexus_refresh_account(fresh).ok) *acc = fresh;
+            did_check = true;
+        }
+        main_.push([this, acc, did_check] {
+            --busy_;
+            state_.nexus = *acc;
+            if (did_check) state_.nexus_checked = true;
+            rebuild_regions();
+        });
+    });
+}
+
+void App::open_nexus_login(const std::string& note) {
+    Modal m;
+    m.kind = ModalKind::NexusLogin;
+    m.note = note;
+    open_modal(std::move(m));
+    if (state_.nexus.signed_in && !state_.nexus_checked) refresh_nexus_account(true);
+}
+
+// --- browsing -------------------------------------------------------------------------------------------------------
+
+void App::ensure_nexus() {
+    if (!state_.ex.nexus_loaded && !state_.ex.nexus_loading) nexus_search(true);
+    refresh_nexus_account(true);
+}
+
+void App::nexus_search(bool reset) {
+    ExploreState& ex = state_.ex;
+    if (ex.nexus_loading && !reset) return;
+    NexusQuery q;
+    const std::string typed = trim(ex.q);
+    q.text = fold_text(typed).size() >= 2 ? typed : std::string();
+    q.sort = ex.sort == "recent" || ex.sort == "updated" ? ex.sort : "popular";
+    q.page = reset ? 1 : ex.nexus_pages + 1;
+    if (reset) ++ex.nexus_gen;
+    const int gen = ex.nexus_gen;
+    ex.nexus_loading = true;
+    ex.nexus_error.clear();
+    ++busy_;
+    auto page = std::make_shared<NexusPage>();
+    auto err = std::make_shared<ErrorInfo>();
+    auto ok = std::make_shared<bool>(false);
+    worker_.submit([this, q, gen, reset, page, err, ok] {
+        *ok = be_.nexus_search(q, *page, *err);
+        main_.push([this, q, gen, reset, page, err, ok] {
+            --busy_;
+            ExploreState& ex2 = state_.ex;
+            if (gen != ex2.nexus_gen) return;   // a newer search is under way: this answer is old
+            ex2.nexus_loading = false;
+            if (*ok) {
+                if (reset) ex2.nexus_rows.clear();
+                for (auto& r : page->rows) {
+                    bool have = false;
+                    for (const auto& x : ex2.nexus_rows) have = have || x.id == r.id;
+                    if (!have) ex2.nexus_rows.push_back(std::move(r));
+                }
+                ex2.nexus_loaded = true;
+                ex2.nexus_pages = q.page;
+                ex2.nexus_total = page->total;
+                ex2.nexus_stale = page->stale;
+                ex2.nexus_q = q.text.empty() ? std::string() : trim(ex2.q);
+                ex2.nexus_sort = q.sort;
+            } else {
+                ex2.nexus_error = error_text(loc_, *err);
+                if (reset) ex2.nexus_loaded = false;
+            }
+            if (!find_catalog_row(ex2, ex2.sel)) {
+                const auto rows = visible_catalog_rows(state_);
+                ex2.sel = rows.empty() ? std::string() : rows.front()->id;
+            }
+            rebuild_regions();
+            nexus_fetch_thumbs();
+            if (const CatalogRow* sel = find_catalog_row(ex2, ex2.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
+        });
+    });
+    rebuild_regions();
+}
+
+void App::nexus_fetch_thumbs() {
+    auto todo = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
+    for (const auto& r : state_.ex.nexus_rows)
+        if (r.thumb.empty() && !r.thumb_url.empty() && !thumbs_tried_.count(r.id)) {
+            todo->emplace_back(r.id, r.thumb_url);
+            thumbs_tried_.insert(r.id);
+        }
+    if (todo->empty()) return;
+    ++busy_;
+    worker_.submit([this, todo] {
+        for (const auto& [id, url] : *todo) {
+            const std::string name = be_.nexus_thumb(url);
+            if (name.empty()) continue;
+            main_.push([this, id, name] {
+                CatalogRow* r = find_nexus_row(state_.ex, id);
+                if (!r) return;
+                r->thumb = name;
+                if (state_.screen == Screen::Explore && doc_) {
+                    set_inner(element("catgrid"), explore_grid_html(state_, loc_));
+                    if (state_.ex.sel == id) rebuild_regions();   // the side panel shows the same picture
+                    if (ctx_) ctx_->Update();
+                    rebuild_nav();
+                    dirty_ = true;
+                }
+            });
+        }
+        main_.push([this] { --busy_; });
+    });
+}
+
+void App::nexus_fetch_detail(const std::string& id) {
+    CatalogRow* r = find_nexus_row(state_.ex, id);
+    if (!r || r->detail_loaded || detail_pending_.count(id)) return;
+    detail_pending_.insert(id);
+    ++busy_;
+    const int64_t mod_id = r->nexus_mod_id;
+    auto d = std::make_shared<NexusDetail>();
+    auto err = std::make_shared<ErrorInfo>();
+    auto ok = std::make_shared<bool>(false);
+    worker_.submit([this, id, mod_id, d, err, ok] {
+        *ok = be_.nexus_detail(mod_id, *d, *err);
+        main_.push([this, id, d, err, ok] {
+            --busy_;
+            detail_pending_.erase(id);
+            CatalogRow* r2 = find_nexus_row(state_.ex, id);
+            if (!r2) return;
+            r2->detail_loaded = true;
+            if (*ok) {
+                const CatalogRow& n = d->row;
+                if (!n.description.empty()) r2->description = n.description;
+                if (!n.version.empty()) r2->version = n.version;
+                if (n.size) r2->size = n.size;
+                r2->variants = n.variants;
+                r2->files_note = n.files_note;
+                r2->supports_manager = n.supports_manager;
+                if (r2->thumb_url.empty()) r2->thumb_url = n.thumb_url;
+            } else {
+                r2->files_note = "error: " + error_text(loc_, *err);
+            }
+            rebuild_regions();
+            nexus_fetch_thumbs();
+        });
+    });
+}
+
+// --- installing -----------------------------------------------------------------------------------------------------
+
+void App::start_nexus_install(const std::string& id, std::optional<int> archive_variant) {
+    const CatalogRow* r = find_catalog_row(state_.ex, id);
+    if (!r) return;
+    for (const auto& j : state_.jobs)
+        if (j.kind == "catalog" && j.key == id) return;   // already running
+    if (!state_.nexus.signed_in) return open_nexus_login(loc_.tr("nxa.need"));
+    const CatalogVariantRow* main = selected_variant(state_.ex, *r);
+    if (!main || main->unsupported) {
+        set_toast(loc_.tr("nx.pick_file"));
+        return;
+    }
+    NexusInstallUi rq;
+    rq.mod_id = r->nexus_mod_id;
+    rq.mod_name = r->name;
+    rq.main_file = main->file_id;
+    rq.archive_variant = archive_variant;
+    if (auto it = state_.ex.extras.find(id); it != state_.ex.extras.end())
+        for (const auto& v : r->variants)
+            if (v.optional && !v.unsupported && it->second.count(v.id)) {
+                rq.extra_files.push_back(v.file_id);
+                rq.extra_labels.push_back(v.label);
+            }
+    const std::string name = r->name;
+    start_job(
+        "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
+        [this, id, name](const OpResult& res) {
+            if (res.cancelled) {
+                refresh_library();
+                return;
+            }
+            if (res.needs_variant) {
+                Modal m;
+                m.kind = ModalKind::InstallVariants;
+                m.arg = "cat|" + id;
+                m.install_name = res.name.empty() ? name : res.name;
+                m.variants = res.variants;
+                m.pick = res.variants.empty() ? 0 : res.variants.front().index;
+                open_modal(std::move(m));
+                return;
+            }
+            if (!res.ok) {
+                nexus_failed(res, id, name);
+                refresh_library();
+                return;
+            }
+            const bool was_empty = state_.lib.mods.empty();
+            if (was_empty && res.problem.empty()) state_.first_done = true;
+            state_.ex.waiting.erase(id);
+            refresh_library(res.name);
+            set_toast(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}));
+        },
+        id, false);
+}
+
+// What to tell the player when a Nexus call failed: sign in, use the website, wait, or the plain message.
+void App::nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name) {
+    const CatalogRow* r = row_id.empty() ? nullptr : find_catalog_row(state_.ex, row_id);
+    switch (res.error.code) {
+        case 49:
+            state_.nexus.signed_in = false;
+            return open_nexus_login(loc_.tr("nxa.need"));
+        case 50: {
+            Modal m;
+            m.kind = ModalKind::NexusSite;
+            m.arg = row_id;
+            m.install_name = r ? r->name : name;
+            m.input = !res.related.empty() ? res.related.front() : (r ? r->page_url : std::string());
+            m.pick = r && r->supports_manager ? 1 : 0;
+            return open_modal(std::move(m));
+        }
+        case 52:
+            return show_error(res.error, {}, "nx.err.expired_title", {}, res.related);
+        default: return show_error(res.error, {}, {}, {}, res.related);
+    }
+}
+
+void App::on_nxm_link(const std::string& link) {
+    if (state_.screen == Screen::Setup) return;
+    if (plat_.raise) plat_.raise();
+    start_job(
+        "catalog", loc_.tr("nx.job.link"), [this, link](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus_link(link, pr, c); },
+        [this](const OpResult& res) {
+            if (res.cancelled) {
+                refresh_library();
+                return;
+            }
+            if (!res.ok) {
+                nexus_failed(res, {}, {});
+                refresh_library();
+                return;
+            }
+            state_.ex.waiting.clear();
+            refresh_library(res.name);
+            set_toast(loc_.tr("toast.installed", {res.name}));
+            check_updates_async(true);
+        },
+        "nxm", false);
+}
+
+// --- the actions ----------------------------------------------------------------------------------------------------
+
+bool App::do_nexus_action(const std::vector<std::string>& p) {
+    const std::string& k = p[0];
+    const std::string a1 = p.size() > 1 ? p[1] : std::string();
+    const std::string a2 = p.size() > 2 ? p[2] : std::string();
+    ExploreState& ex = state_.ex;
+
+    if (k == "testnxm") {   // snapshot / end-to-end hook: a link arrives as if the website's button was clicked
+        on_nxm_link(a1);
+        return true;
+    }
+    if (k == "nxsearch") {
+        const std::string typed = typed_text("q");
+        if (!typed.empty() || ex.q.empty()) ex.q = typed;
+        nexus_search(true);
+        return true;
+    }
+    if (k == "nxmore") {
+        nexus_search(false);
+        return true;
+    }
+    if (k == "nxretry") {
+        nexus_search(ex.nexus_rows.empty());
+        return true;
+    }
+    if (k == "nxdetail") {
+        if (CatalogRow* r = find_nexus_row(ex, a1)) {
+            r->detail_loaded = false;
+            r->files_note.clear();
+            rebuild_regions();
+            nexus_fetch_detail(a1);
+        }
+        return true;
+    }
+    if (k == "nxpage") {
+        if (const CatalogRow* r = find_catalog_row(ex, a1)) {
+            const CatalogVariantRow* v = selected_variant(ex, *r);
+            open_url_for(v && v->file_id ? "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(r->nexus_mod_id) + "?tab=files&file_id=" + std::to_string(v->file_id) : r->page_url);
+        }
+        return true;
+    }
+    if (k == "nxsiteopen") {   // from the "this file needs the website" modal
+        const std::string url = state_.modal.input, row = a1;
+        const bool button = state_.modal.pick == 1;
+        close_modal();
+        open_url_for(url);
+        if (button && !row.empty()) {
+            ex.waiting.insert(row);
+            set_toast(loc_.tr("nx.waiting_toast"));
+            rebuild_regions();
+        }
+        return true;
+    }
+    if (k == "nxwaitstop") {
+        ex.waiting.erase(a1);
+        rebuild_regions();
+        return true;
+    }
+    if (k == "nxinstfile") {
+        close_modal();
+        do_action("instfile");
+        return true;
+    }
+
+    // the account
+    if (k == "nxlogin") {
+        open_nexus_login();
+        return true;
+    }
+    if (k == "nxkeypage") {
+        open_url_for("https://www.nexusmods.com/settings/api-keys");
+        return true;
+    }
+    if (k == "nxlogingo") {
+        std::string key = trim(typed_text("modal-input"));
+        if (key.empty()) {
+            state_.modal.note = loc_.tr("nxa.empty");
+            rebuild_regions();
+            return true;
+        }
+        ++busy_;
+        auto acc = std::make_shared<NexusAccount>();
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, key = std::move(key), acc, res]() mutable {
+            *res = be_.nexus_sign_in(key, *acc);
+            std::fill(key.begin(), key.end(), '\0');   // the key does not outlive the call
+            main_.push([this, acc, res] {
+                --busy_;
+                state_.nexus = *acc;
+                if (!res->ok) {
+                    if (state_.modal.kind == ModalKind::NexusLogin) {
+                        state_.modal.note = res->error.code == 49 ? loc_.tr("nxa.refused") : error_text(loc_, res->error);
+                        rebuild_regions();
+                    }
+                    return;
+                }
+                state_.nexus_checked = true;
+                set_toast(loc_.tr("nxa.done", {acc->name}));
+                close_modal();
+                for (auto& r : state_.ex.nexus_rows) {   // the files of the selected mod can be listed now
+                    r.detail_loaded = false;
+                    r.variants.clear();
+                    r.files_note.clear();
+                }
+                if (const CatalogRow* sel = find_catalog_row(state_.ex, state_.ex.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
+            });
+        });
+        return true;
+    }
+    if (k == "nxsso") {
+        ++busy_;
+        auto acc = std::make_shared<NexusAccount>();
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, acc, res] {
+            *res = be_.nexus_sign_in_sso(nullptr, *acc);
+            main_.push([this, acc, res] {
+                --busy_;
+                state_.nexus = *acc;
+                if (!res->ok) {
+                    if (state_.modal.kind == ModalKind::NexusLogin) {
+                        state_.modal.note = error_text(loc_, res->error);
+                        rebuild_regions();
+                    }
+                    return;
+                }
+                state_.nexus_checked = true;
+                close_modal();
+                set_toast(loc_.tr("nxa.done", {acc->name}));
+            });
+        });
+        return true;
+    }
+    if (k == "nxlogout") {
+        ++busy_;
+        auto acc = std::make_shared<NexusAccount>();
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, acc, res] {
+            *res = be_.nexus_sign_out(*acc);
+            main_.push([this, acc, res] {
+                --busy_;
+                state_.nexus = *acc;
+                state_.nexus_checked = false;
+                if (!res->ok) return show_error(res->error);
+                for (auto& r : state_.ex.nexus_rows) {
+                    r.detail_loaded = false;
+                    r.variants.clear();
+                }
+                set_toast(loc_.tr("nxa.signed_out"));
+                rebuild_regions();
+                if (const CatalogRow* sel = find_catalog_row(state_.ex, state_.ex.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
+            });
+        });
+        return true;
+    }
+    if (k == "nxhandler") {   // a1: on | off, a2: keep (the "this file needs the website" modal stays open)
+        const bool on = a1 == "on";
+        ++busy_;
+        auto acc = std::make_shared<NexusAccount>();
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, on, acc, res] {
+            *res = be_.nexus_set_handler(on, *acc);
+            main_.push([this, on, acc, res] {
+                --busy_;
+                state_.nexus = *acc;
+                if (!res->ok) {
+                    show_error(res->error);
+                    return;
+                }
+                set_toast(loc_.tr(on ? "nxh.toast.on" : "nxh.toast.off"));
+                rebuild_regions();
+            });
+        });
+        return true;
+    }
+
+    // linking a hand-installed mod to its page
+    if (k == "nxlink") {
+        ++busy_;
+        auto guess = std::make_shared<int64_t>(0);
+        worker_.submit([this, a1, guess] {
+            *guess = be_.nexus_guess(a1);
+            main_.push([this, a1, guess] {
+                --busy_;
+                Modal m;
+                m.kind = ModalKind::NexusLink;
+                m.arg = a1;
+                if (*guess > 0) m.input = "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(*guess);
+                open_modal(std::move(m));
+            });
+        });
+        return true;
+    }
+    if (k == "nxlinkgo") {
+        std::string text = trim(typed_text("modal-input"));
+        if (text.empty()) text = trim(state_.modal.input);
+        const std::string name = state_.modal.arg;
+        if (text.empty()) {
+            state_.modal.note = loc_.tr("nxl.empty");
+            rebuild_regions();
+            return true;
+        }
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, name, text, res] {
+            *res = be_.nexus_link_mod(name, text);
+            main_.push([this, name, res] {
+                --busy_;
+                if (!res->ok) {
+                    if (state_.modal.kind == ModalKind::NexusLink) {
+                        state_.modal.note = res->error.code == 49 ? loc_.tr("nxa.need") : error_text(loc_, res->error);
+                        rebuild_regions();
+                    } else {
+                        show_error(res->error);
+                    }
+                    return;
+                }
+                close_modal();
+                set_toast(loc_.tr("nxl.done", {name}));
+                refresh_library(name);
+                check_updates_async(true);
+            });
+        });
+        return true;
+    }
+    return false;
+}
+
+}  // namespace desmm::ui

@@ -93,6 +93,7 @@ void App::begin_catalog_install(const std::string& id) {
 void App::start_catalog_install(const std::string& id, bool allow_unverified, std::optional<int> archive_variant) {
     const CatalogRow* r = find_catalog_row(state_.ex, id);
     if (!r) return;
+    if (find_nexus_row(state_.ex, id)) return start_nexus_install(id, archive_variant);   // found on Nexus; a catalog entry uses the catalog path
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == id) return;   // already running
     CatalogRequest rq;
@@ -149,6 +150,8 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
                     m.arg = "catalog";
                     m.install_name = name;
                     open_modal(std::move(m));
+                } else if (res.error.code == 49 || res.error.code == 50 || res.error.code == 52) {
+                    nexus_failed(res, id, name);
                 } else {
                     show_error(res.error, {}, {}, {}, res.related);
                 }
@@ -168,23 +171,31 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
 
 // --- updates --------------------------------------------------------------------------------------------------------
 
-void App::check_updates_async() {
+void App::check_updates_async(bool include_nexus) {
     if (state_.updates_checking) return;
     state_.updates_checking = true;
     ++busy_;
     auto rows = std::make_shared<std::vector<UpdateRow>>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, rows, err, ok] {
-        *ok = be_.check_updates(*rows, *err);
-        main_.push([this, rows, ok] {
+    worker_.submit([this, rows, err, ok, include_nexus] {
+        *ok = be_.check_updates(*rows, *err, include_nexus);
+        main_.push([this, rows, ok, include_nexus] {
             --busy_;
             state_.updates_checking = false;
             state_.updates_checked = true;
             if (*ok) {
-                state_.updates.clear();
+                // the check at startup never asks Nexus, so what the last "Check for updates" found about Nexus mods stays
+                for (auto it = state_.updates.begin(); it != state_.updates.end();)
+                    it = (include_nexus || !it->second.nexus) ? state_.updates.erase(it) : std::next(it);
                 for (auto& u : *rows)
                     if (u.available) state_.updates[u.name] = u;
+                if (include_nexus)
+                    for (const auto& u : *rows)
+                        if (u.nexus && !u.error.empty()) {
+                            set_toast(loc_.tr("nx.upd.error", {u.name, u.error}));
+                            break;
+                        }
                 apply_updates_to_library();
             }
             rebuild_regions();
@@ -212,8 +223,13 @@ void App::start_update(const std::string& name, bool allow_unverified) {
                     m.arg = "update";
                     m.install_name = name;
                     open_modal(std::move(m));
+                } else if (r.error.code == 49 || r.error.code == 50 || r.error.code == 52) {
+                    OpResult nr = r;
+                    auto up = state_.updates.find(name);
+                    if (nr.related.empty() && up != state_.updates.end()) nr.related = {up->second.url};
+                    nexus_failed(nr, {}, name);
                 } else {
-                    show_error(r.error);
+                    show_error(r.error, {}, {}, {}, r.related);
                 }
             } else if (r.ok) {
                 state_.updates.erase(name);
@@ -344,6 +360,7 @@ void App::open_url_for(const std::string& url) {
 // --- the actions ----------------------------------------------------------------------------------------------------
 
 bool App::do_catalog_action(const std::vector<std::string>& p) {
+    if (do_nexus_action(p)) return true;
     const std::string& k = p[0];
     const std::string a1 = p.size() > 1 ? p[1] : std::string();
     const std::string a2 = p.size() > 2 ? p[2] : std::string();
@@ -387,6 +404,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     if (k == "bsel") {
         ex.sel = a1;
         rebuild_regions();
+        if (const CatalogRow* r = find_catalog_row(ex, a1); r && r->kind == "nexus") nexus_fetch_detail(a1);
         return true;
     }
     if (k == "ccat") {
@@ -395,17 +413,21 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "csort") {
+        const bool changed = ex.sort != a1;
         ex.sort = a1;
         rebuild_regions();
+        if (changed && ex.source != "github" && ex.nexus_loaded) nexus_search(true);   // Nexus sorts on its side
         return true;
     }
     if (k == "csrc") {
+        if (a1 == "github") return true;   // the GitHub catalogs are not offered yet ("Em breve")
         ex.source = a1;
         rebuild_regions();
         return true;
     }
     if (k == "cretry") {
         catalog_load(true);
+        if (!ex.nexus_loaded) nexus_search(true);
         return true;
     }
     if (k == "cvar") {
@@ -458,6 +480,17 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         if (!r->installable || running || installed_row_of(state_, *r)) {
             rebuild_regions();
             return true;
+        }
+        if (r->kind == "nexus") {
+            if (!state_.nexus.signed_in) {
+                open_nexus_login(loc_.tr("nxa.need"));
+                return true;
+            }
+            if (r->nexus_mod_id > 0 && !r->detail_loaded) {
+                rebuild_regions();
+                nexus_fetch_detail(a1);
+                return true;
+            }
         }
         const bool extras = r->variants.size() > main_count(*r);
         if (main_count(*r) > 1 || extras) {
@@ -521,7 +554,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
     if (k == "updcheck") {
         state_.updates_checked = false;
-        check_updates_async();
+        check_updates_async(true);   // the player asked: Nexus is asked too
         return true;
     }
     if (k == "genopt") {   // the library's side panel: rebuild a generated mod with another choice (a1 = mod, a2 = option, a3 = choice)
@@ -545,7 +578,11 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
 
     // sources
-    if (k == "csources") {
+    if (k == "csources") {   // the code is kept; the button is shown as "Em breve" and does nothing for now
+        set_toast(loc_.tr("soon"));
+        return true;
+    }
+    if (k == "csourcesdev") {   // test hook: opens the list the way the button will when GitHub catalogs come
         open_catalog_sources();
         return true;
     }
@@ -621,8 +658,10 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
     if (k == "ccopy") {
         if (plat_.set_clipboard && !state_.coll.share_code.empty()) {
-            plat_.set_clipboard(state_.coll.share_code);
+            plat_.set_clipboard(state_.coll.share_code);   // the whole code, not the shortened one on screen
+            state_.coll.copied_left = 2.0;
             set_toast(loc_.tr("coll.copied"));
+            rebuild_regions();
         }
         return true;
     }

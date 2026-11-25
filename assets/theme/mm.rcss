@@ -54,6 +54,10 @@ ul { margin: 4dp 0; padding-left: 18dp; }
 .nav .sp { flex: 1; display: block; }
 .profile { margin-bottom: 9dp; font-size: 15dp; color: #857c69; }
 .profname { color: #bdb4a0; }
+/* the Nexus account chip in the tab bar */
+.nxchip { margin-bottom: 8dp; margin-right: 16dp; font-size: 14dp; color: #bdb4a0; border: 1dp #3a3326; border-radius: 14dp; padding: 2dp 12dp; cursor: pointer; background-color: #15130f; }
+.nxchip:hover { border-color: #8a7445; }
+.nxchip.on { color: #93b26c; border-color: #4d6534; }
 
 /* ---- layout ---- */
 #screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -237,6 +241,10 @@ textarea:focus, input:focus { border-color: #c9a45c; }
 .seg { display: inline-block; }
 .segb { display: inline-block; border: 1dp #3a3326; padding: 3dp 11dp; cursor: pointer; color: #bdb4a0; font-size: 14.5dp; background-color: #15130f; }
 .segb.cur { border-color: #c9a45c; color: #e8c987; background-color: #221c12; }
+.segb.disabled { opacity: 0.45; cursor: default; }
+.grid .more { display: block; width: 100%; padding: 4dp 0 10dp 0; }
+.grid .more .notice { margin-bottom: 0; }
+.opt.dim { opacity: 0.55; cursor: default; }
 .empty { flex: 1; overflow-y: auto; display: flex; flex-direction: row; justify-content: center; padding: 26dp 30dp; }
 .ebox { width: 900dp; }
 .empty p { font-size: 16.5dp; color: #bdb4a0; line-height: 1.45; margin: 0 0 14dp 0; }
@@ -319,6 +327,12 @@ textarea:focus, input:focus { border-color: #c9a45c; }
 .codebox { display: block; border: 1dp #3a3326; background-color: #15130f; border-radius: 3dp; padding: 12dp 16dp; max-width: 620dp; margin: 6dp 0 8dp 0; color: #e8c987; font-size: 15dp; letter-spacing: 1dp; line-height: 1.5; }
 .codebox > div { display: block; }
 .codebox.empty { color: #857c69; font-size: 14dp; letter-spacing: 0; }
+/* the share code: a shortened box and a big Copy button to its right */
+.codewrap { display: flex; flex-direction: row; align-items: center; max-width: 720dp; margin: 6dp 0 4dp 0; }
+.codewrap .codebox { flex: 1; min-width: 0; margin: 0; }
+.codewrap .copybig { flex: none; margin-left: 12dp; font-size: 17dp; padding: 12dp 26dp; min-width: 120dp; text-align: center; }
+.codewrap .copybig.done { background-color: #26381a; border-color: #5e7d3b; color: #d8e8bf; }
+.codehint { margin-bottom: 8dp; }
 .row.col { flex-direction: column; align-items: stretch; cursor: default; }
 .row.col .rinfo { flex: none; }
 .row.col .cdesc { color: #bdb4a0; margin-top: 4dp; }

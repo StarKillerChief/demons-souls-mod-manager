@@ -2,6 +2,8 @@
 // See render_sdl.hpp. Derived from RmlUi's RmlUi_Renderer_SDL.cpp (MIT).
 #include "ui/render_sdl.hpp"
 
+#include "ui/image_decode.hpp"
+
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/FileInterface.h>
 
@@ -47,6 +49,19 @@ void SdlRenderInterface::RenderGeometry(Rml::CompiledGeometryHandle handle, Rml:
 }
 
 Rml::TextureHandle SdlRenderInterface::LoadTexture(Rml::Vector2i& dims, const Rml::String& source) {
+    if (const size_t at = source.find("nxthumb-"); at != Rml::String::npos) {   // a picture of a Nexus mod, by its cached name
+        const std::string name = source.substr(at + 8);
+        if (thumb_dir_.empty() || name.empty() || name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos) return {};
+        DecodedImage img;
+        if (!decode_image_file(thumb_dir_ / std::filesystem::u8path(name), img)) return {};
+        SDL_Surface* s = SDL_CreateSurfaceFrom(img.w, img.h, SDL_PIXELFORMAT_RGBA32, img.rgba.data(), img.w * 4);
+        if (!s) return {};
+        dims = {img.w, img.h};
+        SDL_Texture* t = SDL_CreateTextureFromSurface(renderer_, s);
+        SDL_DestroySurface(s);
+        if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+        return reinterpret_cast<Rml::TextureHandle>(t);
+    }
     SDL_Surface* png = SDL_LoadPNG(source.c_str());
     if (!png) return {};
     SDL_Surface* rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);

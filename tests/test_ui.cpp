@@ -63,7 +63,7 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
     std::set<std::string> used;
     const std::regex quoted(R"RE("([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)")RE");
     const std::regex bare(R"RE("(about|cancel|canonline|close|count|details|files|images|notes|fixit|instfile|more|newgroup|openfolder|play|profile|report|soon|understood|uninstall|updall|tryagain)")RE");
-    for (const char* f : {"views.cpp", "app.cpp", "views_catalog.cpp", "app_catalog.cpp"}) {
+    for (const char* f : {"views.cpp", "app.cpp", "views_catalog.cpp", "app_catalog.cpp", "app_nexus.cpp"}) {
         const std::string text = slurp(source_dir() / "src" / "ui" / f);
         for (auto it = std::sregex_iterator(text.begin(), text.end(), quoted); it != std::sregex_iterator(); ++it) used.insert((*it)[1]);
         for (auto it = std::sregex_iterator(text.begin(), text.end(), bare); it != std::sregex_iterator(); ++it) used.insert((*it)[1]);
@@ -80,7 +80,7 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
         // Only dotted keys under the known prefixes are string keys; others are unrelated literals (like "kv.version" is).
         static const std::set<std::string> prefixes = {"tab", "step", "err", "rp", "diff", "toast", "tag", "kv", "var", "upd", "files", "notes", "vm", "rpn", "rpa", "ng", "rep", "about",
                                                        "found", "first", "open", "setup", "empty", "explore", "drop", "tray", "attn", "rm", "pill", "when", "group", "list", "offline", "src",
-                                                       "brand", "app", "img", "problem", "profile", "foot", "ex", "gen", "cat", "coll", "req", "unv", "csrc", "art"};
+                                                       "brand", "app", "img", "problem", "profile", "foot", "ex", "gen", "cat", "coll", "req", "unv", "csrc", "art", "nx", "nxa", "nxh", "nxl", "nxs", "time"};
         const std::string head = k.substr(0, k.find('.'));
         if (k.find('.') != std::string::npos && prefixes.count(head)) CHECK(ok);
     }
@@ -425,7 +425,7 @@ TEST(explore_cards_show_the_state_of_each_mod) {
     j.step = "download";
     s.jobs = {j};
     const std::string h = view_screen(s, l);
-    CHECK(h.find("cinst|hdui") == std::string::npos);                // a Nexus entry cannot be installed from here
+    CHECK(h.find("data-act=\"cinst|hdui\"") != std::string::npos);   // a Nexus entry installs through the Nexus client (the key is asked for there)
     CHECK(h.find("data-act=\"cinst|rebal\"") != std::string::npos);  // a GitHub one can
     CHECK(h.find("Instalado") != std::string::npos);                 // flare, by its catalog id
     CHECK(h.find("data-act=\"upd|Correção de reflexo de lente (exemplo)\"") != std::string::npos);   // its update button
@@ -444,11 +444,11 @@ TEST(explore_cards_show_the_state_of_each_mod) {
     s.ex.extras["fog"] = {"sky"};
     const std::string h2 = view_screen(s, l);
     CHECK(h2.find("Instalar &quot;Forte&quot; + extra") != std::string::npos);
-    // a Nexus entry's side panel: display only, a disabled button and a way to the page
+    // a catalog entry that points at Nexus: it installs through the Nexus client, and keeps a way to its page
     s.ex.sel = "hdui";
     const std::string n = view_screen(s, l);
     CHECK(n.find("curl|hdui") != std::string::npos);
-    CHECK(n.find("cinstgo|hdui") == std::string::npos);
+    CHECK(n.find("cinstgo|hdui") != std::string::npos);
     // an announced one
     s.ex.sel = "qol";
     CHECK(view_screen(s, l).find("cinstgo|qol") == std::string::npos);
@@ -543,7 +543,8 @@ TEST(collections_screen_and_the_plan_of_an_imported_collection) {
     s.coll.share_mods = 3;
     h = view_screen(s, l);
     CHECK(h.find("id=\"sharecode\"") != std::string::npos);
-    CHECK(h.find("DES-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-") != std::string::npos);    // eight groups on the first line
+    CHECK(h.find("DES-AAAA-BBBB") != std::string::npos);                         // about half of the code (its last characters fade out) ...
+    CHECK(h.find("IIII") == std::string::npos);                                       // ... never all of it
     CHECK(h.find("ccopy") != std::string::npos && h.find("csave") != std::string::npos);
     s.coll.share_code.clear();                                                         // too long for a code: the file only
     h = view_screen(s, l);

@@ -11,6 +11,7 @@
 #include <RmlUi/Core/RenderInterface.h>
 #include <SDL3/SDL.h>
 
+#include <filesystem>
 #include <memory>
 
 namespace desmm::ui {
@@ -18,6 +19,9 @@ namespace desmm::ui {
 class SdlRenderInterface final : public Rml::RenderInterface {
 public:
     explicit SdlRenderInterface(SDL_Renderer* renderer);
+
+    /// Pictures of Nexus mods: a texture whose name holds "nxthumb-<file name>" is that file in `dir` (JPEG or PNG).
+    void set_thumb_dir(std::filesystem::path dir) { thumb_dir_ = std::move(dir); }
 
     void begin_frame();   ///< sets the blend mode (premultiplied alpha, as RmlUi serves it)
 
@@ -36,6 +40,7 @@ private:
         Rml::Span<const int> indices;
     };
     SDL_Renderer* renderer_;
+    std::filesystem::path thumb_dir_;
     SDL_Rect scissor_{};
     bool scissor_on_ = false;
     std::unique_ptr<SDL_Vertex[]> verts_;

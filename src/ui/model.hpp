@@ -132,6 +132,10 @@ struct CatalogVariantRow {
     uint64_t size = 0;
     bool recommended = false;
     bool optional = false;            // an extra
+    // Nexus files (a variant is one file of the mod's page):
+    int64_t file_id = 0;
+    std::string file_name, version;
+    bool unsupported = false;         // a .7z / .rar the manager cannot open yet
 };
 
 struct GenOptionRow {
@@ -152,6 +156,14 @@ struct CatalogRow {
     std::vector<GenOptionRow> gen_options;
     std::string folder_name;          // what it is called in the mods list once installed
     uint32_t swatch = 0;
+    // Nexus rows (id "nexus-<mod id>"):
+    int64_t nexus_mod_id = 0;
+    std::string thumb_url;            // the picture on Nexus's servers
+    std::string thumb;                // the cached file's name (the window loads it by that name); "" = none yet
+    bool supports_manager = false;    // the author allows "Mod Manager Download" on the page
+    bool detail_loaded = false;       // the description and the files list were fetched
+    std::string files_note;           // "" | signin (the files need the key) | error: why the files are not shown
+    std::string page_url;
 };
 
 struct SourceStatusRow {
@@ -191,6 +203,7 @@ struct CatalogRequest {
 struct UpdateRow {
     std::string name, installed, latest, notes, url, error;
     bool available = false, ignored = false, digest_missing = false;
+    bool nexus = false;               // the mod comes from Nexus (the update goes through its page for a free account)
 };
 
 struct SourceCfgRow {
@@ -223,6 +236,47 @@ struct AnalysisResult {
     bool needs_choice = false;
     bool loose = false;
     bool already_installed = false;   // a mod with that folder name exists
+};
+
+// --- Nexus Mods -----------------------------------------------------------------------------------------------------------
+
+struct NexusAccount {
+    bool signed_in = false;
+    bool user_known = false;          // the key was checked this session (name and Premium are shown)
+    std::string name;
+    bool premium = false, supporter = false;
+    bool sso_available = false;       // signing in through the website is on (Nexus issued the slug)
+    bool handler_supported = false;   // this system can register the nxm:// handler
+    bool handler_registered = false;  // some program handles nxm:// for this Windows user
+    bool handler_ours = false;        // ... and it is this one
+    int hourly_remaining = -1, hourly_limit = -1;
+};
+
+struct NexusQuery {
+    std::string text;
+    std::string sort = "popular";     // popular | recent | updated (the window's names)
+    int page = 1;
+};
+
+struct NexusPage {
+    std::vector<CatalogRow> rows;
+    int page = 1;
+    int64_t total = 0;
+    bool stale = false;               // Nexus could not be reached: saved answers
+};
+
+struct NexusDetail {
+    CatalogRow row;                   // the same row with the description and, when signed in, the files as variants
+};
+
+struct NexusInstallUi {
+    int64_t mod_id = 0;
+    std::string mod_name;
+    int64_t main_file = 0;
+    std::vector<int64_t> extra_files;
+    std::vector<std::string> extra_labels;
+    bool replace = false;
+    std::optional<int> archive_variant;
 };
 
 struct Progress {
@@ -270,7 +324,8 @@ public:
     virtual bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) = 0;
     virtual OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// One request per repository; a mod that could not be checked carries `error` and no update.
-    virtual bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err) = 0;
+    /// `include_nexus`: also ask Nexus about the mods installed from it (the player pressed "Check for updates").
+    virtual bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) = 0;
     virtual bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) = 0;
     virtual OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) = 0;
     virtual OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) = 0;
@@ -297,6 +352,29 @@ public:
     virtual OpResult launch_game() = 0;
     virtual void open_mods_folder() = 0;
     virtual void open_mod_folder(const std::string& name) = 0;
+
+    // --- Nexus Mods (docs/nexus.md) ---
+    virtual NexusAccount nexus_account() = 0;                                       // no network
+    virtual OpResult nexus_refresh_account(NexusAccount& out) = 0;                  // checks the saved key
+    virtual OpResult nexus_sign_in(const std::string& key, NexusAccount& out) = 0;
+    virtual OpResult nexus_sign_in_sso(const std::atomic<bool>* cancel, NexusAccount& out) = 0;
+    virtual OpResult nexus_sign_out(NexusAccount& out) = 0;
+    /// Turns the nxm:// handler on (this program) or off (only when it is ours). Reversible.
+    virtual OpResult nexus_set_handler(bool on, NexusAccount& out) = 0;
+    virtual bool nexus_search(const NexusQuery& query, NexusPage& out, ErrorInfo& err) = 0;
+    virtual bool nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) = 0;
+    /// Downloads one picture into the cache; returns its file name there ("" = none).
+    virtual std::string nexus_thumb(const std::string& url) = 0;
+    virtual std::string thumb_dir() = 0;
+    virtual OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// The nxm:// link of the website's download button.
+    virtual OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// Links a mod installed from a file to its Nexus page (`page` is the address or the number).
+    virtual OpResult nexus_link_mod(const std::string& name, const std::string& page) = 0;
+    /// The mod number the file's name hints at (0 = none).
+    virtual int64_t nexus_guess(const std::string& name) = 0;
+    /// Links another copy of the program handed over (the nxm:// handler), oldest first.
+    virtual std::vector<std::string> take_nxm_links() = 0;
 
     /// Where the header paintings live (<data>\mods-manager\art), may not exist.
     virtual std::string art_dir() = 0;

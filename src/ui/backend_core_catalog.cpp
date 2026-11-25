@@ -91,10 +91,10 @@ OpResult CoreBackend::install_catalog(const CatalogRequest& rq, const ProgressFn
     return out;
 }
 
-bool CoreBackend::check_updates(std::vector<UpdateRow>& out, ErrorInfo& err) {
+bool CoreBackend::check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) {
     Manager* m = mgr(&err);
     if (!m) return false;
-    auto r = m->check_updates();
+    auto r = m->check_updates({}, include_nexus);
     if (!r.ok()) {
         err = to_error(r.error());
         return false;
@@ -111,6 +111,7 @@ bool CoreBackend::check_updates(std::vector<UpdateRow>& out, ErrorInfo& err) {
         row.available = u.update_available;
         row.ignored = u.ignored;
         row.digest_missing = u.digest_missing;
+        row.nexus = u.source_kind == "nexus";
         out.push_back(std::move(row));
         if (!u.error.empty()) log("update check " + u.name + ": " + u.error);
     }

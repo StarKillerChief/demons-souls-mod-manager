@@ -68,3 +68,9 @@ Soulbrandt (JonathanDC64/Soulbrandt) documents the mods folder contract and its 
 Its licence is not ours and **no code from it is used**; the rules in `src/core/classify.cpp` and
 `src/core/load_order.cpp` were written from the documented behaviour. Soulbrandt's mod documentation is the reference
 for the contract (`docs/soulbrandt-contract.md`).
+
+## stb (vendored, milestone 4)
+
+| Component | Where | Licence | Notes |
+|---|---|---|---|
+| **stb_image** 2.34 and **stb_image_write** (Sean Barrett and contributors) | `third_party/stb/` | MIT or public domain (the choice is stated at the end of each header) | stb_image reads the JPEG and PNG pictures of Nexus mods that the window shows on the cards (JPEG is not covered by SDL's reader); stb_image_write is used by the tests only, to make a synthetic JPEG |

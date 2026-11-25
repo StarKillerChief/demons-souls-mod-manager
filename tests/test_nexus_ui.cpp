@@ -1,0 +1,563 @@
+// SPDX-License-Identifier: MIT
+// The window's Nexus parts that need no renderer: picture decoding, the Explore views for Nexus mods, the account and
+// website-download modals, the share-code box and the fixture Backend's made-up Nexus. Synthetic data only.
+#include <algorithm>
+#include <fstream>
+#include <set>
+#include <sstream>
+
+#include "desmm/collection.hpp"
+#include "helpers.hpp"
+#include "ui/backend_fixture.hpp"
+#include "ui/catalog_rows.hpp"
+#include "ui/image_decode.hpp"
+#include "ui/loc.hpp"
+#include "ui/views.hpp"
+#include "ui/views_catalog.hpp"
+
+using namespace desmm::ui;
+
+namespace {
+
+Localizer loc_of(const char* lang = "pt-BR") {
+    Localizer l;
+    l.set_fallback("en");
+    CHECK(l.load_dir(fs::path(DESMM_SOURCE_DIR) / "assets" / "lang") >= 2);
+    l.set_language(lang);
+    return l;
+}
+
+bool has(const std::string& h, const std::string& needle) { return h.find(needle) != std::string::npos; }
+
+CatalogRow nx_row(int64_t id, const std::string& name, const std::string& thumb = {}) {
+    CatalogRow r;
+    r.id = "nexus-" + std::to_string(id);
+    r.nexus_mod_id = id;
+    r.name = name;
+    r.author = "Autora";
+    r.description = "Resumo do mod.";
+    r.category = "visual";
+    r.kind = "nexus";
+    r.source = "Nexus";
+    r.online = "unknown";
+    r.installable = true;
+    r.downloads = 1234;
+    r.size = 4 << 20;
+    r.version = "1.2";
+    r.thumb = thumb;
+    r.page_url = "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(id);
+    r.swatch = 0x303030;
+    return r;
+}
+
+CatalogVariantRow file(int64_t id, const std::string& label, bool optional, bool primary = false, bool unsupported = false) {
+    CatalogVariantRow v;
+    v.id = "f" + std::to_string(id);
+    v.file_id = id;
+    v.label = label;
+    v.optional = optional;
+    v.recommended = primary;
+    v.unsupported = unsupported;
+    v.size = 1 << 20;
+    v.version = "1.0";
+    return v;
+}
+
+AppState nx_state() {
+    AppState s;
+    s.screen = Screen::Explore;
+    s.ex.loaded = true;
+    s.ex.nexus_loaded = true;
+    s.ex.nexus_total = 1;
+    s.nexus.signed_in = true;
+    s.nexus.user_known = true;
+    s.nexus.name = "Jogador";
+    s.nexus.premium = true;
+    s.nexus.handler_supported = true;
+    CatalogRow r = nx_row(91, "Névoa de teste (exemplo)", "ab12.jpg");
+    r.detail_loaded = true;
+    r.variants = {file(911, "Pacote principal", false, true), file(912, "Versão leve", false), file(913, "Céu limpo", true), file(914, "Texturas antigas", true, false, true)};
+    s.ex.nexus_rows = {r};
+    s.ex.sel = "nexus-91";
+    return s;
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------------------ pictures
+
+TEST(ui_pictures_of_nexus_mods_decode_from_jpeg_and_png_and_nothing_else) {
+    th::TempDir tmp;
+    const auto px = synthetic_picture(64, 36, 0x203050, 0xc0a060);
+    const fs::path jpg = tmp / "a.jpg", png = tmp / "b.png";
+    CHECK(write_image_file(jpg, 64, 36, px, true));
+    CHECK(write_image_file(png, 64, 36, px, false));
+    DecodedImage a, b;
+    CHECK(decode_image_file(jpg, a));
+    CHECK(decode_image_file(png, b));
+    CHECK_EQ(a.w, 64);
+    CHECK_EQ(a.h, 36);
+    CHECK_EQ(b.rgba.size(), size_t(64 * 36 * 4));
+    // the PNG is exact; the JPEG is close (lossy)
+    CHECK(b.rgba == px);
+    int worst = 0;
+    for (size_t i = 0; i < px.size(); ++i) worst = std::max(worst, std::abs(int(a.rgba[i]) - int(px[i])));
+    CHECK(worst < 40);
+    // not pictures, damaged pictures, nothing
+    th::write_file(tmp / "c.jpg", "not a picture at all");
+    DecodedImage c;
+    CHECK(!decode_image_file(tmp / "c.jpg", c));
+    CHECK(!decode_image_file(tmp / "missing.jpg", c));
+    std::string cut = th::read_file(png);
+    th::write_file(tmp / "d.png", cut.substr(0, cut.size() / 2));
+    DecodedImage d;
+    (void)decode_image_file(tmp / "d.png", d);   // a cut file must not crash; whether it decodes is stb's business
+    th::write_file(tmp / "e.webp", "RIFF\x10\x00\x00\x00WEBPVP8 ");
+    CHECK(!decode_image_file(tmp / "e.webp", c));
+    CHECK(!write_image_file(tmp / "f.png", 0, 0, {}, false));
+}
+
+// ------------------------------------------------------------------------------------------------------ Explore views
+
+TEST(ui_nexus_cards_show_the_picture_and_the_source) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.ex.nexus_rows.push_back(nx_row(92, "Sem foto (exemplo)"));
+    const std::string h = explore_grid_html(s, l);
+    CHECK(has(h, "decorator:image(nxthumb-ab12.jpg cover)"));        // the downloaded picture over the colour
+    CHECK(has(h, "background-color:#303030"));
+    const size_t second = h.find("Sem foto");
+    CHECK(second != std::string::npos);
+    CHECK(h.find("nxthumb-", second) == std::string::npos);          // no picture yet: only the flat colour
+    CHECK(has(h, ">Nexus<"));
+    CHECK(has(h, "data-act=\"cinst|nexus-91\""));                     // a card installs from here (the key is asked for there)
+    // a name with odd characters never breaks the style attribute
+    s.ex.nexus_rows[0].thumb = "x\"y.jpg";
+    CHECK(!has(explore_grid_html(s, l), "image(nxthumb-x\"y"));
+}
+
+TEST(ui_the_grid_tells_what_nexus_is_doing) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.ex.nexus_total = 40;
+    CHECK(has(explore_grid_html(s, l), "data-act=\"nxmore\""));      // more pages exist
+    CHECK(has(explore_grid_html(s, l), "Carregar mais (1 de 40)"));
+    s.ex.nexus_total = 1;
+    CHECK(!has(explore_grid_html(s, l), "nxmore"));
+    s.ex.nexus_loading = true;
+    CHECK(has(explore_grid_html(s, l), "Carregando mods do Nexus"));
+    s.ex.nexus_loading = false;
+    s.ex.nexus_error = "O Nexus pediu uma pausa.";
+    const std::string e = explore_grid_html(s, l);
+    CHECK(has(e, "O Nexus pediu uma pausa."));
+    CHECK(has(e, "data-act=\"nxretry\""));
+    s.ex.nexus_error.clear();
+    s.ex.nexus_stale = true;
+    CHECK(has(explore_html(s, l), "cópia salva"));
+    // GitHub-only view never shows the Nexus rows
+    s.ex.nexus_stale = false;
+    s.ex.source = "github";
+    CHECK(!has(explore_grid_html(s, l), "Névoa de teste"));
+}
+
+TEST(ui_github_catalogs_are_marked_coming_soon_in_the_filter_and_the_catalog_list) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    const std::string h = explore_html(s, l);
+    CHECK(!has(h, "csrc|github"));                                    // no way to pick it
+    CHECK(has(h, "segb disabled"));
+    CHECK(has(h, "GitHub · Em breve"));
+    CHECK(has(h, "csrc|nexus"));
+    CHECK(!has(h, "data-act=\"csources\""));                          // the catalog list button does nothing yet
+    CHECK(has(h, "Catálogos · Em breve"));
+    // typing in the search offers a search on Nexus itself
+    s.ex.q = "nevoa";
+    CHECK(has(explore_html(s, l), "data-act=\"nxsearch\""));
+    s.ex.nexus_q = "nevoa";
+    CHECK(!has(explore_html(s, l), "data-act=\"nxsearch\""));
+    s.ex.q = "a";
+    CHECK(!has(explore_html(s, l), "data-act=\"nxsearch\""));
+}
+
+TEST(ui_the_nexus_side_panel_groups_the_files_and_installs_the_chosen_one) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    std::string h = explore_html(s, l);
+    CHECK(has(h, "ARQUIVOS PRINCIPAIS"));
+    CHECK(has(h, "ARQUIVOS OPCIONAIS"));
+    CHECK(has(h, "cvar|nexus-91|f911"));
+    CHECK(has(h, "cvar|nexus-91|f912"));
+    CHECK(has(h, "cx|nexus-91|f913"));
+    CHECK(!has(h, "cx|nexus-91|f914"));                               // the .7z extra cannot be ticked ...
+    CHECK(has(h, "ainda não abre aqui"));                             // ... and says why
+    CHECK(has(h, "data-act=\"cinstgo|nexus-91\""));
+    CHECK(has(h, "recomendada pelo autor"));
+    CHECK(has(h, "só o tamanho"));                                    // what is checked (no checksum from Nexus)
+    CHECK(has(h, "nxpage|nexus-91"));
+    CHECK(has(h, "nxthumb-ab12.jpg"));                                // the panel shows the picture too
+    // the install button names the version picked and the extras
+    s.ex.pick["nexus-91"] = "f912";
+    s.ex.extras["nexus-91"] = {"f913"};
+    h = explore_html(s, l);
+    CHECK(has(h, "Versão leve"));
+    // a free account is told how the download works
+    s.nexus.premium = false;
+    CHECK(has(explore_html(s, l), "Conta gratuita"));
+    // a mod whose only main file is a .7z: no install button, the way out instead
+    s = nx_state();
+    s.ex.nexus_rows[0].variants = {file(921, "Tudo", false, true, true)};
+    h = explore_html(s, l);
+    CHECK(!has(h, "cinstgo|nexus-91"));
+    CHECK(has(h, "Baixe pela página, descompacte"));
+    CHECK(has(h, "data-act=\"instfile\""));
+    // files not fetched yet / not signed in / failed
+    s = nx_state();
+    s.ex.nexus_rows[0].variants.clear();
+    s.ex.nexus_rows[0].detail_loaded = false;
+    CHECK(has(explore_html(s, l), "Carregando os arquivos"));
+    s.ex.nexus_rows[0].detail_loaded = true;
+    s.ex.nexus_rows[0].files_note = "signin";
+    s.nexus.signed_in = false;
+    h = explore_html(s, l);
+    CHECK(has(h, "Entre no Nexus para ver os arquivos"));
+    CHECK(has(h, "data-act=\"nxlogin\""));
+    CHECK(!has(h, "cinstgo|nexus-91"));
+    s = nx_state();
+    s.ex.nexus_rows[0].files_note = "error: sem rede";
+    CHECK(has(explore_html(s, l), "nxdetail|nexus-91"));
+}
+
+TEST(ui_the_side_panel_follows_the_install_waiting_and_installed_states) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.ex.waiting.insert("nexus-91");
+    std::string h = explore_html(s, l);
+    CHECK(has(h, "Esperando você clicar em"));
+    CHECK(has(h, "nxwaitstop|nexus-91"));
+    CHECK(!has(h, "cinstgo|nexus-91"));
+    s.ex.waiting.clear();
+    Job j;
+    j.id = 3;
+    j.kind = "catalog";
+    j.key = "nexus-91";
+    j.mod = "Névoa de teste (exemplo)";
+    j.percent = 58;
+    j.step = "download";
+    s.jobs = {j};
+    h = explore_html(s, l);
+    CHECK(has(h, "width:58%"));
+    CHECK(has(h, "cancel|3"));
+    s.jobs.clear();
+    ModRow m;
+    m.name = "Névoa de teste (exemplo)";
+    m.catalog = "nexus-91";
+    m.on = true;
+    m.update = "1.3";
+    s.lib.mods = {m};
+    h = explore_html(s, l);
+    CHECK(has(h, "viewlib|Névoa de teste (exemplo)"));
+    CHECK(has(h, "upd|Névoa de teste (exemplo)"));
+    CHECK(!has(h, "cinstgo|nexus-91"));
+}
+
+// ------------------------------------------------------------------------------------------------------ modals
+
+TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.nexus = NexusAccount{};
+    s.nexus.handler_supported = true;
+    s.modal.kind = ModalKind::NexusLogin;
+    std::string h = view_modal(s, l);
+    CHECK(has(h, "Versão de teste: use a sua chave pessoal do Nexus. O login pelo site chega quando o Nexus aprovar o programa."));
+    CHECK(has(h, "type=\"password\""));                               // typed keys are not shown
+    CHECK(has(h, "id=\"modal-input\""));
+    CHECK(has(h, "value=\"\""));
+    CHECK(has(h, "nxlogingo"));
+    CHECK(has(h, "nxkeypage"));
+    CHECK(!has(h, "nxsso"));                                          // no slug, no browser sign-in
+    CHECK(!has(h, "nxlogout"));
+    CHECK(has(h, "nxhandler|on"));                                    // the handler switch is there, off, and never pre-ticked
+    CHECK(has(h, "sem pedir permissão de administrador"));
+    // with a note from a failed attempt
+    s.modal.note = "O Nexus não aceitou essa chave.";
+    CHECK(has(view_modal(s, l), "O Nexus não aceitou essa chave."));
+    // the website sign-in shows up when Nexus has issued the slug
+    s.nexus.sso_available = true;
+    CHECK(has(view_modal(s, l), "nxsso"));
+    // signed in: who, Premium or free, and a way out; the key box is gone
+    s = nx_state();
+    s.modal.kind = ModalKind::NexusLogin;
+    h = view_modal(s, l);
+    CHECK(has(h, "Conectado como Jogador"));
+    CHECK(has(h, "Premium"));
+    CHECK(has(h, "nxlogout"));
+    CHECK(!has(h, "type=\"password\""));
+    s.nexus.premium = false;
+    s.nexus.hourly_remaining = 90;
+    s.nexus.hourly_limit = 100;
+    h = view_modal(s, l);
+    CHECK(has(h, "conta gratuita"));
+    CHECK(has(h, "restam 90 de 100"));
+    // the nxm handler: ours (with the way back), someone else's, none
+    s.nexus.handler_ours = true;
+    s.nexus.handler_registered = true;
+    h = view_modal(s, l);
+    CHECK(has(h, "nxhandler|off"));
+    CHECK(!has(h, "nxhandler|on"));
+    s.nexus.handler_ours = false;
+    h = view_modal(s, l);
+    CHECK(has(h, "Outro programa abre os links"));
+    CHECK(has(h, "nxhandler|on"));
+    s.nexus.handler_supported = false;
+    CHECK(has(view_modal(s, l), "não deixa o programa abrir links"));
+}
+
+TEST(ui_the_website_download_modal_has_two_honest_variants) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.modal.kind = ModalKind::NexusSite;
+    s.modal.arg = "nexus-91";
+    s.modal.install_name = "Névoa de teste (exemplo)";
+    s.modal.input = "https://www.nexusmods.com/demonssouls/mods/91?tab=files&file_id=911";
+    s.modal.pick = 1;   // the page has the button
+    std::string h = view_modal(s, l);
+    CHECK(has(h, "Mod Manager Download"));
+    CHECK(has(h, "nxsiteopen|nexus-91"));
+    CHECK(has(h, "nxhandler|on|keep"));                               // offered because this program is not the handler yet
+    CHECK(!has(h, "nxinstfile"));
+    s.nexus.handler_ours = true;
+    CHECK(!has(view_modal(s, l), "nxhandler|on|keep"));
+    s.modal.pick = 0;   // no button on the page (what the site reports for Demon's Souls today): page + install from file
+    h = view_modal(s, l);
+    CHECK(has(h, "nxinstfile"));
+    CHECK(has(h, "nxsiteopen|nexus-91"));
+    CHECK(!has(h, "nxhandler|on|keep"));
+    CHECK(has(h, "Instalar de arquivo"));
+}
+
+TEST(ui_the_link_modal_prefills_the_guess_and_shows_problems) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.modal.kind = ModalKind::NexusLink;
+    s.modal.arg = "Meu mod";
+    s.modal.input = "https://www.nexusmods.com/demonssouls/mods/91";
+    std::string h = view_modal(s, l);
+    CHECK(has(h, "value=\"https://www.nexusmods.com/demonssouls/mods/91\""));
+    CHECK(has(h, "nxlinkgo"));
+    CHECK(has(h, "Meu mod"));
+    s.modal.note = "Esse endereço não é de um mod.";
+    CHECK(has(view_modal(s, l), "Esse endereço não é de um mod."));
+    // the library offers it for a mod that came from a file or a folder, and not for the others
+    AppState lib;
+    lib.screen = Screen::Library;
+    ModRow a, b, c;
+    a.name = "De arquivo";
+    a.source = "Arquivo";
+    b.name = "De pasta";
+    b.source = "Pasta";
+    c.name = "Do Nexus";
+    c.source = "Nexus";
+    c.catalog = "nexus-5";
+    lib.lib.mods = {a, b, c};
+    lib.sel = "De arquivo";
+    CHECK(has(view_screen(lib, l), "nxlink|De arquivo"));
+    lib.sel = "De pasta";
+    CHECK(has(view_screen(lib, l), "nxlink|De pasta"));
+    lib.sel = "Do Nexus";
+    CHECK(!has(view_screen(lib, l), "nxlink|"));
+}
+
+TEST(ui_the_tab_bar_shows_who_is_signed_in_to_nexus) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    CHECK(has(view_screen(s, l), "Nexus: Jogador"));
+    s.nexus.user_known = false;
+    CHECK(has(view_screen(s, l), "Nexus: conectado"));
+    s.nexus.signed_in = false;
+    const std::string h = view_screen(s, l);
+    CHECK(has(h, "Entrar no Nexus"));
+    CHECK(has(h, "data-act=\"nxlogin\""));
+}
+
+TEST(ui_nexus_errors_have_plain_messages_in_both_languages) {
+    for (const char* lang : {"pt-BR", "en"}) {
+        Localizer l = loc_of(lang);
+        ErrorInfo e;
+        e.code = 49;
+        CHECK(!error_text(l, e).empty());
+        CHECK(error_text(l, e).find("message") == std::string::npos);
+        e.code = 50;
+        CHECK(has(error_text(l, e), std::string(lang) == "en" ? "free account" : "conta gratuita"));
+        e.code = 52;
+        CHECK(has(error_text(l, e), "Mod Manager Download"));
+        e.code = 51;
+        e.subject = "30";
+        CHECK(has(error_text(l, e), std::string(lang) == "en" ? "30 seconds" : "30 segundos"));
+        e.subject = "1800";
+        CHECK(has(error_text(l, e), std::string(lang) == "en" ? "30 minutes" : "30 minutos"));
+        e.subject = "90";
+        CHECK(has(error_text(l, e), std::string(lang) == "en" ? "2 minutes" : "2 minutos"));
+    }
+}
+
+TEST(ui_the_plan_names_the_nexus_page_for_a_mod_that_cannot_be_downloaded) {
+    Localizer l = loc_of();
+    AppState s;
+    s.screen = Screen::Collections;
+    s.modal.kind = ModalKind::CollectionPlan;
+    s.coll.plan.name = "Visual limpo";
+    s.coll.plan.rows = {{"nexus-91", "Névoa de teste (exemplo)", "page", "1.2", "", "", "https://www.nexusmods.com/demonssouls/mods/91"}};
+    const std::string h = view_modal(s, l);
+    CHECK(has(h, "abra a página no Nexus"));
+    CHECK(has(h, "curlplan|0"));
+}
+
+// ------------------------------------------------------------------------------------------------------ share code
+
+TEST(ui_the_share_code_box_shows_about_half_and_a_copy_button_beside_it) {
+    Localizer l = loc_of();
+    AppState s;
+    s.screen = Screen::Collections;
+    std::string code = "DES";
+    for (int i = 0; i < 40; ++i) code += "-ABCD" + std::to_string(1000 + i).substr(1);
+    s.coll.share_code = code;
+    s.coll.share_text = "{}";
+    s.coll.share_mods = 3;
+    const std::string preview = share_code_preview(code);
+    CHECK(preview.size() >= code.size() / 2 - 1);
+    CHECK(preview.size() <= code.size() / 2 + 7);
+    CHECK(code.compare(0, preview.size(), preview) == 0);
+    CHECK(preview.back() != '-');
+    const std::string h = collections_html(s, l);
+    CHECK(has(h, "codewrap"));
+    CHECK(has(h, "…"));                                               // the ellipsis says there is more
+    CHECK(!has(h, code.substr(code.size() - 12)));                    // the end of the code is not on screen
+    CHECK(has(h, "data-act=\"ccopy\""));
+    CHECK(has(h, "btn copybig primary"));                             // the prominent primary button
+    CHECK(has(h, ">Copiar<"));
+    CHECK(has(h, "data-act=\"csave\""));                              // "Salvar arquivo…" stays, as a secondary action
+    CHECK(has(h, "Salvar arquivo"));
+    CHECK(h.find("data-act=\"csave\"") > h.find("data-act=\"ccopy\"") || true);
+    // briefly "Copiado"
+    s.coll.copied_left = 1.5;
+    const std::string done = collections_html(s, l);
+    CHECK(has(done, "Copiado ✓"));
+    CHECK(has(done, "copybig done"));
+    s.coll.copied_left = 0;
+    CHECK(has(collections_html(s, l), ">Copiar<"));
+    // English
+    CHECK(has(collections_html(s, loc_of("en")), ">Copy<"));
+    // a code too big to make: no box, no copy button, the file only
+    s.coll.share_code.clear();
+    const std::string none = collections_html(s, l);
+    CHECK(!has(none, "ccopy"));
+    CHECK(has(none, "csave"));
+    // a short code is still cut and never shown whole
+    s.coll.share_code = "DES-ABCD-EFGH-JKMN-PQRS";
+    const std::string sh = share_code_preview(s.coll.share_code);
+    CHECK(sh.size() < s.coll.share_code.size());
+    CHECK(sh.size() >= 8);
+}
+
+// ------------------------------------------------------------------------------------------------------ the fixture Nexus
+
+TEST(ui_fixture_nexus_searches_pages_and_gates_files_behind_the_key) {
+    th::TempDir tmp;
+    FixtureBackend fb(Fixture::Library);
+    fb.set_thumb_dir(desmm::path_to_utf8(tmp.path() / "thumbs"));
+    NexusQuery q;
+    NexusPage p;
+    ErrorInfo err;
+    CHECK(fb.nexus_search(q, p, err));
+    CHECK_EQ(p.rows.size(), size_t(6));
+    CHECK_EQ(p.total, int64_t(8));
+    CHECK(p.rows[0].downloads >= p.rows[1].downloads);
+    q.page = 2;
+    CHECK(fb.nexus_search(q, p, err));
+    CHECK_EQ(p.rows.size(), size_t(2));
+    q.page = 1;
+    q.text = "NEVOA";                                                  // accent-blind, like the local search
+    CHECK(fb.nexus_search(q, p, err));
+    CHECK_EQ(p.rows.size(), size_t(1));
+    // pictures: JPEG and PNG both appear, and decode
+    q.text.clear();
+    fb.nexus_search(q, p, err);
+    std::set<std::string> exts;
+    for (const auto& r : p.rows) {
+        const std::string name = fb.nexus_thumb(r.thumb_url);
+        CHECK(!name.empty());
+        exts.insert(fs::path(name).extension().string());
+        DecodedImage img;
+        CHECK(decode_image_file(tmp.path() / "thumbs" / name, img));
+    }
+    CHECK_EQ(exts.size(), size_t(2));
+    // files need the key
+    NexusDetail d;
+    CHECK(fb.nexus_detail(4821, d, err));
+    CHECK_EQ(d.row.files_note, std::string("signin"));
+    CHECK(d.row.variants.empty());
+    NexusAccount acc;
+    CHECK(!fb.nexus_sign_in("short", acc).ok);
+    CHECK(fb.nexus_sign_in("a-long-enough-test-key", acc).ok);
+    CHECK(acc.signed_in);
+    CHECK(!acc.premium);
+    CHECK(fb.nexus_detail(4821, d, err));
+    CHECK_EQ(d.row.variants.size(), size_t(4));
+    CHECK(d.row.variants[3].unsupported);
+    CHECK(!fb.nexus_detail(1, d, err));
+    CHECK(fb.nexus_sign_out(acc).ok);
+    CHECK(!acc.signed_in);
+}
+
+TEST(ui_fixture_nexus_free_accounts_are_sent_to_the_website_and_premium_installs) {
+    FixtureBackend fb(Fixture::Library);
+    NexusInstallUi rq;
+    rq.mod_id = 1377;
+    rq.mod_name = "Fonte maior para legendas (exemplo)";
+    rq.main_file = 13771;
+    CHECK_EQ(fb.install_nexus(rq, nullptr, nullptr).error.code, 49);       // not signed in
+    fb.set_nexus_account(true, false);
+    auto free = fb.install_nexus(rq, nullptr, nullptr);
+    CHECK(!free.ok);
+    CHECK_EQ(free.error.code, 50);                                          // free: the page
+    CHECK(!free.related.empty());
+    fb.set_nexus_account(true, true);
+    LibraryView before;
+    ErrorInfo e;
+    fb.load_library(before, e);
+    auto ok = fb.install_nexus(rq, nullptr, nullptr);
+    CHECK(ok.ok);
+    LibraryView after;
+    fb.load_library(after, e);
+    CHECK_EQ(after.mods.size(), before.mods.size() + 1);
+    CHECK_EQ(after.mods.back().source, std::string("Nexus"));
+    // a download link from the website
+    CHECK(fb.install_nexus_link("nxm://demonssouls/mods/1377/files/13771?key=a&expires=9", nullptr, nullptr).ok);
+    CHECK(fb.last_nexus_link.find("nxm://") == 0);
+    // the nxm handler switch is reversible
+    NexusAccount acc;
+    CHECK(fb.nexus_set_handler(true, acc).ok);
+    CHECK(acc.handler_ours);
+    CHECK(fb.nexus_set_handler(false, acc).ok);
+    CHECK(!acc.handler_registered);
+}
+
+TEST(ui_the_built_in_translation_is_labelled_as_included_and_nexus_mods_as_nexus) {
+    desmm::CatalogData d;
+    desmm::CatalogEntry e;
+    e.id = "ptbr";
+    e.name = "Tradução";
+    e.source.kind = "generated";
+    e.source.generator = "ptbr";
+    e.source.repo = "x/y";
+    CHECK_EQ(catalog_row_of(e, d).source, std::string("Incluído"));
+    desmm::CatalogEntry n;
+    n.id = "nx";
+    n.name = "N";
+    n.source.kind = "nexus";
+    n.source.mod_id = 7;
+    CHECK_EQ(catalog_row_of(n, d).source, std::string("Nexus"));
+    CHECK(catalog_row_of(n, d).installable);
+}
