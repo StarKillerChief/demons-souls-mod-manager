@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
+#include <iterator>
+#include "desmm/util.hpp"
 #include <cstdlib>
 #include <ctime>
 #include <set>
@@ -139,6 +142,7 @@ void App::detach() {
 
 bool App::attach(Rml::Context* ctx, const std::string& ui_dir) {
     ctx_ = ctx;
+    assets_dir_ = ui_dir.substr(0, ui_dir.find_last_of("/\\"));
     doc_ = ctx->LoadDocument(ui_dir + "/main.rml");
     if (!doc_) return false;
     listener_ = std::make_unique<ActionListener>(this);
@@ -1060,6 +1064,14 @@ void App::do_action(const std::string& act) {
     if (k == "about") {
         Modal m;
         m.kind = ModalKind::About;
+        return open_modal(std::move(m));
+    }
+    if (k == "licenses") {
+        Modal m;
+        m.kind = ModalKind::Licenses;
+        std::ifstream f(path_from_utf8(assets_dir_ + "/licenses/third-party.txt"), std::ios::binary);
+        m.arg.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        if (m.arg.empty()) m.arg = "(licenses/third-party.txt is missing from the program's assets folder)";
         return open_modal(std::move(m));
     }
 }

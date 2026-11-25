@@ -203,6 +203,7 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         case 27: case 28: case 29: case 32: key = "err.archive_unsafe"; break;
         case 30: key = "err.archive_encrypted"; break;
         case 33: key = "err.archive_multivolume"; break;
+        case 34: key = "err.archive_memory"; break;
         case 31: key = "err.archive_compression"; break;
         case 40: case 41: case 42: key = "err.network"; break;
         case 43: case 44: case 45: key = "err.hash"; break;
@@ -700,7 +701,10 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
             return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3><p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>" + html_escape(loc.tr("rep.l1")) + "</li><li>" + html_escape(loc.tr("rep.l2")) + "</li><li>" + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
                    html_escape(loc.tr("rep.note")) + "</p>" + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
-            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {"0.1.0"})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" + foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
+            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {"0.1.0"})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" + foot(btn("ghost", "licenses", "modal", html_escape(loc.tr("about.licenses"))) + btn("primary", "close", "modal", html_escape(loc.tr("close"))));
+        case ModalKind::Licenses:
+            return "<h3>" + html_escape(loc.tr("lic.title")) + "</h3><p class=\"small muted\">" + html_escape(loc.tr("lic.intro")) + "</p><div class=\"lic\">" + html_escape(m.arg) + "</div>" +
+                   foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
         case ModalKind::Error: {
             std::string title = m.error_title_key.empty() ? loc.tr("err.title") : loc.tr(m.error_title_key);
             std::string body;

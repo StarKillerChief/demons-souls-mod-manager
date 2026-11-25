@@ -3,6 +3,11 @@
 #include "desmm/zip_reader.hpp"
 
 #include <algorithm>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 #include <cstring>
 #include <fstream>
 #include <set>
@@ -137,6 +142,16 @@ Status NameAudit::finish() const {
             if (file_lower_.count(f.substr(0, p)))
                 return make_error(ErrorCode::ArchiveDuplicateEntry, f, "The archive uses \"" + f.substr(0, p) + "\" as both a file and a folder.", "Ask the author to rebuild it.");
     return ok_status();
+}
+
+uint64_t default_decoder_memory_cap() {
+    uint64_t cap = 512ull << 20;
+#ifdef _WIN32
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof ms;
+    if (GlobalMemoryStatusEx(&ms) && ms.ullTotalPhys > 0) cap = std::min<uint64_t>(cap, ms.ullTotalPhys / 4);
+#endif
+    return cap;
 }
 
 bool archive_formats_7z_rar_available() {

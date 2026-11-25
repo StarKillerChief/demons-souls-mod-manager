@@ -70,7 +70,7 @@ if(_la AND _zl AND _xz AND _bz)
         archive_parse_date.c archive_pathmatch.c archive_ppmd7.c archive_ppmd8.c archive_random.c archive_rb.c archive_read.c
         archive_read_add_passphrase.c archive_read_data_into_fd.c archive_read_open_filename.c archive_read_open_memory.c
         archive_read_set_format.c archive_read_set_options.c archive_read_support_filter_none.c
-        archive_read_support_format_7zip.c archive_read_support_format_rar.c archive_read_support_format_rar5.c
+        archive_read_support_format_rar.c
         archive_string.c archive_string_sprintf.c archive_time.c archive_util.c archive_version_details.c archive_virtual.c
         archive_windows.c archive_crc32.c)
     set(_la_srcs)
@@ -79,6 +79,8 @@ if(_la AND _zl AND _xz AND _bz)
             list(APPEND _la_srcs "${_la_src}/${_f}")
         endif()
     endforeach()
+    # the 7-Zip and RAR 5 readers come through wrappers that add a memory probe (src/core/archive_probe_*.c)
+    list(APPEND _la_srcs ${CMAKE_CURRENT_LIST_DIR}/../src/core/archive_probe_7z.c ${CMAKE_CURRENT_LIST_DIR}/../src/core/archive_probe_rar5.c)
     add_library(desmm_archive STATIC ${_la_srcs})
     target_include_directories(desmm_archive PRIVATE ${CMAKE_CURRENT_LIST_DIR}/archive ${_xz_src}/src/liblzma/api ${_zl_src} ${CMAKE_BINARY_DIR}/archive-zlib ${_bz_src} PUBLIC ${_la_src})
     target_compile_definitions(desmm_archive PUBLIC LIBARCHIVE_STATIC PRIVATE HAVE_CONFIG_H LZMA_API_STATIC _CRT_NONSTDC_NO_WARNINGS _CRT_SECURE_NO_DEPRECATE)

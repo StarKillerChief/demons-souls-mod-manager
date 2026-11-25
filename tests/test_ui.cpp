@@ -629,3 +629,20 @@ TEST(the_fixture_catalog_parses_through_the_real_parser_and_in_english) {
     s.screen = Screen::Collections;
     CHECK(view_screen(s, l).find("SHARE A COLLECTION") != std::string::npos);
 }
+
+TEST(views_the_licences_modal_shows_the_text_and_the_memory_error_is_plain) {
+    Localizer l = load_loc();
+    AppState s;
+    s.modal.kind = ModalKind::About;
+    CHECK(view_modal(s, l).find("data-act=\"licenses\"") != std::string::npos);   // the About box has the button
+    s.modal.kind = ModalKind::Licenses;
+    s.modal.arg = "libarchive <BSD> notice";
+    const std::string h = view_modal(s, l);
+    CHECK(h.find("class=\"lic\"") != std::string::npos);
+    CHECK(h.find("libarchive &lt;BSD&gt; notice") != std::string::npos);   // escaped
+    ErrorInfo e;
+    e.code = 34;
+    e.subject = "640";
+    const std::string t = error_text(l, e);
+    CHECK(t.find("640 MB") != std::string::npos);
+}

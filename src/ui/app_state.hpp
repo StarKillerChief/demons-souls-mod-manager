@@ -26,6 +26,7 @@ enum class ModalKind {
     Error,            // error + the buttons that fix it
     NewGroup,
     About,
+    Licenses,         // the third-party licence texts (arg = the text), scrollable
     CatalogOptions,   // arg = catalog id: pick the variation and extras, then install
     Requirements,     // arg = catalog id: it needs other mods; install them together
     Unverified,       // the author published no SHA-256: arg = "catalog" | "update" | "collection", install_name = what

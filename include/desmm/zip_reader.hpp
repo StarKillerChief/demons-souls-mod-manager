@@ -33,6 +33,7 @@ struct ZipLimits {
     uint64_t max_archive_size = 8ull << 30;   // the archive file itself
     uint64_t max_entry_size = 4ull << 30;     // one decompressed file
     uint64_t max_total_size = 16ull << 30;    // all decompressed files together
+    uint64_t max_decoder_memory = 0;          // .7z / .rar: the most memory the decoders may ask for; 0 = min(512 MB, 25% of the physical RAM)
     uint64_t max_ratio = 1000;                // decompressed : compressed, per entry...
     uint64_t ratio_min_size = 64ull << 20;    // ...checked only for entries larger than this (deflate tops out near 1032:1;
                                               // the total-size cap and streaming enforcement are the real defences)
@@ -50,6 +51,9 @@ struct ExtractStats {
     size_t files = 0;
     uint64_t bytes = 0;
 };
+
+/// The decoder memory cap used when ZipLimits::max_decoder_memory is 0: min(512 MB, a quarter of the physical RAM).
+uint64_t default_decoder_memory_cap();
 
 /// Checks one archive-relative path (a single trailing '/' is allowed for folder entries). nullopt = safe.
 std::optional<Diagnostic> check_archive_path(const std::string& path, bool allow_trailing_slash);

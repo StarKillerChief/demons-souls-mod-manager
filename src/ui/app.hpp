@@ -226,6 +226,7 @@ private:
     bool poll_inflight_ = false;
     bool dirty_ = false;
     double toast_left_ = 0;
+    std::string assets_dir_;              // the folder holding ui/, lang/, licenses/ (the parent of the ui folder)
     std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256
     std::set<std::string> thumbs_tried_;  // Nexus rows whose picture was asked for (one try each)
     std::set<std::string> detail_pending_;   // Nexus rows whose page is being fetched

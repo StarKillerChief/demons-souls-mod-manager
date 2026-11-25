@@ -44,12 +44,13 @@ SzEntry sdir(const std::string& name) { return SzEntry{name, "", AE_IFDIR}; }
 SzEntry slink(const std::string& name, const std::string& target) { return SzEntry{name, target, AE_IFLNK}; }
 
 /// A .7z built with libarchive's own writer. compression: copy, deflate, bzip2, lzma1, lzma2, ppmd. One solid block, like 7-Zip's default.
-std::string build_7z(const std::vector<SzEntry>& entries, const char* compression = "lzma2") {
+std::string build_7z(const std::vector<SzEntry>& entries, const char* compression = "lzma2", const char* level = nullptr) {
     std::string out(8 << 20, '\0');
     size_t used = 0;
     struct archive* a = archive_write_new();
     archive_write_set_format_7zip(a);
     archive_write_set_options(a, (std::string("7zip:compression=") + compression).c_str());
+    if (level) archive_write_set_options(a, (std::string("7zip:compression-level=") + level).c_str());
     if (archive_write_open_memory(a, out.data(), out.size(), &used) != ARCHIVE_OK) {
         archive_write_free(a);
         return {};
@@ -74,8 +75,8 @@ std::string build_7z(const std::vector<SzEntry>& entries, const char* compressio
     return out;
 }
 
-Result<ZipArchive> open_7z(const th::TempDir& d, const std::vector<SzEntry>& entries, const ZipLimits& lim = {}, const char* compression = "lzma2") {
-    const std::string bytes = build_7z(entries, compression);
+Result<ZipArchive> open_7z(const th::TempDir& d, const std::vector<SzEntry>& entries, const ZipLimits& lim = {}, const char* compression = "lzma2", const char* level = nullptr) {
+    const std::string bytes = build_7z(entries, compression, level);
     if (bytes.empty()) return make_error(ErrorCode::Internal, "test", "the test archive could not be built");
     th::write_file(d / "m.7z", bytes);
     return ZipArchive::open(d / "m.7z", lim);
@@ -236,6 +237,46 @@ TEST(sevenz_a_decompression_bomb_by_ratio_is_refused) {
     const std::string noise = noise_bytes(200000);
     th::TempDir d3;
     CHECK_OK(open_7z(d3, {sfile("m/menu/noise.bin", noise)}, lim));
+}
+
+TEST(sevenz_an_archive_that_needs_too_much_memory_is_refused_before_decoding) {
+    const std::vector<SzEntry> one = {sfile("m/menu/a.tpf.dcx", "hello hello hello hello")};
+    ZipLimits lim;
+    lim.max_decoder_memory = 32ull << 20;
+    // LZMA2 level 9 declares a 64 MB dictionary: over a 32 MB cap, whatever the data is
+    th::TempDir d;
+    auto big = open_7z(d, one, lim, "lzma2", "9");
+    CHECK_ERR(big, ErrorCode::ArchiveNeedsMemory);
+    CHECK(!big.ok() && std::atoi(big.error().subject.c_str()) >= 64);   // the subject carries the megabytes
+    CHECK(!big.ok() && !big.error().hint.empty());
+    // the same archive under a roomier cap, and a small dictionary under the tight one, are fine
+    th::TempDir d2;
+    lim.max_decoder_memory = 128ull << 20;
+    CHECK_OK(open_7z(d2, one, lim, "lzma2", "9"));
+    th::TempDir d3;
+    lim.max_decoder_memory = 32ull << 20;
+    CHECK_OK(open_7z(d3, one, lim, "lzma2", "6"));
+    th::TempDir d4;
+    CHECK_OK(open_7z(d4, one, lim, "lzma1", "5"));
+    // LZMA1 and PPMd are read as well
+    th::TempDir d5;
+    lim.max_decoder_memory = 1ull << 20;
+    CHECK_ERR(open_7z(d5, one, lim, "lzma1", "9"), ErrorCode::ArchiveNeedsMemory);
+    th::TempDir d6;
+    CHECK_ERR(open_7z(d6, one, lim, "ppmd", "6"), ErrorCode::ArchiveNeedsMemory);
+    // codecs with no big memory (copy, deflate, bzip2) never trip it
+    for (const char* codec : {"copy", "deflate", "bzip2"}) {
+        th::TempDir dx;
+        CHECK_OK(open_7z(dx, one, lim, codec));
+    }
+    // the default cap is min(512 MB, a quarter of the RAM): never above 512 MB and never zero
+    CHECK(default_decoder_memory_cap() > 0 && default_decoder_memory_cap() <= (512ull << 20));
+    // the real RAR 5 samples have small windows and pass under the default cap
+    th::TempDir d7;
+    CHECK_OK(OPEN_FIXTURE(d7, "a.rar", fixtures::rar5_solid));
+    ZipLimits tiny;
+    tiny.max_decoder_memory = 1;   // one byte: any window is too big
+    CHECK_ERR(open_fixture(d7, "b.rar", fixtures::rar5_solid, sizeof fixtures::rar5_solid, tiny), ErrorCode::ArchiveNeedsMemory);
 }
 
 TEST(sevenz_links_are_refused) {

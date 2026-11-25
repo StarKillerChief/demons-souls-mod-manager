@@ -123,9 +123,16 @@ is format blind. `.bmod` is a renamed zip.
   only as far as it must to reach the next header). The content-root search and the variants work on that listing exactly as for a
   zip; extraction reopens the file and writes only the chosen variant, stopping as soon as the last wanted file is out. The cached
   copy under `cache\archives\<sha256>.zip` keeps its odd `.zip` name for every format (the cache is by hash; the format is sniffed).
-* **Memory.** One file is streamed through a 64 KB buffer to disk. A `.7z` needs the LZMA dictionary its author chose (typically 8 to
-  64 MB; 7-Zip's "ultra" can ask for 1.5 GB), a RAR the window of its author (up to 4 GB on RAR 5, usually 32 MB or less). Numbers
-  in the commit message for this change.
+* **Memory.** One file is streamed through a 64 KB buffer to disk, but the decoders allocate what the author asked for: the LZMA /
+  LZMA2 dictionary or PPMd model of a `.7z` (typically 8 to 64 MB; "ultra" can ask for 1.5 GB or more), the window of a RAR.
+  `ZipLimits::max_decoder_memory` (default `min(512 MB, 25% of the physical RAM)`, `default_decoder_memory_cap()`) caps it: while
+  listing, `archive_la.cpp` asks `desmm_7z_decoder_memory` (the largest folder: sum of its LZMA / LZMA2 / PPMd coders, read from the
+  coder properties) and, for RAR 5, `desmm_rar5_window_memory`; above the cap the archive is refused before any data is decoded, with
+  `archive.needs_memory` (code 34; the megabytes travel in `Diagnostic::subject`, the file name in `related`). libarchive does not
+  expose coder properties, so `src/core/archive_probe_7z.c` and `archive_probe_rar5.c` `#include` libarchive's own reader sources
+  unchanged (they replace those two files in the build) and append one read-only accessor each; they are written against the pinned
+  3.8.11 tree, so a libarchive bump must re-check the struct names. RAR 5 windows are capped at 64 MB by libarchive itself, RAR 4
+  windows are at most 4 MB; the RAR 3 PPMd model (up to 256 MB, announced only inside the data) is not covered by the cap.
 * **Test archives.** No archive made by a proprietary tool is committed. `.7z` test archives are built at test time with libarchive's
   own writer (linked only into the tests and `desmm_art_dev`). libarchive cannot write RAR, so `tests/archive_fixtures.hpp` holds
   about 6 KB of tiny RAR and 7-Zip samples from **libarchive's own test suite** (BSD-2-Clause, `libarchive/test/*.uu`; the file

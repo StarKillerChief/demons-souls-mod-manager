@@ -41,6 +41,7 @@ enum class ErrorCode : int {
     ArchiveEncrypted = 30,
     ArchiveUnsupportedCompression = 31,
     ArchiveDuplicateEntry = 32,
+    ArchiveNeedsMemory = 34,   // its decoders would need more memory than the cap (min of 512 MB and a quarter of the RAM)
     ArchiveMultiVolume = 33,   // part of a multi-volume set (.part1.rar, .7z.001): refused for now
     // Network.
     InsecureUrl = 40,

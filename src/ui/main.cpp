@@ -563,6 +563,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             }
             if (screen == "report") app.dispatch("report");
             if (screen == "about") app.dispatch("about");
+            if (screen == "licenses") app.dispatch("licenses");
             if (screen == "drop") st.dragging = true;
             if (screen == "modal-newgroup") app.dispatch("newgroup");
             if (a.has("--do")) {

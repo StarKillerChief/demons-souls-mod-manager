@@ -275,6 +275,7 @@ textarea:focus, input:focus { border-color: #c9a45c; }
 #modal h3 { margin: 0 0 8dp 0; font-size: 23dp; font-weight: bold; }
 #modal p { font-size: 16dp; line-height: 1.4; color: #bdb4a0; margin: 8dp 0; }
 #modal p.small { font-size: 14dp; }
+.lic { max-height: 380dp; overflow-y: auto; white-space: pre-wrap; font-size: 12.5dp; line-height: 1.35; color: #bdb4a0; background-color: #0c0a08; border: 1dp #2c271d; padding: 10dp 12dp; margin: 8dp 0; }
 #modal ul { font-size: 15.5dp; color: #bdb4a0; }
 #modal b { color: #ece5d3; }
 .mb { display: flex; flex-direction: row; justify-content: flex-end; margin-top: 16dp; flex-wrap: wrap; }

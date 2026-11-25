@@ -17,6 +17,9 @@
 #include "archive_internal.hpp"
 #include "desmm/util.hpp"
 
+extern "C" unsigned long long desmm_7z_decoder_memory(struct archive*);
+extern "C" unsigned long long desmm_rar5_window_memory(struct archive*);
+
 namespace fs = std::filesystem;
 
 namespace desmm::la {
@@ -97,6 +100,17 @@ bool rar_has_end_block(const fs::path& file) {
     return std::search(tail.begin(), tail.end(), pat, pat + plen, [](char c, unsigned char p) { return (unsigned char)c == p; }) != tail.end();
 }
 
+// What the archive's decoders will allocate (LZMA/LZMA2 dictionary, PPMd model, RAR 5 window), against the cap.
+std::optional<Diagnostic> check_decoder_memory(struct archive* a, const std::string& kind, const std::string& label, const ZipLimits& limits) {
+    const uint64_t cap = limits.max_decoder_memory ? limits.max_decoder_memory : default_decoder_memory_cap();
+    const uint64_t need = kind == "7z" ? desmm_7z_decoder_memory(a) : archive_format(a) == ARCHIVE_FORMAT_RAR_V5 ? desmm_rar5_window_memory(a) : 0;   // RAR 4 windows are at most 4 MB
+    if (need <= cap) return std::nullopt;
+    const std::string mb = std::to_string((need + (1u << 20) - 1) >> 20);
+    // the number of megabytes is the subject (the window shows it in its sentence); the file name travels in `related`
+    return make_error(ErrorCode::ArchiveNeedsMemory, mb, "This archive needs " + mb + " MB of memory to open, more than this PC can spare (" + std::to_string(cap >> 20) + " MB).",
+                      "Close other programs and try again, or ask the author for a version packed with a smaller dictionary.", {label});
+}
+
 std::string entry_name(struct archive_entry* e) {
     const char* u = archive_entry_pathname_utf8(e);
     if (u) return u;
@@ -126,6 +140,7 @@ Result<Listing> list(const fs::path& file, const std::string& kind, uint64_t fil
         if (out.entries.size() + 1 > limits.max_entries)
             return make_error(ErrorCode::ArchiveTooManyEntries, label, "The archive contains an unreasonable number of files (more than " + std::to_string(limits.max_entries) + ").",
                               "Check that it is one mod.");
+        if (auto mem = check_decoder_memory(a.get(), kind, label, limits)) return *mem;
         std::string name = entry_name(e);
         const unsigned ftype = archive_entry_filetype(e);
         const bool is_dir = ftype == AE_IFDIR;
