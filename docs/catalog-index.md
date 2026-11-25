@@ -15,8 +15,9 @@ files after), `badge`, `changelog`, `requires` (ids, installed first in the same
 `source`, `variants`.
 
 Sources: `{"kind":"github","repo":"owner/name","asset":"Mod-*.zip"}` (the asset may use `*` and `?`);
-`{"kind":"nexus","game":"demonssouls","mod_id":N,"file_ids":[...]}` (shown, download disabled until the app is
-registered with Nexus); `{"kind":"generated","generator":"ptbr","repo":"...","asset":"..."}` (files built on the player's
+`{"kind":"nexus","game":"demonssouls","mod_id":N,"file_ids":[...]}` (installs through the Nexus client when the player is signed in
+to Nexus, see `docs/nexus.md`; the first of `file_ids`, or the variant's `file_id`, is the file, `optional` variants are extras;
+the Nexus mods the Explore tab finds by itself are not listed in any index); `{"kind":"generated","generator":"ptbr","repo":"...","asset":"..."}` (files built on the player's
 PC; the generator, the program it runs and the one repository it may download from are fixed in the manager, so an index
 cannot make it run anything); no source = a listing that links to the author's page.
 

@@ -327,6 +327,59 @@ DESMM_API int desmm_install_catalog(desmm_manager* h, const char* request_json, 
 DESMM_API int desmm_check_updates(desmm_manager* h, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.check_updates(make_ctx(cb, user, cancel))); });
 }
+namespace {
+desmm::Json nexus_status_json(const desmm::NexusStatus& s) {
+    desmm::Json j = desmm::Json::object_();
+    j.set("signed_in", s.signed_in);
+    j.set("user_known", s.user_known);
+    j.set("name", s.user.name);
+    j.set("premium", s.user.premium);
+    j.set("supporter", s.user.supporter);
+    j.set("sso_available", s.sso_available);
+    desmm::Json r = desmm::Json::object_();
+    r.set("hourly_limit", s.rate.hourly_limit);
+    r.set("hourly_remaining", s.rate.hourly_remaining);
+    r.set("daily_limit", s.rate.daily_limit);
+    r.set("daily_remaining", s.rate.daily_remaining);
+    j.set("rate", std::move(r));
+    return j;
+}
+}  // namespace
+DESMM_API int desmm_nexus_status(desmm_manager* h, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto s = m.nexus_status();
+        if (!s.ok()) return fail(out, s.error());
+        return emit(out, nexus_status_json(s.value()));
+    });
+}
+DESMM_API int desmm_nexus_sign_in(desmm_manager* h, const char* key, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto s = m.nexus_sign_in(s_or_empty(key));
+        if (!s.ok()) return fail(out, s.error());
+        return emit(out, nexus_status_json(s.value()));
+    });
+}
+DESMM_API int desmm_nexus_sign_out(desmm_manager* h, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        if (auto st = m.nexus_sign_out(); !st.ok()) return fail(out, st.error());
+        auto s = m.nexus_status();
+        if (!s.ok()) return fail(out, s.error());
+        return emit(out, nexus_status_json(s.value()));
+    });
+}
+DESMM_API int desmm_nexus_install_link(desmm_manager* h, const char* link, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto parsed = desmm::parse_nxm_link(s_or_empty(link));
+        if (!parsed.ok()) return fail(out, parsed.error());
+        auto r = m.install_nexus_link(parsed.value(), make_ctx(cb, user, cancel));
+        if (!r.ok()) return fail(out, r.error());
+        const int code = r->status == desmm::CatalogInstallOutcome::Status::NeedsVariant ? int(desmm::ErrorCode::VariantRequired) : 0;
+        return emit(out, desmm::to_json(r.value()), code);
+    });
+}
+DESMM_API int desmm_check_updates_nexus(desmm_manager* h, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.check_updates(make_ctx(cb, user, cancel), true)); });
+}
 DESMM_API int desmm_update(desmm_manager* h, const char* name, int allow_unverified, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return install_result(out, m.update_mod(s_or_empty(name), allow_unverified != 0, make_ctx(cb, user, cancel))); });
 }

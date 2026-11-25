@@ -16,7 +16,7 @@ if /i "%CFG%"=="release" (set "EXE=%BIN%\Release\desmm-ui.exe") else (set "EXE=%
 if not exist "%EXE%" (echo %EXE% not found. Run tools\build.bat %CFG% first. & exit /b 1)
 set "OUT=%BIN%\snapshots"
 if not exist "%OUT%" mkdir "%OUT%"
-for %%S in (setup empty found firstdone library files variants restore install-progress error modal-uninstall open modal-variants modal-restore-new modal-restore-apply report notes explore setup-notfound setup-old drop about error-generic explore-variants explore-installing updates modal-unverified modal-options modal-requirements modal-sources collections collections-import setup-art) do (
+for %%S in (setup empty found firstdone library files variants restore install-progress error modal-uninstall open modal-variants modal-restore-new modal-restore-apply report notes explore setup-notfound setup-old drop about error-generic explore-variants explore-installing updates modal-unverified modal-options modal-requirements modal-sources collections collections-import setup-art explore-nexus explore-nexus-files explore-nexus-signedout explore-github-soon nexus-login nexus-account nexus-free-download nexus-site-manual nexus-link) do (
   call :run %%S "%DESMM_SNAPSHOT_ART%" || exit /b 1
 )
 call :run noart "" || exit /b 1
@@ -26,5 +26,8 @@ exit /b 0
 :run
 set "ARTARG="
 if not "%~2"=="" set "ARTARG=--art "%~2""
-"%EXE%" --snapshot "%OUT%\%~1%SUFFIX%.png" --screen %~1 %LANGARG% %ARTARG%
+set "SIZEARG="
+rem the Nexus side panel is long: this one is taller so the file list shows
+if "%~1"=="explore-nexus-files" set "SIZEARG=--size 1180x1300"
+"%EXE%" --snapshot "%OUT%\%~1%SUFFIX%.png" --screen %~1 %LANGARG% %ARTARG% %SIZEARG%
 exit /b %errorlevel%

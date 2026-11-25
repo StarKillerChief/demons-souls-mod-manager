@@ -7,6 +7,7 @@
 #include <ctime>
 #include <future>
 
+#include "desmm/desmm.h"
 #include "desmm/json.hpp"
 #include "desmm/nexus.hpp"
 #include "helpers.hpp"
@@ -1040,4 +1041,43 @@ TEST(nexus_a_manager_without_a_slug_has_no_browser_sign_in_and_with_one_it_store
     CHECK(st->signed_in);
     CHECK_EQ(keys.load().value(), std::string("KEY-FROM-SSO-123456"));
     CHECK(opened.find("application=demons-souls-mm") != std::string::npos);
+}
+
+// ------------------------------------------------------------------------------------------------------------ the C ABI
+
+TEST(nexus_the_c_abi_reports_status_and_refuses_bad_keys_and_links_without_touching_the_network) {
+    Env env;
+    Json o = Json::object_();
+    o.set("mods_dir", path_to_utf8(env.mods()));
+    o.set("data_dir", path_to_utf8(env.root.path()));
+    o.set("use_environment", false);
+    o.set("probe_running_process", false);
+    o.set("search_near_executable", false);
+    desmm_manager* m = nullptr;
+    char* out = nullptr;
+    const std::string opts = o.dump(0);
+    CHECK_EQ(desmm_open(opts.c_str(), &m, &out), 0);
+    desmm_free(out);
+    auto take = [&](char* s) {
+        auto j = Json::parse(s ? s : "{}");
+        desmm_free(s);
+        return j.ok() ? j.value() : Json();
+    };
+    CHECK_EQ(desmm_nexus_status(m, &out), 0);
+    Json st = take(out);
+    CHECK(!st.bool_or("signed_in"));
+    CHECK(st.get("rate") != nullptr);
+    CHECK_EQ(desmm_nexus_sign_in(m, "short", &out), DESMM_ERR_NEXUS_SIGN_IN);   // refused before any request
+    const std::string err = Json::parse(out).value().dump(0);
+    desmm_free(out);
+    CHECK(err.find("short") == std::string::npos);                            // the key is never echoed
+    CHECK_EQ(desmm_nexus_install_link(m, "nonsense", nullptr, nullptr, nullptr, &out), DESMM_ERR_INVALID_ARGUMENT);
+    take(out);
+    CHECK_EQ(desmm_nexus_install_link(m, "nxm://demonssouls/mods/1/files/2?key=a&expires=5", nullptr, nullptr, nullptr, &out), DESMM_ERR_NEXUS_LINK_EXPIRED);
+    take(out);
+    CHECK_EQ(desmm_nexus_sign_out(m, &out), 0);
+    CHECK(!take(out).bool_or("signed_in"));
+    CHECK_EQ(desmm_check_updates_nexus(m, nullptr, nullptr, nullptr, &out), 0);
+    CHECK_EQ(take(out).get("updates")->array.size(), size_t(0));
+    desmm_close(m);
 }

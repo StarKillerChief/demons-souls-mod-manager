@@ -175,6 +175,25 @@ DESMM_API int desmm_collection_plan(desmm_manager* m, const char* text, char** o
 DESMM_API int desmm_collection_install(desmm_manager* m, const char* text, int allow_unverified, desmm_progress_fn progress,
                                        void* user, const desmm_cancel* cancel, char** out_json);
 
+/* ---- Nexus Mods (milestone 4; nothing above changed) ----------------------------------------------------------------------
+ * See docs/nexus.md. A personal key is checked with Nexus before it is kept, and is kept encrypted for the current Windows
+ * user; it is never returned, logged or put in any JSON this API produces. */
+
+/* {"signed_in":bool,"user_known":bool,"name":"","premium":bool,"supporter":bool,"sso_available":bool,
+ *  "rate":{"hourly_limit":-1,"hourly_remaining":-1,"daily_limit":-1,"daily_remaining":-1}}. No network call. */
+DESMM_API int desmm_nexus_status(desmm_manager* m, char** out_json);
+/* Checks `key` with Nexus and, only if it is accepted, keeps it. DESMM_ERR_NEXUS_SIGN_IN when it is not. Returns the status. */
+DESMM_API int desmm_nexus_sign_in(desmm_manager* m, const char* key, char** out_json);
+/* Forgets the key and the saved answers. Returns the status. */
+DESMM_API int desmm_nexus_sign_out(desmm_manager* m, char** out_json);
+/* The nxm:// link of the website's "Mod Manager Download" button: installs that file (the same JSON as desmm_install_catalog).
+ * DESMM_ERR_NEXUS_LINK_EXPIRED / DESMM_ERR_NEXUS_SIGN_IN with a hint when it cannot. */
+DESMM_API int desmm_nexus_install_link(desmm_manager* m, const char* nxm_link, desmm_progress_fn progress, void* user,
+                                       const desmm_cancel* cancel, char** out_json);
+/* Like desmm_check_updates, and also asks Nexus about the mods installed from it (one request each, only when signed in). */
+DESMM_API int desmm_check_updates_nexus(desmm_manager* m, desmm_progress_fn progress, void* user, const desmm_cancel* cancel,
+                                        char** out_json);
+
 #ifdef __cplusplus
 }
 #endif

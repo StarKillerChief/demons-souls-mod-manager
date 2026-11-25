@@ -4,9 +4,11 @@ An external mod manager for **Soulbrandt 0.2.0 and later** (JonathanDC64's nativ
 installs, updates, removes, orders and turns mods on or off by changing Soulbrandt's mods folder, which is the whole
 contract between a manager and the game.
 
-**Status: milestone 3.** This repository holds the UI-less core, a C ABI, a command line tool and the desktop window
-(`desmm-ui.exe`, RmlUi + SDL3). The catalog (Explore tab: GitHub releases, Nexus listed but not downloadable yet), updates, collections and the header art from the player's own game are in (milestone 3). Nexus downloads are milestone 4. The same core is meant to be loadable
-inside the game.
+**Status: milestone 4.** This repository holds the UI-less core, a C ABI, a command line tool and the desktop window
+(`desmm-ui.exe`, RmlUi + SDL3). The catalog, updates, collections and the header art from the player's own game are in (milestone 3). Nexus Mods is in
+as a **testing build** (milestone 4): Explore lists Demon's Souls mods from Nexus, the player signs in with a personal key, Premium
+accounts install with one click and free accounts use the website's download link (see `docs/nexus.md`). GitHub catalogs are
+kept in the code but shown as "Em breve". The same core is meant to be loadable inside the game.
 
 > **AI-assisted.** This project is built with AI assistance (Claude), directed and reviewed by its owner. No game data,
 > fonts or extracted assets are in this repository; the tests use synthetic files only.
@@ -23,8 +25,12 @@ inside the game.
 * Uninstalls into a 7 day trash; keeps restore points before every change and can rebuild the mods folder to one.
 * Everything through a stable C ABI with progress and cancel; nothing in it is global.
 
-`.7z` and `.rar` are not supported yet (a clear error says so). Nexus Mods is an interface only: the application is
-not registered, so nothing calls Nexus.
+* Nexus Mods (testing build): browse and search with pictures, a mod's files grouped as main and optional, one-click install for
+  Premium, the `nxm://` link for free accounts (the handler is registered only when the player asks, for this Windows user
+  only), updates through the author's update chain, linking a hand-downloaded mod to its page. The key is the player's own
+  personal key, kept DPAPI-encrypted; the application is **not registered with Nexus yet**, which is why this is a testing build.
+
+`.7z` and `.rar` are not supported yet (a clear error says so, and the Nexus panel marks those files).
 
 ## Build
 

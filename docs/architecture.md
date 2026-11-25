@@ -52,7 +52,8 @@ by point, what was checked against the spec and the game's behaviour.
 | `zip_reader` | Safe zip reading and extraction (below). `.7z` / `.rar` are recognised and refused with a clear "unsupported" error. |
 | `restore` | `HashCache`, restore points, trash. |
 | `state` | `state.json`: per-mod records and the queued order. |
-| `download`, `sources`, `http` | Resumable HTTPS download into the cache, SHA-256 verification, GitHub Releases resolver, the Nexus interface stub, the `IHttpClient` abstraction (WinHTTP implementation). |
+| `download`, `sources`, `http` | Resumable HTTPS download into the cache, SHA-256 verification, GitHub Releases resolver, the `IHttpClient` abstraction (WinHTTP implementation; GET and POST, response headers). |
+| `nexus`, `nexus_platform`, `websocket_winhttp`, `manager_nexus` | Milestone 4 (below and `docs/nexus.md`): the Nexus API client, the DPAPI key store, nxm links, the nxm protocol registration and mailbox, the browser sign-in, the manager's Nexus calls. |
 | `manager` | The facade tying all of it together; every change goes through here. |
 | `manager_json` | JSON for every result (the ABI's output). |
 
@@ -139,9 +140,9 @@ never overwritten: `open` fails with `state_corrupt` and the file stays as it wa
 HTTPS only (`validate_url` rejects everything else, including credentials in the URL), SHA-256 verified before anything
 is installed, resumable, cached by content. A source with no digest is refused unless the caller says
 `allow_unverified`. The GitHub resolver (`IReleaseResolver`) uses the Releases API: the asset's `digest` field is the
-SHA-256. The Nexus side (`INexusSource`) is an interface with a stand-in that always answers "not available"; no Nexus
-call exists anywhere in the code. When the application is registered, every request must carry
-`Application-Name: Demons Souls Mod Manager` and `Application-Version` (`nexus_headers()`).
+SHA-256. The Nexus side is `NexusClient` (milestone 4, below): it publishes a size, not a checksum, so a Nexus download is
+checked by size and its SHA-256 is recorded locally. Every Nexus request carries `Application-Name: Demons Souls Mod Manager`
+and `Application-Version` (`nexus_headers()`).
 
 All network access is through `IHttpClient`; the tests use a mock and never touch the network.
 
@@ -274,3 +275,52 @@ trips, queued changes while the game "runs", downloads against a mock HTTP clien
   through the real parser. The first-run art extraction runs on the worker with a footer progress line.
   `--fake-net DIR --catalog FILE --game DIR` (with `--real`) serve releases and a stand-in build tool from a folder for
   `tools/ui_e2e.py`. Test and CLI programs never open modal dialogs (`desmm/no_dialogs.hpp`).
+
+## Milestone 4: Nexus Mods
+
+Facts, sources and what is unverified are in `docs/nexus.md`. The shape of the code:
+
+```
+ UI (app_nexus.cpp, views_catalog.cpp)        Backend::nexus_*  /  install_nexus  /  install_nexus_link
+        |
+ CoreBackend (backend_core_nexus.cpp)         maps the core's types to rows; never logs a key or a signed link
+        |
+ Manager (manager_nexus.cpp)                  nexus_status / sign_in / sign_out / search / mod / files / thumbnail
+        |                                     install_nexus  install_nexus_link  link_nexus  check_updates(include_nexus)
+ INexusSource -> NexusClient (nexus.cpp)      headers, rate limits, disk cache, v3 browsing, v1 files + download links
+        |                \
+ IKeyStore (DpapiKeyStore)  IHttpClient (WinHTTP; the tests' mock; the end-to-end check's folder-backed fake Nexus)
+```
+
+* **Browsing** uses v3 (`POST /v3/mods/search`, `GET /v3/games/demonssouls/mods/<id>`), which needs no key; **files, download
+  links and the key check** use v1, which does. Game domain `demonssouls`.
+* **Cache** `<manager>\cache\nexus\api\<hash>.json` (30 minutes) and `...\thumbs\<hash>.jpg|png` (30 days). A dead connection
+  serves the saved copy and the window says so. The key is not part of any cache name or content.
+* **Key** `<manager>\nexus.key`: the personal key, DPAPI-encrypted for the Windows user, written only after Nexus accepted it
+  (`GET /v1/users/validate.json`). Signing out deletes it and the cache. `ManagerOptions::nexus_keys` swaps the store (tests).
+* **Install** (`install_nexus`): the files list (sizes, update chain) -> refuse a `.7z` / `.rar` or a folder in the way before any
+  download -> per file `download_link.json` -> `download_to_cache` with the announced size as the check (no checksum exists) ->
+  the normal `install_unlocked` (restore point, staging, atomic swap). The main file lands in a folder named after the page,
+  each optional file in `<mod> - <file title>` just above it. `ModSource` records `kind nexus`, the mod and file ids, the page
+  (never the signed link), `catalog = "nexus-<mod id>"`, `variant_id` (main) or `extra` (optional) as the file id.
+* **Free accounts**: the API answers 403 and the call returns `NexusNeedsWebsite`; the window offers the page. When the page has
+  the "Mod Manager Download" button the program can be the `nxm://` handler (HKCU, only when the player asks, reversible;
+  `NxmProtocol`), a second copy hands the link to the first through `NxmInbox` (files in `<settings folder>\nxm-inbox` plus a named
+  event), and `install_nexus_link` installs that one file with the link's `key` and `expires`.
+* **Updates**: `check_updates(include_nexus)` asks `files.json` once per installed Nexus mod and follows the author's update chain
+  (`file_updates`), else takes a newer main file; the check at startup never asks Nexus, the "Check for updates" button does.
+  `update_mod` reinstalls the newer file into the same folder (a restore point first).
+* **Link by hand**: a mod installed from a downloaded file can be tied to its page (`link_nexus`, found by file name, then version,
+  then main file) so it joins the update check. The file name `<name>-<mod id>-<version>-<time>.zip` pre-fills the page.
+* **Collections** carry a Nexus mod as `nexus-<mod id>` with the file ids of its choice (the code also carries the name); the plan
+  says `install` when signed in and `page` (with the mod's address) when not; a free-account mod in a collection is skipped with
+  a note and the rest installs.
+* **C ABI** additions: `desmm_nexus_status`, `desmm_nexus_sign_in`, `desmm_nexus_sign_out`, `desmm_nexus_install_link`,
+  `desmm_check_updates_nexus`; error codes 49 to 52.
+* **Window**: the Explore tab lists Nexus mods (cards with pictures, "Load more"), the side panel shows the files grouped as main
+  (a choice) and optional (extras), the version, the size and what is checked; "Entrar no Nexus" (the key box and the nxm switch);
+  GitHub catalogs are marked "Em breve" (the filter and the catalog list) but their code is intact. Pictures: the card's
+  style names a cached file (`decorator: image(nxthumb-<file> cover)`) that `SdlRenderInterface::LoadTexture` finds in the thumbnail
+  folder and decodes with `stb_image` (JPEG and PNG; SDL's own reader does PNG only).
+* **Test hooks** (snapshot mode): `testnxm|nxm://...` hands the window a link; `--nxm-root` and `--inbox` / `--inbox-event` keep the
+  registry and the mailbox away from the real ones (in a snapshot run the registry root defaults to a throw-away path).
