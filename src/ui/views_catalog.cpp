@@ -417,6 +417,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         h += "<div class=\"muted small\">" + html_escape(loc.tr("ex.enters")) + "</div>";
         if (nx.user_known && !nx.premium) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</span>");
     }
+    if (!c.details.empty()) h += "<div class=\"sect\">" + html_escape(loc.tr("nx.about")) + "</div>" + paragraphs(c.details);
     return h;
 }
 
@@ -759,10 +760,13 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
             const bool button = m.pick == 1;
             std::string h = "<h3>" + html_escape(loc.tr("nxs.title")) + "</h3><p>" + html_escape(loc.tr(button ? "nxs.body.button" : "nxs.body.manual", {m.install_name})) + "</p>";
             h += "<p class=\"small muted\">" + html_escape(loc.tr("nxs.note")) + "</p>";
+            if (button && !s.nexus.handler_ours)
+                h += "<p class=\"small\">" + html_escape(loc.tr("nxs.handler.ask")) + "</p><div class=\"sbtns tight\">" + btn("small", "nxhandler|on|keep", "modal", html_escape(loc.tr("nx.handler.use"))) + "</div>";
+            else if (button)
+                h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr("nxh.on")) + "</span></div>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("cancel")));
             if (!button) buttons += btn("", "nxinstfile", "modal", ico("plus") + html_escape(loc.tr("nx.install_file")));
-            buttons += btn(button ? "primary" : "", "nxsiteopen|" + m.arg, "modal", ico("folder") + html_escape(loc.tr("nx.page.open")));
-            if (button && !s.nexus.handler_ours) buttons = btn("", "nxhandler|on|keep", "modal", html_escape(loc.tr("nx.handler.use"))) + buttons;
+            buttons += btn("primary", "nxsiteopen|" + m.arg, "modal", ico("folder") + html_escape(loc.tr("nx.page.open")));
             return h + foot(buttons);
         }
         case ModalKind::NexusLink: {

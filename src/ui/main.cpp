@@ -337,6 +337,14 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 bo.runner = fake_tool.get();
             }
             if (a.has("--catalog")) bo.default_catalog_urls = {a.get("--catalog")};
+            bo.nxm_root = a.get("--nxm-root", "Software\\DesmmSnapshot\\Classes");   // never the real nxm handler
+#ifdef _WIN32
+            {
+                wchar_t exe[MAX_PATH * 4];
+                const DWORD n = GetModuleFileNameW(nullptr, exe, DWORD(sizeof exe / sizeof exe[0]));
+                if (n > 0 && n < sizeof exe / sizeof exe[0]) bo.exe_path = fs::path(std::wstring(exe, n));
+            }
+#endif
             bo.locate.use_environment = false;
             bo.locate.probe_running_process = false;
             bo.locate.search_near_executable = false;

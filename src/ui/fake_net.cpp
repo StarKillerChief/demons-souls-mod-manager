@@ -31,8 +31,59 @@ Result<std::string> slurp(const fs::path& p) {
 
 }  // namespace
 
+namespace {
+
+bool starts_with(const std::string& s, const std::string& p) { return s.compare(0, p.size(), p) == 0; }
+
+std::string header_value(const HttpRequest& rq, const std::string& name) {
+    for (const auto& [k, v] : rq.headers)
+        if (ascii_lower(k) == ascii_lower(name)) return v;
+    return {};
+}
+
+}  // namespace
+
 Status FolderHttp::get(const HttpRequest& rq, const HttpCallbacks& cb) {
     HttpHead h;
+    // ---- the fake Nexus
+    struct Host { const char* prefix; const char* dir; };
+    for (const Host host : {Host{"https://api.nexusmods.com/", ""}, Host{"https://cf-files.nexusmods.com/", "cdn/"}, Host{"https://staticdelivery.nexusmods.com/", "img/"}}) {
+        if (!starts_with(rq.url, host.prefix)) continue;
+        const bool api = std::string(host.dir).empty();
+        std::string path = rq.url.substr(std::string(host.prefix).size());
+        const size_t q = path.find('?');
+        const std::string query = q == std::string::npos ? std::string() : path.substr(q + 1);
+        if (q != std::string::npos) path.resize(q);
+        auto reply = [&](int status, const std::string& body) {
+            h.status = status;
+            h.total_length = h.content_length = body.size();
+            h.headers = {{"x-rl-hourly-limit", "100"}, {"x-rl-hourly-remaining", "99"}};
+            if (cb.on_head && !cb.on_head(h)) return ok_status();
+            if (!body.empty() && cb.on_data) cb.on_data(body.data(), body.size());
+            return ok_status();
+        };
+        // the request log: what was asked, and whether the application headers (and a key) were there
+        {
+            std::error_code ec;
+            fs::create_directories(root_ / "nexus", ec);
+            std::ofstream log(root_ / "nexus" / "requests.log", std::ios::app);
+            log << rq.method << ' ' << host.dir << path << " | app=" << header_value(rq, "Application-Name") << '/' << header_value(rq, "Application-Version") << " | apikey="
+                << (header_value(rq, "apikey").empty() ? "absent" : "present") << '\n';
+        }
+        if (path.find("..") != std::string::npos) return reply(404, "");
+        if (api && header_value(rq, "Application-Name").empty()) return reply(400, "{\"message\":\"Application-Name is required\"}");
+        if (api && path.find("download_link.json") != std::string::npos && query.find("key=") == std::string::npos) {
+            std::error_code ec;
+            if (fs::exists(root_ / "nexus" / "free", ec)) return reply(403, "{\"message\":\"Premium only\"}");
+        }
+        if (api && path.size() < 5 + 1) return reply(404, "");
+        std::string file = path;
+        if (api && file.size() < 5) file += ".json";
+        else if (api && file.compare(file.size() - 5, 5, ".json") != 0) file += ".json";
+        auto data = slurp(root_ / "nexus" / path_from_utf8(std::string(host.dir) + file));
+        if (!data.ok()) return reply(404, "");
+        return reply(200, data.value());
+    }
     if (rq.url.compare(0, std::char_traits<char>::length(kHost), kHost) != 0) {
         h.status = 404;
         if (cb.on_head) cb.on_head(h);

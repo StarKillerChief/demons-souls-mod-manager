@@ -238,7 +238,7 @@
  "ex.sort.recent": "Newest",
  "ex.sort.updated": "Updated",
  "ex.sort.name": "A to Z",
- "ex.src.all": "GitHub + Nexus",
+ "ex.src.all": "All",
  "ex.src.github": "GitHub",
  "ex.src.nexus": "Nexus",
  "ex.sources": "Catalogs",
@@ -451,5 +451,7 @@
  "nx.pick_file": "Pick a file the program can open (.zip).",
  "nx.job.link": "Nexus file",
  "nx.waiting_toast": "Waiting for the Nexus link… click “Mod Manager Download” on the page.",
- "nx.upd.error": "Could not check “{0}” on Nexus: {1}"
+ "nx.upd.error": "Could not check “{0}” on Nexus: {1}",
+ "nx.about": "ABOUT THIS MOD",
+ "nxs.handler.ask": "For the program to receive the download by itself it has to open Nexus links on this PC (for your Windows user only, and you can undo it)."
 }

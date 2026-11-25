@@ -162,6 +162,7 @@ struct CatalogRow {
     std::string thumb;                // the cached file's name (the window loads it by that name); "" = none yet
     bool supports_manager = false;    // the author allows "Mod Manager Download" on the page
     bool detail_loaded = false;       // the description and the files list were fetched
+    std::string details;              // the page's long text (plain), shown under "About this mod"
     std::string files_note;           // "" | signin (the files need the key) | error: why the files are not shown
     std::string page_url;
 };

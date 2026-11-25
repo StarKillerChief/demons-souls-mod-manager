@@ -328,6 +328,7 @@ TEST(ui_the_website_download_modal_has_two_honest_variants) {
     CHECK(!has(h, "nxinstfile"));
     s.nexus.handler_ours = true;
     CHECK(!has(view_modal(s, l), "nxhandler|on|keep"));
+    CHECK(has(view_modal(s, l), "Este programa abre os links"));
     s.modal.pick = 0;   // no button on the page (what the site reports for Demon's Souls today): page + install from file
     h = view_modal(s, l);
     CHECK(has(h, "nxinstfile"));

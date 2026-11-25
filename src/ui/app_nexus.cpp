@@ -164,6 +164,7 @@ void App::nexus_fetch_detail(const std::string& id) {
             if (*ok) {
                 const CatalogRow& n = d->row;
                 if (!n.description.empty()) r2->description = n.description;
+                r2->details = n.details;
                 if (!n.version.empty()) r2->version = n.version;
                 if (n.size) r2->size = n.size;
                 r2->variants = n.variants;

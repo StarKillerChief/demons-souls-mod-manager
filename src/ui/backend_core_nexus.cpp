@@ -197,8 +197,8 @@ bool CoreBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err)
         return false;
     }
     CatalogRow r = row_of(d->info);
-    r.description = no_tabs(cut_text(d->description, 1800));
-    if (r.description.empty()) r.description = "";
+    r.description.clear();   // the summary comes from the search; the page's own text is the long one
+    r.details = no_tabs(cut_text(d->description, 1800));
     r.detail_loaded = true;
     r.supports_manager = d->info.supports_manager;
     r.thumb_url = d->info.thumbnail_url;

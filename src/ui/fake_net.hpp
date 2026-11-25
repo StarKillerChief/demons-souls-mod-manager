@@ -6,6 +6,14 @@
 //   DIR/<owner>__<repo>/<tag>/<files...>
 //   DIR/<owner>__<repo>/latest.txt             the tag "latest" means
 //
+// A fake Nexus is answered from DIR/nexus/ (never the real Nexus):
+//   https://api.nexusmods.com/v1/...   ->  DIR/nexus/v1/...   (a file named like the URL path, ".json" added when missing)
+//   https://api.nexusmods.com/v3/...   ->  DIR/nexus/v3/...   (a POST of the search reads v3/mods/search.json)
+//   https://cf-files.nexusmods.com/... ->  DIR/nexus/cdn/...  and  https://staticdelivery.nexusmods.com/... -> DIR/nexus/img/...
+// With the file DIR/nexus/free present, a download link asked for with no key/expires is refused (403), like a free account.
+// API requests with no Application-Name header are refused (400), and DIR/nexus/requests.log records every request (the
+// method, the path, the application headers, and only WHETHER an apikey header was sent, never its value).
+//
 // Asset URLs look like https://fake.invalid/<owner>__<repo>/<tag>/<name> and are answered from the same folder, with
 // Range support. The fake build tool writes what the real PT-BR tool writes (a mod folder with the game's folders and
 // a note), without running any program. Nothing here touches the real network or any game file.

@@ -267,6 +267,166 @@ def catalog_checks():
     run("47-art-second-run", [], data=art_data, extra=["--game", disc])
     check(sorted(os.listdir(art_dir)) == names, "a second run makes nothing new")
 
+def png_bytes(w, h, rgb):
+    raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
+
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def nexus_checks():
+    """Nexus over a FAKE Nexus served from a folder (src/ui/fake_net.cpp). No real Nexus, no real key, no real nxm handler."""
+    import time
+    import winreg
+    NX = os.path.join(NET, "nexus")
+    KEY = "E2E-FAKE-KEY-0123456789-abcdefghijklmnop"
+    cool, free, hand = "Cool Fog (e2e)", "Free thing (e2e)", "Hand-93-1-0-1700000000"
+    z1, z2, z11 = zip_bytes({"menu/a.tpf.dcx": "fog v1"}), zip_bytes({"sfx/sky.bin": "sky"}), zip_bytes({"menu/a.tpf.dcx": "fog v1.1"})
+    zfree, zhand = zip_bytes({"menu/free.tpf.dcx": "free"}), zip_bytes({"menu/hand.tpf.dcx": "hand"})
+
+    def js(path, obj):
+        put(os.path.join(NX, path), json.dumps(obj))
+
+    def file_entry(fid, name, fname, ver, cat, size, primary=False):
+        return {"id": [fid, 2952], "file_id": fid, "name": name, "version": ver, "category_name": cat, "is_primary": primary, "size_in_bytes": size, "file_name": fname,
+                "uploaded_timestamp": 1700000000, "mod_version": ver, "description": "Arquivo de teste"}
+
+    def summary(mid, name, thumb):
+        return {"id": "9" + str(mid), "game_scoped_id": str(mid), "game": {"id": "2952", "domain_name": "demonssouls", "name": "Demon's Souls"}, "name": name, "summary": "Mod de teste.",
+                "version": "1.0", "author": {"id": "1", "name": "autor"}, "category": {"id": "4", "name": "Visuals and Graphics"}, "thumbnail_url": thumb, "blurred_thumbnail_url": thumb,
+                "endorsements": 1, "downloads": 100 + mid, "unique_downloads": 90, "file_size_kilobytes": 1, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-02-01T00:00:00Z",
+                "adult": False, "supports_vortex": mid == 92}
+
+    def mod(mid, name):
+        return {"data": {"id": "9" + str(mid), "game_scoped_id": str(mid), "game_id": "2952", "name": name, "description": "[b]Texto[/b] da pagina", "version": "1.0", "author": "autor",
+                         "adult_content": False, "uploader": {"id": "1", "name": "u"}, "category": {"id": "4", "name": "Visuals"}, "stats": {"downloads": 1, "unique_downloads": 1, "views": 1, "endorsements": 1},
+                         "tags": [], "status": "published", "primary_image": None, "gallery_images": [], "main_file_version": {"id": "1", "game_scoped_id": "1", "is_primary": True, "supports_mod_managers": mid == 92, "count": 1}}}
+
+    def link(mid, fid, name):
+        js("v1/games/demonssouls/mods/%d/files/%d/download_link.json" % (mid, fid), [{"name": "CDN", "short_name": "CDN", "URI": "https://cf-files.nexusmods.com/%s" % name}])
+
+    js("v1/users/validate.json", {"user_id": 5, "key": "x", "name": "Teste E2E", "is_premium": True, "is_supporter": False, "email": "t@example.invalid", "profile_url": "https://example.invalid"})
+    js("v3/mods/search.json", {"data": {"mods": [summary(91, cool, "https://staticdelivery.nexusmods.com/t91.png"), summary(92, free, "https://staticdelivery.nexusmods.com/t92.png")]},
+                               "meta": {"page": 1, "page_size": 20, "total_count": 2, "type": "page"}})
+    js("v3/games/demonssouls/mods/91.json", mod(91, cool))
+    js("v3/games/demonssouls/mods/92.json", mod(92, free))
+    put(os.path.join(NX, "img", "t91.png"), png_bytes(64, 36, (90, 60, 40)))
+    put(os.path.join(NX, "img", "t92.png"), png_bytes(64, 36, (40, 60, 90)))
+    js("v1/games/demonssouls/mods/91/files.json", {"files": [file_entry(1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", len(z1), True),
+                                                              file_entry(1002, "Sky pack", "Sky-91-1-0-1700000001.zip", "1.0", "OPTIONAL", len(z2)),
+                                                              file_entry(1003, "Old textures", "old.7z", "0.5", "OPTIONAL", 10)], "file_updates": []})
+    js("v1/games/demonssouls/mods/92/files.json", {"files": [file_entry(2001, "Free thing", "Free-92-1-0-1700000002.zip", "1.0", "MAIN", len(zfree), True)], "file_updates": []})
+    js("v1/games/demonssouls/mods/93/files.json", {"files": [file_entry(3001, "Hand", "Hand-93-1-0-1700000000.zip", "1.0", "MAIN", len(zhand), True)], "file_updates": []})
+    for fid, name, data in ((1001, "f1001.zip", z1), (1002, "f1002.zip", z2), (2001, "f2001.zip", zfree), (1004, "f1004.zip", z11)):
+        link(91 if fid < 2000 else 92, fid, name)
+        put(os.path.join(NX, "cdn", name), data)
+    data = os.path.join(ROOT, "data-nexus")
+    net = ["--fake-net", NET]
+    nxroot = r"Software\DesmmE2E\Classes"
+    mods = os.path.join(data, "mods")
+    log_path = os.path.join(NX, "requests.log")
+
+    def log():
+        return open(log_path, encoding="utf-8").read() if os.path.exists(log_path) else ""
+
+    def real_nxm():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Classes\nxm\shell\open\command") as k:
+                return winreg.QueryValueEx(k, "")[0]
+        except OSError:
+            return None
+    real_before = real_nxm()
+
+    print("18. Nexus: sign in with a personal key (a fake one, against a fake Nexus)")
+    run("50-nexus-login", ["nxlogin", "focus|modal-input", "type|" + KEY, "nxlogingo"], data=data, extra=net)
+    keyfile = os.path.join(data, "mods-manager", "nexus.key")
+    check(os.path.isfile(keyfile), "the key is kept in the manager's folder")
+    check(os.path.isfile(keyfile) and KEY.encode() not in open(keyfile, "rb").read() and b"E2E-FAKE" not in open(keyfile, "rb").read(), "...encrypted with DPAPI (not in plain text)")
+    check("GET v1/users/validate.json | app=Demons Souls Mod Manager/" in log() and "apikey=present" in log(), "the key was checked with Nexus's validate call, with the application headers")
+
+    print("19. Nexus: browse (search, pictures, the files of a mod)")
+    run("51-nexus-browse", ["go|explore", "bsel|nexus-91"], data=data, extra=net)
+    check("POST v3/mods/search | app=Demons Souls Mod Manager/" in log(), "the search is a v3 POST carrying Application-Name and Application-Version")
+    check(all("apikey=absent" in l for l in log().splitlines() if "v3/" in l or l.startswith("GET img/")), "browsing and pictures never send the key")
+    thumbs = os.path.join(data, "mods-manager", "cache", "nexus", "thumbs")
+    check(os.path.isdir(thumbs) and len(os.listdir(thumbs)) >= 2, "the pictures are cached (%s)" % (os.listdir(thumbs) if os.path.isdir(thumbs) else "none"))
+    check("GET v1/games/demonssouls/mods/91/files.json" in log(), "the files list came from v1 files.json (needs the key)")
+    cache_api = os.path.join(data, "mods-manager", "cache", "nexus", "api")
+    check(os.path.isdir(cache_api) and len(os.listdir(cache_api)) >= 3, "answers are cached on disk")
+    n = log().count("POST v3/mods/search")
+    run("52-nexus-browse-again", ["go|explore"], data=data, extra=net)
+    check(log().count("POST v3/mods/search") == n, "a second visit is served from the cache (no new search request)")
+
+    print("20. Nexus: a Premium install (download, verify the size, extract, swap)")
+    run("53-nexus-install", ["go|explore", "bsel|nexus-91", "cx|nexus-91|f1002", "cinstgo|nexus-91"], data=data, extra=net)
+    check(os.path.isfile(os.path.join(mods, cool, "menu", "a.tpf.dcx")), "the main file was installed")
+    check(os.path.isfile(os.path.join(mods, cool + " - Sky pack", "sfx", "sky.bin")), "the optional file is its own folder")
+    st = state_of(data)["mods"]
+    check(st[cool]["source"].get("kind") == "nexus" and st[cool]["source"].get("nexus_mod_id") == 91 and st[cool]["source"].get("nexus_file_id") == 1001, "state.json records the Nexus mod and file")
+    check(st[cool]["version"] == "1.0", "...and the version")
+    raw_state = open(os.path.join(data, "mods-manager", "state.json"), encoding="utf-8").read()
+    check(KEY not in raw_state and "cdn/f1001" not in raw_state, "neither the key nor the signed link is in state.json")
+    check(all("apikey=absent" in l for l in log().splitlines() if l.startswith("GET cdn/")), "the download servers never see the key")
+    ui_log = os.path.join(data, "mods-manager", "logs", "ui.log")
+    check(os.path.isfile(ui_log) and KEY not in open(ui_log, encoding="utf-8").read(), "the key is not in the log")
+    check(not any(KEY in open(os.path.join(dp, f), "rb").read().decode("latin-1") for dp, _, fs in os.walk(os.path.join(data, "mods-manager")) for f in fs if not f.endswith(".key")), "the key is nowhere in the manager's folder except its encrypted file")
+    check("mods-manager" not in os.listdir(mods), "nothing of the manager's is inside the mods folder")
+
+    print("21. Nexus: a free account is sent to the page; the website's nxm link installs the file")
+    put(os.path.join(NX, "free"), b"1")
+    run("54-nexus-free", ["go|explore", "bsel|nexus-92", "cinstgo|nexus-92"], data=data, extra=net)
+    check(not os.path.isdir(os.path.join(mods, free)), "nothing was installed: the API refused a free account")
+    expires = int(time.time()) + 600
+    run("55-nexus-nxm", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=%d&user_id=5" % expires], data=data, extra=net)
+    check(os.path.isfile(os.path.join(mods, free, "menu", "free.tpf.dcx")), "the link installed the file (named from the mod's page)")
+    check("key=E2EDLKEY" not in open(os.path.join(data, "mods-manager", "state.json"), encoding="utf-8").read(), "the link's key is not recorded")
+    run("56-nexus-nxm-expired", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=5"], data=data, extra=net)
+    os.remove(os.path.join(NX, "free"))
+
+    print("22. Nexus: an update through the author's update chain")
+    shutil.rmtree(os.path.join(data, "mods-manager", "cache", "nexus", "api"), ignore_errors=True)   # the cached list is up to 30 minutes old
+    js("v1/games/demonssouls/mods/91/files.json", {"files": [file_entry(1004, "Cool Fog 1.1", "Cool Fog-91-1-1-1700001000.zip", "1.1", "UPDATE", len(z11), True),
+                                                              file_entry(1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "OLD_VERSION", len(z1)),
+                                                              file_entry(1002, "Sky pack", "Sky-91-1-0-1700000001.zip", "1.0", "OPTIONAL", len(z2))],
+                                                    "file_updates": [{"old_file_id": 1001, "new_file_id": 1004}]})
+    run("57-nexus-update", ["upd|" + cool], data=data, extra=net)
+    check(open(os.path.join(mods, cool, "menu", "a.tpf.dcx")).read() == "fog v1.1", "the update installed the newer file into the same folder")
+    check(state_of(data)["mods"][cool]["source"].get("nexus_file_id") == 1004 and state_of(data)["mods"][cool]["version"] == "1.1", "the recorded file and version moved")
+
+    print("23. Nexus: a mod installed from a downloaded file is linked to its page")
+    zh = os.path.join(ROOT, hand + ".zip")
+    put(zh, zhand)
+    run("58-nexus-link", ["testinstall|" + zh, "nxlink|" + hand, "nxlinkgo"], data=data, extra=net)
+    sh = state_of(data)["mods"].get(hand, {})
+    check(sh.get("source", {}).get("kind") == "nexus" and sh.get("source", {}).get("nexus_mod_id") == 93 and sh.get("source", {}).get("nexus_file_id") == 3001, "the mod now points at its Nexus page and file (found by the file's name)")
+
+    print("24. Nexus: the nxm handler is a switch, under a throw-away registry path, and reversible")
+    run("59-nexus-handler-on", ["nxlogin", "nxhandler|on"], data=data, extra=net + ["--nxm-root", nxroot])
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, nxroot + r"\nxm\shell\open\command") as k:
+            cmd = winreg.QueryValueEx(k, "")[0]
+        check("desmm-ui.exe" in cmd and cmd.endswith('"%1"'), "the handler points at this program (%s)" % cmd)
+    except OSError:
+        check(False, "the handler was registered")
+    run("60-nexus-handler-off", ["nxlogin", "nxhandler|off"], data=data, extra=net + ["--nxm-root", nxroot])
+    try:
+        winreg.OpenKey(winreg.HKEY_CURRENT_USER, nxroot + r"\nxm")
+        check(False, "the handler was removed")
+    except OSError:
+        check(True, "the handler was removed again")
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, nxroot)
+    except OSError:
+        pass
+    check(real_nxm() == real_before, "the real HKCU\\Software\\Classes\\nxm handler was never touched")
+
+    print("25. Nexus: sign out forgets the key")
+    run("61-nexus-logout", ["nxlogin", "nxlogout"], data=data, extra=net)
+    check(not os.path.exists(keyfile), "the key file is gone")
+
+
 def main():
     if not os.path.exists(EXE):
         print("build first: tools\\build.bat", cfg)
@@ -292,6 +452,12 @@ def main():
         f.writestr("Option B/menu/b.tpf.dcx", "B")
     zbad = os.path.join(ROOT, "Not A Zip.zip")
     put(zbad, "this is not a zip")
+
+    if os.environ.get("E2E_ONLY") == "nexus":   # a quicker loop while working on the Nexus part: set E2E_ONLY=nexus
+        nexus_checks()
+        print()
+        print("%d check(s) FAILED" % len(failures) if failures else "all Nexus checks passed")
+        return 1 if failures else 0
 
     print("1. the library reads the real folders")
     run("01-library", [])
@@ -389,6 +555,7 @@ def main():
         check(os.path.normcase(open(marker).read().strip()) == os.path.normcase(SB), "...with the Soulbrandt folder as its working directory")
 
     catalog_checks()
+    nexus_checks()
 
     print()
     if failures:
