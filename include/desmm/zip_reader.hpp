@@ -7,7 +7,11 @@
 // or drive paths, no "..", no backslashes, no Windows device names ("CON", "NUL"...), no trailing dot or space, no
 // ':' (alternate data streams) or other characters Windows forbids, no names that differ only by letter case, no name
 // used as both a file and a folder, and streaming enforcement of the declared sizes (a lying entry aborts).
-// .7z and .rar are recognised and refused with a clear "unsupported" error.
+//
+// .7z and .rar are read through libarchive (BSD-2-Clause; 7-Zip with LZMA/LZMA2/PPMd/BZip2/Deflate/BCJ/Delta filters, RAR 4 and
+// RAR 5) when the build has it (DESMM_HAVE_LIBARCHIVE); the very same rules apply to every format, and the same class
+// serves them, so nothing above this file knows which format it is reading. Encrypted archives (any format) and the parts of
+// multi-volume sets are refused with their own error codes. Without libarchive, .7z / .rar are refused as "unsupported".
 #pragma once
 
 #include <cstdint>
@@ -22,6 +26,8 @@
 
 namespace desmm {
 
+/// Applies to every format. For .7z and .rar the compressed size is known only for the whole archive, so the ratio check is made
+/// on the archive as a whole (declared total over file size) and again on the bytes really written during extraction.
 struct ZipLimits {
     size_t max_entries = 200000;
     uint64_t max_archive_size = 8ull << 30;   // the archive file itself
@@ -51,6 +57,14 @@ std::optional<Diagnostic> check_archive_path(const std::string& path, bool allow
 /// What kind of archive a file is, from its first bytes: "zip", "7z", "rar", or "" for anything else.
 std::string sniff_archive_kind(const std::filesystem::path& file);
 
+/// True when this build can open .7z and .rar (it was linked with libarchive).
+bool archive_formats_7z_rar_available();
+/// True for the file names of the parts of a split archive: "x.part1.rar", "x.part01.rar", "x.r00", "x.7z.001".
+bool is_multi_volume_name(const std::string& file_name);
+/// Whether a file with this name (a download's name, a Nexus file name) is something this build can install:
+/// .zip and .bmod always, .7z and .rar when available, never the parts of a split archive.
+bool archive_name_openable(const std::string& file_name);
+
 class ZipArchive {
 public:
     struct Impl;
@@ -60,7 +74,7 @@ public:
     ZipArchive& operator=(ZipArchive&&) noexcept;
     ~ZipArchive();
 
-    /// Opens `file`, validates the container and every entry. Never extracts. Returns Unsupported for .7z / .rar.
+    /// Opens `file`, validates the container and every entry. Never extracts. Handles .zip, and .7z / .rar when available.
     static Result<ZipArchive> open(const std::filesystem::path& file, const ZipLimits& limits = {});
 
     const std::vector<ZipEntry>& entries() const;

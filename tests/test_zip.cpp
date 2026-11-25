@@ -177,19 +177,15 @@ TEST(zip_damaged_data_and_not_a_zip) {
     CHECK(!ZipArchive::open(d3 / "missing.zip").ok());
 }
 
-TEST(zip_7z_and_rar_are_recognised_and_refused_with_a_clear_error) {
+TEST(zip_7z_and_rar_are_recognised_by_their_first_bytes) {
     th::TempDir d;
     th::write_file(d / "a.7z", std::string("\x37\x7A\xBC\xAF\x27\x1C\x00\x04", 8) + "rest");
-    auto z = ZipArchive::open(d / "a.7z");
-    CHECK_ERR(z, ErrorCode::Unsupported);
-    CHECK(z.error().message.find("7-Zip") != std::string::npos);
-    CHECK(!z.error().hint.empty());
     th::write_file(d / "a.rar", std::string("Rar!\x1A\x07\x01\x00", 8) + "rest");
-    auto r = ZipArchive::open(d / "a.rar");
-    CHECK_ERR(r, ErrorCode::Unsupported);
-    CHECK(r.error().message.find("WinRAR") != std::string::npos);
     CHECK_EQ(sniff_archive_kind(d / "a.7z"), std::string("7z"));
     CHECK_EQ(sniff_archive_kind(d / "a.rar"), std::string("rar"));
+    // a cut or garbage file of these kinds is a clear "damaged" error, never a crash
+    CHECK(!ZipArchive::open(d / "a.7z").ok());
+    CHECK(!ZipArchive::open(d / "a.rar").ok());
 }
 
 TEST(zip_extraction_never_leaves_the_destination) {

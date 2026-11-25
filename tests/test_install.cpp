@@ -287,12 +287,12 @@ TEST(install_names_are_checked_and_defaulted_from_the_file_name) {
     CHECK_EQ(r->name, std::string("Cool Mod v1.2 (fixed)"));
 }
 
-TEST(install_refuses_unsupported_and_broken_archives_and_changes_nothing) {
+TEST(install_refuses_truncated_and_broken_archives_and_changes_nothing) {
     Env env;
     put(env.mods(), "Existing/menu/e.tpf");
     th::write_file(env.root / "downloads/a.7z", std::string("\x37\x7A\xBC\xAF\x27\x1C\x00\x04", 8));
     auto r = env.mgr().install_archive(request(env.root / "downloads/a.7z", "A"));
-    CHECK_ERR(r, ErrorCode::Unsupported);
+    CHECK(!r.ok());   // eight bytes of a 7z header and nothing else: damaged
     CHECK(!r.error().hint.empty());
     th::write_file(env.root / "downloads/b.zip", "not a zip");
     CHECK_ERR(env.mgr().install_archive(request(env.root / "downloads/b.zip", "B")), ErrorCode::ArchiveNotZip);

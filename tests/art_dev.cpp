@@ -8,13 +8,32 @@
 //   art_dev gray IN W H OUT                    (RGB in, grey out)
 //   art_dev dxt1 IN W H OUT                    (DXT1 blocks in, RGB out)
 //   art_dev extract USRDIR ARTDIR              (the first-run job; USRDIR is only read)
+//   art_dev make7z OUT.7z FOLDER [codec [level]]  (packs FOLDER with libarchive's 7-Zip writer: for tools/ui_e2e.py; codec = lzma2, ppmd, ...)
+//   art_dev unpack ARCHIVE DEST                (opens a .zip / .7z / .rar the way the manager does, extracts it, prints time and peak memory)
+//   art_dev fixture NAME OUT                   (writes one of the tiny RAR samples of tests/archive_fixtures.hpp)
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
 
+#include "archive_fixtures.hpp"
 #include "desmm/art.hpp"
+#include "desmm/zip_reader.hpp"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
+#include <chrono>
+
+#ifdef DESMM_HAVE_LIBARCHIVE
+#include <algorithm>
+#include <archive.h>
+#include <archive_entry.h>
+#include <filesystem>
+#include <vector>
+#endif
 
 using namespace desmm;
 using namespace desmm::art;
@@ -37,6 +56,39 @@ Image raw_image(const char* path, int w, int h, int ch) {
     im.px = slurp(path);
     return im;
 }
+
+#ifdef DESMM_HAVE_LIBARCHIVE
+int make_7z(const char* out_path, const char* folder, const char* codec, const char* level) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> files;
+    for (auto it = fs::recursive_directory_iterator(path_from_utf8(folder)); it != fs::recursive_directory_iterator(); ++it)
+        if (it->is_regular_file()) files.push_back(it->path());
+    std::sort(files.begin(), files.end());
+    struct archive* a = archive_write_new();
+    archive_write_set_format_7zip(a);
+    archive_write_set_options(a, (std::string("7zip:compression=") + codec).c_str());
+    if (level && *level) archive_write_set_options(a, (std::string("7zip:compression-level=") + level).c_str());
+    if (archive_write_open_filename_w(a, path_from_utf8(out_path).c_str()) != ARCHIVE_OK) {
+        std::fprintf(stderr, "error: %s\n", archive_error_string(a));
+        return 4;
+    }
+    for (const fs::path& f : files) {
+        std::ifstream in(f, std::ios::binary);
+        const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        struct archive_entry* e = archive_entry_new();
+        archive_entry_copy_pathname_w(e, fs::relative(f, path_from_utf8(folder)).generic_wstring().c_str());
+        archive_entry_set_filetype(e, AE_IFREG);
+        archive_entry_set_perm(e, 0644);
+        archive_entry_set_size(e, int64_t(data.size()));
+        archive_write_header(a, e);
+        if (!data.empty()) archive_write_data(a, data.data(), data.size());
+        archive_entry_free(e);
+    }
+    archive_write_close(a);
+    archive_write_free(a);
+    return 0;
+}
+#endif
 
 }  // namespace
 
@@ -65,6 +117,49 @@ int main(int argc, char** argv) {
             return 4;
         }
         std::printf("made %d, kept %d, cleaned %d, plain %d, missing %d\n", r->made, r->kept, r->cleaned, r->plain, r->missing);
+#ifdef DESMM_HAVE_LIBARCHIVE
+    } else if (cmd == "make7z" && argc >= 4 && argc <= 6) {
+        return make_7z(argv[2], argv[3], argc >= 5 ? argv[4] : "lzma2", argc == 6 ? argv[5] : "");
+#endif
+    } else if (cmd == "unpack" && argc == 4) {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto z = ZipArchive::open(path_from_utf8(argv[2]));
+        if (!z.ok()) {
+            std::fprintf(stderr, "error: %s\n", z.error().message.c_str());
+            return 4;
+        }
+        const auto t1 = std::chrono::steady_clock::now();
+        auto st = z->extract(path_from_utf8(argv[3]), "");
+        if (!st.ok()) {
+            std::fprintf(stderr, "error: %s\n", st.error().message.c_str());
+            return 4;
+        }
+        const auto t2 = std::chrono::steady_clock::now();
+        std::size_t peak = 0, private_peak = 0;
+#ifdef _WIN32
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        pmc.cb = sizeof pmc;
+        if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc)) {
+            peak = pmc.PeakWorkingSetSize;
+            private_peak = pmc.PeakPagefileUsage;
+        }
+#endif
+        auto ms = [](auto a, auto b) { return (long long)std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count(); };
+        std::printf("files %zu, %.1f MB written; list %lld ms, extract %lld ms; peak working set %.1f MB, peak commit %.1f MB\n", st->files, double(st->bytes) / 1048576.0, ms(t0, t1), ms(t1, t2),
+                    double(peak) / 1048576.0, double(private_peak) / 1048576.0);
+    } else if (cmd == "fixture" && argc == 4) {
+        struct Item { const char* name; const unsigned char* data; size_t size; };
+        const Item items[] = {{"rar5_compressed", fixtures::rar5_compressed, sizeof fixtures::rar5_compressed},
+                              {"rar5_solid", fixtures::rar5_solid, sizeof fixtures::rar5_solid},
+                              {"rar4_compressed", fixtures::rar4_compressed, sizeof fixtures::rar4_compressed},
+                              {"rar4_symlink", fixtures::rar4_symlink, sizeof fixtures::rar4_symlink},
+                              {"rar5_encrypted", fixtures::rar5_encrypted, sizeof fixtures::rar5_encrypted}};
+        for (const Item& it : items)
+            if (cmd == "fixture" && std::string(it.name) == argv[2]) {
+                spit(argv[3], Bytes(it.data, it.data + it.size));
+                return 0;
+            }
+        return 2;
     } else {
         return 2;
     }

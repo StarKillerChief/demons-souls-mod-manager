@@ -5,6 +5,7 @@
 
 #include "desmm/json.hpp"
 #include "desmm/sha256.hpp"
+#include "desmm/zip_reader.hpp"
 #include "desmm/util.hpp"
 
 namespace desmm {
@@ -165,11 +166,14 @@ Result<ReleaseAsset> pick_asset(const ReleaseInfo& r, const std::string& wanted)
             std::vector<const ReleaseAsset*> hits;
             for (const ReleaseAsset& a : r.assets)
                 if (glob_match_ci(wanted, a.name)) hits.push_back(&a);
-            if (hits.size() > 1) {   // several: prefer the ones we can open
-                std::vector<const ReleaseAsset*> zips;
-                for (const ReleaseAsset* a : hits)
+            if (hits.size() > 1) {   // several: prefer .zip, then the other kinds we can open
+                std::vector<const ReleaseAsset*> zips, others;
+                for (const ReleaseAsset* a : hits) {
                     if (lower_ends(a->name, ".zip") || lower_ends(a->name, ".bmod")) zips.push_back(a);
+                    else if (archive_name_openable(a->name)) others.push_back(a);
+                }
                 if (zips.size() == 1) return *zips[0];
+                if (zips.empty() && others.size() == 1) return *others[0];
             }
             if (hits.size() == 1) return *hits[0];
             std::vector<std::string> names;
@@ -183,20 +187,29 @@ Result<ReleaseAsset> pick_asset(const ReleaseInfo& r, const std::string& wanted)
         for (const ReleaseAsset& a : r.assets) names.push_back(a.name);
         return make_error(ErrorCode::AssetNotFound, wanted, "The release " + r.tag + " has no file named \"" + wanted + "\".", "Pick one of the release's files.", names);
     }
-    std::vector<const ReleaseAsset*> zips;
-    for (const ReleaseAsset& a : r.assets)
+    // The only .zip wins; with no .zip, the only .7z / .rar (when this build can open them).
+    std::vector<const ReleaseAsset*> zips, others;
+    for (const ReleaseAsset& a : r.assets) {
         if (lower_ends(a.name, ".zip") || lower_ends(a.name, ".bmod")) zips.push_back(&a);
+        else if (archive_name_openable(a.name)) others.push_back(&a);
+    }
     if (zips.size() == 1) return *zips[0];
     std::vector<std::string> names;
     if (zips.empty()) {
+        if (others.size() == 1) return *others[0];
+        if (others.size() > 1) {
+            for (const ReleaseAsset* a : others) names.push_back(a->name);
+            return make_error(ErrorCode::AssetNotFound, r.repo, "The release " + r.tag + " has several mod files, so it is not clear which one to install.", "Pick one of them.", names);
+        }
         bool other = false;
         for (const ReleaseAsset& a : r.assets) {
             names.push_back(a.name);
-            if (lower_ends(a.name, ".7z") || lower_ends(a.name, ".rar")) other = true;
+            if (lower_ends(a.name, ".7z") || lower_ends(a.name, ".rar") || is_multi_volume_name(a.name)) other = true;
         }
         if (other)
-            return make_error(ErrorCode::Unsupported, r.repo, "This release only has .7z or .rar files, which this version cannot open yet.", "Ask the author for a .zip, or unpack it yourself.", names);
-        return make_error(ErrorCode::AssetNotFound, r.repo, "The release " + r.tag + " has no .zip file to install.", "Check the repository's releases page.", names);
+            return make_error(ErrorCode::Unsupported, r.repo, archive_formats_7z_rar_available() ? "This release only has files this version cannot open (split archives)." : "This release only has .7z or .rar files, which this build cannot open.",
+                              "Ask the author for a single .zip, or unpack it yourself.", names);
+        return make_error(ErrorCode::AssetNotFound, r.repo, "The release " + r.tag + " has no mod file (.zip, .7z or .rar) to install.", "Check the repository's releases page.", names);
     }
     for (const ReleaseAsset* a : zips) names.push_back(a->name);
     return make_error(ErrorCode::AssetNotFound, r.repo, "The release " + r.tag + " has several .zip files, so it is not clear which one to install.", "Pick one of them.", names);

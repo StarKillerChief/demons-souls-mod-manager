@@ -20,7 +20,7 @@ enum class ErrorCode : int {
     AlreadyExists = 4,       // a mod with that name is installed already
     GameRunning = 5,         // the change cannot be made while Soulbrandt runs
     Cancelled = 6,
-    Unsupported = 7,         // e.g. .7z / .rar archives
+    Unsupported = 7,         // e.g. a format or feature this version lacks
     InvalidModName = 8,
     VariantRequired = 9,     // the archive holds several versions; the caller must pick one
     VariantInvalid = 10,
@@ -41,6 +41,7 @@ enum class ErrorCode : int {
     ArchiveEncrypted = 30,
     ArchiveUnsupportedCompression = 31,
     ArchiveDuplicateEntry = 32,
+    ArchiveMultiVolume = 33,   // part of a multi-volume set (.part1.rar, .7z.001): refused for now
     // Network.
     InsecureUrl = 40,
     NetworkError = 41,

@@ -139,6 +139,30 @@ def make_disc(root):
 NET = os.path.join(ROOT, "net")
 
 
+def dev_tool():
+    """The test helper that packs .7z files with libarchive's writer and writes the tiny RAR samples (no archive is committed)."""
+    return os.path.join(BUILD, "Release" if cfg.lower() == "release" else "Debug", "desmm_art_dev.exe")
+
+
+def make_7z(out, files, codec="lzma2"):
+    """Builds `out` (.7z) from {relative name: bytes} through desmm_art_dev; returns the bytes."""
+    src = out + ".src"
+    shutil.rmtree(src, ignore_errors=True)
+    for name, data in files.items():
+        put(os.path.join(src, *name.split("/")), data)
+    r = subprocess.run([dev_tool(), "make7z", out, src, codec], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    shutil.rmtree(src, ignore_errors=True)
+    if r.returncode != 0 or not os.path.exists(out):
+        raise RuntimeError("desmm_art_dev make7z failed: " + (r.stderr or r.stdout))
+    return open(out, "rb").read()
+
+
+def make_rar(out, name):
+    r = subprocess.run([dev_tool(), "fixture", name, out], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    if r.returncode != 0 or not os.path.exists(out):
+        raise RuntimeError("desmm_art_dev fixture failed: " + (r.stderr or r.stdout))
+
+
 def zip_bytes(files):
     import io
     b = io.BytesIO()
@@ -285,6 +309,7 @@ def nexus_checks():
     cool, free, hand = "Cool Fog (e2e)", "Free thing (e2e)", "Hand-93-1-0-1700000000"
     z1, z2, z11 = zip_bytes({"menu/a.tpf.dcx": "fog v1"}), zip_bytes({"sfx/sky.bin": "sky"}), zip_bytes({"menu/a.tpf.dcx": "fog v1.1"})
     zfree, zhand = zip_bytes({"menu/free.tpf.dcx": "free"}), zip_bytes({"menu/hand.tpf.dcx": "hand"})
+    z7n = make_7z(os.path.join(ROOT, "nexus-tex.7z"), {"menu/tex7z.tpf.dcx": "seven"})   # a .7z on Nexus
 
     def js(path, obj):
         put(os.path.join(NX, path), json.dumps(obj))
@@ -316,10 +341,11 @@ def nexus_checks():
     put(os.path.join(NX, "img", "t92.png"), png_bytes(64, 36, (40, 60, 90)))
     js("v1/games/demonssouls/mods/91/files.json", {"files": [file_entry(1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", len(z1), True),
                                                               file_entry(1002, "Sky pack", "Sky-91-1-0-1700000001.zip", "1.0", "OPTIONAL", len(z2)),
-                                                              file_entry(1003, "Old textures", "old.7z", "0.5", "OPTIONAL", 10)], "file_updates": []})
+                                                              file_entry(1003, "Old textures", "old.7z.001", "0.5", "OPTIONAL", 10),
+                                                              file_entry(1005, "Texturas 7z", "Tex-91-1-0-1700000004.7z", "1.0", "OPTIONAL", len(z7n))], "file_updates": []})
     js("v1/games/demonssouls/mods/92/files.json", {"files": [file_entry(2001, "Free thing", "Free-92-1-0-1700000002.zip", "1.0", "MAIN", len(zfree), True)], "file_updates": []})
     js("v1/games/demonssouls/mods/93/files.json", {"files": [file_entry(3001, "Hand", "Hand-93-1-0-1700000000.zip", "1.0", "MAIN", len(zhand), True)], "file_updates": []})
-    for fid, name, data in ((1001, "f1001.zip", z1), (1002, "f1002.zip", z2), (2001, "f2001.zip", zfree), (1004, "f1004.zip", z11)):
+    for fid, name, data in ((1001, "f1001.zip", z1), (1002, "f1002.zip", z2), (2001, "f2001.zip", zfree), (1004, "f1004.zip", z11), (1005, "f1005.7z", z7n)):
         link(91 if fid < 2000 else 92, fid, name)
         put(os.path.join(NX, "cdn", name), data)
     data = os.path.join(ROOT, "data-nexus")
@@ -360,9 +386,10 @@ def nexus_checks():
     check(log().count("POST v3/mods/search") == n, "a second visit is served from the cache (no new search request)")
 
     print("20. Nexus: a Premium install (download, verify the size, extract, swap)")
-    run("53-nexus-install", ["go|explore", "bsel|nexus-91", "cx|nexus-91|f1002", "cinstgo|nexus-91"], data=data, extra=net)
+    run("53-nexus-install", ["go|explore", "bsel|nexus-91", "cx|nexus-91|f1002", "cx|nexus-91|f1005", "cinstgo|nexus-91"], data=data, extra=net)
     check(os.path.isfile(os.path.join(mods, cool, "menu", "a.tpf.dcx")), "the main file was installed")
     check(os.path.isfile(os.path.join(mods, cool + " - Sky pack", "sfx", "sky.bin")), "the optional file is its own folder")
+    check(os.path.isfile(os.path.join(mods, cool + " - Texturas 7z", "menu", "tex7z.tpf.dcx")), "an optional .7z file from Nexus installed through the same flow")
     st = state_of(data)["mods"]
     check(st[cool]["source"].get("kind") == "nexus" and st[cool]["source"].get("nexus_mod_id") == 91 and st[cool]["source"].get("nexus_file_id") == 1001, "state.json records the Nexus mod and file")
     check(st[cool]["version"] == "1.0", "...and the version")
@@ -499,6 +526,39 @@ def main():
     check(os.path.isfile(os.path.join(MODS, "Fog Variants", "menu", "a.tpf.dcx")), "switching to Option A re-extracts it")
     run("08-bad-file", ["testinstall|" + zbad])
     check(not os.path.isdir(os.path.join(MODS, "Not A Zip")), "a non-zip installs nothing (the error modal shows)")
+
+    print("3b. install from .7z and .rar files (the same rules as for zip)")
+    z7 = os.path.join(ROOT, "Fog 7z.7z")
+    make_7z(z7, {"Wrapper/menu/seven.tpf.dcx": "seven", "Wrapper/sfx/seven.bin": "x" * 5000})
+    run("08b-install-7z", ["testinstall|" + z7])
+    check(open(os.path.join(MODS, "Fog 7z", "menu", "seven.tpf.dcx")).read() == "seven" and os.path.isfile(os.path.join(MODS, "Fog 7z", "sfx", "seven.bin")), "a .7z installed (the wrapper folder was stripped)")
+    check("off Fog 7z" in order_lines(), "...and lands off, like a zip")
+    z7v = os.path.join(ROOT, "Seven Variants.7z")
+    make_7z(z7v, {"Option A/menu/a.tpf.dcx": "A", "Option B/menu/b.tpf.dcx": "B"}, "ppmd")
+    run("08c-variants-7z", ["testinstall|" + z7v], screen="modal-keep")
+    check(not os.path.isdir(os.path.join(MODS, "Seven Variants")), "a .7z with two versions installs nothing until one is picked")
+    run("08d-variant-7z-installed", ["testinstall|" + z7v, "vpick|1", "vok"])
+    check(os.path.isfile(os.path.join(MODS, "Seven Variants", "menu", "b.tpf.dcx")) and not os.path.isfile(os.path.join(MODS, "Seven Variants", "menu", "a.tpf.dcx")), "...and only the chosen version is extracted")
+    zr = os.path.join(ROOT, "Solid RAR.rar")
+    make_rar(zr, "rar5_solid")
+    run("08e-install-rar", ["testinstall|" + zr])
+    check(os.path.isdir(os.path.join(MODS, "Solid RAR")) and any(fs for _, _, fs in os.walk(os.path.join(MODS, "Solid RAR"))), "a solid RAR 5 installed")
+    zr4 = os.path.join(ROOT, "Old RAR.rar")
+    make_rar(zr4, "rar4_compressed")
+    run("08f-install-rar4", ["testinstall|" + zr4])
+    check(os.path.isdir(os.path.join(MODS, "Old RAR")), "a RAR 4 installed")
+    zenc = os.path.join(ROOT, "Secret RAR.rar")
+    make_rar(zenc, "rar5_encrypted")
+    run("08g-encrypted-rar", ["testinstall|" + zenc])
+    check(not os.path.isdir(os.path.join(MODS, "Secret RAR")), "an encrypted .rar installs nothing (the password message shows)")
+    zlink = os.path.join(ROOT, "Link RAR.rar")
+    make_rar(zlink, "rar4_symlink")
+    run("08h-link-rar", ["testinstall|" + zlink])
+    check(not os.path.isdir(os.path.join(MODS, "Link RAR")), "a .rar holding a link installs nothing")
+    zpart = os.path.join(ROOT, "Split.part1.rar")
+    make_rar(zpart, "rar5_solid")
+    run("08i-split-rar", ["testinstall|" + zpart])
+    check(not os.path.isdir(os.path.join(MODS, "Split.part1")) and not os.path.isdir(os.path.join(MODS, "Split")), "the part of a split archive installs nothing")
 
     print("4. uninstall and restore points")
     run("09-uninstall", ["rmok|New Mod"])

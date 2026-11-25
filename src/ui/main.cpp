@@ -768,7 +768,7 @@ int main(int argc, char** argv) {
     };
     plat.pick_folder = [window](const Chosen& cb) { SDL_ShowOpenFolderDialog(dialog_cb, new Chosen(cb), window, nullptr, false); };
     plat.pick_zip = [window](const Chosen& cb) {
-        static const SDL_DialogFileFilter filters[] = {{"Mod (.zip)", "zip"}, {"All files", "*"}};
+        static const SDL_DialogFileFilter filters[] = {{"Mod (.zip, .7z, .rar)", "zip;7z;rar;bmod"}, {"All files", "*"}};
         SDL_ShowOpenFileDialog(dialog_cb, new Chosen(cb), window, filters, 2, nullptr, false);
     };
     plat.pick_save_zip = [window](const std::string& name, const Chosen& cb) {

@@ -418,11 +418,15 @@ TEST(abi_install_with_progress_variants_and_cancel) {
     CHECK(!fs::exists(env.mods() / "Plain"));
     desmm_cancel_destroy(tok);
 
-    // unsupported archives: a clear code
-    th::write_file(env.root / "dl/x.rar", std::string("Rar!\x1A\x07\x01\x00", 8));
+    // split archives are refused with their own code; a truncated .rar is an error, never an install
+    th::write_file(env.root / "dl/x.part2.rar", std::string("Rar!\x1A\x07\x01\x00", 8));
     Json rq3 = Json::object_();
+    rq3.set("archive", path_to_utf8(env.root / "dl/x.part2.rar"));
+    CHECK_EQ(desmm_install(m, rq3.dump(0).c_str(), nullptr, nullptr, nullptr, &out), 33);
+    take(out);
+    th::write_file(env.root / "dl/x.rar", std::string("Rar!\x1A\x07\x01\x00", 8));
     rq3.set("archive", path_to_utf8(env.root / "dl/x.rar"));
-    CHECK_EQ(desmm_install(m, rq3.dump(0).c_str(), nullptr, nullptr, nullptr, &out), int(DESMM_ERR_UNSUPPORTED));
+    CHECK(desmm_install(m, rq3.dump(0).c_str(), nullptr, nullptr, nullptr, &out) != 0);
     take(out);
 
     // restore points and the rest of the surface

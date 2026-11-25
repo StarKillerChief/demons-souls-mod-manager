@@ -53,7 +53,7 @@ enum {
     DESMM_ERR_ALREADY_EXISTS = 4,
     DESMM_ERR_GAME_RUNNING = 5,
     DESMM_ERR_CANCELLED = 6,
-    DESMM_ERR_UNSUPPORTED = 7,        /* e.g. .7z and .rar archives */
+    DESMM_ERR_UNSUPPORTED = 7,        /* e.g. a feature this version lacks */
     DESMM_ERR_INVALID_MOD_NAME = 8,
     DESMM_NEEDS_VARIANT = 9,
     DESMM_ERR_VARIANT_INVALID = 10,

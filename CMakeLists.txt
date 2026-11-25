@@ -16,6 +16,17 @@ if(MSVC)
     target_compile_options(desmm_miniz PRIVATE /w)
 endif()
 
+# --- .7z / .rar reading: libarchive + zlib + liblzma + bzip2, static, from pinned trees outside the repository -------------
+set(DESMM_ARCHIVE_DEPS_DIR "C:/BoletariaWork/deps/archive" CACHE PATH "Folder with the pinned libarchive, zlib, xz and bzip2 source trees")
+option(DESMM_BUILD_ARCHIVES "Read .7z and .rar mods (needs the pinned sources; see cmake/ArchivePins.cmake)" ON)
+set(DESMM_ARCHIVE_DEPS_OK FALSE)
+if(DESMM_BUILD_ARCHIVES)
+    include(cmake/ArchiveDeps.cmake)
+    if(NOT DESMM_ARCHIVE_DEPS_OK)
+        message(WARNING "The archive sources were not found in ${DESMM_ARCHIVE_DEPS_DIR}: this build refuses .7z and .rar (see cmake/ArchivePins.cmake)")
+    endif()
+endif()
+
 # --- core ---------------------------------------------------------------------------------------------------------
 add_library(desmm_core STATIC
     src/core/util.cpp
@@ -31,6 +42,7 @@ add_library(desmm_core STATIC
     src/core/classify.cpp
     src/core/conflicts.cpp
     src/core/zip_reader.cpp
+    src/core/archive_la.cpp
     src/core/roots.cpp
     src/core/state.cpp
     src/core/process_lock.cpp
@@ -54,6 +66,11 @@ add_library(desmm_core STATIC
 )
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
+target_include_directories(desmm_core PRIVATE src/core)
+if(DESMM_ARCHIVE_DEPS_OK)
+    target_link_libraries(desmm_core PRIVATE desmm_archive)
+    target_compile_definitions(desmm_core PUBLIC DESMM_HAVE_LIBARCHIVE)
+endif()
 if(WIN32)
     target_link_libraries(desmm_core PUBLIC winhttp version crypt32 advapi32)
     target_compile_definitions(desmm_core PUBLIC UNICODE _UNICODE)
@@ -180,6 +197,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_classify.cpp
         tests/test_conflicts.cpp
         tests/test_zip.cpp
+        tests/test_archives.cpp
         tests/test_install.cpp
         tests/test_restore.cpp
         tests/test_download.cpp
@@ -191,6 +209,9 @@ if(DESMM_BUILD_TESTS)
         tests/test_nexus_ui.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
+    if(DESMM_ARCHIVE_DEPS_OK)
+        target_link_libraries(desmm_tests PRIVATE desmm_archive_writer)   # the 7-Zip writer: the tests build .7z files themselves
+    endif()
     if(MSVC)
         target_compile_options(desmm_tests PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(desmm_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -202,4 +223,10 @@ if(DESMM_BUILD_TESTS)
     # a harness for tools/art_compare.py (the art port against Pillow, on synthetic images) and for running the extraction by hand
     add_executable(desmm_art_dev tests/art_dev.cpp)
     target_link_libraries(desmm_art_dev PRIVATE desmm_core desmm_miniz)
+    if(WIN32)
+        target_link_libraries(desmm_art_dev PRIVATE psapi)
+    endif()
+    if(DESMM_ARCHIVE_DEPS_OK)
+        target_link_libraries(desmm_art_dev PRIVATE desmm_archive_writer)
+    endif()
 endif()

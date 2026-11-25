@@ -10,6 +10,7 @@
 
 #include "desmm/json.hpp"
 #include "desmm/sha256.hpp"
+#include "desmm/zip_reader.hpp"
 #include "desmm/util.hpp"
 
 namespace fs = std::filesystem;
@@ -392,7 +393,7 @@ Result<NexusFileList> parse_nexus_files(const std::string& json) {
         x.size_bytes = uint64_t(num(f, "size_in_bytes"));
         if (!x.size_bytes) x.size_bytes = uint64_t(num(f, "size_kb")) * 1024;
         x.uploaded = num(f, "uploaded_timestamp");
-        x.can_open = x.file_name.empty() || ends_with_ci(x.file_name, ".zip") || ends_with_ci(x.file_name, ".bmod");
+        x.can_open = x.file_name.empty() || archive_name_openable(x.file_name);
         if (x.name.empty()) x.name = x.file_name;
         out.files.push_back(std::move(x));
     }

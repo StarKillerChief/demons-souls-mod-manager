@@ -189,7 +189,7 @@ TEST(nexus_answers_are_parsed_like_the_documented_shapes) {
     CHECK_EQ(m->description, std::string("Bold text\n\n- one\n- two"));
     CHECK_EQ(m->page_url, nexus_mod_page(91));
 
-    auto f = parse_nexus_files(files_json({{1001, "Fog", "fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, 500}, {1002, "Sky", "sky.7z", "1.0", "OPTIONAL"}, {1003, "Fog 1.1", "fog-91-1-1-1700000001.zip", "1.1", "UPDATE"}}, {{1001, 1003}}));
+    auto f = parse_nexus_files(files_json({{1001, "Fog", "fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, 500}, {1002, "Sky", "sky.part1.rar", "1.0", "OPTIONAL"}, {1003, "Fog 1.1", "fog-91-1-1-1700000001.zip", "1.1", "UPDATE"}}, {{1001, 1003}}));
     CHECK_OK(f);
     CHECK_EQ(f->files.size(), size_t(3));
     CHECK_EQ(f->files[0].category, std::string("main"));
@@ -197,7 +197,7 @@ TEST(nexus_answers_are_parsed_like_the_documented_shapes) {
     CHECK(f->files[0].primary);
     CHECK_EQ(f->files[0].size_bytes, uint64_t(500));
     CHECK(f->files[0].can_open);
-    CHECK(!f->files[1].can_open);            // .7z
+    CHECK(!f->files[1].can_open);            // one part of a split archive
     CHECK(!f->files[1].is_main());
     CHECK_EQ(f->files[0].description, std::string("About & more"));
     CHECK_EQ(f->latest_of(1001), int64_t(1003));
@@ -504,7 +504,7 @@ struct Nx {
         auto r = Manager::open(o);
         if (!r.ok()) testing::report_failure(__FILE__, __LINE__, "open failed: " + r.error().message);
         else m = std::move(r.value());
-        http.routes[files_url(91)] = {Route{200, files_json({{1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, zip1.size()}, {1002, "Sky pack", "Sky-91-1-0-1700000001.zip", "1.0", "OPTIONAL", false, zip2.size()}, {1003, "Old stuff", "old.7z", "0.5", "OPTIONAL", false, 10}})}};
+        http.routes[files_url(91)] = {Route{200, files_json({{1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, zip1.size()}, {1002, "Sky pack", "Sky-91-1-0-1700000001.zip", "1.0", "OPTIONAL", false, zip2.size()}, {1003, "Old stuff", "old.7z.001", "0.5", "OPTIONAL", false, 10}})}};
         http.routes[kV3 + "/games/demonssouls/mods/91"] = {Route{200, mod_json(91, "Cool Fog")}};
         http.routes[link_url(91, 1001)] = {Route{200, link_json(cdn_url(91, 1001))}};
         http.routes[link_url(91, 1002)] = {Route{200, link_json(cdn_url(91, 1002))}};
@@ -586,7 +586,7 @@ TEST(nexus_a_premium_install_downloads_verifies_the_size_and_records_where_it_ca
 
 TEST(nexus_an_install_that_cannot_work_stops_before_downloading_and_changes_nothing) {
     Nx t;
-    // a .7z file
+    // a split archive (.7z.001)
     NexusInstallRequest rq;
     rq.mod_id = 91;
     rq.mod_name = "Cool Fog";
@@ -596,7 +596,7 @@ TEST(nexus_an_install_that_cannot_work_stops_before_downloading_and_changes_noth
     p.label = "Old stuff";
     rq.files.push_back(p);
     auto a = t.m->install_nexus(rq);
-    CHECK_ERR(a, ErrorCode::Unsupported);
+    CHECK_ERR(a, ErrorCode::ArchiveMultiVolume);
     CHECK_EQ(a.error().related[0], nexus_mod_page(91, 1003));
     for (const HttpRequest& q : t.http.requests) CHECK(q.url.find("download_link") == std::string::npos);
     // a free account

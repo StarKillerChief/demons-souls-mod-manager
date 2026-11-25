@@ -208,7 +208,7 @@ TEST(ui_the_nexus_side_panel_groups_the_files_and_installs_the_chosen_one) {
     s.ex.nexus_rows[0].variants = {file(921, "Tudo", false, true, true)};
     h = explore_html(s, l);
     CHECK(!has(h, "cinstgo|nexus-91"));
-    CHECK(has(h, "Baixe pela página, descompacte"));
+    CHECK(has(h, "Baixe pela página, junte"));
     CHECK(has(h, "data-act=\"instfile\""));
     // files not fetched yet / not signed in / failed
     s = nx_state();

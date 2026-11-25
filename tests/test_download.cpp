@@ -279,7 +279,18 @@ TEST(github_release_parsing_and_asset_choice) {
     ReleaseInfo sevenz;
     sevenz.repo = "o/r";
     sevenz.assets.push_back({"mod.7z", "https://example.invalid/m.7z", 1, "", ""});
-    CHECK_ERR(pick_asset(sevenz), ErrorCode::Unsupported);
+    if (archive_formats_7z_rar_available()) CHECK_EQ(pick_asset(sevenz)->name, std::string("mod.7z"));   // the only file, and a kind we can open
+    else CHECK_ERR(pick_asset(sevenz), ErrorCode::Unsupported);
+    ReleaseInfo parts;
+    parts.repo = "o/r";
+    parts.assets.push_back({"mod.7z.001", "https://example.invalid/m1", 1, "", ""});
+    parts.assets.push_back({"mod.7z.002", "https://example.invalid/m2", 1, "", ""});
+    CHECK_ERR(pick_asset(parts), ErrorCode::Unsupported);   // the parts of a split archive are never picked
+    ReleaseInfo both;
+    both.repo = "o/r";
+    both.assets.push_back({"mod.7z", "https://example.invalid/a", 1, "", ""});
+    both.assets.push_back({"mod.zip", "https://example.invalid/b", 1, "", ""});
+    CHECK_EQ(pick_asset(both)->name, std::string("mod.zip"));   // a .zip still wins
     CHECK(!parse_github_release("not json", "o/r").ok());
     CHECK(!parse_github_releases("{}", "o/r").ok());
 }

@@ -168,13 +168,13 @@ bool FixtureBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& e
         v.recommended = primary;
         v.unsupported = unsupported;
         v.version = version;
-        v.file_name = std::string("arquivo-") + std::to_string(id) + (unsupported ? ".7z" : ".zip");
+        v.file_name = std::string("arquivo-") + std::to_string(id) + (unsupported ? ".7z.001" : ".zip");
         out.row.variants.push_back(std::move(v));
     };
     file(mod_id * 10 + 1, "Pacote principal", "Tudo do mod, em qualidade alta.", 4404019, false, true, false, "1.2");
     file(mod_id * 10 + 2, "Versão leve", "Arquivos menores para PCs mais fracos.", 1153433, false, false, false, "1.2");
     file(mod_id * 10 + 3, "Céu limpo (opcional)", "Troca também as texturas do céu.", 838860, true, false, false, "1.0");
-    file(mod_id * 10 + 4, "Texturas originais", "Arquivo em .7z, ainda sem suporte aqui.", 6291456, true, false, true, "0.9");
+    file(mod_id * 10 + 4, "Texturas originais", "Arquivo dividido em partes (.7z.001), ainda sem suporte aqui.", 6291456, true, false, true, "0.9");
     out.row.size = 4404019;
     out.row.version = "1.2";
     return true;

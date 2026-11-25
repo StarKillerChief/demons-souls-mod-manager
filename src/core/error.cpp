@@ -32,6 +32,7 @@ const char* code_name(ErrorCode c) {
         case ErrorCode::ArchiveEncrypted: return "archive.encrypted";
         case ErrorCode::ArchiveUnsupportedCompression: return "archive.unsupported_compression";
         case ErrorCode::ArchiveDuplicateEntry: return "archive.duplicate_entry";
+        case ErrorCode::ArchiveMultiVolume: return "archive.multi_volume";
         case ErrorCode::InsecureUrl: return "net.insecure_url";
         case ErrorCode::NetworkError: return "net.error";
         case ErrorCode::HttpStatus: return "net.http_status";

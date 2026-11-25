@@ -20,8 +20,10 @@ kept in the code but shown as "Em breve". The same core is meant to be loadable 
   (gameplay), using the same rules as the game, plus the "needs attention" cases and their plain reasons.
 * Reads and writes `load_order.txt` exactly as the game does; queues changes while the game runs.
 * Shows which mods change the same file and which one wins.
-* Installs from a `.zip` with safe extraction, finds the content root, offers the versions of a mod that ships several,
-  swaps atomically and never loses the older copy. Installs from GitHub Releases (HTTPS, SHA-256 verified).
+* Installs from a `.zip`, `.7z` or `.rar` (RAR 4 and 5) with the same safe extraction for every format, finds the content root,
+  offers the versions of a mod that ships several, swaps atomically and never loses the older copy. Installs from GitHub
+  Releases (HTTPS, SHA-256 verified). Password-protected archives and the parts of split archives (`.part1.rar`, `.7z.001`) are
+  refused with a plain message.
 * Uninstalls into a 7 day trash; keeps restore points before every change and can rebuild the mods folder to one.
 * Everything through a stable C ABI with progress and cancel; nothing in it is global.
 
@@ -30,7 +32,9 @@ kept in the code but shown as "Em breve". The same core is meant to be loadable 
   only), updates through the author's update chain, linking a hand-downloaded mod to its page. The key is the player's own
   personal key, kept DPAPI-encrypted; the application is **not registered with Nexus yet**, which is why this is a testing build.
 
-`.7z` and `.rar` are not supported yet (a clear error says so, and the Nexus panel marks those files).
+Every place that takes a zip takes a `.7z` or `.rar` too: Install from file, drag and drop, Nexus Premium installs, `nxm://` links,
+the "download on the page, then install from file" path and collections. Only the parts of split archives are marked as not
+openable yet (see `docs/architecture.md`, "Archive formats").
 
 ## Build
 
@@ -44,6 +48,10 @@ tools\build.bat release
 Output is out of tree, under `C:\BoletariaWork\build\desmm` (change `binaryDir` in `CMakePresets.json`). Results:
 `desmm-ui.exe` (the window), `desmm.exe` (CLI), `desmm_abi.dll` (the C ABI), `desmm_capi.lib` and `desmm_core.lib`
 (static), `desmm_tests.exe`.
+
+`.7z` / `.rar` reading needs four more pinned source trees (libarchive 3.8.11, zlib 1.3.2, xz 5.8.4, bzip2 1.0.8), cloned outside the
+repository into `C:\BoletariaWork\deps\archive` (`DESMM_ARCHIVE_DEPS_DIR`; exact tags and commits in `cmake/ArchivePins.cmake`).
+Without them the build still works and refuses `.7z` / `.rar` with a clear message (CMake warns).
 
 The window needs the pinned UI sources (RmlUi 6.3, FreeType 2.14.3, SDL3 3.4.18), cloned **outside** the repository into
 `C:\BoletariaWork\deps\ui` (`DESMM_UI_DEPS_DIR`; exact tags and commits in `cmake/UiPins.cmake`). Without them

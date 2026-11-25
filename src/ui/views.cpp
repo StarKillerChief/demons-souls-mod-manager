@@ -202,6 +202,7 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         case 23: case 24: case 25: case 26: key = "err.archive_big"; break;
         case 27: case 28: case 29: case 32: key = "err.archive_unsafe"; break;
         case 30: key = "err.archive_encrypted"; break;
+        case 33: key = "err.archive_multivolume"; break;
         case 31: key = "err.archive_compression"; break;
         case 40: case 41: case 42: key = "err.network"; break;
         case 43: case 44: case 45: key = "err.hash"; break;

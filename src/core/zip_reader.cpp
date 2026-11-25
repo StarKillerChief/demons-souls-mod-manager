@@ -7,6 +7,7 @@
 #include <fstream>
 #include <set>
 
+#include "archive_internal.hpp"
 #include "desmm/util.hpp"
 #include "miniz.h"
 
@@ -118,6 +119,108 @@ std::optional<Diagnostic> check_archive_path(const std::string& path, bool allow
     return std::nullopt;
 }
 
+Diagnostic duplicate_entry_error(const std::string& name) {
+    return make_error(ErrorCode::ArchiveDuplicateEntry, name, "The archive contains \"" + name + "\" more than once (names that differ only by letter case are the same file on Windows).",
+                      "Ask the author to rebuild it.");
+}
+
+Status NameAudit::add(const std::string& name, bool is_dir) {
+    if (!seen_lower_.insert(ascii_lower(name)).second) return duplicate_entry_error(name);
+    if (!is_dir) file_lower_.insert(ascii_lower(name));
+    return ok_status();
+}
+
+Status NameAudit::finish() const {
+    // A name used as both a file and a folder ("a" and "a/b") cannot be extracted.
+    for (const std::string& f : file_lower_)
+        for (size_t p = f.find('/'); p != std::string::npos; p = f.find('/', p + 1))
+            if (file_lower_.count(f.substr(0, p)))
+                return make_error(ErrorCode::ArchiveDuplicateEntry, f, "The archive uses \"" + f.substr(0, p) + "\" as both a file and a folder.", "Ask the author to rebuild it.");
+    return ok_status();
+}
+
+bool archive_formats_7z_rar_available() {
+#ifdef DESMM_HAVE_LIBARCHIVE
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool is_multi_volume_name(const std::string& file_name) {
+    const std::string n = ascii_lower(file_name);
+    auto ends = [&](const char* t) {
+        const size_t l = std::strlen(t);
+        return n.size() >= l && n.compare(n.size() - l, l, t) == 0;
+    };
+    auto digits_before = [&](size_t end) {   // number of ASCII digits that end at n[end)
+        size_t k = 0;
+        while (k < end && n[end - 1 - k] >= '0' && n[end - 1 - k] <= '9') ++k;
+        return k;
+    };
+    // "name.7z.001", "name.zip.001", "name.rar.001": the split parts of 7-Zip (three or more digits)
+    {
+        const size_t d = digits_before(n.size());
+        if (d >= 3 && d < n.size()) {
+            const std::string head = n.substr(0, n.size() - d);
+            for (const char* k : {".7z.", ".zip.", ".rar."}) {
+                const size_t l = std::strlen(k);
+                if (head.size() >= l && head.compare(head.size() - l, l, k) == 0) return true;
+            }
+        }
+    }
+    // "name.part1.rar", "name.part01.rar"
+    if (ends(".rar")) {
+        const size_t e = n.size() - 4;
+        const size_t d = digits_before(e);
+        if (d > 0 && e >= d + 5 && n.compare(e - d - 5, 5, ".part") == 0) return true;
+    }
+    // old RAR volumes "name.r00", "name.r01": the first part is name.rar itself, the rest end in .rNN
+    if (n.size() > 4 && n[n.size() - 4] == '.' && n[n.size() - 3] == 'r' && n[n.size() - 2] >= '0' && n[n.size() - 2] <= '9' && n[n.size() - 1] >= '0' && n[n.size() - 1] <= '9') return true;
+    return false;
+}
+
+bool archive_name_openable(const std::string& file_name) {
+    const std::string n = ascii_lower(file_name);
+    auto ends = [&](const char* t) {
+        const size_t l = std::strlen(t);
+        return n.size() >= l && n.compare(n.size() - l, l, t) == 0;
+    };
+    if (is_multi_volume_name(file_name)) return false;
+    if (ends(".zip") || ends(".bmod")) return true;
+    return archive_formats_7z_rar_available() && (ends(".7z") || ends(".rar"));
+}
+
+namespace {
+// RAR 4 and 5 both flag "this file is a volume of a set" in the first (main) header; read it without any decoding.
+bool rar_is_volume(const fs::path& file) {
+    std::ifstream f(file, std::ios::binary);
+    unsigned char b[64] = {};
+    f.read(reinterpret_cast<char*>(b), sizeof b);
+    const size_t n = size_t(f.gcount());
+    if (n >= 20 && std::memcmp(b, "Rar!\x1A\x07\x00", 7) == 0)   // RAR 4: marker (7), then CRC(2) type(1) flags(2) size(2)
+        return b[9] == 0x73 && (b[10] & 0x01) != 0;
+    if (n >= 20 && std::memcmp(b, "Rar!\x1A\x07\x01\x00", 8) == 0) {   // RAR 5: marker (8), then CRC32(4), size(vint), type(vint), flags(vint), archive flags(vint)
+        size_t i = 12;
+        auto vint = [&](uint64_t& out) {
+            out = 0;
+            for (int shift = 0; i < n && shift < 63; shift += 7) {
+                const unsigned char c = b[i++];
+                out |= uint64_t(c & 0x7F) << shift;
+                if (!(c & 0x80)) return true;
+            }
+            return false;
+        };
+        uint64_t size = 0, type = 0, flags = 0, aflags = 0;
+        if (!vint(size) || !vint(type) || !vint(flags) || type != 1) return false;
+        if (flags & 0x01) { uint64_t extra = 0; if (!vint(extra)) return false; }   // an extra-area size comes first when flag 0x01 is set
+        if (flags & 0x02) { uint64_t data = 0; if (!vint(data)) return false; }
+        return vint(aflags) && (aflags & 0x01) != 0;
+    }
+    return false;
+}
+}  // namespace
+
 std::string sniff_archive_kind(const fs::path& file) {
     std::ifstream f(file, std::ios::binary);
     unsigned char m[8] = {};
@@ -130,6 +233,8 @@ std::string sniff_archive_kind(const fs::path& file) {
 }
 
 struct ZipArchive::Impl {
+    fs::path file;            // the archive on disk (the libarchive backend reopens it to extract)
+    std::string kind = "zip";   // "zip" (miniz), "7z" or "rar" (libarchive)
     FileSource src;
     mz_zip_archive zip{};
     bool open = false;
@@ -163,13 +268,32 @@ Result<ZipArchive> ZipArchive::open(const fs::path& file, const ZipLimits& limit
     const uint64_t sz = fs::file_size(file, ec);
     if (ec) return make_error(ErrorCode::ArchiveUnreadable, label, "The mod file could not be opened.", "Check that the file exists and try again.");
     const std::string kind = sniff_archive_kind(file);
-    if (kind == "7z" || kind == "rar")
-        return make_error(ErrorCode::Unsupported, label, std::string("This is a ") + (kind == "7z" ? "7-Zip (.7z)" : "WinRAR (.rar)") + " archive, which this version cannot open yet.",
+    if (is_multi_volume_name(label) || (kind == "rar" && rar_is_volume(file)))
+        return make_error(ErrorCode::ArchiveMultiVolume, label, "This file is one part of an archive that is split into several files, which this version cannot open yet.",
+                          "Download the mod as a single file if the page offers one, or unpack the parts yourself and use a .zip.");
+    if (kind == "7z" || kind == "rar") {
+        if (sz > limits.max_archive_size)
+            return make_error(ErrorCode::ArchiveTooLarge, label, "The mod file is larger than the allowed maximum.", "This mod cannot be installed.");
+#ifdef DESMM_HAVE_LIBARCHIVE
+        auto listing = la::list(file, kind, sz, limits);
+        if (!listing.ok()) return listing.error();
+        auto impl = std::make_unique<Impl>();
+        impl->file = file;
+        impl->kind = kind;
+        impl->limits = limits;
+        impl->entries = std::move(listing->entries);
+        impl->total = listing->total;
+        return ZipArchive(std::move(impl));
+#else
+        return make_error(ErrorCode::Unsupported, label, std::string("This is a ") + (kind == "7z" ? "7-Zip (.7z)" : "WinRAR (.rar)") + " archive, which this build cannot open.",
                           "Unpack it yourself and zip the mod's folder, or download the .zip version of the mod if there is one.");
+#endif
+    }
     if (sz > limits.max_archive_size)
         return make_error(ErrorCode::ArchiveTooLarge, label, "The mod file is larger than the allowed maximum.", "This mod cannot be installed.");
 
     auto impl = std::make_unique<Impl>();
+    impl->file = file;
     impl->limits = limits;
     impl->src.f.open(file, std::ios::binary);
     if (!impl->src.f) return make_error(ErrorCode::ArchiveUnreadable, label, "The mod file could not be opened.", "Check that the file is not in use and try again.");
@@ -188,7 +312,7 @@ Result<ZipArchive> ZipArchive::open(const fs::path& file, const ZipLimits& limit
         return make_error(ErrorCode::ArchiveTooManyEntries, label, "The archive contains an unreasonable number of files (" + std::to_string(count) + ").",
                           "Check that it is one mod.");
 
-    std::set<std::string> seen_lower, file_lower;
+    NameAudit audit;
     uint64_t total = 0;
     for (mz_uint i = 0; i < count; ++i) {
         mz_zip_archive_file_stat st;
@@ -211,9 +335,7 @@ Result<ZipArchive> ZipArchive::open(const fs::path& file, const ZipLimits& limit
         if (!is_dir && (!st.m_is_supported || (st.m_method != 0 && st.m_method != MZ_DEFLATED)))
             return make_error(ErrorCode::ArchiveUnsupportedCompression, name, "A file in the archive uses a compression method that is not supported.",
                               "Ask the author to re-zip the mod with standard (deflate) compression.");
-        if (!seen_lower.insert(ascii_lower(name)).second)
-            return make_error(ErrorCode::ArchiveDuplicateEntry, name, "The archive contains \"" + name + "\" more than once (names that differ only by letter case are the same file on Windows).",
-                              "Ask the author to rebuild it.");
+        if (auto au = audit.add(name, is_dir); !au.ok()) return au.error();
         if (!is_dir) {
             if (st.m_uncomp_size > limits.max_entry_size)
                 return make_error(ErrorCode::ArchiveEntryTooLarge, name, "A file in the archive (\"" + name + "\") is too large.", "This mod cannot be installed.");
@@ -223,7 +345,6 @@ Result<ZipArchive> ZipArchive::open(const fs::path& file, const ZipLimits& limit
             total += st.m_uncomp_size;
             if (total > limits.max_total_size)
                 return make_error(ErrorCode::ArchiveTooLarge, label, "The mod expands to more than the allowed total size.", "This mod cannot be installed.");
-            file_lower.insert(ascii_lower(name));
         }
         ZipEntry e;
         e.path = name;
@@ -234,11 +355,7 @@ Result<ZipArchive> ZipArchive::open(const fs::path& file, const ZipLimits& limit
         impl->entries.push_back(std::move(e));
     }
     impl->total = total;
-    // A name used as both a file and a folder ("a" and "a/b") cannot be extracted.
-    for (const std::string& f : file_lower)
-        for (size_t p = f.find('/'); p != std::string::npos; p = f.find('/', p + 1))
-            if (file_lower.count(f.substr(0, p)))
-                return make_error(ErrorCode::ArchiveDuplicateEntry, f, "The archive uses \"" + f.substr(0, p) + "\" as both a file and a folder.", "Ask the author to rebuild it.");
+    if (auto au = audit.finish(); !au.ok()) return au.error();
     return ZipArchive(std::move(impl));
 }
 
@@ -247,6 +364,9 @@ Result<ExtractStats> ZipArchive::extract(const fs::path& dest, const std::string
     std::error_code ec;
     fs::create_directories(dest, ec);
     if (ec) return make_error(ErrorCode::IoError, path_to_utf8(dest), "The mod's folder could not be created.", "Check free disk space and permissions.");
+#ifdef DESMM_HAVE_LIBARCHIVE
+    if (im.kind != "zip") return la::extract(im.file, im.kind, im.entries, dest, prefix, im.limits, ctx, lo, hi);
+#endif
     const std::string want = prefix.empty() ? std::string() : prefix + "/";
     uint64_t selected_total = 0;
     for (const ZipEntry& e : im.entries)

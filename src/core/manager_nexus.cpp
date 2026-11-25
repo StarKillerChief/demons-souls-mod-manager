@@ -185,7 +185,8 @@ Result<InstallOutcome> Manager::install_nexus_file_unlocked(const NexusInstallRe
     const NexusFile* f = files.find(pick.file_id);
     const std::string page = nexus_mod_page(rq.mod_id, pick.file_id);
     if (f && !f->can_open)
-        return make_error(ErrorCode::Unsupported, f->file_name, "\"" + f->file_name + "\" is a .7z or .rar archive, which this version cannot open yet.",
+        return make_error(is_multi_volume_name(f->file_name) ? ErrorCode::ArchiveMultiVolume : ErrorCode::Unsupported, f->file_name,
+                          "\"" + f->file_name + "\" is a kind of file this version cannot open" + (is_multi_volume_name(f->file_name) ? " (one part of an archive split into several files)." : "."),
                           "Download it from the mod's page, unpack it, and install the folder as a .zip with Install from file.", {page});
     ctx.report_step("resolve", 0, 5, 0, 1, f ? f->name : std::to_string(pick.file_id));
     NexusRequest nr;

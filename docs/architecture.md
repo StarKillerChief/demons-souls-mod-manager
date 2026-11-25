@@ -49,7 +49,7 @@ by point, what was checked against the spec and the game's behaviour.
 | `classify` | The classifier, the `GameIndex` (the disc's file list), "Fix it" planning and application. |
 | `roots` | The content-root search over an abstract folder tree: used on disk and on a zip's listing (variants). |
 | `conflicts` | File to providers to winner from the current order; per mod, files won and lost. |
-| `zip_reader` | Safe zip reading and extraction (below). `.7z` / `.rar` are recognised and refused with a clear "unsupported" error. |
+| `zip_reader`, `archive_la` | Safe archive reading and extraction for `.zip` (miniz), `.7z` and `.rar` (libarchive) behind one class (see "Archive formats"). |
 | `restore` | `HashCache`, restore points, trash. |
 | `state` | `state.json`: per-mod records and the queued order. |
 | `download`, `sources`, `http` | Resumable HTTPS download into the cache, SHA-256 verification, GitHub Releases resolver, the `IHttpClient` abstraction (WinHTTP implementation; GET and POST, response headers). |
@@ -88,6 +88,48 @@ Needs attention ("Fix it" when the disc's files say where each file goes).
 
 **Uninstall** moves the folder to `<manager>\trash\<name>-<YYYYMMDD-HHMMSS>`; trash older than 7 days is purged by
 housekeeping (run after every change).
+
+## Archive formats
+
+`ZipArchive` (the name stayed; it is the manager's one archive reader) opens `.zip`, `.7z` and `.rar` by their first bytes, not by
+their names, and everything above it (`analyze`, `install_archive`, variants, Nexus, collections, the generated translation pack)
+is format blind. `.bmod` is a renamed zip.
+
+* **Readers.** Zip stays on miniz (small, already vendored, fast, and its central directory gives exact per-entry sizes).
+  `.7z` (LZMA, LZMA2, PPMd, BZip2, Deflate, Copy, BCJ/ARM/PPC/SPARC/IA64/RISC-V/Delta filters, solid) and `.rar` (RAR 4 and RAR 5)
+  go through **libarchive 3.8.11** (BSD-2-Clause) built static from a pinned tree outside the repository, with zlib 1.3.2, liblzma
+  (xz 5.8.4) and bzip2 1.0.8 for its codecs (`cmake/ArchivePins.cmake`, `cmake/ArchiveDeps.cmake`, our own reduced
+  `cmake/archive/config.h`). Only the 7-Zip and RAR readers and the plumbing are compiled; libarchive's write-to-disk, tar, zip,
+  cpio, iso and the other readers are not, and **libarchive never writes a file**: every file is written by our own code, below a
+  folder we created, after its path was checked. The UnRAR library is not used (its licence forbids re-creating RAR). Without the
+  pinned trees `DESMM_HAVE_LIBARCHIVE` is off and `.7z` / `.rar` are refused as "unsupported".
+* **Same rules for every format** (`check_archive_path` and `NameAudit` are shared; `archive_la.cpp` applies them to libarchive's
+  entries): no `..`, absolute, drive, UNC or backslash paths; no control characters or `: < > " | ? *`; no Windows device names, no
+  trailing dot or space, name and path length caps; no names that differ only by case; no name used as both file and folder; no
+  symbolic or hard links and no devices (a RAR or 7z link entry is refused by its type); entry count, archive size, per-entry and
+  total size caps checked on the declared sizes **and** on the bytes actually written (an entry that holds more than it declares
+  aborts); extraction never writes through or over an existing file; a name that does not decode to UTF-8 is refused.
+* **Compression ratio.** A zip entry has its own compressed size, so the ratio is checked per entry. A solid `.7z` / `.rar` has no
+  per-file compressed size, so the ratio is checked on the archive as a whole (declared total over the file's size, from 64 MB up)
+  and again while extracting (bytes written over bytes read from the file).
+* **Encrypted archives** (data or headers, zip, 7z, RAR 4, RAR 5) are refused with `archive.encrypted` ("O arquivo tem senha" in the
+  window). **Multi-volume sets** are refused with `archive.multi_volume` (code 33): by name (`x.part1.rar`, `x.r00`, `x.7z.001`) and,
+  for RAR, by the volume flag in the first header, so a renamed part is caught too. Nexus files with such names are marked
+  "ainda não abre aqui" and cannot be ticked.
+* **A RAR has no central directory**, so a download cut short would list fewer files and look fine. Every RAR writer ends the file
+  with the end-of-archive block, so a RAR that lacks it in its last 512 bytes is refused as incomplete. A cut `.7z` fails by itself
+  (the start header points at the end).
+* **Table of contents first.** Opening reads only the headers (for a `.7z` nothing is decoded; for a solid RAR the reader decodes
+  only as far as it must to reach the next header). The content-root search and the variants work on that listing exactly as for a
+  zip; extraction reopens the file and writes only the chosen variant, stopping as soon as the last wanted file is out. The cached
+  copy under `cache\archives\<sha256>.zip` keeps its odd `.zip` name for every format (the cache is by hash; the format is sniffed).
+* **Memory.** One file is streamed through a 64 KB buffer to disk. A `.7z` needs the LZMA dictionary its author chose (typically 8 to
+  64 MB; 7-Zip's "ultra" can ask for 1.5 GB), a RAR the window of its author (up to 4 GB on RAR 5, usually 32 MB or less). Numbers
+  in the commit message for this change.
+* **Test archives.** No archive made by a proprietary tool is committed. `.7z` test archives are built at test time with libarchive's
+  own writer (linked only into the tests and `desmm_art_dev`). libarchive cannot write RAR, so `tests/archive_fixtures.hpp` holds
+  about 6 KB of tiny RAR and 7-Zip samples from **libarchive's own test suite** (BSD-2-Clause, `libarchive/test/*.uu`; the file
+  names are in the header), generated reproducibly by `tools/gen_archive_fixtures.py` from the pinned tree.
 
 ## Restore points
 
@@ -253,7 +295,7 @@ reordering, installing (with a version choice), switching a version, uninstallin
 
 ## Tests
 
-`tools\build.bat debug test` configures, builds and runs `desmm_tests` (about 130 tests, synthetic files only, in
+`tools\build.bat debug test` configures, builds and runs `desmm_tests` (about 260 tests, synthetic files only, in
 `<build>\test-tmp`). They cover every load-order rule, the classifier cases, conflicts, malicious zips built byte by
 byte, variants, the staged swap and swap failure (with a fault-injection seam in `ManagerOptions`), restore round
 trips, queued changes while the game "runs", downloads against a mock HTTP client, the GitHub resolver and the C ABI.
@@ -298,8 +340,8 @@ Facts, sources and what is unverified are in `docs/nexus.md`. The shape of the c
   serves the saved copy and the window says so. The key is not part of any cache name or content.
 * **Key** `<manager>\nexus.key`: the personal key, DPAPI-encrypted for the Windows user, written only after Nexus accepted it
   (`GET /v1/users/validate.json`). Signing out deletes it and the cache. `ManagerOptions::nexus_keys` swaps the store (tests).
-* **Install** (`install_nexus`): the files list (sizes, update chain) -> refuse a `.7z` / `.rar` or a folder in the way before any
-  download -> per file `download_link.json` -> `download_to_cache` with the announced size as the check (no checksum exists) ->
+* **Install** (`install_nexus`): the files list (sizes, update chain) -> refuse a file the manager cannot open (only the parts of
+  split archives now) or a folder in the way before any download -> per file `download_link.json` -> `download_to_cache` with the announced size as the check (no checksum exists) ->
   the normal `install_unlocked` (restore point, staging, atomic swap). The main file lands in a folder named after the page,
   each optional file in `<mod> - <file title>` just above it. `ModSource` records `kind nexus`, the mod and file ids, the page
   (never the signed link), `catalog = "nexus-<mod id>"`, `variant_id` (main) or `extra` (optional) as the file id.
