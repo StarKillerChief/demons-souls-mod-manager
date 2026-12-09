@@ -49,7 +49,7 @@ TEST(locator_portable_install_keeps_data_beside_the_program) {
     CHECK(!l.exe_path.empty());
 }
 
-TEST(locator_a_non_portable_install_uses_appdata_and_old_versions_have_no_mods) {
+TEST(locator_a_new_install_uses_the_one_data_folder_and_old_versions_have_no_mods) {
     th::TempDir d;
     put(d.path(), "prog/Soulbrandt.exe", "MZ");
     put(d.path(), "prog/setup/release-info.txt", "version=0.1.2\n");
@@ -58,15 +58,66 @@ TEST(locator_a_non_portable_install_uses_appdata_and_old_versions_have_no_mods) 
     o.use_environment = false;
     o.probe_running_process = false;
     o.search_near_executable = false;
+    o.roaming_dir = path_to_utf8(d / "Roaming");
+    o.local_dir = path_to_utf8(d / "Local");
     Locations l = locate(o);
     CHECK(!l.portable);
     CHECK_EQ(l.version, std::string("0.1.2"));
     CHECK(!l.mods_supported);
-    // %APPDATA%\DemonsSoulsRecomp\DemonsSouls\mods (only computed here, nothing is created or written)
-    CHECK(l.data_dir.filename() == "DemonsSouls");
-    CHECK(l.data_dir.parent_path().filename() == "DemonsSoulsRecomp");
+    // Nothing from an earlier version: %LOCALAPPDATA%\Soulbrandt (docs/164). Only computed, nothing is created.
+    CHECK(l.data_dir == d / "Local/Soulbrandt");
+    CHECK_EQ(l.data_how, std::string("one"));
     CHECK(l.mods_dir == l.data_dir / "mods");
     CHECK(l.manager_dir == l.data_dir / "mods-manager");
+    CHECK(!fs::exists(d / "Local/Soulbrandt"));
+}
+
+TEST(locator_keeps_the_earlier_versions_settings_folder_when_it_holds_anything) {
+    th::TempDir d;
+    put(d.path(), "prog/Soulbrandt.exe", "MZ");
+    put(d.path(), "prog/setup/release-info.txt", "version=0.2.1\n");
+    LocateOptions o;
+    o.program_dir = path_to_utf8(d / "prog");
+    o.use_environment = false;
+    o.probe_running_process = false;
+    o.search_near_executable = false;
+    o.roaming_dir = path_to_utf8(d / "Roaming");
+    o.local_dir = path_to_utf8(d / "Local");
+    // An empty old folder does not count.
+    fs::create_directories(d / "Roaming/DemonsSoulsRecomp/DemonsSouls");
+    CHECK(locate(o).data_dir == d / "Local/Soulbrandt");
+    put(d.path(), "Roaming/DemonsSoulsRecomp/DemonsSouls/settings.ini", "[x]\n");
+    Locations l = locate(o);
+    CHECK(l.data_dir == d / "Roaming/DemonsSoulsRecomp/DemonsSouls");
+    CHECK_EQ(l.data_how, std::string("old"));
+    CHECK(l.mods_dir == l.data_dir / "mods");
+}
+
+TEST(locator_finds_setup_in_the_one_folder_or_in_the_earlier_shared_folder) {
+    th::TempDir d;
+    put(d.path(), "prog/Soulbrandt.exe", "MZ");
+    put(d.path(), "discA/PS3_GAME/USRDIR/font/f.bin");
+    put(d.path(), "discA/PS3_GAME/USRDIR/msg/m.bin");
+    put(d.path(), "discB/USRDIR/font/f.bin");
+    put(d.path(), "discB/USRDIR/msg/m.bin");
+    LocateOptions o;
+    o.program_dir = path_to_utf8(d / "prog");
+    o.use_environment = true;   // the setup folder is only read with the environment (a real run)
+    o.probe_running_process = false;
+    o.search_near_executable = false;
+    o.roaming_dir = path_to_utf8(d / "Roaming");
+    o.local_dir = path_to_utf8(d / "Local");
+    o.mods_dir = path_to_utf8(d / "mods");
+    // 0.2.1 on a new PC: %LOCALAPPDATA%\Soulbrandt\setup-data.
+    put(d.path(), "Local/Soulbrandt/setup-data/setup/ready.txt", "game=" + path_to_utf8(d / "discA") + "\n");
+    Locations a = locate(o);
+    CHECK(a.setup_dir == d / "Local/Soulbrandt/setup-data");
+    CHECK(a.game_usrdir == d / "discA/PS3_GAME/USRDIR");
+    // Built by an earlier version: its shared folder wins while setup's work is in it.
+    put(d.path(), "Local/DemonsSoulsRecomp/setup/ready.txt", "game=" + path_to_utf8(d / "discB") + "\n");
+    Locations b = locate(o);
+    CHECK(b.setup_dir == d / "Local/DemonsSoulsRecomp");
+    CHECK(b.game_usrdir == d / "discB/USRDIR");
 }
 
 TEST(locator_an_overridden_mods_folder_keeps_the_managers_files_beside_it) {

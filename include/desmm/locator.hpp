@@ -21,6 +21,9 @@ struct LocateOptions {
     bool use_environment = true;        // read DES_MODS_DIR, DESMM_PROGRAM, DESMM_DATA, DESMM_GAME
     bool probe_running_process = true;  // look at where a running Soulbrandt.exe lives
     bool search_near_executable = true; // look in the folder of this program and a few folders above it
+    // The system's user folders (%APPDATA%, %LOCALAPPDATA%); empty: the real ones. Tests give their own.
+    std::string roaming_dir;
+    std::string local_dir;
 };
 
 struct Locations {
@@ -37,6 +40,8 @@ struct Locations {
     bool version_known = false;
     // Folders.
     std::filesystem::path data_dir;        // holds settings.ini and mods
+    std::string data_how;                  // "option" | "beside-mods" | "portable" | "old" (0.1.x folder in use) |
+                                           // "one" (%LOCALAPPDATA%\Soulbrandt, 0.2.1 and later)
     std::filesystem::path mods_dir;
     bool mods_dir_overridden = false;
     std::filesystem::path manager_dir;     // <data>/mods-manager

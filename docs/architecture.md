@@ -27,7 +27,7 @@ therefore only changes folders and one text file:
 
 | | |
 |---|---|
-| Mods folder | `<data>\mods`. `data` = `%APPDATA%\DemonsSoulsRecomp\DemonsSouls`, or `data\` beside the program when `portable.txt` is there. `DES_MODS_DIR` or `--mods` overrides it. |
+| Mods folder | `<data>\mods`. `data` = `data\` beside the program when `portable.txt` is there; else `%APPDATA%\DemonsSoulsRecomp\DemonsSouls` when an earlier version left anything there; else `%LOCALAPPDATA%\Soulbrandt` (0.2.1). `DES_MODS_DIR` or `--mods` overrides it. |
 | One mod | one folder, named as the mod, laid out as below the disc's `PS3_GAME\USRDIR` (wrapper folders are found by the game and by us). |
 | Order and on/off | `mods\load_order.txt`: `on|off <folder name>` lines, the first one first, the higher mod wins a file. Unlisted folders come after, A to Z, off. |
 | When | The game reads the file at start. The manager changes it only while Soulbrandt is not running; otherwise the change is **queued** in `state.json` and applied the next time any call sees the game closed. |

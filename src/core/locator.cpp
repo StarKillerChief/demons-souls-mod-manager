@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Ports the lookup rules of the earlier Python tools (soulbrandt_mods.py, ptbr_soulbrandt.py) and docs/143 section 2a
-// of Soulbrandt: data = %APPDATA%\DemonsSoulsRecomp\DemonsSouls, or data\ beside the program when portable.txt is there.
+// of Soulbrandt: data = data\ beside the program when portable.txt is there; else %APPDATA%\DemonsSoulsRecomp\DemonsSouls
+// when an earlier version left anything there; else the one data folder %LOCALAPPDATA%\Soulbrandt (0.2.1, docs/164).
 #include "desmm/locator.hpp"
 
 #include <algorithm>
@@ -57,11 +58,33 @@ std::string exe_name_in(const fs::path& dir) {
 
 bool has_ready(const fs::path& setup_data) { return is_file(setup_data / "setup" / "ready.txt"); }
 
-// Soulbrandt's setup folder (where setup/ready.txt lives): portable -> data/setup-data, else %LOCALAPPDATA%\DemonsSoulsRecomp,
-// or the folder setup-folder.txt names there.
-fs::path find_setup_dir(const fs::path& program, bool portable) {
-    if (portable) return program / "data" / "setup-data";
-    const fs::path usual = path_from_utf8(local_appdata_dir()) / "DemonsSoulsRecomp";
+// The folder exists and has something in it (Soulbrandt's setup_folder.hpp holds_anything).
+bool holds_anything(const fs::path& dir) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec)) return false;
+    fs::directory_iterator it(dir, ec);
+    return !ec && it != fs::directory_iterator();
+}
+
+// Setup's work or a choice of folder is in it: a build (setup/ready.txt), part of one (setup/journal.json), or
+// setup-folder.txt (Soulbrandt's setup_shared_folder).
+bool holds_setup_or_choice(const fs::path& dir) {
+    return has_ready(dir) || is_file(dir / "setup" / "journal.json") || is_file(dir / "setup-folder.txt");
+}
+
+// Soulbrandt's setup folder (where setup/ready.txt lives), as its setup_folder.hpp finds it (docs/164):
+// the usual folder is data/setup-data in a portable install, else the earlier versions' shared folder
+// (%LOCALAPPDATA%\DemonsSoulsRecomp) when setup's work or a choice is in it, else %LOCALAPPDATA%\Soulbrandt\setup-data;
+// then the folder that <usual>/setup-folder.txt names, when there is one. A portable install that chose nothing and
+// was built in the shared folder before keeps using it (Soulbrandt issue #364).
+fs::path find_setup_dir(const fs::path& program, bool portable, const fs::path& local) {
+    const fs::path old_shared = local / "DemonsSoulsRecomp";
+    const fs::path shared = holds_setup_or_choice(old_shared) ? old_shared : local / "Soulbrandt" / "setup-data";
+    fs::path usual = shared;
+    if (portable) {
+        usual = program / "data" / "setup-data";
+        if (!holds_setup_or_choice(usual) && has_ready(shared)) return shared;
+    }
     auto txt = read_text_file(usual / "setup-folder.txt", 1 << 16);
     if (txt.ok()) {
         std::string s = txt.value();
@@ -177,17 +200,32 @@ Locations locate(const LocateOptions& o) {
     L.mods_dir_overridden = !mods_override.empty();
     if (!mods_override.empty()) L.mods_dir = path_from_utf8(mods_override);
 
+    const fs::path roaming = path_from_utf8(!o.roaming_dir.empty() ? o.roaming_dir : appdata_dir());
+    const fs::path local = path_from_utf8(!o.local_dir.empty() ? o.local_dir : local_appdata_dir());
+
     // The manager keeps its own files beside an overridden mods folder, so a test folder never touches the real data.
     if (!data_override.empty()) {
         L.data_dir = path_from_utf8(data_override);
+        L.data_how = "option";
     } else if (L.mods_dir_overridden) {
         L.data_dir = L.mods_dir.lexically_normal();
         if (!L.data_dir.has_filename()) L.data_dir = L.data_dir.parent_path();
         L.data_dir = L.data_dir.parent_path();
+        L.data_how = "beside-mods";
     } else if (L.program_found && L.portable) {
         L.data_dir = L.program_dir / "data";
+        L.data_how = "portable";
     } else {
-        L.data_dir = path_from_utf8(appdata_dir()) / "DemonsSoulsRecomp" / "DemonsSouls";
+        // Soulbrandt's settings_folder (docs/164): the earlier versions' settings folder when it holds anything, else
+        // the one data folder, %LOCALAPPDATA%\Soulbrandt. Nothing is moved, so the game keeps using the old one.
+        const fs::path old = roaming / "DemonsSoulsRecomp" / "DemonsSouls";
+        if (holds_anything(old)) {
+            L.data_dir = old;
+            L.data_how = "old";
+        } else {
+            L.data_dir = local / "Soulbrandt";
+            L.data_how = "one";
+        }
     }
     if (L.mods_dir.empty()) L.mods_dir = L.data_dir / "mods";
     L.manager_dir = !o.manager_dir.empty() ? path_from_utf8(o.manager_dir) : L.data_dir / "mods-manager";
@@ -204,7 +242,7 @@ Locations locate(const LocateOptions& o) {
         }
     }
     if (L.game_usrdir.empty() && L.program_found && (o.use_environment || L.portable)) {
-        L.setup_dir = find_setup_dir(L.program_dir, L.portable);
+        L.setup_dir = find_setup_dir(L.program_dir, L.portable, local);
         const std::string game = read_key(L.setup_dir / "setup" / "ready.txt", "game");
         if (!game.empty()) {
             fs::path g = path_from_utf8(game);

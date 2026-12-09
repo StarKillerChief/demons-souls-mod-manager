@@ -78,7 +78,8 @@ desmm --help
 ```
 
 With `--mods` (or `DES_MODS_DIR`) the manager's own files go in `D:\scratch\mods-manager`. Without it, the mods folder
-is Soulbrandt's real one: `%APPDATA%\DemonsSoulsRecomp\DemonsSouls\mods`.
+is Soulbrandt's real one: `%LOCALAPPDATA%\Soulbrandt\mods` (0.2.1), or
+`%APPDATA%\DemonsSoulsRecomp\DemonsSouls\mods` when an earlier version left its settings there.
 
 ## Documents
 

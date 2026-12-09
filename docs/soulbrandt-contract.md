@@ -5,8 +5,10 @@ mods loading code (read only, nothing copied: its licence is not ours). The test
 
 ## Confirmed as summarised
 
-* Location `<data>\mods`; data = `%APPDATA%\DemonsSoulsRecomp\DemonsSouls`, `data\` beside the program with
-  `portable.txt`, `DES_MODS_DIR` overrides.
+* Location `<data>\mods`; data = `data\` beside the program with `portable.txt`; else
+  `%APPDATA%\DemonsSoulsRecomp\DemonsSouls` when an earlier version left anything there; else the one data folder
+  `%LOCALAPPDATA%\Soulbrandt` (0.2.1, Soulbrandt docs/164 and `port/ui/src/setup_folder.hpp`'s `settings_folder`).
+  `DES_MODS_DIR` overrides.
 * `load_order.txt`: UTF-8 with an optional BOM; `on|off <name>` in any case, spaces or a tab between; spaces inside a
   name kept, trailing spaces and tabs (and CR) dropped; `#` lines, blank lines and lines starting with any other word
   passed over; a name listed twice counts once at its first line; a name with no folder is passed over; unlisted
@@ -48,9 +50,15 @@ mods loading code (read only, nothing copied: its licence is not ours). The test
   `0.2.0-...` counts as supporting mods (only the numeric core is compared). The version is read from
   `setup/release-info.txt` (`version=`) or the executable's version resource; `check` makes an older Soulbrandt an
   error.
-* **Two data folders:** mods live under `%APPDATA%` (roaming) as above; Soulbrandt's setup folder (`ready.txt`, the
-  game cache) is under `%LOCALAPPDATA%\DemonsSoulsRecomp` (or `setup-folder.txt`'s folder, or `data\setup-data` when
-  portable). Only the second is read, and only to find the disc.
+* **Setup's folder** (`ready.txt`, the game cache), as `setup_shared_folder` and `find_folders` find it: the earlier
+  versions' `%LOCALAPPDATA%\DemonsSoulsRecomp` when setup's work (`setup/ready.txt`, `setup/journal.json`) or
+  `setup-folder.txt` is in it, else `%LOCALAPPDATA%\Soulbrandt\setup-data`; `data\setup-data` when portable (a
+  portable install that chose nothing and was built in the shared folder keeps using it); then the folder that
+  `setup-folder.txt` names. It is read only, and only to find the disc.
+* **Not in 0.2.1, only on Soulbrandt's master (checked 2026-12-09):** a mod profile `mods\soulbrandt.me3` that replaces
+  `load_order.txt`, native plugins (`plugins_allowed.txt`), and mods that change the program (`EBOOT.BIN`, xdelta,
+  bsdiff; Fix it writes `soulbrandt_eboot_patch.yml` into the mod). The manager follows the released version and
+  will take these up when a release ships them.
 
 ## A deliberate difference from the brief
 

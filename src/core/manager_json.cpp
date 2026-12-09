@@ -98,6 +98,7 @@ Json to_json(const Locations& l, bool running, bool pending) {
     prog.set("running", running);
     j.set("soulbrandt", std::move(prog));
     j.set("data_dir", path_to_utf8(l.data_dir));
+    j.set("data_how", l.data_how);
     j.set("mods_dir", path_to_utf8(l.mods_dir));
     j.set("mods_dir_overridden", l.mods_dir_overridden);
     j.set("manager_dir", path_to_utf8(l.manager_dir));
