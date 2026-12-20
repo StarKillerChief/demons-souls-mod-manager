@@ -1,6 +1,6 @@
 # Demon's Souls Mod Manager
 
-An external mod manager for **Soulbrandt 0.2.0 and later** (JonathanDC64's native PC port of Demon's Souls). It
+An external mod manager for **Soulbrandt 0.2.0 and later** (the rules of 0.2.2 are followed) (JonathanDC64's native PC port of Demon's Souls). It
 installs, updates, removes, orders and turns mods on or off by changing Soulbrandt's mods folder, which is the whole
 contract between a manager and the game.
 
@@ -19,6 +19,10 @@ kept in the code but shown as "Em breve". The same core is meant to be loadable 
 * Lists mods in load order and tells which keep online play on (look only) and which make the game play offline
   (gameplay), using the same rules as the game, plus the "needs attention" cases and their plain reasons.
 * Reads and writes `load_order.txt` exactly as the game does; queues changes while the game runs.
+* Follows Soulbrandt 0.2.2's mods: changed programs and patch files (the game's own Fix it reads them), native plugins
+  (labelled; the manager never allows one), open-format music, voices and movies, new worlds, shared param and text files
+  that the game combines, and the me3 mod profile `mods\soulbrandt.me3` (when the game uses it, the manager shows it and
+  refuses changes that would do nothing). See `docs/soulbrandt-contract.md`.
 * Shows which mods change the same file and which one wins.
 * Installs from a `.zip`, `.7z` or `.rar` (RAR 4 and 5) with the same safe extraction for every format, finds the content root,
   offers the versions of a mod that ships several, swaps atomically and never loses the older copy. Installs from GitHub

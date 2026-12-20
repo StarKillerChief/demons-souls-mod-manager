@@ -37,7 +37,7 @@ therefore only changes folders and one text file:
 `desmm::classify_mod` implements the same rules as the game (look-only folders, textures anywhere, `param/drawparam`,
 map `.flver`; notes and file-manager leftovers ignored; files the game never opens ignored; the content-root search
 five folders deep with backup folders skipped; the "needs attention" cases Fix it, No game files, Two versions,
-Changes the program, Locked files, Empty, Too many files, Rename its folder). `docs/soulbrandt-contract.md` lists, point
+Fix it (changes the program), Changed program file, Locked files, Empty, Too many files, Rename its folder). `docs/soulbrandt-contract.md` lists, point
 by point, what was checked against the spec and the game's behaviour.
 
 ## Modules (`src/core`, headers in `include/desmm`)
@@ -46,7 +46,8 @@ by point, what was checked against the spec and the game's behaviour.
 |---|---|
 | `locator` | Finds the program folder (option, `DESMM_PROGRAM`, a running `Soulbrandt.exe`, near this executable), its version without running it (`setup/release-info.txt`, else the exe's version resource), the data folder, the mods folder, the manager's own folder and the disc's `USRDIR` (via `setup/ready.txt`, read only). |
 | `load_order` | Pure parse / resolve / format of `load_order.txt`, atomic write through `.new` plus rename, pure edits (enable, move). |
-| `classify` | The classifier, the `GameIndex` (the disc's file list), "Fix it" planning and application. |
+| `classify` | The classifier, the `GameIndex` (the disc's file list), "Fix it" planning and application; Soulbrandt 0.2.2's program / patch / plugin files and content features (`docs/soulbrandt-contract.md`). |
+| `profile` | Reads the me3 mod profile `mods\soulbrandt.me3` (a small TOML reader), works out its order, lists its natives with their status from the player's `plugins_allowed.txt` (read only). Never writes a profile or the allow list. While a profile is usable the manager refuses order / on-off changes (`ErrorCode::ProfileActive`). |
 | `roots` | The content-root search over an abstract folder tree: used on disk and on a zip's listing (variants). |
 | `conflicts` | File to providers to winner from the current order; per mod, files won and lost. |
 | `zip_reader`, `archive_la` | Safe archive reading and extraction for `.zip` (miniz), `.7z` and `.rar` (libarchive) behind one class (see "Archive formats"). |
