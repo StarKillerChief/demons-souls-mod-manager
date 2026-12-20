@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The classifier: content roots, online (look only) or offline (gameplay), and every "needs attention" case.
+#include <cstdlib>
 #include "helpers.hpp"
 #include "desmm/classify.hpp"
 #include "desmm/roots.hpp"
@@ -390,4 +391,27 @@ TEST(vocabulary_labels_match_the_games_cards) {
     CHECK_EQ(std::string(problem_label(Problem::TooManyFiles)), std::string("Too many files"));
     CHECK_EQ(std::string(kind_label(Kind::Look)), std::string("Look only"));
     CHECK_EQ(std::string(kind_label(Kind::Gameplay)), std::string("Gameplay"));
+}
+
+// A game folder built from directory links (the PT-BR pack's ptbr-game links every folder it does not change to the
+// disc copy): the index must see the files behind the links, or a mod's param file reads as "never opened".
+TEST(game_index_follows_directory_links) {
+    th::TempDir root;
+    put(root / "disc", "param/gameparam/bullet.param");
+    put(root / "game", "msg/na_english/menu.msgbnd.dcx");
+    std::error_code ec;
+    fs::create_directory_symlink(root / "disc/param", root / "game/param", ec);
+    if (ec) {
+#ifdef _WIN32
+        // symbolic links need Developer Mode; a junction (what the pack makes) needs nothing
+        const std::string cmd = "cmd /c mklink /J \"" + (root / "game/param").string() + "\" \"" +
+                                (root / "disc/param").string() + "\" >nul 2>nul";
+        if (std::system(cmd.c_str()) != 0) return;  // cannot make a link here: nothing to check
+#else
+        return;
+#endif
+    }
+    GameIndex g = GameIndex::scan(root / "game");
+    CHECK(g.game_opens("param/gameparam/bullet.param"));
+    CHECK(g.game_opens("msg/na_english/menu.msgbnd.dcx"));
 }

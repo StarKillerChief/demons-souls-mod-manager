@@ -221,7 +221,11 @@ GameIndex GameIndex::from_paths(const std::vector<std::string>& rel_paths) {
 GameIndex GameIndex::scan(const fs::path& usrdir) {
     GameIndex g;
     std::error_code ec;
-    for (fs::recursive_directory_iterator it(usrdir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+    // Follows directory links: a game folder may be built from directory junctions to the disc copy (the PT-BR
+    // pack's ptbr-game folder links every folder it does not change), and those folders are the game's too.
+    // Read only; the game's folders hold no links back up, so this cannot loop.
+    const auto opts = fs::directory_options::skip_permission_denied | fs::directory_options::follow_directory_symlink;
+    for (fs::recursive_directory_iterator it(usrdir, opts, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
         if (!it->is_regular_file(e2)) continue;
         g.add(generic_relative(it->path(), usrdir));
