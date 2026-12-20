@@ -360,3 +360,4 @@ textarea:focus, input:focus { border-color: #c9a45c; }
 /* keyboard / controller focus ring (last, so it wins over the state colours) */
 .play.kb, .btn.kb, .tab.kb, .row.kb, .rp.kb, .stab.kb, .chip.kb, .opt.kb, .sw.kb, .link.kb, .segb.kb, .jb.kb, .card.kb, .switch.kb, textarea.kb, input.kb { border-color: #ffe9a8; }
 .link.kb, .jb.kb, .segb.kb { color: #ffe9a8; }
+.switch.locked { cursor: default; opacity: 0.45; }

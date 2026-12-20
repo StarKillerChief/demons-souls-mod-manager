@@ -64,6 +64,45 @@ FixtureBackend::FixtureBackend(Fixture f) {
         setup_.mods_present = 4;
         return;
     }
+    if (f == Fixture::Program || f == Fixture::Profile) {
+        setup_.version = "0.2.2";
+        ModRow prog = mod("Reequilíbrio com programa alterado (exemplo)", false, "Arquivo", "2.1", false, {"param/gameparam/gameparamna.parambnd.dcx"});
+        prog.problem = "program";
+        prog.reason = "It carries a changed program (EBOOT.BIN).";
+        prog.features = {"program"};
+        ModRow failed = mod("Programa que não deu certo (exemplo)", false, "Arquivo", "1.0", false, {});
+        failed.problem = "program_failed";
+        failed.program_problem = "the difference was made from another version of the game.";
+        failed.features = {"program"};
+        ModRow patched = mod("Ajustes da câmera (exemplo)", true, "Nexus", "1.4", false, {});
+        patched.features = {"patches"};
+        ModRow music = mod("Trilha alternativa (exemplo)", true, "Pasta", "", true, {"sound/ds_bgm_m01/1.wav", "sound/ds_bgm_m01/1.loop", "movie/ds_title.webm"});
+        music.features = {"open_audio", "open_movie"};
+        ModRow world = mod("Mundo novo (exemplo)", true, "GitHub", "0.3", false, {"soulbrandt/areas.toml", "map/m09_00_00_00/m09_00_00_00.flver", "map/mapstudio/m09_00_00_00.msb"});
+        world.features = {"new_world"};
+        ModRow plug = mod("Contador de quadros (exemplo)", true, "Pasta", "", false, {});
+        plug.features = {"plugin"};
+        ModRow params = mod(kRebal, true, "Arquivo", "0.4", false, {"param/gameparam/gameparamna.parambnd.dcx"});
+        params.merged = 1;
+        ModRow params2 = mod("Armas extras (exemplo)", true, "Arquivo", "1.0", false, {"param/gameparam/gameparamna.parambnd.dcx"});
+        params2.merged = 1;
+        lib_.mods = {music, world, patched, plug, params, params2, prog, failed};
+        for (auto& m : lib_.mods) {
+            m.areas.clear();
+            for (const auto& r : m.file_rows) {
+                const std::string top = r.path.substr(0, r.path.find('/'));
+                if (std::find(m.areas.begin(), m.areas.end(), top) == m.areas.end()) m.areas.push_back(top);
+            }
+        }
+        setup_.mods_present = lib_.mods.size();
+        if (f == Fixture::Profile) {
+            lib_.profile.present = lib_.profile.usable = true;
+            lib_.profile.file_name = "soulbrandt.me3";
+            lib_.profile.missing = {"Pasta Antiga"};
+            lib_.profile.plugins = {{"plugins\\framecounter.dll", "framecounter.dll", "not_allowed"}, {"plugins\\camera.dll", "camera.dll", "allowed"}};
+        }
+        return;
+    }
     // the library of the mockup
     ModRow ptbr = mod(kPtbr, true, "GitHub", "0.1.2", true, {"font/na_english/dsfont24.tpf.dcx", "msg/na_english/menu.msgbnd.dcx", "menu/menu.tpf.dcx", "menu/menu.drb"});
     ptbr.color = "#5e7d3b";
@@ -153,6 +192,12 @@ bool FixtureBackend::load_library(LibraryView& out, ErrorInfo&) {
 }
 
 OpResult FixtureBackend::set_enabled(const std::string& name, bool on) {
+    if (lib_.profile.usable) {   // the core refuses the same way (ErrorCode::ProfileActive)
+        OpResult r;
+        r.ok = false;
+        r.error = {14, "soulbrandt.me3", "Soulbrandt is reading a mod profile, so this change would do nothing.", "Change the profile, or remove it."};
+        return r;
+    }
     for (auto& m : lib_.mods)
         if (m.name == name) m.on = on;
     recompute_conflicts();

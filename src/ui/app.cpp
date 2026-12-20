@@ -320,6 +320,7 @@ void App::select_mod(const std::string& name) {
 }
 
 void App::toggle_mod(const std::string& name) {
+    if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));   // the game ignores load_order.txt: nothing would change
     bool now_on = false;
     for (auto& m : state_.lib.mods)
         if (m.name == name) {
@@ -340,6 +341,7 @@ void App::toggle_mod(const std::string& name) {
 }
 
 void App::move_mod(const std::string& name, int how, unsigned amount) {
+    if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));
     // optimistic local move for up / down by one
     auto& v = state_.lib.mods;
     auto it = std::find_if(v.begin(), v.end(), [&](const ModRow& m) { return m.name == name; });
@@ -362,6 +364,7 @@ void App::move_mod(const std::string& name, int how, unsigned amount) {
 }
 
 void App::drop_mod_at(const std::string& name, int target_index) {
+    if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));
     auto& v = state_.lib.mods;
     auto it = std::find_if(v.begin(), v.end(), [&](const ModRow& m) { return m.name == name; });
     if (it == v.end() || target_index < 0) return;
@@ -395,12 +398,13 @@ void App::set_group(const std::string& name, const std::string& group) {
         if (m.name == name) m.group = group;
     ++busy_;
     auto res = std::make_shared<OpResult>();
-    worker_.submit([this, name, group, target, res] {
+    const bool can_order = !state_.lib.profile.usable;   // with a mod profile the order is not ours to change
+    worker_.submit([this, name, group, target, can_order, res] {
         MetaChange c;
         c.has_group = true;
         c.group = group;
         *res = be_.set_meta(name, c);
-        if (res->ok && target >= 0) {
+        if (res->ok && target >= 0 && can_order) {
             // Moving to index: when the mod is above the block the index shifts by one.
             int idx = target;
             *res = be_.move(name, 4, unsigned(idx));
@@ -576,10 +580,11 @@ void App::run_install(const std::string& path, const std::string& name, int vari
                 return;
             }
             if (was_empty && r.problem.empty()) state_.first_done = true;
-            refresh_library(r.name, [this, r] {
-                if (!r.problem.empty() && r.problem == "program") show_error({}, r.name, "err.eboot.title", "program");
-            });
-            set_toast(loc_.tr("toast.installed", {r.name}));
+            refresh_library(r.name);
+            // A changed program is read by the game's own Fix it, not here (docs/143 4g): say so instead of calling it an error.
+            if (r.problem == "program") set_toast(loc_.tr("toast.program_fix", {r.name}));
+            else if (r.profile_active) set_toast(loc_.tr("toast.installed_profile", {r.name}));
+            else set_toast(loc_.tr("toast.installed", {r.name}));
         });
 }
 

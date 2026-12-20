@@ -187,10 +187,19 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     auto cf = m->conflicts(true);
     std::map<std::string, const FileConflict*> by_path;
     if (cf.ok())
-        for (const auto& f : cf->files) by_path[f.path] = &f;
+        for (const auto& f : cf->files)
+            if (!f.merged) by_path[f.path] = &f;   // merged files (docs/143 4d) have no loser
 
     out = LibraryView{};
     out.game_running = m->game_running();
+    if (auto pr = m->profile(); pr.ok() && pr->present) {
+        out.profile.present = true;
+        out.profile.usable = pr->usable;
+        out.profile.file_name = path_to_utf8(pr->file.filename());
+        out.profile.why_code = pr->why_code;
+        out.profile.missing = pr->missing;
+        for (const ProfileNative& n : pr->natives) out.profile.plugins.push_back({n.path, n.file_name, plugin_status_code(n.status)});
+    }
     constexpr size_t kMaxRows = 300;
     for (const ModView& v : list.value()) {
         ModRow r;
@@ -210,6 +219,9 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.group = v.meta.group;
         r.files = v.info.files;
         r.areas = v.info.areas;
+        r.features = v.info.features;
+        r.program_problem = v.info.program_problem;
+        r.outside = v.outside_mods;
         r.swatch = swatch_of(r.name);
         if (v.info.problem != Problem::None) {
             r.problem = problem_code(v.info.problem);
@@ -223,6 +235,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         if (cf.ok()) {
             auto it = cf->find(r.name);
             if (it != cf->mods.end()) {
+                r.merged = int(it->merged);
                 r.lose = int(it->loses.size());
                 r.win = int(it->wins.size());
                 if (!it->loses.empty()) r.lose_to = it->loses.front().winner;
@@ -332,6 +345,7 @@ OpResult outcome_result(const InstallOutcome& o) {
     r.name = o.name;
     r.enabled = o.enabled;
     r.queued = o.order_queued;
+    r.profile_active = o.profile_active;
     if (o.info.problem != Problem::None) {
         r.problem = problem_code(o.info.problem);
         r.reason = o.info.reason;
@@ -520,6 +534,9 @@ OpResult CoreBackend::make_report(const std::string& out_path) {
     info << "Soulbrandt folder: " << path_to_utf8(L.program_dir) << "\n";
     info << "Mods folder: " << path_to_utf8(L.mods_dir) << "\n";
     info << "Game running: " << (m->game_running() ? "yes" : "no") << "\n";
+    if (auto pr = m->profile(); pr.ok() && pr->present)
+        info << "Mod profile: " << path_to_utf8(pr->file.filename()) << (pr->usable ? " (used: the game ignores load_order.txt)" : " (not used: " + pr->why_not + ")")
+             << ", natives: " << pr->natives.size() << "\n";
 
     auto list = m->list(false);
     if (list.ok()) {
@@ -530,6 +547,10 @@ OpResult CoreBackend::make_report(const std::string& out_path) {
                  << "  files=" << v.info.files;
             if (v.info.problem != Problem::None) mods << "  problem=" << problem_code(v.info.problem) << " (" << v.info.reason << ")";
             if (v.queued) mods << "  queued";
+            if (!v.info.features.empty()) {
+                mods << "  brings=";
+                for (size_t i = 0; i < v.info.features.size(); ++i) mods << (i ? "," : "") << v.info.features[i];
+            }
             mods << "\n";
         }
     } else {

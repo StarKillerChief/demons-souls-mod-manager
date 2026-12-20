@@ -314,6 +314,8 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         else if (screen == "found") fx = Fixture::Found;
         else if (screen == "firstdone") fx = Fixture::FirstDone;
         else if (screen == "open") fx = Fixture::Open;
+        else if (screen == "program" || screen == "program-detail") fx = Fixture::Program;
+        else if (screen == "profile") fx = Fixture::Profile;
         // --real: the real core on test folders (--mods / --data / --program), for end-to-end checks; never the player's data
         // unless the caller points it there.
         std::unique_ptr<Backend> owned;
@@ -401,6 +403,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (fx_mode && screen == "empty") st.show_stepper = true;
             if (screen == "found") st.found_notice = true;
             if (screen == "firstdone") st.first_done = true;
+            if (screen == "program-detail") app.dispatch("sel|Reequilíbrio com programa alterado (exemplo)");
             if (screen == "files") app.dispatch("sel|Ícones de interface em HD (exemplo)"), app.dispatch("stab|files");
             if (screen == "variants") app.dispatch("sel|Névoa e luz mais limpas (exemplo)");
             if (screen == "notes") app.dispatch("sel|Ícones de interface em HD (exemplo)"), app.dispatch("stab|notes");
@@ -540,12 +543,9 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             }
             if (screen == "error") {
                 ErrorInfo e;
-                app.dispatch("sel|Armas rebalanceadas (exemplo)");
+                e.code = 43;
                 st.modal.kind = ModalKind::Error;
                 st.modal.error = e;
-                st.modal.error_title_key = "err.eboot.title";
-                st.modal.error_problem = "program";
-                st.modal.error_mod = "Armas rebalanceadas (exemplo)";
             }
             if (screen == "error-generic") {
                 st.modal.kind = ModalKind::Error;

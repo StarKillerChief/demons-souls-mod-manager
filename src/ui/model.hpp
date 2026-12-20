@@ -43,7 +43,11 @@ struct ModRow {
     std::vector<std::string> variants;   // labels of all variants (empty or one entry: nothing to choose)
     std::string problem;              // "" or a code: fix_it, two_versions, no_game_files, program, locked, empty, ...
     std::string reason;               // plain-language reason (English, from the core) when there is a problem
-    bool can_fix = false;             // "Fix it" is available
+    bool can_fix = false;             // "Fix it" is available (loose files). A changed program is fixed by the GAME, never here.
+    std::string program_problem;      // program_failed: the game's reason, from soulbrandt_eboot_problem.txt
+    std::vector<std::string> features;   // program, patches, plugin, open_audio, open_movie, new_world, program_unread
+    int merged = 0;                   // shared param / text files the game combines instead of picking one
+    bool outside = false;             // a profile package whose folder is outside the mods folder
     size_t files = 0;
     std::vector<std::string> areas;   // the game's folders it changes
     std::vector<FileRow> file_rows;   // the conflict view (conflicting files first, capped)
@@ -51,8 +55,25 @@ struct ModRow {
     uint32_t swatch = 0;              // a flat colour for the list thumbnail (0xRRGGBB)
 };
 
+struct PluginRow {
+    std::string path;                 // as the profile writes it
+    std::string name;                 // the file's name
+    std::string status;               // not_there | not_allowed | allowed | changed (read from the player's plugins_allowed.txt)
+};
+
+/// The me3 mod profile (docs/143 2c), when there is one. `usable`: the game ignores load_order.txt and the list is read only.
+struct ProfileInfo {
+    bool present = false;
+    bool usable = false;
+    std::string file_name;            // "soulbrandt.me3"
+    std::string why_code;             // present && !usable: profile.why.<code>
+    std::vector<std::string> missing; // package folders the profile names that are not there
+    std::vector<PluginRow> plugins;   // [[natives]]
+};
+
 struct LibraryView {
     std::vector<ModRow> mods;         // in load order, the first wins
+    ProfileInfo profile;
     bool game_running = false;
     bool any_queued = false;
 };
@@ -115,6 +136,7 @@ struct OpResult {
     std::string name;                 // the mod the operation ended on
     bool enabled = false;             // the mod's on/off after an install
     bool queued = false;              // a change waits for the game to close
+    bool profile_active = false;      // after an install: a mod profile decides, so the mod was not turned on
     std::string problem;              // after an install: the problem the new folder has ("" = none)
     std::string reason;
     // catalog installs

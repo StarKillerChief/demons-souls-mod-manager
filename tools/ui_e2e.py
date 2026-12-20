@@ -471,6 +471,37 @@ def nexus_checks():
     check(not os.path.exists(keyfile), "the key file is gone")
 
 
+def soulbrandt022_checks():
+    print("26. Soulbrandt 0.2.2: changed programs, patches, plugins, open formats and a mod profile")
+    data = os.path.join(ROOT, "data022")
+    mods = os.path.join(data, "mods")
+    shutil.rmtree(data, ignore_errors=True)
+    put(os.path.join(mods, "Prog", "menu", "a.tpf"))
+    put(os.path.join(mods, "Prog", "EBOOT.BIN"))
+    put(os.path.join(mods, "Patched", "menu", "b.tpf"))
+    put(os.path.join(mods, "Patched", "EBOOT.BIN"))
+    put(os.path.join(mods, "Patched", "soulbrandt_eboot_patch.yml"), "rows")
+    put(os.path.join(mods, "Plug", "plugins", "p.dll"), b"MZ")
+    put(os.path.join(mods, "Music", "sound", "ds_bgm_m01", "1.wav"))
+    put(os.path.join(mods, "Music", "movie", "ds_title.webm"))
+    order = os.path.join(mods, "load_order.txt")
+    put(order, "off Prog\noff Patched\noff Plug\noff Music\n")
+    run("63-soulbrandt022-programs", ["sel|Prog"], data=data)
+    check(open(order, encoding="utf-8").read() == "off Prog\noff Patched\noff Plug\noff Music\n", "only looking at the list changed nothing on disk")
+    run("64-soulbrandt022-toggle", ["tog|Music"], data=data)
+    check("on Music" in open(order, encoding="utf-8").read().splitlines(), "without a profile, turning a mod on writes load_order.txt")
+
+    profile = os.path.join(mods, "soulbrandt.me3")
+    allowed = os.path.join(data, "plugins_allowed.txt")
+    put(profile, 'profileVersion = "v1"\n[[supports]]\ngame = "demonssouls"\n[[packages]]\npath = \'Patched\'\n[[packages]]\npath = \'Music\'\n'
+                 '[[natives]]\npath = \'Plug/plugins/p.dll\'\n')
+    put(allowed, "# the player's own file\n")
+    before = (open(order, encoding="utf-8").read(), open(profile, encoding="utf-8").read(), open(allowed, encoding="utf-8").read())
+    run("65-soulbrandt022-profile", ["tog|Music", "mv|Patched|1"], data=data)
+    after = (open(order, encoding="utf-8").read(), open(profile, encoding="utf-8").read(), open(allowed, encoding="utf-8").read())
+    check(before == after, "with a mod profile the manager changed no file (load_order.txt, soulbrandt.me3, plugins_allowed.txt)")
+
+
 def main():
     if not os.path.exists(EXE):
         print("build first: tools\\build.bat", cfg)
@@ -633,6 +664,7 @@ def main():
 
     catalog_checks()
     nexus_checks()
+    soulbrandt022_checks()
 
     print()
     if failures:
