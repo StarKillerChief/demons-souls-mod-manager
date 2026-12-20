@@ -39,6 +39,7 @@ add_library(desmm_core STATIC
     src/core/http_winhttp.cpp
     src/core/locator.cpp
     src/core/load_order.cpp
+    src/core/profile.cpp
     src/core/classify.cpp
     src/core/conflicts.cpp
     src/core/zip_reader.cpp
@@ -195,6 +196,7 @@ if(DESMM_BUILD_TESTS)
         tests/helpers.cpp
         tests/test_load_order.cpp
         tests/test_classify.cpp
+        tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
         tests/test_zip.cpp
         tests/test_archives.cpp

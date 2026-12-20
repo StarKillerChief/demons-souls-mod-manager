@@ -275,13 +275,14 @@ TEST(problem_fix_it_never_overwrites) {
     CHECK_EQ(th::read_file(d / "Mod/chr/c0000.anibnd.dcx"), std::string("already there"));
 }
 
-TEST(problem_eboot) {
+TEST(problem_eboot_is_a_changed_program_for_the_games_fix_it) {
+    // Soulbrandt 0.2.2 handles changed programs (docs/143 4g); the details are in test_soulbrandt022.cpp.
     th::TempDir d;
     put(d.path(), "Mod/menu/a.tpf");
     put(d.path(), "Mod/EBOOT.BIN");
     ModInfo m = scan(d / "Mod");
     CHECK_EQ(m.problem, Problem::Program);
-    CHECK_EQ(std::string(problem_label(m.problem)), std::string("Changes the program"));
+    CHECK_EQ(std::string(problem_label(m.problem)), std::string("Fix it (changes the program)"));
     th::TempDir d2;   // only inside a game folder it is just a file
     put(d2.path(), "Mod/menu/EBOOT.BIN");
     CHECK(scan(d2 / "Mod").usable());

@@ -45,6 +45,9 @@ struct Locations {
     std::filesystem::path mods_dir;
     bool mods_dir_overridden = false;
     std::filesystem::path manager_dir;     // <data>/mods-manager
+    // Soulbrandt 0.2.2 (docs/143 sections 2c and 8): the me3 mod profile and the player's plugin allow list.
+    std::filesystem::path profile_file;    // <mods>/soulbrandt.me3, or the file DES_MODS_PROFILE names when it exists (it may not exist)
+    std::filesystem::path plugins_allowed; // <data>/plugins_allowed.txt: the PLAYER's file; the manager only reads it
     // The game's own files (read only; used to tell loose files where they go).
     std::filesystem::path setup_dir;       // Soulbrandt's setup folder, when found
     std::filesystem::path game_usrdir;     // the disc's USRDIR, when found

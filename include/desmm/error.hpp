@@ -27,6 +27,7 @@ enum class ErrorCode : int {
     StateCorrupt = 11,
     SoulbrandtNotFound = 12,
     Internal = 13,
+    ProfileActive = 14,      // a mod profile (mods\soulbrandt.me3) decides what is on; load_order.txt is not read, so the change would do nothing
     // Archives.
     ArchiveUnreadable = 20,
     ArchiveNotZip = 21,

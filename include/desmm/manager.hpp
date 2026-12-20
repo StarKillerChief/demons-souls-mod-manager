@@ -27,6 +27,7 @@
 #include "desmm/locator.hpp"
 #include "desmm/nexus.hpp"
 #include "desmm/process_lock.hpp"
+#include "desmm/profile.hpp"
 #include "desmm/progress.hpp"
 #include "desmm/restore.hpp"
 #include "desmm/runner.hpp"
@@ -73,6 +74,8 @@ struct ModView {
     size_t position = 0;          // index in the effective order
     bool file_enabled = false;    // what load_order.txt says now
     bool queued = false;          // a change waits for the game to close (effective differs from the file)
+    bool from_profile = false;    // the mod profile (soulbrandt.me3) decides on/off and the order, not load_order.txt
+    bool outside_mods = false;    // a profile package whose folder is not in the mods folder: shown, but not ours to install or remove
 };
 
 struct OrderView {
@@ -81,6 +84,12 @@ struct OrderView {
     std::vector<OrderEntry> effective;    // pending if any, else file
     std::vector<std::string> dropped;     // names in the file with no folder
     std::vector<std::string> duplicates;  // names listed twice in the file
+    // Soulbrandt 0.2.2 (docs/143 section 2c): with a usable mod profile the game does not read load_order.txt at all.
+    // `file` / `effective` stay what load_order.txt says (it is kept up to date for the day the profile goes away);
+    // `profile_effective` is what the game will do, in the Mods window's order.
+    Profile profile;
+    std::optional<std::vector<OrderEntry>> profile_effective;
+    std::map<std::string, std::filesystem::path> profile_folders;   // package name -> folder, for packages outside the mods folder
 };
 
 struct ArchiveVariant {
@@ -88,6 +97,7 @@ struct ArchiveVariant {
     std::string path;       // content root inside the archive
     std::string label;      // "Option A"
     size_t files = 0;       // files the game would use
+    size_t extras = 0;      // program, patch and plugin files (docs/143 4c, 4g, 8): not the game's files, but gameplay
     uint64_t bytes = 0;
     Kind kind = Kind::Look; // from the file names alone
 };
@@ -118,8 +128,9 @@ struct InstallOutcome {
     enum class Status { Installed, NeedsVariant } status = Status::Installed;
     std::string name;
     bool replaced = false;
-    bool enabled = false;            // the mod's on/off after the install
+    bool enabled = false;            // the mod's on/off after the install (as the game will see it)
     bool order_queued = false;       // the order change waits for the game to close
+    bool profile_active = false;     // a mod profile decides what is on, so installing does not turn the mod on
     std::string restore_id;
     ModInfo info;                    // the installed folder, classified
     ArchiveAnalysis analysis;        // always filled; for NeedsVariant it lists the choices
@@ -264,7 +275,11 @@ public:
     // --- the mods folder ---
     Result<std::vector<ModView>> list(bool collect_files = false);
     Result<OrderView> order();
+    /// The mod profile and its natives (plugins), read fresh. Nothing is written; plugins_allowed.txt is the player's.
+    Result<Profile> profile();
     /// Turn a mod on or off. While the game runs the change is queued in state.json and applied when it closes.
+    /// With a usable mod profile (soulbrandt.me3) these three refuse with ErrorCode::ProfileActive: the game ignores
+    /// load_order.txt then, so the change would silently do nothing. The manager never writes a profile.
     Status set_enabled(const std::string& name, bool on);
     Status move(const std::string& name, const MoveSpec& spec);
     /// Replaces the whole order (names not in `order` follow, off). Same queueing rule.
@@ -365,6 +380,7 @@ private:
     Status save_state_unlocked();
     const GameIndex* game_index();
     Result<OrderView> order_unlocked();
+    Status refuse_with_profile(const OrderView& ov) const;
     Status commit_order(const std::vector<OrderEntry>& next, bool* queued = nullptr);
     Result<PendingReport> apply_pending_unlocked();
     Status refuse_while_running(const std::string& what) const;

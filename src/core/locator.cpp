@@ -228,6 +228,9 @@ Locations locate(const LocateOptions& o) {
         }
     }
     if (L.mods_dir.empty()) L.mods_dir = L.data_dir / "mods";
+    L.profile_file = L.mods_dir / "soulbrandt.me3";
+    if (std::string pf = env("DES_MODS_PROFILE"); !pf.empty() && is_file(path_from_utf8(pf))) L.profile_file = path_from_utf8(pf);
+    L.plugins_allowed = L.data_dir / "plugins_allowed.txt";
     L.manager_dir = !o.manager_dir.empty() ? path_from_utf8(o.manager_dir) : L.data_dir / "mods-manager";
 
     // --- the game's own files (read only) --------------------------------------------------------------------------------

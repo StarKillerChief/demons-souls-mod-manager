@@ -15,6 +15,11 @@ struct FileConflict {
     std::string path;                    // below the content root, lower case, '/'
     std::vector<std::string> providers;  // mod names, in load order (the first wins)
     std::string winner;
+    /// Soulbrandt 0.2.2 (docs/143 4d) combines param archives and text archives that several mods that are on have: the
+    /// game gets one file with the changes of all of them, so nobody "loses" it (unless two change the same value, where
+    /// the higher mod's is used; or a file cannot be read, where the higher mod gives it whole). Equipment pieces
+    /// (parts/) are merged only when that is safe, so they stay ordinary conflicts here.
+    bool merged = false;
 };
 
 struct LostFile {
@@ -25,6 +30,7 @@ struct LostFile {
 struct ModConflicts {
     std::string name;
     size_t provided = 0;                 // files it provides in all (that take part)
+    size_t merged = 0;                   // shared files the game combines (not in wins / loses)
     std::vector<std::string> wins;       // contested files it wins
     std::vector<LostFile> loses;         // contested files a higher mod wins
 };

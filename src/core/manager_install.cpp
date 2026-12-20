@@ -44,6 +44,18 @@ std::string strip_wrappers(const std::vector<std::string>& paths) {
     return prefix;
 }
 
+// A program, patch or plugin file of Soulbrandt 0.2.2 (docs/143 4c, 4g, 8): not one of the game's files, but it makes the mod gameplay.
+bool is_extra_rel(const std::string& rel) {
+    const std::string low = ascii_lower(rel);
+    const size_t last = low.rfind('/');
+    const std::string name = last == std::string::npos ? low : low.substr(last + 1);
+    const size_t depth = size_t(std::count(low.begin(), low.end(), '/'));
+    if (depth <= 1 && is_program_file_name(name) && (depth == 0 || !is_game_folder(low.substr(0, low.find('/'))))) return true;
+    if (depth == 0 && (is_patch_file_name(name) || name == kProgramProblemFile)) return true;
+    const bool plugin = name.size() > 4 && (name.compare(name.size() - 4, 4, ".dll") == 0 || name.compare(name.size() - 3, 3, ".so") == 0);
+    return plugin && (depth == 0 || !is_game_folder(low.substr(0, low.find('/'))));
+}
+
 ArchiveVariant describe(const std::vector<std::string>& paths, const std::vector<uint64_t>& sizes, const std::string& root, int index, const std::string& fallback) {
     ArchiveVariant v;
     v.index = index;
@@ -54,8 +66,13 @@ ArchiveVariant describe(const std::vector<std::string>& paths, const std::vector
         if (paths[i].compare(0, want.size(), want) != 0 || paths[i].size() <= want.size()) continue;
         const std::string rel = paths[i].substr(want.size());
         if (!counted_rel(rel)) continue;
-        ++v.files;
         v.bytes += sizes[i];
+        if (is_extra_rel(rel)) {
+            v.kind = Kind::Gameplay;
+            ++v.extras;
+            continue;
+        }
+        ++v.files;
         if (is_gameplay_file(rel)) v.kind = Kind::Gameplay;
     }
     return v;
@@ -92,6 +109,8 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
         a.variants.push_back(std::move(v));
     }
     a.needs_choice = a.variants.size() > 1;
+    // an archive of only a patch file, a changed program or a plugin is a valid mod, not "loose files"
+    if (a.loose && std::all_of(a.variants.begin(), a.variants.end(), [](const ArchiveVariant& v) { return v.files == 0 && v.extras > 0; })) a.loose = false;
     for (const ArchiveVariant& v : a.variants) {
         a.files = std::max(a.files, v.files);
         a.bytes = std::max(a.bytes, v.bytes);
@@ -272,6 +291,13 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     out.status = InstallOutcome::Status::Installed;
     out.name = name;
     out.replaced = exists;
+    // With a mod profile the game does not read load_order.txt: the mod is on only if the profile has it on.
+    if (ov->profile_effective) {
+        on = false;
+        for (const OrderEntry& e : *ov->profile_effective)
+            if (e.name == name) on = e.on;
+        out.profile_active = true;
+    }
     out.enabled = on;
     out.restore_id = point.id;
     out.info = classify_mod(target, so);

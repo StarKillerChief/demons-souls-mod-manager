@@ -66,6 +66,13 @@ Json mod_info_json(const ModInfo& m) {
         mv.push(std::move(x));
     }
     j.set("moves", std::move(mv));
+    // Soulbrandt 0.2.2 (docs/143 4c, 4g, 8)
+    j.set("program_file", m.program_file);
+    j.set("program_patched", m.program_patched);
+    j.set("program_problem", m.program_problem);
+    j.set("patch_files", strings(m.patch_files));
+    j.set("plugins", strings(m.plugins));
+    j.set("features", strings(m.features));
     return j;
 }
 
@@ -148,6 +155,8 @@ Json to_json(const ModView& v) {
     j.set("position", v.position);
     j.set("file_enabled", v.file_enabled);
     j.set("queued", v.queued);
+    j.set("from_profile", v.from_profile);
+    j.set("outside_mods", v.outside_mods);
     j.set("adopted", v.adopted);
     j.set("meta", to_json(v.meta));
     return j;
@@ -159,8 +168,43 @@ Json to_json(const std::vector<ModView>& v) {
     return a;
 }
 
+Json to_json(const Profile& p) {
+    Json j = Json::object_();
+    j.set("present", p.present);
+    j.set("usable", p.usable);
+    j.set("file", path_to_utf8(p.file));
+    j.set("why_not", p.why_not);
+    Json pk = Json::array_();
+    for (const ProfilePackage& x : p.packages) {   // me3's load order: the one that loads later gives a file
+        Json y = Json::object_();
+        y.set("name", x.name);
+        y.set("id", x.id);
+        y.set("folder", path_to_utf8(x.folder));
+        y.set("in_mods_folder", x.in_mods_dir);
+        y.set("enabled", x.enabled);
+        pk.push(std::move(y));
+    }
+    j.set("packages", std::move(pk));
+    j.set("missing", strings(p.missing));
+    Json nat = Json::array_();
+    for (const ProfileNative& n : p.natives) {
+        Json y = Json::object_();
+        y.set("path", n.path);
+        y.set("file_name", n.file_name);
+        y.set("status", plugin_status_code(n.status));
+        y.set("sha256", n.sha256);
+        nat.push(std::move(y));
+    }
+    j.set("natives", std::move(nat));
+    j.set("ignored_keys", strings(p.ignored_keys));
+    return j;
+}
+
 Json to_json(const OrderView& v) {
     Json j = Json::object_();
+    j.set("profile", to_json(v.profile));
+    if (v.profile_effective) j.set("profile_effective", order_json(*v.profile_effective));
+    else j.set("profile_effective", Json::null());
     j.set("file", order_json(v.file));
     if (v.pending) j.set("pending", order_json(*v.pending));
     else j.set("pending", Json::null());
@@ -178,6 +222,7 @@ Json to_json(const ConflictIndex& c) {
         x.set("path", f.path);
         x.set("providers", strings(f.providers));
         x.set("winner", f.winner);
+        x.set("merged", f.merged);
         files.push(std::move(x));
     }
     j.set("files", std::move(files));
@@ -186,6 +231,7 @@ Json to_json(const ConflictIndex& c) {
         Json x = Json::object_();
         x.set("name", m.name);
         x.set("provided", m.provided);
+        x.set("merged", m.merged);
         x.set("wins", strings(m.wins));
         Json loses = Json::array_();
         for (const LostFile& l : m.loses) {
@@ -221,6 +267,7 @@ Json to_json(const InstallOutcome& o) {
     j.set("name", o.name);
     j.set("replaced", o.replaced);
     j.set("enabled", o.enabled);
+    j.set("profile_active", o.profile_active);
     j.set("order_queued", o.order_queued);
     j.set("restore_id", o.restore_id);
     if (o.status == InstallOutcome::Status::Installed) j.set("mod", mod_info_json(o.info));

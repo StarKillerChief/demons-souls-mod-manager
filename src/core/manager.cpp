@@ -138,7 +138,27 @@ Result<OrderView> Manager::order_unlocked() {
     } else {
         v.effective = v.file;
     }
+    // The mod profile (me3 format): when it is usable the game reads it instead of load_order.txt (docs/143 2c).
+    v.profile = read_profile(loc_.profile_file, loc_.mods_dir, loc_.plugins_allowed);
+    if (v.profile.usable) {
+        v.profile_effective = v.profile.window_order(subfolder_names(loc_.mods_dir));
+        for (const ProfilePackage& p : v.profile.packages)
+            if (!p.in_mods_dir) v.profile_folders[p.name] = p.folder;
+    }
     return v;
+}
+
+Status Manager::refuse_with_profile(const OrderView& ov) const {
+    if (!ov.profile.usable) return ok_status();
+    return make_error(ErrorCode::ProfileActive, path_to_utf8(ov.profile.file),
+                      "Soulbrandt is reading a mod profile (" + path_to_utf8(ov.profile.file.filename()) +
+                          "), so it ignores load_order.txt and this change would do nothing.",
+                      "Change the profile, or remove it to use this list again.");
+}
+
+Result<Profile> Manager::profile() {
+    std::lock_guard<std::mutex> lock(mu_);
+    return read_profile(loc_.profile_file, loc_.mods_dir, loc_.plugins_allowed);
 }
 
 Result<OrderView> Manager::order() {
@@ -217,6 +237,7 @@ Status Manager::set_enabled(const std::string& name, bool on) {
     (void)apply_pending_unlocked();
     auto ov = order_unlocked();
     if (!ov.ok()) return ov.error();
+    if (auto st = refuse_with_profile(ov.value()); !st.ok()) return st;
     auto next = order_set_enabled(ov->effective, name, on);
     if (!next.ok()) return next.error();
     return commit_order(next.value());
@@ -231,6 +252,7 @@ Status Manager::move(const std::string& name, const MoveSpec& spec) {
     (void)apply_pending_unlocked();
     auto ov = order_unlocked();
     if (!ov.ok()) return ov.error();
+    if (auto st = refuse_with_profile(ov.value()); !st.ok()) return st;
     auto next = order_move(ov->effective, name, spec);
     if (!next.ok()) return next.error();
     return commit_order(next.value());
@@ -243,6 +265,9 @@ Status Manager::set_order(const std::vector<OrderEntry>& order) {
     ++proc_lock_depth_;
     struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     (void)apply_pending_unlocked();
+    if (auto ov = order_unlocked(); ov.ok()) {
+        if (auto st = refuse_with_profile(ov.value()); !st.ok()) return st;
+    }
     return commit_order(order);
 }
 
@@ -257,15 +282,21 @@ Result<std::vector<ModView>> Manager::list_unlocked(bool collect_files) {
     std::vector<ModView> out;
     std::map<std::string, std::pair<bool, size_t>> in_file;   // name -> (on, index) as load_order.txt has it now
     for (size_t i = 0; i < ov->file.size(); ++i) in_file[ov->file[i].name] = {ov->file[i].on, i};
-    for (size_t i = 0; i < ov->effective.size(); ++i) {
-        const OrderEntry& e = ov->effective[i];
+    const bool by_profile = ov->profile_effective.has_value();
+    const std::vector<OrderEntry>& shown = by_profile ? *ov->profile_effective : ov->effective;
+    for (size_t i = 0; i < shown.size(); ++i) {
+        const OrderEntry& e = shown[i];
         ModView v;
-        v.info = classify_mod(loc_.mods_dir / path_from_utf8(e.name), so);
+        const auto outside = ov->profile_folders.find(e.name);
+        v.outside_mods = by_profile && outside != ov->profile_folders.end();
+        v.info = classify_mod(v.outside_mods ? outside->second : loc_.mods_dir / path_from_utf8(e.name), so);
+        if (v.outside_mods) v.info.name = e.name;
         v.info.enabled = e.on;
         v.position = i;
+        v.from_profile = by_profile;
         const auto f = in_file.find(e.name);
         v.file_enabled = f != in_file.end() && f->second.first;
-        v.queued = ov->pending && (f == in_file.end() || f->second.first != e.on || f->second.second != i);
+        v.queued = !by_profile && ov->pending && (f == in_file.end() || f->second.first != e.on || f->second.second != i);
         if (auto it = state_.mods.find(e.name); it != state_.mods.end()) v.meta = it->second;
         else v.adopted = true;
         out.push_back(std::move(v));
@@ -404,6 +435,23 @@ Result<CheckReport> Manager::check() {
     for (const std::string& d : dropped) add("warning", "order.missing_folder", d, "load_order.txt names \"" + d + "\", but there is no such folder; the game drops the line.");
     for (const std::string& d : parsed.duplicates) add("warning", "order.duplicate", d, "load_order.txt lists \"" + d + "\" more than once; only the first line counts.");
     if (parsed.unknown_lines) add("info", "order.unknown_lines", "", std::to_string(parsed.unknown_lines) + " line(s) in load_order.txt are not 'on' or 'off' lines and are ignored by the game.");
+
+    // the mod profile (docs/143 2c) and its natives (section 8)
+    {
+        const Profile pr = read_profile(loc_.profile_file, loc_.mods_dir, loc_.plugins_allowed);
+        if (pr.present && pr.usable)
+            add("info", "profile.active", path_to_utf8(pr.file),
+                "Soulbrandt reads the mod profile " + path_to_utf8(pr.file.filename()) + " and does not read load_order.txt. The profile decides which mods are on and their order; this manager shows it but does not change it.");
+        else if (pr.present)
+            add("warning", "profile.unused", path_to_utf8(pr.file), "Soulbrandt cannot use the mod profile " + path_to_utf8(pr.file.filename()) + " (" + pr.why_not + "), so it reads load_order.txt.");
+        for (const std::string& m : pr.missing) add("warning", "profile.missing_folder", m, "The mod profile lists \"" + m + "\", but its folder is not there; Soulbrandt passes it over.");
+        for (const ProfileNative& n : pr.natives) {
+            if (n.status == PluginStatus::NotThere) add("warning", "plugin.not_there", n.path, "The mod profile lists the plugin " + n.path + ", but the file is not there.");
+            else if (n.status == PluginStatus::Allowed) add("info", "plugin.allowed", n.path, "The plugin " + n.file_name + " is allowed by the player. While it is loaded, online play is off.");
+            else if (n.status == PluginStatus::Changed) add("warning", "plugin.changed", n.path, "The plugin " + n.file_name + " changed since the player allowed it, so the game will ask again before loading it.");
+            else add("info", "plugin.not_allowed", n.path, "The plugin " + n.file_name + " is not allowed yet. The game asks the player in its Mods window; the manager never allows a plugin.");
+        }
+    }
 
     // folders the game would take for mods that are really leftovers
     for (const std::string& n : subfolder_names(loc_.mods_dir)) {

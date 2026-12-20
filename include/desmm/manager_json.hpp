@@ -16,6 +16,7 @@ Json to_json(const Locations& l, bool game_running, bool pending_order);
 Json to_json(const ModView& v);
 Json to_json(const std::vector<ModView>& v);
 Json to_json(const OrderView& v);
+Json to_json(const Profile& p);
 Json to_json(const ConflictIndex& c);
 Json to_json(const ArchiveAnalysis& a);
 Json to_json(const InstallOutcome& o);

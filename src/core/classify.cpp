@@ -2,8 +2,10 @@
 #include "desmm/classify.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <fstream>
+#include <set>
 
 #include "desmm/roots.hpp"
 #include "desmm/util.hpp"
@@ -67,6 +69,31 @@ bool locked_file(const fs::path& p, const std::string& low) {
     return f.read(magic, 4) && std::memcmp(magic, "NPD", 4) == 0;
 }
 
+constexpr const char* kDiffEndings[] = {".xdelta", ".xdelta3", ".vcdiff", ".bsdiff", ".bsdiff4", ".bsdiff40", ".bsdiff43"};
+constexpr const char* kProgramNames[] = {"eboot.bin", "eboot.elf", "eboot.self"};
+
+void add_feature(ModInfo& m, const char* f) {
+    if (std::find(m.features.begin(), m.features.end(), f) == m.features.end()) m.features.push_back(f);
+}
+
+// "m09_00_00_00" anywhere in a map path: the world number 9 to 97 is a world the disc does not have (docs/143 4f).
+bool names_new_world(const std::string& low) {
+    for (size_t i = 0; i + 12 <= low.size(); ++i) {
+        if (low[i] != 'm' || (i > 0 && low[i - 1] != '/')) continue;
+        auto dig = [&](size_t k) { return std::isdigit((unsigned char)low[k]) != 0; };
+        if (!dig(i + 1) || !dig(i + 2) || low[i + 3] != '_') continue;
+        const int w = (low[i + 1] - '0') * 10 + (low[i + 2] - '0');
+        if (w >= 9 && w <= 97) return true;
+    }
+    return false;
+}
+
+bool is_audio_ending(const std::string& low) {
+    for (const char* e : {".wav", ".flac", ".ogg", ".opus", ".loop"})
+        if (ends_with(low, e)) return true;
+    return false;
+}
+
 constexpr const char* kNoGameFolders = "Nothing in it is laid out like the game's own files (folders such as menu or param), so the game would not find it.";
 
 }  // namespace
@@ -83,7 +110,8 @@ const char* problem_label(Problem p) {
         case Problem::TwoVersions: return "Two versions";
         case Problem::NoGameFiles: return "No game files";
         case Problem::FixIt: return "Fix it";
-        case Problem::Program: return "Changes the program";
+        case Problem::Program: return "Fix it (changes the program)";
+        case Problem::ProgramFailed: return "Changed program file";
         case Problem::TooManyFiles: return "Too many files";
         case Problem::Empty: return "Empty";
         case Problem::Locked: return "Locked files";
@@ -99,6 +127,7 @@ const char* problem_code(Problem p) {
         case Problem::NoGameFiles: return "no_game_files";
         case Problem::FixIt: return "fix_it";
         case Problem::Program: return "program";
+        case Problem::ProgramFailed: return "program_failed";
         case Problem::TooManyFiles: return "too_many_files";
         case Problem::Empty: return "empty";
         case Problem::Locked: return "locked";
@@ -114,7 +143,9 @@ const char* problem_advice(Problem p) {
             return "Keep the version you want. Move the other one into a folder of its own next to this one and it becomes a separate mod.";
         case Problem::NoGameFiles: return "The mod's notes should say where its files go. Lay them out that way, as below PS3_GAME\\USRDIR on the disc.";
         case Problem::FixIt: return "Use Fix it to move its files into the right folders (inside this mod's folder).";
-        case Problem::Program: return "Nothing to do here. If the mod also comes without an EBOOT.BIN, try that version.";
+        case Problem::Program:
+            return "Open Soulbrandt's Mods window and press Fix it on this mod: the game keeps what the program changes as a patch file inside the mod's folder, in a few seconds. Then refresh the list here.";
+        case Problem::ProgramFailed: return "A version of the mod without the changed program may work. Soulbrandt wrote the reason in soulbrandt_eboot_problem.txt, inside the mod's folder.";
         case Problem::TooManyFiles: return "Check that this folder holds one mod, not several or a copy of the game.";
         case Problem::Empty: return "Put the mod's files in it, or remove the folder.";
         case Problem::Locked: return "Use a version of the mod whose files are not locked, if its download page has one.";
@@ -123,6 +154,17 @@ const char* problem_advice(Problem p) {
 }
 
 bool is_game_folder(const std::string& lower_name) { return one_of(lower_name, kGameFolders); }
+
+bool is_program_file_name(const std::string& low) {
+    if (one_of(low, kProgramNames)) return true;
+    for (const char* e : kDiffEndings)
+        if (ends_with(low, e)) return true;
+    return false;
+}
+
+bool is_patch_file_name(const std::string& low) { return low == "patch.yml" || ends_with(low, "_patch.yml"); }
+
+bool ModInfo::has_feature(const std::string& f) const { return std::find(features.begin(), features.end(), f) != features.end(); }
 
 bool is_note_file(const std::string& low) {
     for (const char* ext : kNoteExtensions)
@@ -206,6 +248,7 @@ namespace {
 bool unused_file(const std::string& low, const GameIndex* game) {
     const size_t slash = low.find('/');
     if (slash == std::string::npos) return false;   // beside the game's folders: counted (as gameplay)
+    if (low == "soulbrandt/areas.toml") return false;   // docs/143 4f: the game reads it, in the folder beside chr, map and sfx
     const GameIndex none;
     const GameIndex& g = game ? *game : none;
     if (one_of(low.substr(0, slash), kGameFolders) && !is_gameplay_file(low)) return false;   // look-only files are never "unused"
@@ -217,7 +260,105 @@ void set_problem(ModInfo& m, Problem p, std::string reason) {
     m.reason = std::move(reason);
 }
 
-void walk(ModInfo& m, const ScanOptions& opt) {
+// Lower-case paths below the mod's folder of the program and patch files (they are not the game's files).
+using Skip = std::set<std::string>;
+
+std::string first_lines(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    std::string text(600, '\0');
+    f.read(text.data(), std::streamsize(text.size()));
+    text.resize(size_t(f.gcount()));
+    std::string out;
+    for (char c : text) out += (c == '\r' || c == '\n' || c == '\t') ? ' ' : c;
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (out.size() > 400) out.resize(400);
+    while (!out.empty() && !is_valid_utf8(out)) out.pop_back();   // never cut a character in half
+    return out;
+}
+
+// The changed program, program patch files and the game's own derived files (docs/143 4c and 4g):
+//   - a program (EBOOT.BIN, xdelta, bsdiff) at the top of the mod's folder or one folder down (not in a game folder);
+//   - a patch file (patch.yml, *_patch.yml, soulbrandt_eboot_patch.yml) and soulbrandt_eboot_problem.txt at the top of
+//     the mod's folder or beside the game's folders (the top of the content root).
+void scan_extras(ModInfo& m, const std::string& root_rel, Skip& skip) {
+    std::vector<std::string> programs;
+    std::string problem_rel;
+    auto note = [&](const fs::path& full, const std::string& rel_mod, bool program_ok, bool patch_ok) {
+        const std::string name = ascii_lower(path_to_utf8(full.filename()));
+        const std::string low = ascii_lower(rel_mod);
+        if (skip.count(low)) return;
+        if (program_ok && is_program_file_name(name)) {
+            skip.insert(low);
+            programs.push_back(rel_mod);
+        } else if (patch_ok && is_patch_file_name(name)) {
+            skip.insert(low);
+            m.patch_files.push_back(rel_mod);
+            if (name == kProgramPatchFile) m.program_patched = true;
+        } else if (patch_ok && name == kProgramProblemFile) {
+            skip.insert(low);
+            problem_rel = rel_mod;
+            m.program_problem = first_lines(full);
+            if (m.program_problem.empty()) m.program_problem = "(no reason given)";
+        }
+    };
+    auto files_in = [&](const fs::path& dir, const std::string& prefix, bool program_ok, bool patch_ok) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e2;
+            if (!it->is_regular_file(e2)) continue;
+            note(it->path(), prefix + path_to_utf8(it->path().filename()), program_ok, patch_ok);
+        }
+    };
+    files_in(m.folder, "", true, true);
+    for (const std::string& d : subfolder_names(m.folder)) {
+        if (is_backup_folder_name(d) || is_game_folder(ascii_lower(d))) continue;
+        files_in(m.folder / path_from_utf8(d), d + "/", true, d == root_rel);
+    }
+    if (!root_rel.empty() && root_rel.find('/') != std::string::npos) files_in(m.folder / path_from_utf8(root_rel), root_rel + "/", false, true);
+    if (!programs.empty()) {
+        std::sort(programs.begin(), programs.end(), [](const std::string& a, const std::string& b) {
+            const auto da = std::count(a.begin(), a.end(), '/'), db = std::count(b.begin(), b.end(), '/');
+            return da != db ? da < db : a < b;
+        });
+        m.program_file = programs.front();
+        add_feature(m, "program");
+    }
+    if (!m.patch_files.empty()) {
+        std::sort(m.patch_files.begin(), m.patch_files.end());
+        add_feature(m, "patches");
+    }
+    // These change the game's program or run native code: gameplay (docs/143 4c, 4g, 8). Say which files.
+    for (const std::string& f : programs)
+        if (m.gameplay_samples.size() < kSamples) m.gameplay_samples.push_back(f);
+    for (const std::string& f : m.patch_files)
+        if (m.gameplay_samples.size() < kSamples) m.gameplay_samples.push_back(f);
+    if (!programs.empty() || !m.patch_files.empty()) m.kind = Kind::Gameplay;
+}
+
+bool is_plugin_name(const std::string& low) { return ends_with(low, ".dll") || ends_with(low, ".so"); }
+
+// The mod's whole folder holds nothing but notes, program / patch files and plugins (a "program only" or "plugin only" mod).
+bool only_extras(const ModInfo& m, const Skip& skip) {
+    bool any = !skip.empty();
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(m.folder, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        const std::string rel = generic_relative(it->path(), m.folder);
+        const std::string low = ascii_lower(rel);
+        const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
+        if (is_junk_file(low, name) || is_note_file(low) || skip.count(low)) continue;
+        if (is_plugin_name(name)) {
+            any = true;
+            continue;
+        }
+        return false;
+    }
+    return any;
+}
+
+void walk(ModInfo& m, const ScanOptions& opt, const Skip& skip) {
+    const std::string prefix = m.root_rel.empty() ? std::string() : ascii_lower(m.root_rel) + "/";
     std::error_code ec;
     for (fs::recursive_directory_iterator it(m.root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
@@ -226,11 +367,17 @@ void walk(ModInfo& m, const ScanOptions& opt) {
         const std::string low = ascii_lower(rel);
         const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
         if (is_junk_file(low, name) || is_note_file(low)) continue;   // the mod's notes and pictures: not the game's files
+        if (skip.count(prefix + low)) continue;                      // program and patch files: counted as such, not as the game's files
         const bool top = low.find('/') == std::string::npos;
-        if (top && low == "eboot.bin") {
-            set_problem(m, Problem::Program, "It replaces the game's program (EBOOT.BIN). This PC version runs its own program instead, so a mod like this cannot work here.");
+        // A native plugin: found outside the game's folders (a .dll in `movie/` is the mod's own business).
+        if (is_plugin_name(name) && (top || !is_game_folder(low.substr(0, low.find('/'))))) {
+            m.plugins.push_back((m.root_rel.empty() ? std::string() : m.root_rel + "/") + rel);
+            add_feature(m, "plugin");
+            m.kind = Kind::Gameplay;   // a plugin that loads keeps the session offline (docs/143 section 8)
+            if (m.gameplay_samples.size() < kSamples) m.gameplay_samples.push_back(rel);
             continue;
         }
+        if (top && is_program_file_name(name)) add_feature(m, "program_unread");   // setup reads programs at the top of the mod's folder or one folder down only
         if (m.files + m.unused_files >= opt.max_files) {
             set_problem(m, Problem::TooManyFiles, "It has more than 200,000 files, far more than the game itself has.");
             return;
@@ -244,6 +391,9 @@ void walk(ModInfo& m, const ScanOptions& opt) {
         if (opt.collect_files) m.file_list.push_back({rel});
         const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
         if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
+        if (starts_with(low, "sound/") && is_audio_ending(low)) add_feature(m, "open_audio");
+        if (starts_with(low, "movie/") && ends_with(low, ".webm")) add_feature(m, "open_movie");
+        if (low == "soulbrandt/areas.toml" || (starts_with(low, "map/") && names_new_world(low))) add_feature(m, "new_world");
         if (is_gameplay_file(low)) {
             m.kind = Kind::Gameplay;
             if (m.gameplay_samples.size() < kSamples) m.gameplay_samples.push_back(rel);
@@ -252,19 +402,28 @@ void walk(ModInfo& m, const ScanOptions& opt) {
     }
     std::sort(m.areas.begin(), m.areas.end());
     if (!m.usable()) return;
-    if (m.files == 0 && m.unused_files > 0) {
+    const bool extras = !m.program_file.empty() || !m.patch_files.empty() || !m.plugins.empty();
+    if (m.files == 0 && m.unused_files > 0 && !extras) {
         set_problem(m, Problem::NoGameFiles,
                     "The game never opens any of its files (" + join(m.unused_samples, ", ") + (m.unused_files > m.unused_samples.size() ? ", ..." : "") +
                         "): they are not where the game's own files are.");
-    } else if (m.files == 0) {
+    } else if (m.files == 0 && !extras) {
         set_problem(m, Problem::Empty, "There are no files in it.");
     } else if (!m.locked_samples.empty()) {
         set_problem(m, Problem::Locked, "Some of its files are locked, like the files on the game disc. Setup unlocks the game's own files, but not a mod's, so the game cannot read these.");
     }
+    // A changed program is usable once the game's Fix it has turned it into a patch file (docs/143 4g).
+    if (m.usable() && !m.program_file.empty() && !m.program_patched) {
+        if (!m.program_problem.empty())
+            set_problem(m, Problem::ProgramFailed, "Soulbrandt read the mod's changed program (" + m.program_file + ") and could not use it: " + m.program_problem);
+        else
+            set_problem(m, Problem::Program,
+                        "It carries a changed program (" + m.program_file + "). Soulbrandt keeps what it changes as a patch file once its Mods window's Fix it has read it.");
+    }
 }
 
 // Where each loose file goes, from the game's own files; or why that cannot be decided.
-void plan_loose(ModInfo& m, const GameIndex& game) {
+void plan_loose(ModInfo& m, const GameIndex& game, const Skip& skip) {
     m.moves.clear();
     const auto& by_name = game.by_name();
     if (by_name.empty()) return;
@@ -278,7 +437,7 @@ void plan_loose(ModInfo& m, const GameIndex& game) {
         const std::string rel = generic_relative(it->path(), m.folder);
         const std::string low = ascii_lower(rel);
         const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
-        if (is_junk_file(low, name) || is_note_file(low)) continue;
+        if (is_junk_file(low, name) || is_note_file(low) || skip.count(low) || is_plugin_name(name)) continue;
         if (moves.size() >= 1000) {
             why = "it has more than 1,000 files";
             break;
@@ -337,15 +496,23 @@ ModInfo classify_mod(const fs::path& folder, const ScanOptions& opt) {
                     "It holds two versions or options of the mod (" + rs.candidates[0] + " and " + rs.candidates[1] + "), and the game can only use one.");
         return m;
     }
+    Skip skip;
     if (rs.loose || rs.candidates.empty()) {
+        scan_extras(m, "", skip);
+        if (only_extras(m, skip)) {   // a mod that is only a patch file, a changed program or a plugin
+            m.root = folder;
+            walk(m, opt, skip);
+            return m;
+        }
         m.kind = Kind::Gameplay;   // unknown files count as gameplay until they are put in place and read again
         set_problem(m, Problem::NoGameFiles, kNoGameFolders);
-        if (opt.game && !opt.game->empty()) plan_loose(m, *opt.game);
+        if (opt.game && !opt.game->empty()) plan_loose(m, *opt.game, skip);
         return m;
     }
     m.root_rel = rs.candidates.front();
     m.root = m.root_rel.empty() ? folder : folder / path_from_utf8(m.root_rel);
-    walk(m, opt);
+    scan_extras(m, m.root_rel, skip);
+    walk(m, opt, skip);
     return m;
 }
 
