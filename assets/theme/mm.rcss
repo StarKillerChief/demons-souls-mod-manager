@@ -176,7 +176,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 /* ---- library rows: flat lines, the red band on the selected one ---- */
 .row { display: flex; flex-direction: row; align-items: center; border-bottom: 1dp #25221d; padding: 8dp 12dp; cursor: pointer; position: relative; border-left: 3dp transparent; }
 .row:hover { background-color: #ffffff0c; }
-.row.sel { decorator: image(kit/redband.png); image-color: #ffffff78; }
+.row.sel { decorator: image(kit/redband.png); image-color: #ffffff60; }
 .row.kb { decorator: image(kit/redband.png); image-color: #ffffffff; }
 .row.off { opacity: 0.62; }
 .row .colorbar { position: absolute; left: 0; top: 0; height: 100%; width: 3dp; }
@@ -184,8 +184,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .row.dropbottom { border-bottom-color: #efe3c4; border-bottom-width: 3dp; }
 .sep { display: flex; flex-direction: row; align-items: center; margin: 12dp 0 8dp 0; color: #b0a58c; font-size: 12dp; letter-spacing: 2dp; }
 .sep .line { flex: 1; height: 1dp; background-color: #3b372f; margin-left: 12dp; display: block; }
-.ord { display: flex; flex-direction: column; width: 24dp; margin-right: 4dp; }
-.arr { display: block; flex: none; width: 24dp; height: 24dp; margin: 0; cursor: pointer; image-color: #857b66; }
+.ord { display: flex; flex-direction: column; width: 26dp; margin-right: 4dp; }
+.arr { display: block; flex: none; width: 26dp; height: 26dp; margin: 0; cursor: pointer; image-color: #857b66; }
 .arr:hover { image-color: #efe3c4; }
 .arr.up { decorator: image(../icons/tri_up.png scale-none center center); }
 .arr.down { decorator: image(../icons/tri_down.png scale-none center center); }
