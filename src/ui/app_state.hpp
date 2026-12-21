@@ -36,6 +36,20 @@ enum class ModalKind {
     NexusLogin,       // sign in with the personal key, the nxm:// handler switch
     NexusSite,        // a free account: the file has to be started from the mod's page (arg = row id, input = page address, pick = 1 when the page has the button)
     NexusLink,        // link a hand-installed mod to its Nexus page (arg = mod folder)
+    DropReview,       // files dropped on the window: "Install these mods?" with a status for each (drops)
+    UpdateCentre,     // every update found: per-mod changelog, Update all, what cannot be updated and why
+};
+
+/// One file of the drop review.
+struct DropItem {
+    std::string path;      // the file
+    std::string name;      // what it would be installed as
+    std::string status;    // new | update | newer | same | replace | invalid | choice
+    std::string detail;    // the installed version (update / newer / same), or the plain reason (invalid)
+    std::string version;   // the version the file name suggests ("" when it has none)
+    int variants = 0;      // choice: how many versions the archive holds
+    bool checked = true;
+    bool replace = false;  // a folder with this name exists
 };
 
 struct Job {
@@ -64,6 +78,7 @@ struct Modal {
     std::vector<std::string> error_related;   // Error: links / names the core attached
     std::string input;                  // RestoreNew / NewGroup / CollectionOpen / CatalogSources: the typed text
     std::string note;                   // CollectionOpen: what went wrong with the last attempt
+    std::vector<DropItem> drops;        // DropReview
 };
 
 /// What the Explore tab remembers: the search, the filters, the selection and the choices made on each card.
@@ -77,6 +92,7 @@ struct ExploreState {
     std::map<std::string, std::set<std::string>> extras;     // entry id -> ticked optional extras
     std::map<std::string, std::map<std::string, std::string>> options;   // entry id -> {"fonts": "novas"}
     std::set<std::string> confirmed_requirements;            // entry ids whose "needs other mods" question was answered
+    std::map<std::string, std::string> failed;               // entry id -> why the last install failed (plain words): the button becomes "Try again"
     bool loaded = false;
     bool loading = false;
     bool offline_copy = false;          // the network failed and a saved copy is shown
@@ -131,6 +147,7 @@ struct AppState {
     std::vector<Job> jobs;
     Modal modal;
     bool art_present = false;           // the header paintings loaded
+    std::string prompt = "kbm";         // which button glyphs the prompt bar shows: kbm | ps | xbox (follows the last used device)
     std::string toast;                  // a short message in the footer (e.g. "Report saved")
 
     ExploreState ex;
@@ -138,6 +155,7 @@ struct AppState {
     std::map<std::string, UpdateRow> updates;   // by mod folder name: what the last check found (only mods with a source)
     bool updates_checked = false;
     bool updates_checking = false;
+    std::set<std::string> upd_notes_open;   // the update centre: mods whose changelog is unfolded
 
     // first run: the header pictures are being made from the player's own game
     bool art_busy = false;

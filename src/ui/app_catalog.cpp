@@ -126,6 +126,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
     const std::string name = r->name;
     const bool generated = r->generated;
     pending_catalog_id_ = id;
+    state_.ex.failed.erase(id);
     start_job(
         "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_catalog(rq, pr, c); },
         [this, id, name](const OpResult& res) {
@@ -153,6 +154,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
                 } else if (res.error.code == 49 || res.error.code == 50 || res.error.code == 52) {
                     nexus_failed(res, id, name);
                 } else {
+                    state_.ex.failed[id] = error_text(loc_, res.error);   // the button turns into "Try again" with this reason
                     show_error(res.error, {}, {}, {}, res.related);
                 }
                 refresh_library();

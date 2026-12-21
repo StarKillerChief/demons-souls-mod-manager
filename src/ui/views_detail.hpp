@@ -18,5 +18,8 @@ std::string notice(const std::string& kind, const std::string& bang, const std::
 std::string plural(const Localizer& loc, const std::string& key, size_t n, std::vector<std::string> args = {});
 std::string job_bar(const Localizer& loc, const Job& j);
 std::string upper_utf8(const std::string& s);
+/// Upper case of text that is already RML (tags and entities untouched); and of plain text, escaped.
+std::string upper_html(const std::string& s);
+std::string html_escape_up(const std::string& s);
 
 }  // namespace desmm::ui::detail

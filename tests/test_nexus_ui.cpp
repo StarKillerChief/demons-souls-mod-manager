@@ -379,11 +379,11 @@ TEST(ui_the_tab_bar_shows_who_is_signed_in_to_nexus) {
     Localizer l = loc_of();
     AppState s = nx_state();
     s.screen = Screen::Library;
-    CHECK(has(view_screen(s, l), "Nexus: Jogador"));
+    CHECK(has(view_nav(s, l), "Nexus: Jogador"));
     s.nexus.user_known = false;
-    CHECK(has(view_screen(s, l), "Nexus: conectado"));
+    CHECK(has(view_nav(s, l), "Nexus: conectado"));
     s.nexus.signed_in = false;
-    const std::string h = view_screen(s, l);
+    const std::string h = view_nav(s, l);
     CHECK(has(h, "Entrar no Nexus"));
     CHECK(has(h, "data-act=\"nxlogin\""));
 }

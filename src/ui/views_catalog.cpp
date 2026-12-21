@@ -119,10 +119,34 @@ int phase_of(const Job& j) {
 
 std::string phases_html(const Localizer& loc, const Job& j, bool generated) {
     const int cur = phase_of(j);
-    const char* names[3] = {"ex.phase.download", "ex.phase.verify", generated ? "ex.phase.generate" : "ex.phase.install"};
+    const char* names[4] = {"ex.phase.download", "ex.phase.verify", generated ? "ex.phase.generate" : "ex.phase.install", "ex.phase.done"};
     std::string h = "<div class=\"steps\">";
-    for (int i = 0; i < 3; ++i) h += std::string("<span class=\"") + (i < cur ? "d" : i == cur ? "c" : "") + "\">" + html_escape(loc.tr(names[i])) + "</span>";
+    for (int i = 0; i < 4; ++i) h += std::string("<span class=\"") + (i < cur ? "d" : i == cur ? "c" : "") + "\">" + (i < cur ? ico("check") + " " : std::string()) + html_escape(loc.tr(names[i])) + "</span>";
     return h + "</div>";
+}
+
+// Dusklight's install button as a state machine: while a job runs the button itself is the progress (label + bar), with the
+// steps under it; Install -> Downloading -> Checking -> Installing -> Installed, and a failure becomes "Try again" + the reason.
+std::string install_progress_html(const AppState& s, const Localizer& loc, const Job& j, bool generated) {
+    (void)s;
+    const int p = job_percent(j);
+    std::string h = "<div class=\"inst\"><div class=\"ibtn run\" data-hint=\"" + html_escape(loc.tr("hint.inst.run")) + "\"><div class=\"fill\" style=\"width:" + std::to_string(p) +
+                    "%\"></div><span class=\"il\">" + html_escape(upper_utf8(step_text(loc, j))) + "</span><span class=\"ip\">" + std::to_string(p) + "%</span></div>";
+    h += phases_html(loc, j, generated);
+    h += "<div class=\"sbtns tight\">" + btn("small ghost", "cancel|" + std::to_string(j.id), "side", html_escape(loc.tr("cancel"))) + "</div></div>";
+    return h;
+}
+
+std::string install_done_html(const Localizer& loc, const ModRow& inst) {
+    std::string h = "<div class=\"inst\"><div class=\"ibtn done\"><span class=\"il\">" + html_escape(upper_utf8(loc.tr("ex.installed"))) + "</span><span class=\"ic ic-check\"></span></div>";
+    h += "<div class=\"icap\">" + html_escape(loc.tr(inst.on ? "ex.installed_on" : "ex.installed_off")) + "</div></div>";
+    return h;
+}
+
+std::string install_failed_html(const AppState& s, const Localizer& loc, const CatalogRow& c, const std::string& retry_html) {
+    auto it = s.ex.failed.find(c.id);
+    if (it == s.ex.failed.end()) return {};
+    return "<div class=\"inst\">" + retry_html + "<div class=\"icap err\"><b>" + html_escape(loc.tr("ex.failed2")) + "</b> " + html_escape(it->second) + "</div></div>";
 }
 
 }  // namespace
@@ -259,7 +283,7 @@ std::string variant_picker(const AppState& s, const Localizer& loc, const Catalo
     const ExploreState& ex = s.ex;
     std::string h;
     if (main_variants(c) > 1) {
-        h += "<div class=\"sect\">" + html_escape(loc.tr("ex.pick")) + "</div>";
+        h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.pick")) + "</div>";
         const CatalogVariantRow* cur = chosen_variant(ex, c);
         for (const auto& v : c.variants) {
             if (v.optional) continue;
@@ -271,7 +295,7 @@ std::string variant_picker(const AppState& s, const Localizer& loc, const Catalo
         }
     }
     if (extra_variants(c) > 0) {
-        h += "<div class=\"sect\">" + html_escape(loc.tr("ex.extras")) + "</div>";
+        h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.extras")) + "</div>";
         auto it = ex.extras.find(c.id);
         for (const auto& v : c.variants) {
             if (!v.optional) continue;
@@ -334,7 +358,7 @@ std::string nexus_file_rows(const AppState& s, const Localizer& loc, const Catal
         return d;
     };
     if (main_variants(c) > 0) {
-        h += "<div class=\"sect\">" + html_escape(loc.tr("nx.files.main")) + "</div>";
+        h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.files.main")) + "</div>";
         for (const auto& v : c.variants) {
             if (v.optional) continue;
             const bool on = cur && cur->id == v.id;
@@ -344,7 +368,7 @@ std::string nexus_file_rows(const AppState& s, const Localizer& loc, const Catal
         }
     }
     if (extra_variants(c) > 0) {
-        h += "<div class=\"sect\">" + html_escape(loc.tr("nx.files.extra")) + "</div>";
+        h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.files.extra")) + "</div>";
         auto it = s.ex.extras.find(c.id);
         for (const auto& v : c.variants) {
             if (!v.optional) continue;
@@ -394,14 +418,12 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     const bool can_open = !cur || !cur->unsupported;
     const std::string page_btn = btn("small", "nxpage|" + c.id, "side", ico("folder") + html_escape(loc.tr("nx.page.open")));
     if (job) {
-        h += "<div class=\"prog\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + "</span><span>" + std::to_string(job_percent(*job)) + "%</span></div><div class=\"bar\"><i style=\"width:" +
-             std::to_string(job_percent(*job)) + "%\"></i></div>" + phases_html(loc, *job, false) + "</div>";
-        h += "<div class=\"sbtns\">" + btn("small ghost", "cancel|" + std::to_string(job->id), "side", html_escape(loc.tr("cancel"))) + "</div>";
+        h += install_progress_html(s, loc, *job, false);
     } else if (waiting) {
         h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.waiting")) + "</span>");
         h += "<div class=\"sbtns\">" + page_btn + btn("small ghost", "nxwaitstop|" + c.id, "side", html_escape(loc.tr("cancel"))) + "</div>";
     } else if (inst) {
-        h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr(inst->on ? "ex.installed_on" : "ex.installed_off")) + "</span></div>";
+        h += install_done_html(loc, *inst);
         h += "<div class=\"sbtns\">" + btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib")));
         if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
         h += page_btn + "</div>";
@@ -412,12 +434,14 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         h += "<div class=\"sbtns\">" + page_btn + btn("small", "instfile", "side", ico("plus") + html_escape(loc.tr("nx.install_file"))) + "</div>";
     } else if (!c.detail_loaded || c.variants.empty()) {
         h += "<div class=\"sbtns\">" + btn("primary disabled", "", "side", ico("down") + html_escape(loc.tr("ex.install")), true) + page_btn + "</div>";
+    } else if (const std::string failed = install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain")))); !failed.empty()) {
+        h += failed + "<div class=\"sbtns\">" + page_btn + "</div>";
     } else {
         h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + page_btn + "</div>";
         h += "<div class=\"muted small\">" + html_escape(loc.tr("ex.enters")) + "</div>";
         if (nx.user_known && !nx.premium) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</span>");
     }
-    if (!c.details.empty()) h += "<div class=\"sect\">" + html_escape(loc.tr("nx.about")) + "</div>" + paragraphs(c.details);
+    if (!c.details.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.about")) + "</div>" + paragraphs(c.details);
     return h;
 }
 
@@ -450,7 +474,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         if (c.id == "ptbr") h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.standalone") + "</span>");
         if (!inst && !job)
             for (const auto& o : c.gen_options) {
-                h += "<div class=\"sect\">" + html_escape(loc.tr("gen." + o.id + ".title")) + "</div><div class=\"sbtns\">";
+                h += "<div class=\"sect\">" + html_escape_up(loc.tr("gen." + o.id + ".title")) + "</div><div class=\"sbtns\">";
                 const std::string cur = option_choice(s.ex, c, o);
                 for (const auto& ch : o.choices)
                     h += btn(std::string("small") + (cur == ch ? " primary" : ""), "copt|" + c.id + "|" + o.id + "|" + ch, "side", html_escape(loc.tr("gen." + o.id + "." + ch)));
@@ -459,13 +483,11 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     }
 
     if (job) {
-        h += "<div class=\"prog\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + "</span><span>" + std::to_string(job_percent(*job)) + "%</span></div><div class=\"bar\"><i style=\"width:" +
-             std::to_string(job_percent(*job)) + "%\"></i></div>" + phases_html(loc, *job, c.generated) + "</div>";
-        h += "<div class=\"sbtns\">" + btn("small ghost", "cancel|" + std::to_string(job->id), "side", html_escape(loc.tr("cancel"))) + "</div>";
+        h += install_progress_html(s, loc, *job, c.generated);
     } else if (c.soon) {
         h += "<div class=\"sbtns\">" + btn("disabled", "", "side", html_escape(loc.tr("soon")), true) + "</div>";
     } else if (inst) {
-        h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr(inst->on ? "ex.installed_on" : "ex.installed_off")) + "</span></div>";
+        h += install_done_html(loc, *inst);
         h += "<div class=\"sbtns\">" + btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib")));
         if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
         h += "</div>";
@@ -473,11 +495,13 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         if (!c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", html_escape(loc.tr("ex.page.open"))) + "</div>";
     } else {
         h += variant_picker(s, loc, c, true);
-        h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + "<span class=\"muted small enters\">" + html_escape(loc.tr("ex.enters")) + "</span></div>";
+        const std::string failed = install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain"))));
+        if (!failed.empty()) h += failed;
+        else h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + "<span class=\"muted small enters\">" + html_escape(loc.tr("ex.enters")) + "</span></div>";
         if (c.kind == "nexus" && !c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", ico("folder") + html_escape(loc.tr("nx.page.open"))) + "</div>";
     }
     const std::string news = pick_text(c.changelog, s.lang);
-    if (!news.empty()) h += "<div class=\"sect\">" + html_escape(loc.tr("ex.news")) + "</div><p class=\"small\">" + html_escape(news) + "</p>";
+    if (!news.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.news")) + "</div><p class=\"small\">" + html_escape(news) + "</p>";
     return h;
 }
 
@@ -703,7 +727,7 @@ std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
         if (a.sso_available) h += "<div class=\"sbtns tight\">" + btn("small", "nxsso", "modal", html_escape(loc.tr("nxa.sso"))) + "</div>";
     }
     // the nxm:// handler: only for this Windows user, only when asked, and reversible here
-    h += "<div class=\"sect\">" + html_escape(loc.tr("nxh.title")) + "</div>";
+    h += "<div class=\"sect\">" + html_escape_up(loc.tr("nxh.title")) + "</div>";
     if (!a.handler_supported) {
         h += "<p class=\"small muted\">" + html_escape(loc.tr("nxh.unsupported")) + "</p>";
     } else if (a.handler_ours) {

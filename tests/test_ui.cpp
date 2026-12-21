@@ -271,9 +271,9 @@ TEST(views_play_button_is_disabled_while_the_game_runs) {
     s.setup.program_found = true;
     s.setup.mods_supported = true;
     s.screen = Screen::Library;
-    CHECK(view_gamepill(s, l).find("data-act=\"play\"") != std::string::npos);
+    CHECK(view_play(s, l).find("data-act=\"play\"") != std::string::npos);
     s.lib.game_running = true;
-    const std::string h = view_gamepill(s, l);
+    const std::string h = view_play(s, l);
     CHECK(h.find("data-act=\"play\"") == std::string::npos);
     CHECK(h.find("disabled") != std::string::npos);
 }
@@ -595,7 +595,7 @@ TEST(the_footer_shows_the_header_art_progress_and_the_library_the_update_tags) {
     s.updates["A"] = u;
     const std::string lib = view_screen(s, l);
     CHECK(lib.find("Nova versão 2.0") != std::string::npos);
-    CHECK(lib.find("Atualizar tudo (1)") != std::string::npos);
+    CHECK(lib.find("Atualizações (1)") != std::string::npos);
     CHECK(lib.find("upd|A") != std::string::npos);
     CHECK(lib.find("não publicou o código de conferência") != std::string::npos);     // the plain warning before the click
     // a generated mod: the font choice in the library
@@ -645,4 +645,41 @@ TEST(views_the_licences_modal_shows_the_text_and_the_memory_error_is_plain) {
     e.subject = "640";
     const std::string t = error_text(l, e);
     CHECK(t.find("640 MB") != std::string::npos);
+}
+
+TEST(drop_review_and_update_centre_are_drawn_with_a_status_for_each_item) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    s.modal.kind = ModalKind::DropReview;
+    DropItem a;
+    a.name = "Novo";
+    a.status = "new";
+    DropItem b;
+    b.name = "Velho";
+    b.status = "update";
+    b.detail = "1.0";
+    b.version = "1.1";
+    DropItem c;
+    c.name = "Futuro";
+    c.status = "newer";
+    c.detail = "3.0";
+    c.checked = false;
+    DropItem d;
+    d.name = "Quebrado.zip";
+    d.status = "invalid";
+    d.detail = "sem arquivos";
+    d.checked = false;
+    s.modal.drops = {a, b, c, d};
+    const std::string h = view_modal(s, l);
+    CHECK(h.find("Instalar estes mods?") != std::string::npos);
+    CHECK(h.find("Atualiza da 1.0") != std::string::npos);
+    CHECK(h.find("Já tem versão mais nova") != std::string::npos);
+    CHECK(h.find("Instalar 2") != std::string::npos);
+    CHECK(h.find("dtog|1") != std::string::npos);
+    CHECK(h.find("dtog|3") == std::string::npos);   // an invalid package cannot be ticked
+    s.modal = Modal{};
+    s.modal.kind = ModalKind::UpdateCentre;
+    s.updates_checked = true;
+    CHECK(view_modal(s, l).find("Tudo em dia") != std::string::npos);
 }

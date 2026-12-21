@@ -150,6 +150,8 @@ private:
     void move_mod(const std::string& name, int how, unsigned amount);
     void drop_mod_at(const std::string& name, int target_index);
     void begin_install(const std::string& path, bool replace = false);
+    void review_drops();                       // analyse what was dropped, then ask (the drop review)
+    void install_dropped();                    // the review's "Install N"
     void run_install(const std::string& path, const std::string& name, int variant, bool replace);
     void start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
                    std::function<void(const OpResult&)> done, const std::string& key = {}, bool generated = false);
@@ -196,6 +198,10 @@ private:
     void click_focused();
     void focus_node(const std::string& id);
     void clear_kb_focus();
+    /// The line under the header band: what the focused (or hovered) thing does, or the screen's own sentence.
+    void refresh_ctx(Rml::Element* hover = nullptr);
+    std::string hint_for(Rml::Element* e) const;
+    void sync_prompt_style();
     void drag_update(int x, int y);
     void drag_finish(int x, int y);
     void drag_cancel();
@@ -220,6 +226,10 @@ private:
     std::map<std::string, Rml::Element*> nav_elements_;
     std::string kb_focus_;            // the element with the keyboard focus ring
     bool kb_mode_ = false;            // the last input was keyboard / controller
+    uint32_t prompt_gen_ = 0;         // the device tracker's generation the prompt glyphs were built for
+    std::vector<std::string> drop_batch_;   // files of the drop in progress
+    bool drop_review_due_ = false;
+    std::string ctx_text_;            // what the context line shows now
 
     // timers
     double poll_in_ = 2.5;            // seconds until the next "is the game running" check

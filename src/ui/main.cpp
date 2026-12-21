@@ -24,6 +24,7 @@
 #include "desmm/collection.hpp"
 #include "desmm/no_dialogs.hpp"
 #include "desmm/platform.hpp"
+#include "desmm/ui_kit.hpp"
 #include "desmm/util.hpp"
 #include "ui/app.hpp"
 #include "ui/backend_core.hpp"
@@ -138,6 +139,17 @@ fs::path find_assets(const Args& a) {
         p = p.parent_path();
     }
     return this_executable_dir() / "assets";
+}
+
+// --- the interface kit (pieces of the player's own game, or our look-alike; see docs/ui-kit.md) ------------------------------
+
+/// Makes sure the kit folder holds a kit built from `usrdir` (or the look-alike when it is empty / `force_fallback`).
+/// Quick (a fraction of a second) and cached: it only rebuilds when the game's menu pack changed.
+void ensure_kit(const fs::path& usrdir, const fs::path& kit_dir, bool force_fallback) {
+    if (kit_dir.empty()) return;
+    if (art::ui_kit_current(kit_dir, usrdir, force_fallback)) return;
+    auto r = art::build_ui_kit(usrdir, kit_dir, force_fallback);
+    if (!r.ok()) std::fprintf(stderr, "the interface pictures could not be made: %s\n", r.error().message.c_str());
 }
 
 // --- RmlUi system interface ---------------------------------------------------------------------------------------------
@@ -295,6 +307,15 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         HeadlessSystem sys;
         SdlRenderInterface render(renderer);
         render.set_thumb_dir(thumb_dir);
+        // the interface kit: --kit-game <USRDIR> cuts it from a game copy (read only), otherwise (or with --kit fallback) our look-alike;
+        // the pictures go next to the PNG, never into the game folder
+        fs::path kit;
+        {
+            const bool fallback = a.get("--kit") == "fallback" || !a.has("--kit-game");
+            kit = a.has("--kit-dir") ? path_from_utf8(a.get("--kit-dir")) : path_from_utf8(out).parent_path() / (fallback ? "snapshot-kit-fallback" : "snapshot-kit-game");
+            ensure_kit(a.has("--kit-game") ? path_from_utf8(a.get("--kit-game")) : fs::path(), kit, fallback);
+            render.set_kit_dir(kit);
+        }
         Rml::SetSystemInterface(&sys);
         Rml::SetRenderInterface(&render);
         Rml::Initialise();
@@ -390,8 +411,9 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             rc = 4;
         } else {
             HeroPainter hero(renderer, a.get("--art"));
-            const bool art = hero.load(true, std::atoi(a.get("--hero", "0").c_str()));
-            app.set_art_present(art);
+            hero.load(true, std::atoi(a.get("--hero", "0").c_str()));
+            std::error_code kec;
+            app.set_art_present(fs::exists(kit / "logo.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
             for (int i = 0; i < 4; ++i) app.update(0);
 
@@ -565,6 +587,44 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "about") app.dispatch("about");
             if (screen == "licenses") app.dispatch("licenses");
             if (screen == "drop") st.dragging = true;
+            if (screen == "drop-review") {   // three files dropped together: new, an update, an older one, and a broken package
+                Modal m;
+                m.kind = ModalKind::DropReview;
+                DropItem a, b, c, d;
+                a.name = "Trilha sonora alternativa";
+                a.status = "new";
+                a.version = "1.0";
+                b.name = "Ajustes da câmera";
+                b.status = "update";
+                b.detail = "1.4";
+                b.version = "1.5";
+                c.name = "Mundo novo";
+                c.status = "newer";
+                c.detail = "0.3";
+                c.version = "0.2";
+                c.checked = false;
+                d.name = "arquivo-estranho.zip";
+                d.status = "invalid";
+                d.detail = "não achei nenhum arquivo de mod dentro dele";
+                d.checked = false;
+                m.drops = {a, b, c, d};
+                st.modal = m;
+            }
+            if (screen == "update-centre") {
+                for (const auto& mr : st.lib.mods) {
+                    if (mr.update.empty()) continue;
+                    UpdateRow u;
+                    u.name = mr.name;
+                    u.installed = mr.version;
+                    u.latest = mr.update;
+                    u.available = true;
+                    u.notes = "Corrige a névoa nas cavernas.\nMenos uso de memória.";
+                    st.updates[u.name] = u;
+                    st.upd_notes_open.insert(u.name);
+                }
+                st.updates_checked = true;
+                st.modal.kind = ModalKind::UpdateCentre;
+            }
             if (screen == "modal-newgroup") app.dispatch("newgroup");
             if (a.has("--do")) {
                 std::stringstream ss(a.get("--do"));
@@ -754,6 +814,10 @@ int main(int argc, char** argv) {
 #endif
     CoreBackend backend(bo);
     if (!backend.thumb_dir().empty()) render.set_thumb_dir(path_from_utf8(backend.thumb_dir()));
+    const fs::path kit_dir = backend.art_dir().empty() ? settings_file.parent_path() / "ui-kit" : path_from_utf8(backend.art_dir()).parent_path() / "ui-kit";
+    auto game_usrdir = [&backend]() { const std::string g = backend.setup_info().game_dir; return g.empty() ? fs::path() : path_from_utf8(g); };
+    ensure_kit(game_usrdir(), kit_dir, args.get("--kit") == "fallback");
+    render.set_kit_dir(kit_dir);
 
     Platform plat;
     plat.minimize = [&] { SDL_MinimizeWindow(window); };
@@ -805,7 +869,9 @@ int main(int argc, char** argv) {
     }
 
     HeroPainter hero(renderer, backend.art_dir());
-    app.set_art_present(hero.load(false));
+    hero.load(false);
+    std::error_code kec;
+    app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
     app.start();
     // a second copy hands links over through the mailbox; the event wakes this loop (links left by an earlier crash too)
     inbox.listen([nxm_event] {
@@ -939,13 +1005,16 @@ int main(int argc, char** argv) {
         if (reload_hero.exchange(false)) {   // the first-run extraction just made the header pictures
             hero.reset();
             hero.load(false);
+            // the game's files may be known now: cut the interface kit from them and let RmlUi read the pictures again
+            ensure_kit(game_usrdir(), kit_dir, args.get("--kit") == "fallback");
+            Rml::ReleaseTextures();
+            app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
             repaint = true;
             ui_dirty = true;
         }
         repaint = ui_changed || repaint;
         ui_dirty = ui_dirty || ui_changed;
         repaint = hero.update(now) || repaint;
-        app.set_art_present(hero.has_art());
         if (repaint) {
             if (use_layer && (!ui_tex || ui_w != pw || ui_h != ph)) {
                 if (ui_tex) SDL_DestroyTexture(ui_tex);

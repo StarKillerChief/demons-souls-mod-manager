@@ -85,9 +85,12 @@ bool HeroPainter::load(bool synchronous, int first_index) {
             has_art_ = has_art_ || logo_ != nullptr;
         }
     }
+    // The loading-screen paintings of the old header are no longer drawn (the window sits on the smoke background now);
+    // only the logo is kept, for the first-run screen. The painting code stays for tests and a possible return.
     bool any = false;
-    for (const auto& e : hero_table())
-        if (std::filesystem::is_regular_file(art_file(dir_, e.id), ec)) any = true;
+    if (paintings_)
+        for (const auto& e : hero_table())
+            if (std::filesystem::is_regular_file(art_file(dir_, e.id), ec)) any = true;
     has_art_ = has_art_ || any;
     if (!any) return has_art_;
     index_ = first_index;
@@ -187,19 +190,6 @@ void HeroPainter::draw(int window_w, float scale, float top_y) {
     };
     paint(prev_);
     paint(cur_);
-    if (logo_) {
-        // 210 px wide, at most 90 px tall, 34 px from the left and 22 below the top of the header
-        const float w = 210.f * scale;
-        float h = w * float(logo_h_) / float(logo_w_);
-        float src_h = float(logo_h_);
-        if (h > 90.f * scale) {
-            src_h = float(logo_h_) * (90.f * scale) / h;
-            h = 90.f * scale;
-        }
-        const SDL_FRect src{0, 0, float(logo_w_), src_h};
-        const SDL_FRect dst{34.f * scale, top_y + 22.f * scale, w, h};
-        SDL_RenderTexture(r_, logo_, &src, &dst);
-    }
 }
 
 }  // namespace desmm::ui

@@ -23,6 +23,9 @@ public:
     /// Pictures of Nexus mods: a texture whose name holds "nxthumb-<file name>" is that file in `dir` (JPEG or PNG).
     void set_thumb_dir(std::filesystem::path dir) { thumb_dir_ = std::move(dir); }
 
+    /// The interface kit: a texture whose path holds "/kit/<name>" is <name> in `dir` (built from the player's game or drawn by us).
+    void set_kit_dir(std::filesystem::path dir) { kit_dir_ = std::move(dir); }
+
     void begin_frame();   ///< sets the blend mode (premultiplied alpha, as RmlUi serves it)
 
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices, Rml::Span<const int> indices) override;
@@ -41,6 +44,7 @@ private:
     };
     SDL_Renderer* renderer_;
     std::filesystem::path thumb_dir_;
+    std::filesystem::path kit_dir_;
     SDL_Rect scissor_{};
     bool scissor_on_ = false;
     std::unique_ptr<SDL_Vertex[]> verts_;

@@ -32,8 +32,10 @@ public:
     int next_wake_ms(double now_s) const;
     bool fading(double now_s) const { return fading_ && now_s < fade_start_ + kFade; }
 
-    /// Draws at the given scale; the band hangs from the right edge of a window `window_w` pixels wide.
+    /// Draws the paintings band when paintings are on (they are off: the window has the smoke background; the logo is
+    /// part of the interface kit now and is drawn by the stylesheet).
     void draw(int window_w, float scale, float top_y);
+    void set_paintings(bool on) { paintings_ = on; }
 
     static constexpr double kPeriod = 6.0;   // seconds between paintings
     static constexpr double kFade = 1.5;     // cross-fade seconds
@@ -51,6 +53,7 @@ private:
 
     SDL_Renderer* r_;
     std::string dir_;
+    bool paintings_ = false;
     bool has_art_ = false;
     SDL_Texture* logo_ = nullptr;
     int logo_w_ = 0, logo_h_ = 0;

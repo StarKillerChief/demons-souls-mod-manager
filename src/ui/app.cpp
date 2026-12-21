@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/app.hpp"
+#include "desmm/version.hpp"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
@@ -185,6 +186,8 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("wtitle")) set_inner(t, view_titlebar_title(loc_));
     set_inner(element("brand"), view_brand(state_, loc_));
     set_inner(element("gamepill"), view_gamepill(state_, loc_));
+    set_inner(element("navhost"), view_nav(state_, loc_));
+    set_inner(element("play"), view_play(state_, loc_));
     set_inner(element("screen"), view_screen(state_, loc_));
     set_inner(element("tray"), view_tray(state_, loc_));
     if (auto* t = element("tray")) t->SetClass("show", !state_.jobs.empty());
@@ -203,6 +206,7 @@ void App::rebuild_regions(bool keep_scroll) {
         if (ctx_) ctx_->Update();
     }
     rebuild_nav();
+    refresh_ctx();
     dirty_ = true;
 }
 
@@ -248,7 +252,62 @@ void App::focus_node(const std::string& id) {
     kb_focus_ = id;
     it->second->SetClass("kb", true);
     it->second->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
+    refresh_ctx(it->second);
     dirty_ = true;
+}
+
+// --- the context line and the prompt glyphs ------------------------------------------------------------------------------
+
+std::string App::hint_for(Rml::Element* e) const {
+    for (; e; e = e->GetParentNode()) {
+        if (e->HasAttribute("data-hint")) return e->GetAttribute<Rml::String>("data-hint", "");
+        const std::string act = e->GetAttribute<Rml::String>("data-act", "");
+        if (act.empty()) continue;
+        const auto bar = act.find('|');
+        const std::string verb = act.substr(0, bar);
+        if (bar != std::string::npos) {
+            const auto bar2 = act.find('|', bar + 1);
+            const std::string key = "hint." + verb + "." + act.substr(bar + 1, bar2 == std::string::npos ? std::string::npos : bar2 - bar - 1);
+            if (loc_.has(key)) return loc_.tr(key);
+        }
+        if (loc_.has("hint." + verb)) return loc_.tr("hint." + verb);
+    }
+    return {};
+}
+
+void App::refresh_ctx(Rml::Element* hover) {
+    if (!doc_) return;
+    Rml::Element* e = hover;
+    if (!e && kb_mode_ && !kb_focus_.empty()) {
+        auto it = nav_elements_.find(kb_focus_);
+        if (it != nav_elements_.end()) e = it->second;
+    }
+    std::string text = state_.modal.kind != ModalKind::None && !hover && !e ? loc_.tr("ctx.modal") : hint_for(e);
+    if (text.empty()) {
+        const char* key = "ctx.lib";
+        switch (state_.screen) {
+            case Screen::Setup: key = "ctx.setup"; break;
+            case Screen::Library: key = "ctx.lib"; break;
+            case Screen::Explore: key = "ctx.explore"; break;
+            case Screen::Collections: key = "ctx.coll"; break;
+            case Screen::Restore: key = "ctx.restore"; break;
+        }
+        text = loc_.tr(state_.modal.kind != ModalKind::None ? "ctx.modal" : key);
+    }
+    if (text == ctx_text_) return;
+    ctx_text_ = text;
+    set_inner(element("ctxtext"), html_escape(text));
+    dirty_ = true;
+}
+
+void App::sync_prompt_style() {
+    const DeviceTracker& t = router_.tracker();
+    std::string style = "kbm";
+    if (t.device() == Device::Controller) style = (t.family() == PadFamily::Xbox || t.family() == PadFamily::Nintendo) ? "xbox" : "ps";
+    prompt_gen_ = t.generation();
+    if (style == state_.prompt) return;
+    state_.prompt = style;
+    rebuild_regions();
 }
 
 void App::clear_kb_focus() {
@@ -753,6 +812,11 @@ void App::do_action(const std::string& act) {
         if (Rml::Element* e = element(a1.c_str())) e->Focus();
         return;
     }
+    if (k == "prompt") {   // test hook: show the prompt glyphs of a device (kbm | ps | xbox)
+        state_.prompt = a1;
+        prompt_gen_ = router_.tracker().generation();
+        return rebuild_regions();
+    }
     if (k == "go") return go(a1);
     if (k == "sel") return select_mod(a1);
     if (k == "stab") {
@@ -802,6 +866,25 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "close") return close_modal();
+    if (k == "dtog") {   // the drop review: tick or untick a file
+        const size_t i = size_t(std::atoi(a1.c_str()));
+        if (i < state_.modal.drops.size() && state_.modal.drops[i].status != "invalid") state_.modal.drops[i].checked = !state_.modal.drops[i].checked;
+        return rebuild_regions();
+    }
+    if (k == "dropgo") return install_dropped();
+    if (k == "testdrop") {   // test hook: what a drop of these files (| separated) does
+        for (size_t i = 1; i < p.size(); ++i) drop_batch_.push_back(p[i]);
+        return review_drops();
+    }
+    if (k == "updcentre") {
+        Modal m;
+        m.kind = ModalKind::UpdateCentre;
+        return open_modal(std::move(m));
+    }
+    if (k == "unotes") {
+        if (!state_.upd_notes_open.erase(a1)) state_.upd_notes_open.insert(a1);
+        return rebuild_regions();
+    }
     if (k == "instfile") {
         if (plat_.pick_zip) plat_.pick_zip([this](const std::string& path) {
             if (!path.empty()) main_.push([this, path] { begin_install(path); });
@@ -1084,6 +1167,8 @@ void App::do_action(const std::string& act) {
 // --- timers ---------------------------------------------------------------------------------------------------------
 
 bool App::update(double dt) {
+    if (router_.tracker().generation() != prompt_gen_) sync_prompt_style();
+    if (drop_review_due_ && !state_.dragging && state_.modal.kind == ModalKind::None) review_drops();
     const int ran = main_.drain();
     if (ran) dirty_ = true;
     poll_in_ -= dt;
@@ -1140,6 +1225,7 @@ void App::on_mouse_move(int x, int y) {
     std::vector<UiAction> none;
     router_.feed(InputEvent::mouse_move(), none);   // device switch only (no actions)
     if (drag_mouse_down_) drag_update(x, y);
+    if (ctx_ && !drag_mouse_down_) refresh_ctx(ctx_->GetElementAtPoint(Rml::Vector2f(float(x), float(y))));
     dirty_ = true;
 }
 
@@ -1227,6 +1313,7 @@ void App::drag_cancel() {
 
 void App::on_drop_begin() {
     if (state_.screen == Screen::Setup) return;
+    drop_batch_.clear();
     state_.dragging = true;
     rebuild_regions();
 }
@@ -1235,12 +1322,103 @@ void App::on_drop_end() {
     if (!state_.dragging) return;
     state_.dragging = false;
     rebuild_regions();
+    if (!drop_batch_.empty()) drop_review_due_ = true;
 }
 
 void App::on_drop_file(const std::string& path) {
+    if (state_.screen == Screen::Setup) return;
     state_.dragging = false;
+    drop_batch_.push_back(path);
+    drop_review_due_ = true;   // reviewed once the event loop has handed over everything that was dropped together
     rebuild_regions();
-    begin_install(path);
+}
+
+namespace {
+// "Mod name v1.2.zip" -> "1.2": the version a file name suggests (the archive itself carries none the manager can read)
+std::string version_in_name(const std::string& file) {
+    const size_t slash = file.find_last_of("/\\");
+    const std::string n = slash == std::string::npos ? file : file.substr(slash + 1);
+    for (size_t i = 0; i < n.size(); ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(n[i]))) continue;
+        if (i > 0 && std::isalnum(static_cast<unsigned char>(n[i - 1])) && n[i - 1] != 'v' && n[i - 1] != 'V') continue;
+        size_t j = i;
+        int dots = 0;
+        while (j < n.size() && (std::isdigit(static_cast<unsigned char>(n[j])) || (n[j] == '.' && j + 1 < n.size() && std::isdigit(static_cast<unsigned char>(n[j + 1]))))) dots += n[j++] == '.';
+        if (dots >= 1) return n.substr(i, j - i);
+        i = j;
+    }
+    return {};
+}
+}  // namespace
+
+void App::review_drops() {
+    std::vector<std::string> paths = std::move(drop_batch_);
+    drop_batch_.clear();
+    drop_review_due_ = false;
+    if (paths.empty() || state_.screen == Screen::Setup) return;
+    ++busy_;
+    auto items = std::make_shared<std::vector<DropItem>>();
+    worker_.submit([this, paths, items] {
+        for (const auto& path : paths) {
+            DropItem it;
+            it.path = path;
+            const AnalysisResult an = be_.analyze(path);
+            it.version = version_in_name(path);
+            if (!an.ok) {
+                it.status = "invalid";
+                it.detail = error_text(loc_, an.error);
+                it.checked = false;
+                const size_t slash = path.find_last_of("/\\");
+                it.name = slash == std::string::npos ? path : path.substr(slash + 1);
+            } else {
+                it.name = an.suggested_name;
+                it.replace = an.already_installed;
+                it.variants = an.needs_choice ? int(an.variants.size()) : 0;
+                it.status = an.needs_choice ? "choice" : "new";
+            }
+            items->push_back(std::move(it));
+        }
+        main_.push([this, items] {
+            --busy_;
+            for (auto& it : *items) {
+                if (it.status == "invalid") continue;
+                const ModRow* inst = nullptr;
+                for (const auto& m : state_.lib.mods)
+                    if (m.name == it.name) inst = &m;
+                if (!it.replace) continue;
+                it.detail = inst ? inst->version : std::string();
+                bool comparable = false;
+                const int cmp = (!it.version.empty() && !it.detail.empty()) ? compare_versions(it.version, it.detail, &comparable) : 0;
+                if (it.status == "choice") continue;
+                if (comparable && cmp > 0) it.status = "update";
+                else if (comparable && cmp < 0) {
+                    it.status = "newer";
+                    it.checked = false;
+                } else if (comparable) it.status = "same";
+                else it.status = "replace";
+            }
+            Modal m;
+            m.kind = ModalKind::DropReview;
+            m.drops = std::move(*items);
+            open_modal(std::move(m));
+        });
+    });
+}
+
+void App::install_dropped() {
+    std::vector<DropItem> picked;
+    for (const auto& it : state_.modal.drops)
+        if (it.checked && it.status != "invalid") picked.push_back(it);
+    close_modal();
+    bool asked = false;
+    for (const auto& it : picked) {
+        if (it.status == "choice") {   // the versions inside are asked about one archive at a time
+            if (!asked) begin_install(it.path, it.replace);
+            asked = true;
+            continue;
+        }
+        run_install(it.path, it.name, -1, it.replace);
+    }
 }
 
 // --- keyboard / controller ------------------------------------------------------------------------------------------
