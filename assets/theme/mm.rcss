@@ -392,7 +392,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .grid { display: flex; flex-direction: row; flex-wrap: wrap; }
 .card { display: block; width: 214dp; margin: 0 12dp 12dp 0; border: 2dp #3b372f; background-color: #0b0a09c0; overflow: hidden; cursor: pointer; }
 .card:hover { border-color: #6d685b; }
-.card.sel { border-color: #d6c9ab; }
+.card.sel { border-color: #8d8878; }
 .card .img { height: 96dp; position: relative; flex: none; }
 .card .img .src { position: absolute; left: 8dp; top: 8dp; font-size: 12dp; background-color: #0a0908d0; border: 1dp #4a463c; padding: 0 8dp; color: #b0a58c; }
 .card .img .feat { position: absolute; right: 8dp; top: 8dp; font-size: 12dp; background-color: #3a1614d0; border: 1dp #a8382f; padding: 0 8dp; color: #efe3c4; }
@@ -560,7 +560,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .whynote { margin: 0 0 4dp 0; }
 
 /* ---- the drifting fog behind everything (our own cloud pictures; paused by a switch in About, by Windows' "no animations", and when the window is not in use) ---- */
-#fog { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+#fog { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; z-index: -1; pointer-events: none; }
+.fogl { pointer-events: none; }
 .fogl { position: absolute; top: 0; height: 100%; width: 200%; }
 #fog1 { left: 0%; decorator: image(kit/fog_a.png fill); animation: 150s linear infinite fogleft; }
 #fog2 { left: -100%; decorator: image(kit/fog_b.png fill); animation: 240s linear infinite fogright; }

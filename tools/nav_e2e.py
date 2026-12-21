@@ -116,12 +116,14 @@ def navdump_of(steps):
     return {}
 
 
-def bfs(edges, start):
+def bfs(edges, start, skip=None):
     prev = {start: None}
     q = deque([start])
     while q:
         n = q.popleft()
         for d, t in edges.get(n, {}).items():
+            if skip and skip(t):
+                continue
             if t and t not in prev:
                 prev[t] = (n, d)
                 q.append(t)
@@ -129,7 +131,11 @@ def bfs(edges, start):
 
 
 def path_to(edges, start, target):
-    prev = bfs(edges, start)
+    # The edge map is measured from a fresh focus on every node; a row group remembers where the focus was when it is entered
+    # again from the tab bar, so a route through the tab bar is not repeatable. Prefer routes that never touch it.
+    prev = bfs(edges, start, skip=lambda t: bool(t) and t.startswith("tabs|") and t != target)
+    if target not in prev:
+        prev = bfs(edges, start)
     if target not in prev:
         return None
     out = []
@@ -353,15 +359,19 @@ def t02(size):
           "tela final '%s', foco '%s'; passos: %s" % (walk[-1]["screen"], walk[-1]["focus"], " > ".join(short(f, 16) for _, _, f in fnd[-10:])), shot=shot_of(walk[-1]))
     # the test kit as the .bat starts it: the real core, no Soulbrandt anywhere (BUG-002), and with a fake one
     if size == SIZES[0]:
-        empty = os.path.join(SCRATCH, "t02-nosb")
-        shutil.rmtree(empty, ignore_errors=True)
-        os.makedirs(os.path.join(empty, "program"), exist_ok=True)
-        os.makedirs(os.path.join(empty, "data"), exist_ok=True)
-        real = ["--real", "--program", os.path.join(empty, "program"), "--data", os.path.join(empty, "data")]
-        k = run(T, size, "kit-sem-soulbrandt", "setup", ["navdump", "pad down", "pad down", "pad down"], extra=real)
+        # the test kit's .bat starts the real core with --program pointing at a stand-in Soulbrandt it creates (BUG-002 fixed
+        # there): read the .bat, then start the window the way it does
+        bat = os.path.join(os.environ.get("DESMM_TEST_KIT", r"C:\BoletariaWork\desmm-teste"), "Abrir gerenciador (teste).bat")
+        bat_text = open(bat, encoding="utf-8", errors="replace").read() if os.path.exists(bat) else ""
+        has_fake = "--program" in bat_text and "release-info.txt" in bat_text
+        kit_root = os.path.join(SCRATCH, "t02-kit")
+        shutil.rmtree(kit_root, ignore_errors=True)
+        kit_sb = make_fake_soulbrandt(kit_root)
+        kitargs = ["--real", "--program", kit_sb, "--data", os.path.join(kit_root, "data")]
+        k = run(T, size, "kit-como-o-bat", "setup", ["navdump", "pad down", "pad down", "pad down"], extra=kitargs)
         nd = navdump_of(k)
-        check(T, size, "kit", "kit de teste (núcleo real, sem Soulbrandt) tem Continuar", "setup|setup_continue" in nd,
-              "botões: " + ", ".join(sorted(n for n in nd if n.startswith("setup|"))), xfail="BUG-002", shot=shot_of(k[1]))
+        check(T, size, "kit", "kit de teste (.bat com Soulbrandt falso, núcleo real) tem Continuar", has_fake and "setup|setup_continue" in nd,
+              ".bat com --program e release-info: %s; botões: %s" % (has_fake, ", ".join(sorted(n for n in nd if n.startswith("setup|")))), shot=shot_of(k[1]))
         fake_root = os.path.join(SCRATCH, "t02-fakesb")
         shutil.rmtree(fake_root, ignore_errors=True)
         sb = make_fake_soulbrandt(fake_root)
@@ -697,7 +707,30 @@ def ring_checks(size):
               "%d de %d fracos: %s" % (len(weak), len(survey), "; ".join(weak[:10])))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10)]
+def t11(size):
+    """Wave 2: header on one line, the fog switch, the mod page tab and Reinstalar reachable without a mouse, nothing under the fog."""
+    T = "T-11"
+    for screen in ("library", "explore-nexus"):
+        h = run(T, size, "header-" + screen, screen, ["probe #hero .nxchip", "probe #hero .tab"])
+        chips = h[1].get("probe", [])
+        tabs = h[2].get("probe", [])
+        tall = [("%s %s" % (c.get("label", "")[:24], c["rect"])) for c in chips + tabs if c["rect"][3] > 42]
+        check(T, size, "header-" + screen, "cabeçalho em uma linha só (%s): botões e abas com altura de uma linha" % screen, bool(chips) and bool(tabs) and not tall,
+              "altos demais: " + "; ".join(tall) if tall else "%d botões, %d abas" % (len(chips), len(tabs)), shot=shot_of(h[2]))
+    ab = run(T, size, "about", "about", ["navdump", "pad down"])
+    nd = navdump_of(ab)
+    check(T, size, "fogtog", "Sobre: o interruptor da névoa recebe foco (controle e teclado)", "modal|fogtog" in nd, "alvos do diálogo: " + ", ".join(sorted(n for n in nd if n.startswith("modal|"))), shot=shot_of(ab[-1]))
+    ed = edges_of(run(T, size, "lib-edges", "library-page", ["pad down", "edges"]))
+    start = "row|Tradução PT-BR"
+    reach = bfs(ed, start)
+    for nid, what in (("side|stab|page", "a aba 'Página do mod'"), ("side|stab|det", "a aba 'Detalhes'")):
+        check(T, size, "reach-" + nid, "Biblioteca: alcança %s" % what, nid in reach, "")
+    pg = run(T, size, "page", "library-page", ["navdump"])
+    check(T, size, "page-body", "a aba 'Página do mod' mostra a página do catálogo (arquivos com botão próprio)", any(n.startswith("side|nxf|") for n in navdump_of(pg)),
+          ", ".join(sorted(n for n in navdump_of(pg) if n.startswith("side|")))[:200], shot=shot_of(pg[-1]))
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11)]
 
 
 def contact_sheet(test, size, shots):

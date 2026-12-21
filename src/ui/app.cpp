@@ -1499,11 +1499,14 @@ bool App::update(double dt) {
 }
 
 int App::next_wake_ms() const {
-    if (animating()) return 33;
+    const bool pulsing = state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
+    if (pulsing) return 33;
     int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
     if (state_.screen == Screen::Setup) ms = -1;
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
     if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
+    // the fog drifts a few pixels a second: ten frames a second look smooth and keep an idle window cheap on a weak PC
+    if (fog_running()) ms = ms < 0 ? 100 : std::min(ms, 100);
     return ms;
 }
 
