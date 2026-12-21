@@ -169,6 +169,13 @@ struct GithubInstallRequest {
     std::string catalog_id, variant_id, extra_id, asset_pattern;
 };
 
+/// Whether a mod can be installed again as it is, and from where (the Library's "Reinstall" button).
+struct ReinstallPlan {
+    bool possible = false;
+    std::string how;      // "cache" (the archive the manager kept) | "github" (downloaded again from the same release) | "" (not possible)
+    std::string why;      // not possible: "generated" (built from the player's game) | "no_copy" (no kept copy and no release to download) | "not_found"
+};
+
 struct MetaPatch {
     std::optional<std::string> note, color, group, ignored_update_version;
 };
@@ -317,6 +324,11 @@ public:
     Result<InstallOutcome> install_archive(const InstallRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> install_github(const GithubInstallRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> switch_variant(const std::string& name, int variant, const OpContext& ctx = {});
+    /// Where "Reinstall" would get the files from, without doing anything.
+    Result<ReinstallPlan> reinstall_plan(const std::string& name);
+    /// Puts the same version of the mod back from the archive the manager kept, else from the same GitHub release. Order, on/off,
+    /// notes and colour stay as they are; a restore point is made first. Never touches the network when the kept archive is there.
+    Result<InstallOutcome> reinstall(const std::string& name, const OpContext& ctx = {});
     Status uninstall(const std::string& name, const OpContext& ctx = {});
     Status fix(const std::string& name, const OpContext& ctx = {});
 

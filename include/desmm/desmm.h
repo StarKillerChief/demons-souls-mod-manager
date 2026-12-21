@@ -134,6 +134,9 @@ DESMM_API int desmm_install_github(desmm_manager* m, const char* request_json, d
                                    const desmm_cancel* cancel, char** out_json);
 DESMM_API int desmm_switch_variant(desmm_manager* m, const char* name, int variant, desmm_progress_fn progress, void* user,
                                    const desmm_cancel* cancel, char** out_json);
+/* "Reinstall": the same version again, from the archive the manager kept, else from the same GitHub release. */
+DESMM_API int desmm_reinstall(desmm_manager* m, const char* name, desmm_progress_fn progress, void* user,
+                              const desmm_cancel* cancel, char** out_json);
 DESMM_API int desmm_uninstall(desmm_manager* m, const char* name, desmm_progress_fn progress, void* user,
                               const desmm_cancel* cancel, char** out_json);
 /* "Fix it": move a loose mod's files into the right folders. */

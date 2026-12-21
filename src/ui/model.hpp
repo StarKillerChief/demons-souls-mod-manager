@@ -75,6 +75,8 @@ struct ModRow {
     std::string reason;               // plain-language reason (English, from the core) when there is a problem
     bool can_fix = false;             // "Fix it" is available (loose files). A changed program is fixed by the GAME, never here.
     std::string program_problem;      // program_failed: the game's reason, from soulbrandt_eboot_problem.txt
+    std::string reinstall_how;        // "cache" | "github" | "" (the Reinstall button is hidden when empty)
+    std::string reinstall_why;        // when empty: generated | no_copy | "" (unknown)
     CompatInfo compat;                // filled for a mod under "Needs attention": why it does not load, from the analysis
     std::vector<std::string> features;   // program, patches, plugin, open_audio, open_movie, new_world, program_unread
     int merged = 0;                   // shared param / text files the game combines instead of picking one
@@ -396,6 +398,8 @@ public:
     virtual OpResult switch_variant(const std::string& name, int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     virtual OpResult uninstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     virtual OpResult fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// The same version again, from the archive the manager kept, else from the same release (ModRow::reinstall_how says which).
+    virtual OpResult reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// Updates a mod to the latest release of its source (GitHub or the PT-BR build). `allow_unverified`: the author
     /// published no SHA-256 for the file and the player said to go on.
     virtual OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;

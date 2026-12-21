@@ -306,6 +306,7 @@ void usage() {
         "  install-github <owner/repo> [--tag T] [--asset A] [--name N] [--variant N] [--off] [--replace]\n"
         "                               [--allow-unverified]   (HTTPS, SHA-256 verified)\n"
         "  switch <name> <variant>      change the version of an installed mod\n"
+        "  reinstall <name>             put the same version back (from the kept archive, else the same release)\n"
         "  uninstall <name>             move the mod to the trash (kept 7 days)\n"
         "  fix <name>                   move a loose mod's files into the right folders\n"
         "  conflicts [--all]            files changed by several mods, and who wins\n"
@@ -477,6 +478,10 @@ int main(int argc, char** argv) {
     }
     if (cmd == "switch") {
         rc = desmm_switch_variant(m, name_at(1).c_str(), int(std::strtol(name_at(2).c_str(), nullptr, 10)), on_progress, &prog, cancel, &out);
+        return finish(rc, print_install);
+    }
+    if (cmd == "reinstall") {
+        rc = desmm_reinstall(m, name_at(1).c_str(), on_progress, &prog, cancel, &out);
         return finish(rc, print_install);
     }
     if (cmd == "uninstall") {

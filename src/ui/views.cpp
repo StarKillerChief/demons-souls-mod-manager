@@ -223,6 +223,7 @@ std::string restore_label(const Localizer& loc, const RestoreRow& r) {
     if (r.reason == "update") if (auto n = after("Before updating "); !n.empty()) return loc.tr("rp.auto.update", {n});
     if (r.reason == "uninstall") if (auto n = after("Before removing "); !n.empty()) return loc.tr("rp.auto.uninstall", {n});
     if (r.reason == "variant") if (auto n = after("Before changing the version of "); !n.empty()) return loc.tr("rp.auto.variant", {n});
+    if (r.reason == "reinstall") if (auto n = after("Before reinstalling "); !n.empty()) return loc.tr("rp.auto.reinstall", {n});
     if (r.reason == "fix") if (auto n = after("Before fixing "); !n.empty()) return loc.tr("rp.auto.fix", {n});
     if (r.reason == "bisect") return loc.tr("rp.auto.bisect");
     if (r.reason == "restore") {
@@ -449,6 +450,7 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
     };
     std::string title = loc.tr("tray.working");
     if (all_kind("switch")) title = loc.tr("tray.switch");
+    else if (all_kind("reinstall")) title = loc.tr("tray.reinstall");
     else if (all_kind("update")) title = loc.tr("tray.update");
     else if (all_kind("install")) title = loc.tr("tray.install");
     else if (all_kind("uninstall")) title = loc.tr("tray.uninstall");
@@ -462,7 +464,7 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
     for (const auto& j : s.jobs) {
         h += "<div class=\"job\"><span class=\"jn\">" + html_escape(j.mod) + "</span><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span class=\"jp\">" +
              std::to_string(job_percent(j)) + "% · " + html_escape(step_text(loc, j)) + "</span>";
-        if (j.kind == "install" || j.kind == "catalog" || j.kind == "collection" || j.kind == "update" || j.kind == "switch" || j.kind == "restore" || j.kind == "uninstall" || j.kind == "fix")
+        if (j.kind == "install" || j.kind == "catalog" || j.kind == "collection" || j.kind == "update" || j.kind == "switch" || j.kind == "reinstall" || j.kind == "restore" || j.kind == "uninstall" || j.kind == "fix")
             h += "<span class=\"jb\" data-act=\"cancel|" + std::to_string(j.id) + "\" data-nav=\"tray\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span>";
         h += "</div>";
     }
@@ -609,7 +611,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (m.queued) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.queued")) + "</span>";
     h += "</div>";
     for (const auto& j : s.jobs)
-        if (j.mod == m.name && (j.kind == "update" || j.kind == "switch" || j.kind == "uninstall" || j.kind == "fix"))
+        if (j.mod == m.name && (j.kind == "update" || j.kind == "switch" || j.kind == "reinstall" || j.kind == "uninstall" || j.kind == "fix"))
             h += "<div class=\"rowbar\"><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span>" + std::to_string(job_percent(j)) + "%</span></div>";
     h += "</div>";
     if (locked) h += std::string("<div class=\"switch locked") + (m.on ? " on" : "") + "\" data-hint=\"" + html_escape(loc.tr("hint.row.locked")) + "\"><span class=\"knob\"></span></div>" + ico("lock") + "</div>";
@@ -621,12 +623,24 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
     std::string h = "<div class=\"pic\" style=\"background-color:" + hex6(m.swatch ? m.swatch : swatch_for(m.name)) + "\"></div><h2>" + html_escape(m.name) + "</h2>";
     h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div>";
     // decision 9: the actions that act on the whole mod sit at the top of the panel
-    h += "<div class=\"sbtns tight topact\">" + btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder"))) + btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall"))) + "</div>";
+    // Reinstall puts the same version back (from the kept archive, else the same release); hidden, with the reason, when neither exists
+    const bool busy_now = job_for(s, m.name) != nullptr;
+    h += "<div class=\"sbtns tight topact\">";
+    if (!m.reinstall_how.empty()) h += btn(busy_now ? "small sec disabled" : "small sec", "reinstall|" + m.name, "side", ico("refresh") + html_escape(loc.tr("reinstall")), busy_now);
+    h += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder"))) + btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall"))) + "</div>";
+    if (m.reinstall_how.empty() && !m.reinstall_why.empty() && loc.has("reinstall.why." + m.reinstall_why))
+        h += "<div class=\"muted small whynote\">" + html_escape(loc.tr("reinstall.why." + m.reinstall_why)) + "</div>";
     h += "<div class=\"stabs\">";
     struct T { const char* k; const char* key; };
-    for (const T t : {T{"det", "details"}, T{"files", "files"}, T{"img", "images"}, T{"notes", "notes"}})
+    for (const T t : {T{"det", "details"}, T{"page", "pagetab"}, T{"files", "files"}, T{"img", "images"}, T{"notes", "notes"}}) {
+        if (std::string(t.k) == "page" && m.catalog.empty()) {   // a mod from a file has no page in the catalog: the tab is there, off, and says why
+            h += "<div class=\"stab disabled\" data-hint=\"" + html_escape(loc.tr("page.none")) + "\">" + html_escape(loc.tr(t.key)) + "</div>";
+            continue;
+        }
         h += std::string("<div class=\"stab") + (s.stab == t.k ? " cur" : "") + "\" data-act=\"stab|" + t.k + "\" data-nav=\"side\">" + html_escape(loc.tr(t.key)) + "</div>";
+    }
     h += "</div>";
+    if (s.stab == "page" && !m.catalog.empty()) return h + catalog_page_html(s, loc, m.catalog);
 
     if (s.stab == "det") {
         if (!m.problem.empty()) {
@@ -857,7 +871,8 @@ std::string view_screen(const AppState& s, const Localizer& loc) {
 
 // --- modals ---------------------------------------------------------------------------------------------------------
 
-std::string view_modal(const AppState& s, const Localizer& loc) {
+namespace {
+std::string modal_body(const AppState& s, const Localizer& loc) {
     const Modal& m = s.modal;
     auto foot = [](const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; };
     switch (m.kind) {
@@ -994,7 +1009,10 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
             return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3><p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>" + html_escape(loc.tr("rep.l1")) + "</li><li>" + html_escape(loc.tr("rep.l2")) + "</li><li>" + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
                    html_escape(loc.tr("rep.note")) + "</p>" + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
-            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {"0.1.0"})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" + foot(btn("ghost", "licenses", "modal", html_escape(loc.tr("about.licenses"))) + btn("primary", "close", "modal", html_escape(loc.tr("close"))));
+            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {"0.1.0"})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
+                   "<div class=\"optrow\"><span class=\"switch" + std::string(!s.fog_paused && !s.reduce_motion ? " on" : "") + (s.reduce_motion ? " locked" : "") + "\"" + (s.reduce_motion ? "" : " data-act=\"fogtog\" data-nav=\"modal\"") +
+                   "><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("fog.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr(s.reduce_motion ? "fog.os" : "fog.hint")) + "</div></div></div>" +
+                   foot(btn("ghost", "licenses", "modal", html_escape(loc.tr("about.licenses"))) + btn("primary", "close", "modal", html_escape(loc.tr("close"))));
         case ModalKind::Licenses:
             return "<h3>" + html_escape(loc.tr("lic.title")) + "</h3><p class=\"small muted\">" + html_escape(loc.tr("lic.intro")) + "</p><div class=\"lic\">" + html_escape(m.arg) + "</div>" +
                    foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
@@ -1005,11 +1023,27 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
             body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
             if (m.error.code == 80 && m.error.hint.find("convert") != std::string::npos) body += "<p class=\"small muted\">" + html_escape(loc.tr("compat.convert.soon")) + "</p>";
             body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
+            if (!m.error.message.empty() && m.error.code != 80) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
-            if (m.error.code == 5) buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
-            else if (m.error.code == 41 || m.error.code == 42) buttons += btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
+            // the next step, as a button, from the cause (BUG-005): wait, try again, or go to the page
+            int status = 0;
+            if (m.error.code == 42) {
+                const size_t at = m.error.message.rfind("error ");
+                status = at == std::string::npos ? 0 : std::atoi(m.error.message.c_str() + at + 6);
+            }
+            const bool nexus_row = !m.error_row.empty() && m.error_row.compare(0, 6, "nexus-") == 0;
+            const bool denied = status == 403 || status == 401 || m.error.code == 50;
+            const bool gone = status == 404 || status == 410;
+            const bool wait = status == 429 || m.error.code == 51;
+            const bool again = m.error.code == 5 || m.error.code == 40 || m.error.code == 41 || m.error.code == 43 || m.error.code == 44 || m.error.code == 45 || m.error.code == 52 ||
+                               (m.error.code == 42 && !denied && !gone && !wait);
+            std::string first;
+            if (nexus_row && denied) first = btn("primary", "nxpage|" + m.error_row, "modal", ico("globe") + html_escape(loc.tr("nx.file.site")));
+            else if (nexus_row && gone) first = btn("primary", "nxpage|" + m.error_row, "modal", ico("globe") + html_escape(loc.tr("nx.open_on")));
+            else if (again) first = btn("primary", m.error_retry.empty() ? "retry" : "modalretry", "modal", ico("refresh") + html_escape(loc.tr("tryagain")));
+            buttons += first;
             for (const auto& link : m.error_related)
-                if (link.compare(0, 8, "https://") == 0) {
+                if (link.compare(0, 8, "https://") == 0 && first.find("nxpage") == std::string::npos) {
                     buttons += btn("sec", "modalurl", "modal", ico("globe") + html_escape(loc.tr("err.open_page")));
                     break;
                 }
@@ -1018,6 +1052,16 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
         }
     }
     return {};
+}
+
+}  // namespace
+
+/// The dialog's text scrolls on its own and the button bar stays in view (a long dialog on a small window kept its buttons below the edge).
+std::string view_modal(const AppState& s, const Localizer& loc) {
+    const std::string h = modal_body(s, loc);
+    const size_t at = h.rfind("<div class=\"mb\">");
+    if (h.empty() || at == std::string::npos) return h;
+    return "<div class=\"mscroll\">" + h.substr(0, at) + "</div>" + h.substr(at);
 }
 
 }  // namespace desmm::ui

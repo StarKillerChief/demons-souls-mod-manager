@@ -263,12 +263,15 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     s.nexus.handler_supported = true;
     s.modal.kind = ModalKind::NexusLogin;
     std::string h = view_modal(s, l);
-    CHECK(has(h, "Versão de teste: use a sua chave pessoal do Nexus. O login pelo site chega quando o Nexus aprovar o programa."));
+    CHECK(has(h, "Versão de teste: por enquanto a conexão usa a sua chave pessoal (Personal API Key). O login pelo site chega quando o Nexus aprovar o programa."));
     CHECK(has(h, "type=\"password\""));                               // typed keys are not shown
     CHECK(has(h, "id=\"modal-input\""));
     CHECK(has(h, "value=\"\""));
     CHECK(has(h, "nxlogingo"));
     CHECK(has(h, "nxkeypage"));
+    CHECK(has(h, "nxkeypersonal"));                                  // the personal-key link and the general keys page: two globe buttons
+    CHECK(!has(h, "ic-folder"));                                      // a folder means something local: no folder icon on a website link
+    CHECK(has(h, "class=\"divider\""));
     CHECK(!has(h, "nxsso"));                                          // no slug, no browser sign-in
     CHECK(!has(h, "nxlogout"));
     CHECK(has(h, "nxhandler|on"));                                    // the handler switch is there, off, and never pre-ticked
@@ -654,4 +657,95 @@ TEST(ui_a_blocked_package_gets_a_plain_explanation_and_no_install_button) {
     CHECK(!has(h, "Arrume as pastas") && !has(h, "arrume as pastas"));
     CHECK(has(h, "Em breve o gerenciador vai montar"));
     CHECK(!has(h, "Montar a partir do seu jogo"));
+}
+
+// ------------------------------------------------------------------------------------------------------ library panel (wave 2)
+
+TEST(ui_the_library_panel_has_reinstall_and_the_mod_page_tab) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    ModRow m;
+    m.name = "Névoa de teste (exemplo)";
+    m.catalog = "nexus-91";
+    m.source = "Nexus";
+    m.on = true;
+    m.reinstall_how = "cache";
+    s.lib.mods = {m};
+    s.sel = m.name;
+    s.stab = "det";
+    std::string h = view_screen(s, l);
+    CHECK(has(h, "reinstall|Névoa de teste (exemplo)"));
+    CHECK(has(h, "stab|page"));
+    CHECK(has(h, "Página do mod"));
+    s.stab = "page";
+    h = view_screen(s, l);
+    CHECK(has(h, "nxf|nexus-91|f911"));                        // the Explore panel, with each file's own button
+    // a hand-placed folder: no Reinstall, and the reason is said; no catalog page: the tab is off
+    ModRow folder;
+    folder.name = "Pasta solta";
+    folder.source = "Pasta";
+    folder.reinstall_why = "no_copy";
+    s.lib.mods = {folder};
+    s.sel = folder.name;
+    s.stab = "det";
+    h = view_screen(s, l);
+    CHECK(!has(h, "reinstall|"));
+    CHECK(has(h, "Não há cópia guardada para reinstalar"));
+    CHECK(!has(h, "stab|page"));
+    CHECK(has(h, "sem página no catálogo"));
+}
+
+TEST(ui_the_about_box_holds_the_fog_switch_and_windows_reduced_motion_wins) {
+    Localizer l = loc_of();
+    AppState s;
+    s.modal.kind = ModalKind::About;
+    std::string h = view_modal(s, l);
+    CHECK(has(h, "fogtog"));
+    CHECK(has(h, "switch on"));
+    s.fog_paused = true;
+    CHECK(!has(view_modal(s, l), "switch on"));
+    s.fog_paused = false;
+    s.reduce_motion = true;
+    h = view_modal(s, l);
+    CHECK(!has(h, "fogtog"));                                 // cannot be started: Windows said no animations
+    CHECK(has(h, "Mostrar animações"));
+}
+
+TEST(ui_the_nexus_login_modal_has_numbered_steps_two_globe_buttons_and_a_divider) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.nexus = NexusAccount{};
+    s.nexus.handler_supported = true;
+    s.modal.kind = ModalKind::NexusLogin;
+    const std::string h = view_modal(s, l);
+    CHECK(has(h, "Conectar ao Nexus Mods"));
+    CHECK(has(h, "class=\"nstep\"><b>1</b>") && has(h, "class=\"nstep\"><b>3</b>"));
+    CHECK(has(h, "Ir para a sua Personal API Key"));
+    CHECK(has(h, "Abrir a página das chaves"));
+    CHECK(h.find("Mod Manager Download") > h.find("class=\"divider\""));   // the website-button section sits under the divider
+}
+
+TEST(ui_download_errors_offer_the_next_step_as_a_button) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.modal.kind = ModalKind::Error;
+    s.modal.error_row = "nexus-91";
+    s.modal.error_retry = "nxf|nexus-91|f911";
+    s.modal.error.code = 42;
+    s.modal.error.message = "The server refused the download of \"x\" (error 403).";
+    std::string h = view_modal(s, l);
+    CHECK(has(h, "nxpage|nexus-91"));          // refused: go to the website
+    CHECK(has(h, "Baixar pelo site"));
+    CHECK(!has(h, "modalretry"));
+    s.modal.error.message = "The download of \"x\" is no longer available (error 404).";
+    h = view_modal(s, l);
+    CHECK(has(h, "Abrir no Nexus"));
+    s.modal.error.message = "Nexus answered with error 429.";
+    h = view_modal(s, l);
+    CHECK(!has(h, "modalretry") && !has(h, "nxpage|"));   // wait, nothing to press but Close
+    s.modal.error.code = 45;
+    h = view_modal(s, l);
+    CHECK(has(h, "modalretry"));               // a bad download: try again
+    CHECK(has(h, "Detalhes técnicos"));
 }

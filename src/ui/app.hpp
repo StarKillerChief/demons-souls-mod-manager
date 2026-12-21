@@ -37,6 +37,7 @@ struct AppSettings {
     std::string lang = "pt-BR";
     std::string program_dir;      // the Soulbrandt folder the player picked
     bool setup_done = false;
+    bool fog_paused = false;      // the player paused the animated fog behind the window
 };
 
 /// A thread safe queue of things to run on the main (UI) thread.
@@ -120,6 +121,10 @@ public:
 
     void dispatch(const std::string& action);   // the one entry point for clicks, keys and the snapshot --do hook
     void set_art_present(bool present);
+    /// The window lost / got the focus or was minimised / restored: the fog stands still while nobody looks at it.
+    void set_window_active(bool active);
+    /// The player's Windows setting "Show animations" is off: the fog never moves, whatever the player chose here.
+    void set_reduce_motion(bool reduce);
     bool art_present() const { return state_.art_present; }
     const AppState& state() const { return state_; }
     Localizer& loc() { return loc_; }
@@ -194,7 +199,11 @@ private:
     /// Installs one file of a Nexus page (its own folder); `from_queue` = a step of "Install the recommended".
     void start_nexus_file(const std::string& id, const std::string& variant_id);
     void focus_panel_when_ready();
-    void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name);
+    /// The Library's "Mod page" tab: makes sure the entry of the selected mod is loaded (a Nexus page is fetched on its own).
+    void open_mod_page(const std::string& mod_name);
+    void apply_fog();
+    bool fog_running() const;
+    void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name, const std::string& retry = {});
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
     void plan_collection_from(const std::string& text, const std::string& source);
@@ -262,6 +271,8 @@ private:
     double poll_in_ = 2.5;            // seconds until the next "is the game running" check
     bool poll_inflight_ = false;
     bool dirty_ = false;
+    bool window_active_ = true;
+    bool snapshot_mode_ = false;
     double toast_left_ = 0;
     std::string assets_dir_;              // the folder holding ui/, lang/, licenses/ (the parent of the ui folder)
     std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256

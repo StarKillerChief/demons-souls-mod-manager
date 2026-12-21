@@ -54,6 +54,12 @@ bool process_memory(size_t* working_set, size_t* peak_working_set) {
     return true;
 }
 
+bool system_animations_enabled() {
+    BOOL on = TRUE;
+    if (!SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0)) return true;
+    return on != FALSE;
+}
+
 bool open_url(const std::string& url) {
     // only https links, with nothing that could pass for another command
     if (url.size() < 9 || url.size() > 2000 || url.compare(0, 8, "https://") != 0 || url.find_first_of(" \t\r\n\"<>^|") != std::string::npos) return false;
@@ -93,6 +99,7 @@ bool open_folder(const std::filesystem::path&) { return false; }
 std::filesystem::path downloads_folder() { return {}; }
 bool reveal_file(const std::filesystem::path&) { return false; }
 bool open_url(const std::string&) { return false; }
+bool system_animations_enabled() { return true; }
 bool process_memory(size_t*, size_t*) { return false; }
 SingleInstance::~SingleInstance() = default;
 bool SingleInstance::acquire(const std::string&) { return true; }

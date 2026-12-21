@@ -119,6 +119,7 @@ AppSettings load_settings(const fs::path& file) {
         if (k == "lang" && (v == "pt-BR" || v == "en")) s.lang = v;
         else if (k == "program_dir") s.program_dir = v;
         else if (k == "setup_done") s.setup_done = v == "1";
+        else if (k == "fog_paused") s.fog_paused = v == "1";
     }
     return s;
 }
@@ -126,7 +127,7 @@ AppSettings load_settings(const fs::path& file) {
 void save_settings(const fs::path& file, const AppSettings& s) {
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
-    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\n");
+    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\nfog_paused=" + (s.fog_paused ? "1" : "0") + "\n");
 }
 
 // --- assets -----------------------------------------------------------------------------------------------------------
@@ -986,11 +987,12 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             fixture = fb.get();
             fb->set_thumb_dir(path_to_utf8(thumb_dir));
             // Nexus: a made-up account for the screens that need one (Premium for the ones that install, free for the website flow)
-            const bool nx_premium = screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "nexus-link" || screen == "nexus-account";
+            const bool nx_premium = screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "nexus-link" || screen == "nexus-account" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "library-page" || screen == "error-403";
             const bool nx_free = screen == "nexus-free-download" || screen == "nexus-site-manual";
             if (nx_premium || nx_free) fb->set_nexus_account(true, nx_premium);
             else fb->set_nexus_account(false, false);
             if (screen == "nexus-account") fb->set_nexus_handler(true);
+            if (screen == "library-page") fb->set_mod_catalog("Névoa e luz mais limpas (exemplo)", "nexus-4821");
             fb->set_catalog_index(a.get("--fixture-index", (assets.parent_path() / "fixtures" / "catalog-index.json").string()));
             if (screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements" || screen == "collections-import") fb->remove_mod("Névoa e luz mais limpas (exemplo)");
             if (screen == "collections-import") fb->remove_mod("Ícones de interface em HD (exemplo)");
@@ -1061,9 +1063,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "restore") app.dispatch("go|restore");
             // --- Nexus (made-up mods; see backend_fixture_nexus.cpp) ---
             if (screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "explore-nexus-signedout" || screen == "explore-github-soon" || screen == "nexus-free-download" ||
-                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link") {
+                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5") {
                 app.dispatch("go|explore");
                 settle();
+                if (screen == "explore-despatcher") app.dispatch("bsel|nexus-5200");
+                if (screen == "explore-ps5") app.dispatch("bsel|nexus-5100");
                 if (screen == "explore-nexus") app.dispatch("bsel|nexus-4821");
                 if (screen == "explore-nexus-signedout") app.dispatch("bsel|nexus-4821");
                 if (screen == "explore-nexus-files") {
@@ -1197,6 +1201,23 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 e.code = 43;
                 st.modal.kind = ModalKind::Error;
                 st.modal.error = e;
+            }
+            if (screen == "library-page") {
+                app.dispatch("sel|Névoa e luz mais limpas (exemplo)");
+                app.dispatch("stab|page");
+                settle();
+            }
+            if (screen == "error-403") {   // a refused Nexus download: the next step is a button
+                app.dispatch("go|explore");
+                settle();
+                app.dispatch("bsel|nexus-4821");
+                settle();
+                st.modal.kind = ModalKind::Error;
+                st.modal.error.code = 42;
+                st.modal.error.message = "The server refused the download of \"x\" (error 403).";
+                st.modal.error_row = "nexus-4821";
+                st.modal.error_retry = "nxf|nexus-4821|f48211";
+                st.modal.error_mod = "Névoa suave de Boletaria (exemplo)";
             }
             if (screen == "error-generic") {
                 st.modal.kind = ModalKind::Error;
@@ -1525,6 +1546,7 @@ int main(int argc, char** argv) {
         return 4;
     }
 
+    app.set_reduce_motion(!system_animations_enabled());
     HeroPainter hero(renderer, backend.art_dir());
     hero.load(false);
     std::error_code kec;
@@ -1582,6 +1604,15 @@ int main(int argc, char** argv) {
                     app.rebuild_nav();
                     break;
                 }
+                case SDL_EVENT_WINDOW_FOCUS_LOST:
+                case SDL_EVENT_WINDOW_MINIMIZED:
+                case SDL_EVENT_WINDOW_HIDDEN: app.set_window_active(false); break;   // the fog stands still while nobody looks
+                case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                case SDL_EVENT_WINDOW_RESTORED:
+                case SDL_EVENT_WINDOW_SHOWN:
+                    app.set_reduce_motion(!system_animations_enabled());   // the player may have changed the Windows setting meanwhile
+                    app.set_window_active(true);
+                    break;
                 case SDL_EVENT_DROP_BEGIN: app.on_drop_begin(); break;
                 case SDL_EVENT_DROP_COMPLETE: app.on_drop_end(); break;
                 case SDL_EVENT_DROP_FILE:

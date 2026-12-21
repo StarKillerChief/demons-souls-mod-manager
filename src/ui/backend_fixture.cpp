@@ -25,6 +25,8 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     m.version = ver;
     m.online = online;
     m.files = files.size();
+    if (std::string(src) == "Pasta") m.reinstall_why = "no_copy";   // a folder somebody placed by hand: the manager kept no copy
+    else m.reinstall_how = "cache";
     for (auto& f : files) m.file_rows.push_back({f, false, ""});
     return m;
 }
@@ -138,6 +140,8 @@ FixtureBackend::FixtureBackend(Fixture f) {
     rebal.group = "Testes";
     ptbr.catalog = "ptbr";
     ptbr.generated = true;
+    ptbr.reinstall_how.clear();
+    ptbr.reinstall_why = "generated";
     ptbr.options = "fonts=novas";
     flare.catalog = "flare";
     fog.catalog = "fog";
@@ -302,6 +306,14 @@ OpResult FixtureBackend::fix(const std::string& name, const ProgressFn&, const s
             m.reason.clear();
             m.can_fix = false;
         }
+    OpResult r;
+    r.name = name;
+    return r;
+}
+
+OpResult FixtureBackend::reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>*) {
+    for (const char* step : {"snapshot", "extract", "swap", "finish"})
+        if (progress) progress({step, 50, 1, 2, ""});
     OpResult r;
     r.name = name;
     return r;
@@ -602,4 +614,11 @@ OpResult FixtureBackend::prepare_art(const ProgressFn& progress, const std::atom
     return {};
 }
 
+}  // namespace desmm::ui
+
+namespace desmm::ui {
+void FixtureBackend::set_mod_catalog(const std::string& name, const std::string& catalog_id) {
+    for (auto& m : lib_.mods)
+        if (m.name == name) m.catalog = catalog_id;
+}
 }  // namespace desmm::ui

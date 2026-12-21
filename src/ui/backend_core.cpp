@@ -229,6 +229,10 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.program_problem = v.info.program_problem;
         r.outside = v.outside_mods;
         r.swatch = swatch_of(r.name);
+        if (auto rp = m->reinstall_plan(r.name); rp.ok()) {
+            r.reinstall_how = rp->possible ? rp->how : std::string();
+            r.reinstall_why = rp->why;
+        }
         if (v.info.problem != Problem::None) {
             r.problem = problem_code(v.info.problem);
             r.reason = v.info.reason;
@@ -406,6 +410,16 @@ OpResult CoreBackend::fix(const std::string& name, const ProgressFn& progress, c
     OpResult r = to_result(m->fix(name, make_ctx(progress, cancel)));
     r.name = name;
     return r;
+}
+
+OpResult CoreBackend::reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    auto res = m->reinstall(name, make_ctx(progress, cancel));
+    if (!res.ok()) return to_result(Status(res.error()));
+    log("reinstalled " + res->name);
+    return outcome_result(res.value());
 }
 
 OpResult CoreBackend::update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) {

@@ -319,6 +319,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     // 4. a restore point of the folder as it is
     const std::string reason = !rq.reason.empty() ? rq.reason : (exists ? "update" : "install");
     const std::string label = reason == "variant" ? "Before changing the version of " + name
+                              : reason == "reinstall" ? "Before reinstalling " + name
                               : std::string(exists ? "Before updating " : "Before installing ") + name;
     auto rp = restore_->create(reason, label, now(), slice(whole, 15, 30));
     if (!rp.ok()) return rp.error();
@@ -368,8 +369,8 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
 
     // 7. our records, and the order
     ModMeta& meta = state_.mods[name];
-    if (rq.reason == "variant") {
-        // switching versions keeps where the mod came from
+    if (rq.reason == "variant" || rq.reason == "reinstall") {
+        // switching versions, or putting the same one back, keeps where the mod came from
     } else {
         meta.source = rq.source.kind == "unknown" && rq.source.url.empty() ? ModSource{"file", "", "", "", path_to_utf8(rq.archive.filename()), 0, 0} : rq.source;
         meta.version = rq.version;
@@ -512,6 +513,73 @@ Result<InstallOutcome> Manager::switch_variant(const std::string& name, int vari
     rq.replace = true;
     rq.reason = "variant";
     return install_unlocked(rq, ctx, 0, 100);
+}
+
+Result<ReinstallPlan> Manager::reinstall_plan(const std::string& name) {
+    std::lock_guard<std::mutex> lock(mu_);
+    ReinstallPlan p;
+    auto it = state_.mods.find(name);
+    if (it == state_.mods.end()) {
+        p.why = "not_found";
+        return p;
+    }
+    const ModMeta& m = it->second;
+    std::error_code ec;
+    if (m.source.kind == "generated") {
+        p.why = "generated";
+        return p;
+    }
+    if (!m.archive_sha256.empty() && fs::exists(archive_cache_path(loc_.manager_dir / "cache", m.archive_sha256), ec)) {
+        p.possible = true;
+        p.how = "cache";
+    } else if (m.source.kind == "github" && !m.source.repo.empty() && !m.source.tag.empty()) {
+        p.possible = true;
+        p.how = "github";
+    } else {
+        p.why = "no_copy";
+    }
+    return p;
+}
+
+Result<InstallOutcome> Manager::reinstall(const std::string& name, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
+    auto it = state_.mods.find(name);
+    if (it == state_.mods.end()) return make_error(ErrorCode::NotFound, name, "There is no mod named \"" + name + "\" that the manager installed, so it has nothing to put back.", "Refresh the list and try again.");
+    const ModMeta meta = it->second;   // a copy: the install below rewrites the record
+    std::error_code ec;
+    const fs::path archive = meta.archive_sha256.empty() ? fs::path() : archive_cache_path(loc_.manager_dir / "cache", meta.archive_sha256);
+    if (!archive.empty() && fs::exists(archive, ec)) {
+        InstallRequest rq;
+        rq.archive = archive;
+        rq.name = name;
+        if (meta.variant >= 0) rq.variant = meta.variant;
+        rq.replace = true;
+        rq.reason = "reinstall";
+        rq.allow_incompatible = true;   // it is installed already: the player's call
+        rq.source = meta.source;
+        rq.version = meta.version;
+        return install_unlocked(rq, ctx, 0, 100);
+    }
+    if (meta.source.kind == "github" && !meta.source.repo.empty() && !meta.source.tag.empty()) {
+        GithubInstallRequest gr;
+        gr.repo = meta.source.repo;
+        gr.tag = meta.source.tag;
+        gr.asset = meta.source.asset;
+        gr.name = name;
+        if (meta.variant >= 0) gr.variant = meta.variant;
+        gr.replace = true;
+        gr.catalog_id = meta.source.catalog;
+        gr.variant_id = meta.source.variant_id;
+        gr.extra_id = meta.source.extra;
+        gr.asset_pattern = meta.source.asset_pattern;
+        return install_github_unlocked(gr, ctx, 0, 100);
+    }
+    return make_error(ErrorCode::NotFound, name, "The manager no longer has the files of \"" + name + "\", and there is no release to download them from again.",
+                      "Install the mod again from its page or from the file.");
 }
 
 // ------------------------------------------------------------------------------------------------- uninstall, fix

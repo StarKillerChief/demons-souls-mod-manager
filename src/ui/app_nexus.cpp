@@ -119,11 +119,12 @@ void App::nexus_search(bool reset) {
 
 void App::nexus_fetch_thumbs() {
     auto todo = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
-    for (const auto& r : state_.ex.nexus_rows)
-        if (r.thumb.empty() && !r.thumb_url.empty() && !thumbs_tried_.count(r.id)) {
-            todo->emplace_back(r.id, r.thumb_url);
-            thumbs_tried_.insert(r.id);
-        }
+    for (const auto* rows : {&state_.ex.nexus_rows, &state_.ex.page_rows})
+        for (const auto& r : *rows)
+            if (r.thumb.empty() && !r.thumb_url.empty() && !thumbs_tried_.count(r.id)) {
+                todo->emplace_back(r.id, r.thumb_url);
+                thumbs_tried_.insert(r.id);
+            }
     if (todo->empty()) return;
     ++busy_;
     worker_.submit([this, todo] {
@@ -134,6 +135,7 @@ void App::nexus_fetch_thumbs() {
                 CatalogRow* r = find_nexus_row(state_.ex, id);
                 if (!r) return;
                 r->thumb = name;
+                if (state_.screen == Screen::Library && state_.stab == "page") rebuild_regions();
                 if (state_.screen == Screen::Explore && doc_) {
                     set_inner(element("catgrid"), explore_grid_html(state_, loc_));
                     if (state_.ex.sel == id) rebuild_regions();   // the side panel shows the same picture
@@ -145,6 +147,33 @@ void App::nexus_fetch_thumbs() {
         }
         main_.push([this] { --busy_; });
     });
+}
+
+void App::open_mod_page(const std::string& mod_name) {
+    const ModRow* m = nullptr;
+    for (const auto& x : state_.lib.mods)
+        if (x.name == mod_name) m = &x;
+    if (!m || m->catalog.empty()) return;
+    ExploreState& ex = state_.ex;
+    if (!find_catalog_row(ex, m->catalog)) {
+        if (m->catalog.compare(0, 6, "nexus-") == 0) {   // a stub the page fills in; it stays out of the Explore grid
+            CatalogRow r;
+            r.id = m->catalog;
+            r.kind = "nexus";
+            r.source = "Nexus";
+            r.name = m->name;
+            r.nexus_mod_id = std::atoll(m->catalog.c_str() + 6);
+            r.page_url = "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(r.nexus_mod_id);
+            r.swatch = m->swatch;
+            r.installable = true;
+            r.online = m->online ? "look" : "gameplay";
+            ex.page_rows.push_back(std::move(r));
+        } else {
+            ensure_catalog();   // the catalog's own entries come with its list
+            return;
+        }
+    }
+    if (const CatalogRow* r = find_catalog_row(ex, m->catalog); r && r->kind == "nexus") nexus_fetch_detail(m->catalog);
 }
 
 void App::nexus_fetch_detail(const std::string& id) {
@@ -174,6 +203,11 @@ void App::nexus_fetch_detail(const std::string& id) {
                 r2->files_note = n.files_note;
                 r2->supports_manager = n.supports_manager;
                 if (r2->thumb_url.empty()) r2->thumb_url = n.thumb_url;
+                if (r2->author.empty()) r2->author = n.author;    // a page opened from the Library starts as a bare stub
+                if (r2->category.empty() || r2->category == "") r2->category = n.category;
+                if (!r2->downloads) r2->downloads = n.downloads;
+                if (r2->updated.empty()) r2->updated = n.updated;
+                if (r2->created.empty()) r2->created = n.created;
             } else {
                 r2->files_note = "error: " + error_text(loc_, *err);
             }
@@ -281,7 +315,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
             if (!res.ok) {
                 state_.ex.rec_queue.erase(id);
                 state_.ex.file_failed[key] = error_text(loc_, res.error);
-                nexus_failed(res, id, row_name);
+                nexus_failed(res, id, row_name, "nxf|" + id + "|" + vid);
                 refresh_library();
                 return;
             }
@@ -305,7 +339,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
 }
 
 // What to tell the player when a Nexus call failed: sign in, use the website, wait, or the plain message.
-void App::nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name) {
+void App::nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name, const std::string& retry) {
     const CatalogRow* r = row_id.empty() ? nullptr : find_catalog_row(state_.ex, row_id);
     switch (res.error.code) {
         case 49:
@@ -322,7 +356,12 @@ void App::nexus_failed(const OpResult& res, const std::string& row_id, const std
         }
         case 52:
             return show_error(res.error, {}, "nx.err.expired_title", {}, res.related);
-        default: return show_error(res.error, {}, {}, {}, res.related);
+        default:
+            show_error(res.error, r ? r->name : name, {}, {}, res.related);
+            state_.modal.error_row = row_id;   // the buttons that follow from the cause (open the page, try again)
+            state_.modal.error_retry = retry;
+            rebuild_regions();
+            return;
     }
 }
 
@@ -475,6 +514,10 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
     // the account
     if (k == "nxlogin") {
         open_nexus_login();
+        return true;
+    }
+    if (k == "nxkeypersonal") {   // the same page, scrolled to the personal key when the site has that anchor (not verified: no live network here)
+        open_url_for("https://www.nexusmods.com/settings/api-keys#personal-api-key");
         return true;
     }
     if (k == "nxkeypage") {

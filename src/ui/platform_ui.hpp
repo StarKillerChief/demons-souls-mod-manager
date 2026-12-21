@@ -17,6 +17,8 @@ bool process_memory(size_t* working_set, size_t* peak_working_set);
 std::filesystem::path downloads_folder();
 /// Shows a file selected in the file manager. False on failure.
 bool reveal_file(const std::filesystem::path& file);
+/// False when the player turned "Show animations in Windows" off (the reduced-motion setting); true when on or unknown.
+bool system_animations_enabled();
 /// Opens an https link in the default browser. Anything that is not https is refused (false).
 bool open_url(const std::string& url);
 

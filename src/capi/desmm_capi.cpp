@@ -263,6 +263,9 @@ DESMM_API int desmm_install_github(desmm_manager* h, const char* request_json, d
 DESMM_API int desmm_switch_variant(desmm_manager* h, const char* name, int variant, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return install_result(out, m.switch_variant(s_or_empty(name), variant, make_ctx(cb, user, cancel))); });
 }
+DESMM_API int desmm_reinstall(desmm_manager* h, const char* name, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return install_result(out, m.reinstall(s_or_empty(name), make_ctx(cb, user, cancel))); });
+}
 DESMM_API int desmm_uninstall(desmm_manager* h, const char* name, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_status(out, m.uninstall(s_or_empty(name), make_ctx(cb, user, cancel))); });
 }

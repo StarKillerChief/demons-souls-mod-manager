@@ -47,6 +47,7 @@ public:
     OpResult switch_variant(const std::string& name, int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult uninstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
@@ -111,6 +112,8 @@ public:
     /// The fixture catalog: tests/fixtures/catalog/index.json (made-up example mods). Without a path the file is looked
     /// for next to the program, then through DESMM_FIXTURE_INDEX.
     void set_catalog_index(std::string path) { index_path_ = std::move(path); }
+    /// Links an installed made-up mod to a catalog entry (the Library's "Mod page" tab shows that entry).
+    void set_mod_catalog(const std::string& name, const std::string& catalog_id);
     void remove_mod(const std::string& name);
     void set_art_needed(bool v) { art_needed_ = v; }
     /// Nexus, for the snapshots: signed in or not, Premium or free; where the made-up pictures are written.

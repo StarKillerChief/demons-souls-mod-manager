@@ -78,6 +78,8 @@ struct Modal {
     std::string error_mod;              // the mod the error is about, when there is one
     std::string error_problem;          // Error: the problem code of an installed-but-unusable mod ("program", ...)
     std::vector<std::string> error_related;   // Error: links / names the core attached
+    std::string error_row;              // Error: the catalog entry it is about ("" = none): "open the page" buttons point at it
+    std::string error_retry;            // Error: the action that tries the same thing again ("" = nothing to retry)
     std::string input;                  // RestoreNew / NewGroup / CollectionOpen / CatalogSources: the typed text
     std::string note;                   // CollectionOpen: what went wrong with the last attempt
     std::vector<std::string> names;     // FolderPick: the sub-folders
@@ -107,6 +109,7 @@ struct ExploreState {
     bool offline_copy = false;          // the network failed and a saved copy is shown
     // Nexus Mods: what the last search returned (one page at a time; "Load more" asks for the next)
     std::vector<CatalogRow> nexus_rows;
+    std::vector<CatalogRow> page_rows;  // Nexus pages opened from the Library's "Mod page" tab (kept out of the Explore grid)
     bool nexus_loaded = false;
     bool nexus_loading = false;
     bool nexus_stale = false;           // Nexus could not be reached: saved answers
@@ -138,7 +141,9 @@ struct AppState {
     bool game_notice_dismissed = false;
     bool dragging = false;              // a file is being dragged over the window
     std::string sel;                    // selected mod
-    std::string stab = "det";           // det | files | img | notes
+    std::string stab = "det";           // det | page | files | img | notes
+    bool fog_paused = false;            // the player paused the moving fog (saved)
+    bool reduce_motion = false;         // Windows "Show animations" is off: the fog is paused and cannot be started
     int rsel = 0;                       // selected restore point
     int next_job = 1;
 

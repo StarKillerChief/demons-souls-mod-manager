@@ -127,6 +127,8 @@ private:
 App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platform, bool sync_worker)
     : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker) {
     state_.lang = settings_.lang;
+    state_.fog_paused = settings_.fog_paused;
+    snapshot_mode_ = sync_worker;   // the snapshot driver uses the synchronous worker: its pictures hold the fog still
     main_.on_push = [this] {
         if (plat_.wake) plat_.wake();
     };
@@ -155,6 +157,7 @@ bool App::attach(Rml::Context* ctx, const std::string& ui_dir) {
     doc_->AddEventListener(Rml::EventId::Blur, listener_.get(), true);
     doc_->AddEventListener(Rml::EventId::Change, listener_.get(), true);
     doc_->Show();
+    apply_fog();
     return true;
 }
 
@@ -169,6 +172,25 @@ void App::set_art_present(bool p) {
     state_.art_present = p;
     dirty_ = true;
     if (doc_) set_inner(element("brand"), view_brand(state_, loc_));
+}
+
+void App::apply_fog() {
+    if (auto* f = element("fog")) f->SetClass("fogoff", !fog_running());
+    dirty_ = true;
+}
+
+bool App::fog_running() const { return !state_.fog_paused && !state_.reduce_motion && window_active_ && !snapshot_mode_; }
+
+void App::set_window_active(bool active) {
+    if (window_active_ == active) return;
+    window_active_ = active;
+    apply_fog();
+}
+
+void App::set_reduce_motion(bool reduce) {
+    if (state_.reduce_motion == reduce) return;
+    state_.reduce_motion = reduce;
+    apply_fog();
 }
 
 // --- regions --------------------------------------------------------------------------------------------------------
@@ -886,9 +908,29 @@ void App::do_action(const std::string& act) {
     }
     if (k == "go") return go(a1);
     if (k == "sel") return select_mod(a1);
+    if (k == "fogtog") {   // About: the moving fog on / off (remembered); Windows' own "no animations" always wins
+        if (state_.reduce_motion) return;
+        state_.fog_paused = !state_.fog_paused;
+        settings_.fog_paused = state_.fog_paused;
+        if (settings_save) settings_save(settings_);
+        apply_fog();
+        return rebuild_regions();
+    }
     if (k == "stab") {
         state_.stab = a1;
+        if (a1 == "page") open_mod_page(state_.sel);   // fetches the page's files when the entry is not loaded yet
         return rebuild_regions();
+    }
+    if (k == "reinstall") {
+        const std::string name = a1;
+        start_job(
+            "reinstall", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.reinstall(name, pr, c); },
+            [this, name](const OpResult& r) {
+                if (!r.ok && !r.cancelled) show_error(r.error, name);
+                else if (r.ok) set_toast(loc_.tr("toast.reinstalled", {name}));
+                refresh_library(r.name.empty() ? name : r.name);
+            });
+        return;
     }
     if (k == "tog") return toggle_mod(a1);
     if (k == "mv") return move_mod(a1, std::atoi(a2.c_str()) < 0 ? 0 : 1, 1);
@@ -1056,6 +1098,12 @@ void App::do_action(const std::string& act) {
         const std::string path = state_.modal.install_path;
         close_modal();
         return begin_install(path, true);
+    }
+    if (k == "modalretry") {   // "Try again" on an error: close it and do the same thing again
+        const std::string again = state_.modal.error_retry;
+        close_modal();
+        if (again.empty()) return refresh_library();
+        return do_action(again);
     }
     if (k == "retry") {
         close_modal();
@@ -1461,7 +1509,7 @@ int App::next_wake_ms() const {
 
 bool App::animating() const {
     // The Play button pulses after the first install; nothing else animates on its own (progress arrives as events).
-    return state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
+    return fog_running() || (state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running);
 }
 
 // --- mouse / drag ---------------------------------------------------------------------------------------------------

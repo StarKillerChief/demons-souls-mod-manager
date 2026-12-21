@@ -196,6 +196,40 @@ TEST(variants_install_the_picked_one_and_switch_later_without_the_archive) {
     CHECK_ERR(env.mgr().switch_variant("One", 0), ErrorCode::NotFound);
 }
 
+TEST(reinstall_puts_the_same_version_back_from_the_kept_archive_and_keeps_order_and_state) {
+    Env env;
+    auto zip = make_zip(env, "Mod.zip", {file("menu/x.tpf", "original")});
+    auto rq = request(zip, "Mod");
+    rq.version = "1.4";
+    CHECK_OK(env.mgr().install_archive(rq));
+    CHECK_OK(env.mgr().set_enabled("Mod", true));
+    auto plan = env.mgr().reinstall_plan("Mod");
+    CHECK_OK(plan);
+    CHECK(plan->possible && plan->how == "cache");
+    // somebody damaged the folder, and the downloaded file is gone: the kept copy is enough
+    th::write_file(env.mods() / "Mod/menu/x.tpf", "broken");
+    th::write_file(env.mods() / "Mod/menu/extra.tpf", "left over");
+    fs::remove(zip);
+    auto r = env.mgr().reinstall("Mod");
+    CHECK_OK(r);
+    CHECK_EQ(th::read_file(env.mods() / "Mod/menu/x.tpf"), std::string("original"));
+    CHECK(!fs::exists(env.mods() / "Mod/menu/extra.tpf"));
+    CHECK(r->replaced);
+    CHECK(env.mgr().order()->file[0].on);
+    CHECK_EQ(env.mgr().state()->mods["Mod"].version, std::string("1.4"));   // same version, same source
+    CHECK_EQ(env.mgr().state()->mods["Mod"].source.kind, std::string("file"));
+    CHECK_EQ(env.mgr().restore_points()->back().reason, std::string("reinstall"));
+    // nothing to put back: the manager did not install this one, or the kept copy is gone with no release to fetch
+    CHECK(!env.mgr().reinstall_plan("Nobody")->possible);
+    CHECK_ERR(env.mgr().reinstall("Nobody"), ErrorCode::NotFound);
+    fs::remove_all(env.manager() / "cache" / "archives");
+    auto none = env.mgr().reinstall_plan("Mod");
+    CHECK_OK(none);
+    CHECK(!none->possible && none->why == "no_copy");
+    CHECK_ERR(env.mgr().reinstall("Mod"), ErrorCode::NotFound);
+    CHECK_EQ(th::read_file(env.mods() / "Mod/menu/x.tpf"), std::string("original"));   // a refusal changes nothing
+}
+
 // -------------------------------------------------------------------------------------------- updating, replacing
 
 TEST(installing_over_an_existing_mod_needs_replace) {

@@ -41,11 +41,15 @@ const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id
         if (r.id == id) return &r;
     for (const auto& r : ex.nexus_rows)
         if (r.id == id) return &r;
+    for (const auto& r : ex.page_rows)   // pages opened from the Library: not part of the Explore grid
+        if (r.id == id) return &r;
     return nullptr;
 }
 
 CatalogRow* find_nexus_row(ExploreState& ex, const std::string& id) {
     for (auto& r : ex.nexus_rows)
+        if (r.id == id) return &r;
+    for (auto& r : ex.page_rows)
         if (r.id == id) return &r;
     return nullptr;
 }
@@ -612,6 +616,12 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
 
 }  // namespace
 
+std::string catalog_page_html(const AppState& s, const Localizer& loc, const std::string& catalog_id) {
+    const CatalogRow* r = find_catalog_row(s.ex, catalog_id);
+    if (!r) return "<p class=\"muted small\">" + html_escape(loc.tr(s.ex.loading || s.ex.nexus_loading ? "page.loading" : "page.missing")) + "</p>";
+    return side_html(s, loc, *r);
+}
+
 std::string explore_html(const AppState& s, const Localizer& loc) {
     const ExploreState& ex = s.ex;
     std::string h = "<div class=\"body\"><div class=\"main\">";
@@ -813,7 +823,7 @@ std::string handler_warning_html(const NexusAccount& a, const Localizer& loc) {
 std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
     const Modal& m = s.modal;
     const NexusAccount& a = s.nexus;
-    std::string h = "<h3>" + html_escape(loc.tr("nxa.title")) + "</h3>";
+    std::string h = "<h3>" + html_escape(loc.tr(a.signed_in ? "nxa.title" : "nxa.title.connect")) + "</h3>";
     if (a.signed_in) {
         std::string who = a.user_known ? loc.tr("nxa.as", {a.name}) + " · " + loc.tr(a.premium ? "nxa.premium" : "nxa.free") : loc.tr("nxa.saved");
         h += "<div class=\"state\">" + ico("check") + "<span>" + html_escape(who) + "</span></div>";
@@ -821,15 +831,18 @@ std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
         if (a.hourly_remaining >= 0 && a.hourly_limit > 0) h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.rate", {std::to_string(a.hourly_remaining), std::to_string(a.hourly_limit)})) + "</p>";
     } else {
         h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nxa.test")) + "</span>");
-        h += "<p class=\"small\">" + html_escape(loc.tr("nxa.steps")) + "</p>";
-        h += "<div class=\"sbtns tight\">" + btn("small", "nxkeypage", "modal", ico("folder") + html_escape(loc.tr("nxa.keys.open"))) + "</div>";
+        int step_no = 0;
+        for (const char* key : {"nxa.step1", "nxa.step2", "nxa.step3"})
+            h += "<div class=\"nstep\"><b>" + std::to_string(++step_no) + "</b><span>" + html_escape(loc.tr(key)) + "</span></div>";
+        h += "<div class=\"sbtns tight\">" + btn("sec", "nxkeypersonal", "modal", ico("globe") + html_escape(loc.tr("nxa.keys.personal"))) + btn("sec", "nxkeypage", "modal", ico("globe") + html_escape(loc.tr("nxa.keys.open"))) + "</div>";
         if (!m.note.empty()) h += notice("warn", "!", html_escape(m.note));
+        h += "<div class=\"fieldlabel\">" + html_escape(loc.tr("nxa.key.label")) + "</div>";
         h += "<input type=\"password\" id=\"modal-input\" value=\"\" placeholder=\"" + html_escape(loc.tr("nxa.key.hint")) + "\" data-nav=\"modal\"/>";
         h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.safe")) + "</p>";
         if (a.sso_available) h += "<div class=\"sbtns tight\">" + btn("small", "nxsso", "modal", html_escape(loc.tr("nxa.sso"))) + "</div>";
     }
     // the nxm:// handler: only for this Windows user, only when asked, and reversible here
-    h += "<div class=\"sect\">" + html_escape_up(loc.tr("nxh.title")) + "</div>";
+    h += "<div class=\"divider\"></div><div class=\"sect\">" + html_escape_up(loc.tr("nxh.title")) + "</div>";
     if (!a.handler_supported) {
         h += "<p class=\"small muted\">" + html_escape(loc.tr("nxh.unsupported")) + "</p>";
     } else if (a.handler_ours) {

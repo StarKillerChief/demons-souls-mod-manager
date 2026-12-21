@@ -431,12 +431,12 @@ def t04(size):
     check(T, size, "chip", "chip 'Entrar no Nexus' alcançável", p is not None, "")
     if p is None:
         return
-    go = run(T, size, "pad", "explore-nexus-signedout", ["pad down"] + as_pad(p) + ["pad a"] + ["pad down"] * 4 + ["pad right", "pad b"])
+    go = run(T, size, "pad", "explore-nexus-signedout", ["pad down"] + as_pad(p) + ["pad a"] + ["pad down"] * 5 + ["pad right", "pad b"])
     ia = 1 + len(p) + 1
     check(T, size, "open", "A no chip abre o modal da conta", go[ia]["modal"] != 0, "modal %s" % go[ia]["modal"], shot=shot_of(go[ia]))
-    order = [go[ia]["focus"]] + [s["focus"] for s in go[ia + 1:ia + 5]]
-    exp = ["modal|nxkeypage", "modal|input", "modal|nxhandler|on", "modal|close", "modal|nxlogingo"]
-    check(T, size, "order", "ordem: chaves > campo > links do Nexus > Fechar > Entrar", order == exp, "obtido: " + " > ".join(o.replace("modal|", "") for o in order))
+    order = [go[ia]["focus"]] + [s["focus"] for s in go[ia + 1:ia + 6]]
+    exp = ["modal|nxkeypersonal", "modal|nxkeypage", "modal|input", "modal|nxhandler|on", "modal|close", "modal|nxlogingo"]
+    check(T, size, "order", "ordem: duas chaves > campo > links do Nexus > Fechar > Entrar", order == exp, "obtido: " + " > ".join(o.replace("modal|", "") for o in order))
     check(T, size, "trap", "foco preso no modal", all(s["focus"].startswith("modal|") for s in go[ia:-1]), "")
     me = edges_of(run(T, size, "modal-edges", "nexus-login", ["pad down", "edges"]))
     out = sorted(set(t for e in me.values() for t in e.values() if not t.startswith("modal|")))

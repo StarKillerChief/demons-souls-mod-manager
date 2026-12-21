@@ -157,6 +157,9 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
                 } else {
                     state_.ex.failed[id] = error_text(loc_, res.error);   // the button turns into "Try again" with this reason
                     show_error(res.error, {}, {}, {}, res.related);
+                    state_.modal.error_retry = "cinstgo|" + id;
+                    state_.modal.error_row = id;
+                    rebuild_regions();
                 }
                 refresh_library();
                 return;

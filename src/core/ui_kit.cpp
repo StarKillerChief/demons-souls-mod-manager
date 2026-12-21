@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 1;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 2;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -421,6 +421,63 @@ Image make_smoke(int w, int h, unsigned seed) {
     return im;
 }
 
+static Image make_fog(int w, int h, unsigned seed, int alpha_max) {
+    // A white-grey cloud layer whose opacity is the cloud: it drifts over the dark smoke. Periodic in x (cross-faded with itself
+    // shifted by one period), so two copies side by side have no seam and a slow slide can loop.
+    Image im;
+    im.w = w;
+    im.h = h;
+    im.ch = 4;
+    im.px.assign(size_t(w) * size_t(h) * 4, 0);
+    auto cloud = [&](float x, float y) {
+        const float fx = x / float(h) * 2.6f, fy = y / float(h) * 2.6f;
+        const float wx = fbm(fx + 1.1f, fy + 4.2f, seed, 4), wy = fbm(fx + 6.3f, fy + 7.8f, seed + 3, 4);
+        const float n = fbm(fx + 2.2f * wx, fy + 2.2f * wy, seed + 7, 5);
+        return std::pow(std::max(0.f, n - 0.32f) * 2.0f, 1.4f);
+    };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float t = float(x) / float(w);
+            const float c = cloud(float(x), float(y)) * (1.f - t) + cloud(float(x - w), float(y)) * t;
+            const float ey = (float(y) / float(h) - 0.5f) * 2.f;
+            const float fade = std::max(0.f, 1.f - 0.55f * ey * ey);   // thinner at the top and bottom edges
+            uint8_t* o = im.at(x, y);
+            o[0] = 210;
+            o[1] = 208;
+            o[2] = 200;
+            o[3] = uint8_t(clamp8(c * fade * float(alpha_max)));
+        }
+    return im;
+}
+
+/// `src` laid side by side `copies` times, every other copy mirrored: the stone keeps its size (no stretching) and has no seam.
+static Image tile_mirrored(const Image& src, int copies) {
+    Image o;
+    o.w = src.w * copies;
+    o.h = src.h;
+    o.ch = src.ch;
+    o.px.assign(size_t(o.w) * size_t(o.h) * size_t(o.ch), 0);
+    for (int c = 0; c < copies; ++c)
+        for (int y = 0; y < src.h; ++y)
+            for (int x = 0; x < src.w; ++x) std::memcpy(o.at(c * src.w + x, y), src.at((c % 2) ? src.w - 1 - x : x, y), size_t(src.ch));
+    return o;
+}
+
+/// The picture twice, side by side (not mirrored: a periodic cloud repeats exactly).
+static Image twice(const Image& a) {
+    Image o;
+    o.w = a.w * 2;
+    o.h = a.h;
+    o.ch = a.ch;
+    o.px.assign(size_t(o.w) * size_t(o.h) * size_t(o.ch), 0);
+    for (int y = 0; y < a.h; ++y)
+        for (int x = 0; x < a.w; ++x) {
+            std::memcpy(o.at(x, y), a.at(x, y), size_t(a.ch));
+            std::memcpy(o.at(x + a.w, y), a.at(x, y), size_t(a.ch));
+        }
+    return o;
+}
+
 const std::vector<KitSprite>& kit_sprites() {
     static const std::vector<KitSprite> k = {
         {"frame", 0, 0, 64, 64},     {"dlg", 64, 0, 80, 80},      {"cell", 144, 0, 64, 40},   {"cellred", 208, 0, 64, 40},
@@ -454,7 +511,7 @@ std::string stamp_text(const fs::path& usrdir, bool force_fallback) {
 
 bool all_files_present(const fs::path& dir) {
     std::error_code ec;
-    for (const char* n : {"sheet.png", "band.png", "redband.png", "smoke.png", "kit.txt"})
+    for (const char* n : {"sheet.png", "band.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"})
         if (!fs::is_regular_file(dir / n, ec)) return false;
     return true;
 }
@@ -684,9 +741,13 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         if (!made) fs::remove(kit_dir / "logo.png", ec);
     }
     if (auto w = save_png(kit_dir, "sheet.png", sheet); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "band.png", band); !w.ok()) return w.error();
+    // the stone is laid at its own size, mirrored, as wide as the widest window (never stretched): 4 x 1024 = 4096 px
+    if (auto w = save_png(kit_dir, "band.png", tile_mirrored(band, 4)); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "redband.png", red); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();
+    // two drifting cloud layers (our own noise, in both modes): each holds the same cloud twice, so sliding it by half loops
+    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 120))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 90))); !w.ok()) return w.error();
     {
         const std::string t = stamp_text(usrdir, force_fallback);
         std::ofstream f(kit_dir / "kit.txt", std::ios::binary | std::ios::trunc);

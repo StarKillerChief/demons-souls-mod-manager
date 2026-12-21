@@ -47,6 +47,7 @@ public:
     OpResult switch_variant(const std::string& name, int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult uninstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;

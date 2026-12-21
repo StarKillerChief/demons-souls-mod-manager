@@ -36,6 +36,9 @@ size_t installed_files(const AppState& s, const CatalogRow& row);
 /// The library row an entry is installed as (by catalog id, else by folder name), or null.
 const ModRow* installed_row_of(const AppState& s, const CatalogRow& row);
 
+/// The Explore panel of one catalog entry, for the Library's "Mod page" tab ("" is never returned: while the page is still being
+/// fetched it says so). `catalog_id` is the ModRow's `catalog`.
+std::string catalog_page_html(const AppState& s, const Localizer& loc, const std::string& catalog_id);
 /// Everything below the tabs on the Explore tab.
 std::string explore_html(const AppState& s, const Localizer& loc);
 /// Only the cards (the part that changes while typing in the search box).
