@@ -25,6 +25,8 @@ struct KitSprite {
 const std::vector<KitSprite>& kit_sprites();
 inline constexpr int kKitSheetW = 512;
 inline constexpr int kKitSheetH = 192;
+/// sheet.png, band.png and redband.png are written this many times larger than the sprite numbers (the stylesheet says `resolution: 2x`).
+inline constexpr int kKitSheetScale = 2;
 
 /// Files written into the kit folder: sheet.png, band.png, redband.png, smoke.png, kit.txt (what it was built from) and, from a game copy, logo.png.
 struct KitStats {

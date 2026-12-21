@@ -114,6 +114,24 @@ int main(int argc, char** argv) {
         if (!r.ok()) return std::fprintf(stderr, "kit failed: %s\n", r.error().message.c_str()), 1;
         std::printf("kit: game %d, from game %d, drawn %d\n", int(r->game_found), r->from_game, r->fallback);
         for (const auto& n : r->fell_back) std::printf("  drawn: %s\n", n.c_str());
+    } else if (cmd == "dumptpf" && argc == 4) {   // dumptpf <file.tpf|.tpf.dcx> <out dir>: every DXT1/DXT5 texture of a pack as RGBA PNG (to look at the game's UI art)
+        Bytes tpf = slurp(argv[2]);
+        if (std::string(argv[2]).size() > 4 && std::string(argv[2]).substr(std::string(argv[2]).size() - 4) == ".dcx") {
+            auto d = desmm::art::dcx_decode(tpf);
+            if (!d.ok()) return std::fprintf(stderr, "dcx failed\n"), 1;
+            tpf = std::move(d.value());
+        }
+        auto es = desmm::art::tpf_entries(tpf);
+        if (!es.ok()) return std::fprintf(stderr, "tpf failed\n"), 1;
+        std::filesystem::create_directories(path_from_utf8(argv[3]));
+        for (const auto& e : es.value()) {
+            std::printf("%s fmt %d %dx%d\n", e.name.c_str(), int(e.format), e.w, e.h);
+            if (e.format != 0 && e.format != 5) continue;
+            auto im = desmm::art::dxt_decode_rgba(tpf.data() + e.offset, e.size, e.w, e.h, e.format == 5);
+            if (!im.ok()) continue;
+            Bytes png = desmm::art::png_encode(im.value());
+            spit((std::string(argv[3]) + "/" + e.name + ".png").c_str(), png);
+        }
     } else if (cmd == "extract" && argc == 4) {
         OpContext ctx;
         ctx.on_progress = [](const Progress& p) { std::printf("  %3.0f%%  %s\n", p.percent, p.item.c_str()); };

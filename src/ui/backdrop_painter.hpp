@@ -36,8 +36,8 @@ public:
     /// size (three window-sized textures, rebuilt on resize); a fog frame is then one copy and two plain blends.
     void set_cached(bool cached);
 
-    static constexpr double kPeriodA = 150.0;   // seconds for fog_a to slide one window width to the left
-    static constexpr double kPeriodB = 240.0;   // seconds for fog_b to slide one window width to the right
+    static constexpr double kPeriodA = 70.0;   // seconds for fog_a to slide one window width to the left
+    static constexpr double kPeriodB = 110.0;   // seconds for fog_b to slide one window width to the right
 
 private:
     SDL_Renderer* r_;

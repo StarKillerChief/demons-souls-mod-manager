@@ -1056,6 +1056,8 @@ int run_snapshot(const Args& a, const fs::path& assets) {
     const std::string out = a.get("--snapshot");
     int W = kDefaultW, H = kDefaultH;
     if (a.has("--size")) std::sscanf(a.get("--size").c_str(), "%dx%d", &W, &H);
+    // --scale N: the Windows display scale (1, 1.25, 1.5 ...): the interface is laid out in W/N x H/N density-independent pixels, as in the real window
+    const float snap_scale = std::max(0.5f, std::min(4.f, float(std::atof(a.get("--scale", "1").c_str()))));
 
     // Rendering: a hidden window with the same SDL renderer the real window uses (Direct3D 11 on a normal PC), drawn to an
     // off-screen texture and read back; nothing is ever shown on screen. DESMM_SNAPSHOT_RENDERER=software (or a machine with
@@ -1104,6 +1106,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         Rml::Initialise();
         if (!load_fonts(assets)) std::fprintf(stderr, "fonts not found in %s\n", (assets / "fonts").string().c_str());
         Rml::Context* ctx = Rml::CreateContext("snapshot", Rml::Vector2i(W, H));
+        ctx->SetDensityIndependentPixelRatio(snap_scale);
 
         Localizer loc;
         loc.set_fallback("en");
@@ -1491,13 +1494,13 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     SDL_SetRenderTarget(renderer, target);
                     SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
                     SDL_RenderClear(renderer);
-                    hero.draw(W, 1.f, 32.f);
+                    hero.draw(W, snap_scale, 32.f * snap_scale);
                     backdrop.draw(W, H);
                     SDL_RenderTexture(renderer, layer, nullptr, nullptr);
                 } else {
                     SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
                     SDL_RenderClear(renderer);
-                    hero.draw(W, 1.f, 32.f);
+                    hero.draw(W, snap_scale, 32.f * snap_scale);
                     backdrop.draw(W, H);
                     render.begin_frame();
                     ctx->Render();

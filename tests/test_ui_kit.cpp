@@ -158,14 +158,14 @@ TEST(every_sprite_of_the_sheet_fits_and_has_pixels) {
     auto r = build_ui_kit({}, t.path() / "kit");
     CHECK(r.ok());
     const Image sheet = load_png(t.path() / "kit" / "sheet.png");
-    CHECK_EQ(sheet.w, kKitSheetW);
-    CHECK_EQ(sheet.h, kKitSheetH);
+    CHECK_EQ(sheet.w, kKitSheetW * kKitSheetScale);   // saved at 2x: the stylesheet says resolution: 2x
+    CHECK_EQ(sheet.h, kKitSheetH * kKitSheetScale);
     CHECK_EQ(sheet.ch, 4);
     for (const auto& s : kit_sprites()) {
         CHECK(s.x >= 0 && s.y >= 0 && s.x + s.w <= kKitSheetW && s.y + s.h <= kKitSheetH);
         int seen = 0;
-        for (int y = s.y; y < s.y + s.h; ++y)
-            for (int x = s.x; x < s.x + s.w; ++x) seen += sheet.at(x, y)[3] > 24;
+        for (int y = s.y * kKitSheetScale; y < (s.y + s.h) * kKitSheetScale; ++y)
+            for (int x = s.x * kKitSheetScale; x < (s.x + s.w) * kKitSheetScale; ++x) seen += sheet.at(x, y)[3] > 24;
         CHECK(seen > 20);
     }
 }
@@ -176,6 +176,7 @@ TEST(the_kit_is_cut_from_a_synthetic_menu_pack_and_rebuilt_when_it_changes) {
     // Menu00 pure green: the glyph cells must come out green; the others get distinct colours
     write_pack(usr, build_tpf({{"Menu00", 512, 512, 5, solid_dxt5(512, 512, 0x07E0)},
                                {"Menu03", 1024, 1024, 5, solid_dxt5(1024, 1024, 0xF800)},
+                               {"Menu03_2", 1024, 512, 5, solid_dxt5(1024, 512, 0x4208)},
                                {"Menu04", 1024, 128, 0, solid_dxt1(1024, 128, 0x39E7)},
                                {"Menu19", 256, 256, 0, solid_dxt1(256, 256, 0x4208)}}));
     const fs::path kit = t.path() / "kit";
@@ -190,7 +191,7 @@ TEST(the_kit_is_cut_from_a_synthetic_menu_pack_and_rebuilt_when_it_changes) {
     for (const auto& s : kit_sprites())
         if (std::string(s.name) == "g_circ") g = &s;
     CHECK(g != nullptr);
-    const uint8_t* px = sheet.at(g->x + 15, g->y + 15);
+    const uint8_t* px = sheet.at((g->x + 15) * kKitSheetScale, (g->y + 15) * kKitSheetScale);
     CHECK(px[1] > 200 && px[0] < 60);   // green, from Menu00
     CHECK(ui_kit_current(kit, usr));
     CHECK(!ui_kit_current(kit, usr, true));   // asking for the look-alike is a different kit

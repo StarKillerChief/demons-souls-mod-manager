@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 3;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 4;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -184,21 +184,14 @@ Image fallback_dlg() {   // 80 x 80, heavier ring with knobbed corners, dark opa
     return im;
 }
 
-Image fallback_cell() {   // 64 x 40, stone bevel with a dark inset
+Image fallback_cell() {   // 64 x 40, a plain stone plate with a light top edge and a dark bottom edge (no inset: the middle is stretched)
     Image im = blank(64, 40);
     for (int y = 0; y < 40; ++y)
         for (int x = 0; x < 64; ++x) {
-            const float n = (hash01(uint32_t(x), uint32_t(y), 3) - 0.5f) * 10.f;
-            const bool inset = x >= 7 && x < 57 && y >= 7 && y < 33;
-            float v = inset ? 22.f : 50.f;
-            if (!inset) {
-                if (y < 2 || x < 2) v += 14;
-                if (y >= 38 || x >= 62) v -= 12;
-            } else if (y == 32 || x == 56) {
-                v += 14;
-            } else if (y == 7 || x == 7) {
-                v -= 8;
-            }
+            const float n = (hash01(uint32_t(x), uint32_t(y), 3) - 0.5f) * 8.f;
+            float v = 34.f;
+            if (y < 2 || x < 2) v += 26;
+            if (y >= 38 || x >= 62) v -= 14;
             const int g = clamp8(v + n);
             plot(im, x, y, g + 2, g, g - 2, 255);
         }
@@ -370,7 +363,7 @@ bool load_pack(const fs::path& usrdir, Pack& out, uint64_t* stamp) {
     auto entries = tpf_entries(tpf);
     if (!entries.ok()) return false;
     for (const auto& e : entries.value()) {
-        if (e.name != "Menu00" && e.name != "Menu03" && e.name != "Menu04" && e.name != "Menu19" && e.name != "Title") continue;
+        if (e.name != "Menu00" && e.name != "Menu03" && e.name != "Menu03_2" && e.name != "Menu04" && e.name != "Menu19" && e.name != "Title") continue;
         const bool dxt5 = e.format == 5, dxt1 = e.format == 0;
         if (!dxt5 && !dxt1) continue;
         auto im = dxt_decode_rgba(tpf.data() + e.offset, e.size, e.w, e.h, dxt5);
@@ -383,6 +376,41 @@ Image gain(Image im, float k) {
     for (size_t i = 0; i + 3 < im.px.size(); i += 4)
         for (int c = 0; c < 3; ++c) im.px[i + size_t(c)] = uint8_t(clamp8(float(im.px[i + size_t(c)]) * k));
     return im;
+}
+
+/// Catmull-Rom (bicubic) enlargement by an integer factor: the game's textures are small (PS3), and a window at 125-200 %
+/// Windows scale shows them blocky when the renderer stretches them; the kit is therefore saved at 2x and drawn at half size.
+Image upscale(const Image& in, int k) {
+    if (in.empty() || k <= 1) return in;
+    const Image src = to_rgba(in);
+    auto cr = [](float t, float p0, float p1, float p2, float p3) {
+        return 0.5f * ((2.f * p1) + (-p0 + p2) * t + (2.f * p0 - 5.f * p1 + 4.f * p2 - p3) * t * t + (-p0 + 3.f * p1 - 3.f * p2 + p3) * t * t * t);
+    };
+    Image mid = blank(src.w * k, src.h);
+    for (int y = 0; y < src.h; ++y)
+        for (int X = 0; X < mid.w; ++X) {
+            const float fx = (float(X) + 0.5f) / float(k) - 0.5f;
+            const int x1 = int(std::floor(fx));
+            const float t = fx - float(x1);
+            for (int c = 0; c < 4; ++c) {
+                float p[4];
+                for (int i = 0; i < 4; ++i) p[i] = float(src.at(std::clamp(x1 - 1 + i, 0, src.w - 1), y)[c]);
+                mid.at(X, y)[c] = uint8_t(clamp8(cr(t, p[0], p[1], p[2], p[3])));
+            }
+        }
+    Image out = blank(src.w * k, src.h * k);
+    for (int Y = 0; Y < out.h; ++Y) {
+        const float fy = (float(Y) + 0.5f) / float(k) - 0.5f;
+        const int y1 = int(std::floor(fy));
+        const float t = fy - float(y1);
+        for (int X = 0; X < out.w; ++X)
+            for (int c = 0; c < 4; ++c) {
+                float p[4];
+                for (int i = 0; i < 4; ++i) p[i] = float(mid.at(X, std::clamp(y1 - 1 + i, 0, mid.h - 1))[c]);
+                out.at(X, Y)[c] = uint8_t(clamp8(cr(t, p[0], p[1], p[2], p[3])));
+            }
+    }
+    return out;
 }
 
 }  // namespace
@@ -596,7 +624,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         const Image* t = tex("Menu03");
         if (!t) return false;
         o = blank(80, 80);
-        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 238);
+        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 214);   // a little see-through: the fog drifts under the panels
         const int c = 30, X = 761, Y = 4, W = 258, H = 138;
         blit(o, 0, 0, *t, X, Y, c, c);
         blit(o, 80 - c, 0, *t, X + W - c, Y, c, c);
@@ -609,23 +637,24 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         return true;
     }, fallback_dlg);
 
-    // cell: Menu19's stone bar with its dark inset (0,0 256x74), corners 14
+    // cell: the button plate of the game's own dialog and first-start option screens (Menu03_2, 311,458 304x40: dark stone with a bevel,
+    // named plate_button in menu.drb). Corners 12; the plain middle is stretched, so no inset shows inside the button.
     const int before_cell = st.from_game;
     const Image cell = piece("cell", [&](Image& o) {
-        const Image* t = tex("Menu19");
+        const Image* t = tex("Menu03_2");
         if (!t) return false;
         o = blank(64, 40);
-        const int c = 14, W = 256, H = 74;
-        blit(o, 0, 0, *t, 0, 0, c, c);
-        blit(o, 64 - c, 0, *t, W - c, 0, c, c);
-        blit(o, 0, 40 - c, *t, 0, H - c, c, c);
-        blit(o, 64 - c, 40 - c, *t, W - c, H - c, c, c);
-        blit(o, c, 0, *t, 110, 0, 64 - 2 * c, c);
-        blit(o, c, 40 - c, *t, 110, H - c, 64 - 2 * c, c);
-        blit(o, 0, c, *t, 0, 30, c, 40 - 2 * c);
-        blit(o, 64 - c, c, *t, W - c, 30, c, 40 - 2 * c);
-        blit(o, c, c, *t, 110, 30, 64 - 2 * c, 40 - 2 * c);
-        o = gain(o, 1.5f);
+        const int c = 12, X = 311, Y = 458, W = 304, H = 40;
+        blit(o, 0, 0, *t, X, Y, c, c);
+        blit(o, 64 - c, 0, *t, X + W - c, Y, c, c);
+        blit(o, 0, 40 - c, *t, X, Y + H - c, c, c);
+        blit(o, 64 - c, 40 - c, *t, X + W - c, Y + H - c, c, c);
+        blit(o, c, 0, *t, X + 120, Y, 64 - 2 * c, c);
+        blit(o, c, 40 - c, *t, X + 120, Y + H - c, 64 - 2 * c, c);
+        blit(o, 0, c, *t, X, Y + c, c, 40 - 2 * c);
+        blit(o, 64 - c, c, *t, X + W - c, Y + c, c, 40 - 2 * c);
+        blit(o, c, c, *t, X + 120, Y + c, 64 - 2 * c, 40 - 2 * c);
+        o = gain(o, 2.2f);
         return true;
     }, fallback_cell);
     place("cellred", tint_red(cell));   // the focused button: the same cell, tinted red (counts with its source)
@@ -683,7 +712,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         if (const Image* t = tex("Menu04")) {
             band = blank(1024, 66);   // the upper part: the stone without the game's own title plate (ours sits on top)
             blit(band, 0, 0, *t, 0, 0, 1024, 66);
-            band = gain(band, 3.0f);
+            band = gain(gaussian_blur(band, 0.8), 3.0f);   // a light blur first: the DXT blocks would show as squares once brightened
             ok = coverage(band) > 0.5;
         }
         if (ok) ++st.from_game;
@@ -699,7 +728,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         bool ok = false;
         if (const Image* t = tex("Menu04")) {
             blit(red, 0, 0, *t, 300, 40, 512, 64);
-            red = tint_red(gain(red, 1.6f));
+            red = tint_red(gain(gaussian_blur(red, 0.8), 1.6f));
             ok = true;
         }
         if (ok) ++st.from_game;
@@ -740,14 +769,14 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         }
         if (!made) fs::remove(kit_dir / "logo.png", ec);
     }
-    if (auto w = save_png(kit_dir, "sheet.png", sheet); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "sheet.png", upscale(sheet, kKitSheetScale)); !w.ok()) return w.error();
     // the stone is laid at its own size, mirrored, as wide as the widest window (never stretched): 4 x 1024 = 4096 px
-    if (auto w = save_png(kit_dir, "band.png", tile_mirrored(band, 4)); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "redband.png", red); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "band.png", upscale(tile_mirrored(band, 4), kKitSheetScale)); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "redband.png", upscale(red, kKitSheetScale)); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();
     // two drifting cloud layers (our own noise, in both modes): each holds the same cloud twice, so sliding it by half loops
-    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 96))); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 72))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 140))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 104))); !w.ok()) return w.error();
     {
         const std::string t = stamp_text(usrdir, force_fallback);
         std::ofstream f(kit_dir / "kit.txt", std::ios::binary | std::ios::trunc);

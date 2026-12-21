@@ -2,7 +2,7 @@
 
 The window should cost next to nothing while the player is just looking at it, on a weak 4-core PC too. The one thing
 that moves on its own is the animated fog behind the interface (two cloud layers sliding over the smoke: `fog_a` one
-window width to the left in 150 s, `fog_b` to the right in 240 s). It holds still when the window is unfocused or
+window width to the left in 70 s, `fog_b` to the right in 110 s). It holds still when the window is unfocused or
 minimised, when the player turns it off in About, and when Windows "Show animations" is off.
 
 ## How it is measured
