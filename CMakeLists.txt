@@ -222,6 +222,16 @@ if(DESMM_BUILD_TESTS)
     endif()
     target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_ROOT="${CMAKE_BINARY_DIR}/test-tmp" DESMM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME desmm_unit COMMAND desmm_tests)
+    # the window's controller / keyboard / mouse navigation checks (tools/nav_e2e.py): scripted input on made-up data, the
+    # look-alike art, the default window size; known bugs are expected failures there, anything new fails this test
+    if(DESMM_UI_BUILT)
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+            add_test(NAME desmm_nav_e2e COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/nav_e2e.py" --exe "$<TARGET_FILE:desmm_ui>"
+                     --out "${CMAKE_BINARY_DIR}/nav-e2e" --sizes 1180x780 --no-sheets --no-kit-game)
+            set_tests_properties(desmm_nav_e2e PROPERTIES TIMEOUT 900)
+        endif()
+    endif()
     # a stand-in program for tools/ui_e2e.py (checks the Play button starts the right file from the right folder)
     add_executable(desmm_fake_soulbrandt tests/fake_soulbrandt.cpp)
     # a harness for tools/art_compare.py (the art port against Pillow, on synthetic images) and for running the extraction by hand

@@ -130,6 +130,25 @@ public:
     /// Snapshot helpers: set what a screen needs without going through the backend.
     AppState& mutable_state() { return state_; }
     void rebuild_nav();
+    /// Test hook (scripted input runs, desmm-ui --input-script): the navigation graph, the id that has the focus ring and the
+    /// element behind a navigation id. Read only; nothing a player can reach.
+    const NavGraph& nav() const { return nav_; }
+    const std::string& kb_focus() const { return kb_focus_; }
+    const DeviceTracker& router_tracker() const { return router_.tracker(); }
+    Rml::Element* nav_element(const std::string& id) const {
+        auto it = nav_elements_.find(id);
+        return it == nav_elements_.end() ? nullptr : it->second;
+    }
+    const std::map<std::string, Rml::Element*>& nav_elements() const { return nav_elements_; }
+    Rml::ElementDocument* document() const { return doc_; }
+    /// Test hook for the scripted runs' `edges` probe only: puts the focus ring on a navigation id as if the player had
+    /// moved there (the probe then presses a real direction from it). False when the id is not reachable now.
+    bool test_focus_nav(const std::string& id) {
+        if (!nav_.has_node(id)) return false;
+        kb_mode_ = true;
+        focus_node(id);
+        return nav_.focused() == id;
+    }
     /// Asks every running job to stop (the window is closing).
     void cancel_all_jobs();
     bool pending_work() const { return !state_.jobs.empty() || busy_ > 0; }

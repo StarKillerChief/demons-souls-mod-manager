@@ -64,6 +64,7 @@ everything else still builds. To look at every screen without the game or any da
 ```
 tools\snapshots.bat release          # PNGs of every screen (add "en" for English) in ...\build\desmm\snapshots
 python tools\ui_e2e.py release       # drives the window over the real core on throw-away folders, checks the disk
+python tools\nav_e2e.py              # controller / keyboard / mouse navigation checks (scripted input, a picture per step)
 ```
 
 The header paintings are the player's own and are never in this repository: put test copies in a folder of your own and

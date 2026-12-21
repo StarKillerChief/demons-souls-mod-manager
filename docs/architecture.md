@@ -301,6 +301,23 @@ and `testreport|<zip>`) before drawing. `tools\ui_e2e.py` uses this to check, on
 reordering, installing (with a version choice), switching a version, uninstalling, restoring, notes, the report and the
 "game is open, changes wait" rule do what they say on disk.
 
+```
+desmm-ui.exe --snapshot <dir>\x.png --screen <name> --input-script FILE [--shots DIR] [--shot-prefix P] [--pad xbox|ps5|ps4|ps3|generic] [--size WxH]
+```
+
+drives the screen with scripted input instead of drawing it once (the script language is described above
+`run_input_script` in `src/ui/main.cpp`). Keyboard and mouse input are built as SDL events and go through `route_input`,
+the same function the real window's event loop uses; controller input comes from an SDL virtual gamepad
+(`SDL_AttachVirtualJoystick`) through SDL's own event queue, and controller events from any real pad are ignored. After
+every line the frame is drawn off screen to a PNG and one JSON line records the focused element (id, label, rectangle,
+whether it is inside the window, not clipped by a scrolling parent and not covered by anything drawn over it), the RmlUi
+focus, the active device and prompt glyphs, and any dialog / clipboard request. In this mode a file or folder dialog is
+only recorded (and answered by the script), the clipboard is never touched. `edges` records where each d-pad direction
+leads from every focusable element; `targets` lists clickable elements smaller than 24x24 px. `tools\nav_e2e.py` turns
+the UX coordinator's navigation test requests (T-01..T-10) into checks over these logs at several window sizes; known
+bugs are expected failures with the bug's id. CTest runs it at the default size with the look-alike art
+(`desmm_nav_e2e`).
+
 ## Tests
 
 `tools\build.bat debug test` configures, builds and runs `desmm_tests` (about 260 tests, synthetic files only, in

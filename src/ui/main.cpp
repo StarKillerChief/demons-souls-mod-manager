@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cstring>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -221,6 +223,77 @@ PadFamily pad_family(SDL_Gamepad* g) {
     }
 }
 
+/// The one road from an SDL input event to the window's controller, shared by the real window and the scripted input runs
+/// (--input-script), so a scripted key press or controller button walks the same code a real one does. Returns false for
+/// events that are not keyboard / mouse button / mouse motion / controller input (the caller hands those to RmlUi itself).
+/// `only_pad` (scripted runs): controller events from any other joystick are dropped, so a real controller on the PC never
+/// reaches a test run.
+bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* renderer, std::vector<SDL_Gamepad*>& pads, SDL_Event& ev,
+                 const std::function<bool(SDL_JoystickID)>& only_pad = {}) {
+    switch (ev.type) {
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP: {
+            const bool down = ev.type == SDL_EVENT_KEY_DOWN;
+            const bool text = app.text_field_focused();
+            if (ev.key.repeat && !text) return true;   // the router has its own repeat for held directions
+            if (app.on_key(to_key(ev.key.key), down)) return true;
+            RmlSDL::InputEventHandler(ctx, window, ev);
+            return true;
+        }
+        case SDL_EVENT_MOUSE_MOTION:
+            SDL_ConvertEventToRenderCoordinates(renderer, &ev);
+            app.on_mouse_move(int(ev.motion.x), int(ev.motion.y));
+            RmlSDL::InputEventHandler(ctx, window, ev);
+            return true;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            SDL_ConvertEventToRenderCoordinates(renderer, &ev);
+            if (ev.button.button == SDL_BUTTON_LEFT) app.on_mouse_button(int(ev.button.x), int(ev.button.y), ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+            RmlSDL::InputEventHandler(ctx, window, ev);
+            return true;
+        case SDL_EVENT_GAMEPAD_ADDED:
+            if (only_pad && !only_pad(ev.gdevice.which)) return true;
+            if (SDL_Gamepad* g = SDL_OpenGamepad(ev.gdevice.which)) {
+                pads.push_back(g);
+                app.on_pad_connected(pad_family(g));
+            }
+            return true;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+        case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+            if (only_pad && !only_pad(ev.gbutton.which)) return true;
+            SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gbutton.which);
+            const PadFamily fam = g ? pad_family(g) : PadFamily::Generic;
+            const bool down = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+            switch (ev.gbutton.button) {
+                case SDL_GAMEPAD_BUTTON_SOUTH: app.on_pad_button(PadButton::South, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_EAST: app.on_pad_button(PadButton::East, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_WEST: app.on_pad_button(PadButton::West, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_NORTH: app.on_pad_button(PadButton::North, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: app.on_pad_button(PadButton::LeftShoulder, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: app.on_pad_button(PadButton::RightShoulder, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_UP: app.on_pad_button(PadButton::DpadUp, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_DOWN: app.on_pad_button(PadButton::DpadDown, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_LEFT: app.on_pad_button(PadButton::DpadLeft, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: app.on_pad_button(PadButton::DpadRight, down, fam); break;
+                default: break;
+            }
+            return true;
+        }
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+            if (only_pad && !only_pad(ev.gaxis.which)) return true;
+            SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gaxis.which);
+            const PadFamily fam = g ? pad_family(g) : PadFamily::Generic;
+            const float v = float(ev.gaxis.value) / 32767.f;
+            if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) app.on_pad_axis(PadAxis::LeftX, v, fam);
+            else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) app.on_pad_axis(PadAxis::LeftY, v, fam);
+            else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) app.on_pad_axis(PadAxis::TriggerLeft, v, fam);
+            else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) app.on_pad_axis(PadAxis::TriggerRight, v, fam);
+            return true;
+        }
+        default: return false;
+    }
+}
+
 // --- dialogs ----------------------------------------------------------------------------------------------------------
 
 using Chosen = std::function<void(const std::string&)>;
@@ -267,6 +340,538 @@ double now_seconds() {
 // =============================================================================================================================
 
 bool save_surface(SDL_Surface* s, const std::string& path) { return SDL_SavePNG(s, path.c_str()); }
+
+// --- scripted input (test tooling, never reachable by a player) ------------------------------------------------------------
+//
+//   desmm-ui.exe --snapshot <dir>\start.png --screen <name> --input-script <file> [--shots <dir>] [--shot-prefix P] [--pad xbox|ps5|ps4|ps3|generic]
+//
+// After the screen is set up as for a normal snapshot, every line of the script is one input. Keyboard and mouse inputs are
+// built as SDL events and walk route_input(), the same function the real window uses; controller inputs come from an SDL
+// virtual gamepad (SDL_AttachVirtualJoystick), so they arrive through SDL's own event queue like a real pad's. After each
+// line the frame is drawn off screen to <shots>\<prefix>_NN_<what>.png and one JSON line describing the focus is written to
+// <shots>\<prefix>.jsonl. Nothing is shown on screen; a file / folder dialog the program asks for is only logged (and answered
+// with the path given by `dialog`, or "cancelled"); the clipboard and links are only logged.
+//
+// Script lines (a line starting with '#' is a comment):
+//   pad up|down|left|right|a|b|x|y|lb|rb|start|back     tap a button of the virtual pad (press, let the UI settle, release)
+//   pad lt|rt                                           pull and release a trigger
+//   stick up|down|left|right                            push the left stick and let go
+//   connect xbox|ps5|ps4|ps3|generic                    plug in another virtual pad; later `pad` lines use it
+//   key Up|Down|Left|Right|Enter|Esc|Space|Backspace|Tab|Shift+Tab|PageUp|PageDown|Home|End|R|F
+//   type <text>                                         text input (goes to the focused text field)
+//   move X Y | click X Y | wheel N                      mouse in window pixels; wheel N > 0 scrolls down
+//   move-id <nav id> | click-id <nav id>                mouse to / click on the centre of a focusable element
+//   wait <seconds>                                      let timers run
+//   dialog cancel | dialog <path>                       what the next file / folder dialogs answer (default: cancelled)
+//   targets                                             log every clickable element smaller than 24x24 px
+//   navdump                                             log every focusable element with its rectangle
+//   edges                                               log where each d-pad direction leads from every focusable element
+//                                                       (the probe puts the focus on each one directly, then presses for real)
+//   focus-id <nav id>                                   put the focus ring on an element directly (ring survey only; not a
+//                                                       navigation test)
+//   probe <css selector>                                describe the elements the selector matches (e.g. ".toast")
+//   note <text>                                         a label in the log (no input)
+
+struct ScriptHooks {
+    std::vector<std::string> events;   // dialogs asked for, clipboard, raise ... since the last step
+    std::string answer;                // what a dialog answers ("" = cancelled)
+    std::vector<std::pair<std::function<void(const std::string&)>, std::string>> pending;
+};
+
+std::string jesc(const std::string& s) {
+    std::string o;
+    for (unsigned char c : s) {
+        if (c == '"' || c == '\\') o += '\\', o += char(c);
+        else if (c == '\n') o += "\\n";
+        else if (c == '\r' || c == '\t') o += ' ';
+        else if (c < 0x20) o += '?';
+        else o += char(c);
+    }
+    return o;
+}
+
+/// The visible text of an element: its RML without tags, whitespace folded, cut at `max` bytes.
+std::string element_label(Rml::Element* e, size_t max = 70) {
+    if (!e) return {};
+    const std::string rml = e->GetInnerRML();
+    std::string t;
+    bool tag = false, sp = false;
+    for (char c : rml) {
+        if (c == '<') { tag = true; continue; }
+        if (c == '>') { tag = false; sp = true; continue; }
+        if (tag) continue;
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') { sp = true; continue; }
+        if (sp && !t.empty()) t += ' ';
+        sp = false;
+        t += c;
+    }
+    for (const char* ent : {"&amp;", "&lt;", "&gt;", "&quot;", "&#39;", "&nbsp;"}) {
+        const std::string r = std::string(ent) == "&amp;" ? "&" : std::string(ent) == "&lt;" ? "<" : std::string(ent) == "&gt;" ? ">" : std::string(ent) == "&quot;" ? "\"" : std::string(ent) == "&#39;" ? "'" : " ";
+        for (size_t p; (p = t.find(ent)) != std::string::npos;) t.replace(p, std::strlen(ent), r);
+    }
+    if (t.size() > max) {
+        size_t cut = max;
+        while (cut > 0 && (static_cast<unsigned char>(t[cut]) & 0xC0) == 0x80) --cut;   // never cut a UTF-8 character in half
+        t = t.substr(0, cut) + "...";
+    }
+    return t;
+}
+
+struct BoxF { float x0, y0, x1, y1; };
+
+/// Where the element's border box is now, and the part of it that is not clipped by a scrolling / hidden-overflow ancestor
+/// or by the window.
+void element_boxes(Rml::Element* e, int W, int H, BoxF& full, BoxF& seen) {
+    const Rml::Vector2f off = e->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f sz = e->GetBox().GetSize(Rml::BoxArea::Border);
+    full = {off.x, off.y, off.x + sz.x, off.y + sz.y};
+    seen = {std::max(full.x0, 0.f), std::max(full.y0, 0.f), std::min(full.x1, float(W)), std::min(full.y1, float(H))};
+    for (Rml::Element* p = e->GetParentNode(); p; p = p->GetParentNode()) {
+        const auto& cv = p->GetComputedValues();
+        const bool cx = cv.overflow_x() != Rml::Style::Overflow::Visible, cy = cv.overflow_y() != Rml::Style::Overflow::Visible;
+        if (!cx && !cy) continue;
+        const Rml::Vector2f po = p->GetAbsoluteOffset(Rml::BoxArea::Padding);
+        const Rml::Vector2f ps = p->GetBox().GetSize(Rml::BoxArea::Padding);
+        if (cx) seen.x0 = std::max(seen.x0, po.x), seen.x1 = std::min(seen.x1, po.x + ps.x);
+        if (cy) seen.y0 = std::max(seen.y0, po.y), seen.y1 = std::min(seen.y1, po.y + ps.y);
+    }
+}
+
+float area(const BoxF& b) { return std::max(0.f, b.x1 - b.x0) * std::max(0.f, b.y1 - b.y0); }
+
+Rml::Context* g_probe_ctx = nullptr;   // the scripted run's context, for the "is something drawn over it" test
+
+/// Five points of the element (centre and four corners 3 px in): how many hit the element itself (or a child of it) and
+/// not something drawn over it, like the footer bar. Points outside the visible part count as not hit.
+int unobscured_points(Rml::Element* e, const BoxF& seen, std::string& by) {
+    if (!g_probe_ctx || area(seen) <= 0) return 0;
+    const float in = 3.f;
+    const float xs[5] = {(seen.x0 + seen.x1) * 0.5f, seen.x0 + in, seen.x1 - in, seen.x0 + in, seen.x1 - in};
+    const float ys[5] = {(seen.y0 + seen.y1) * 0.5f, seen.y0 + in, seen.y0 + in, seen.y1 - in, seen.y1 - in};
+    int ok = 0;
+    for (int i = 0; i < 5; ++i) {
+        Rml::Element* h = g_probe_ctx->GetElementAtPoint(Rml::Vector2f(xs[i], ys[i]));
+        bool mine = false;
+        for (Rml::Element* c = h; c; c = c->GetParentNode())
+            if (c == e) { mine = true; break; }
+        if (mine) ++ok;
+        else if (h && by.empty()) {
+            Rml::Element* named = h;   // name the blocker by its nearest element with an id or a class
+            while (named && named->GetId().empty() && named->GetClassNames().empty()) named = named->GetParentNode();
+            by = named ? (named->GetTagName() + (named->GetId().empty() ? "" : "#" + named->GetId()) + (named->GetClassNames().empty() ? "" : "." + named->GetClassNames())) : h->GetTagName();
+        }
+    }
+    return ok;
+}
+
+std::string describe_element(Rml::Element* e, int W, int H) {
+    if (!e) return "null";
+    BoxF full, seen;
+    element_boxes(e, W, H, full, seen);
+    const float fa = area(full), sa = area(seen);
+    // inside = no side cut by more than 1 px (a scroll that stops a fraction of a pixel short is not a hidden button)
+    const bool inside = fa > 0 && seen.x0 <= full.x0 + 1.f && seen.y0 <= full.y0 + 1.f && seen.x1 >= full.x1 - 1.f && seen.y1 >= full.y1 - 1.f;
+    std::string by;
+    const int hits = unobscured_points(e, seen, by);
+    char rect[160];
+    std::snprintf(rect, sizeof rect, "[%.0f,%.0f,%.0f,%.0f]", full.x0, full.y0, full.x1 - full.x0, full.y1 - full.y0);
+    char frac[32];
+    std::snprintf(frac, sizeof frac, "%.3f", fa > 0 ? sa / fa : 0.f);
+    std::string o = "{\"tag\":\"" + jesc(e->GetTagName()) + "\",\"id\":\"" + jesc(e->GetId()) + "\",\"class\":\"" + jesc(e->GetClassNames()) +
+                    "\",\"act\":\"" + jesc(e->GetAttribute<Rml::String>("data-act", "")) + "\",\"label\":\"" + jesc(element_label(e)) + "\",\"rect\":" + rect +
+                    ",\"visible_frac\":" + frac + ",\"hit_points\":" + std::to_string(hits) + ",\"covered_by\":\"" + jesc(hits < 5 ? by : std::string()) +
+                    "\",\"fully_visible\":" + (inside && hits == 5 && e->IsVisible(true) ? "true" : "false") + "}";
+    return o;
+}
+
+const char* screen_name(Screen s) {
+    switch (s) {
+        case Screen::Setup: return "setup";
+        case Screen::Library: return "library";
+        case Screen::Explore: return "explore";
+        case Screen::Collections: return "collections";
+        case Screen::Restore: return "restore";
+    }
+    return "?";
+}
+
+struct VirtualPad {
+    SDL_JoystickID id = 0;
+    SDL_Joystick* joy = nullptr;
+    std::string kind;
+};
+
+bool attach_virtual_pad(const std::string& kind, VirtualPad& out) {
+    SDL_VirtualJoystickDesc d;
+    SDL_INIT_INTERFACE(&d);
+    d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    d.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    d.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;   // joystick button i is gamepad button i
+    d.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
+    // the vendor / product pair is what SDL reads the controller family (and so the button icons) from
+    if (kind == "ps5") d.vendor_id = 0x054C, d.product_id = 0x0CE6;
+    else if (kind == "ps4") d.vendor_id = 0x054C, d.product_id = 0x09CC;
+    else if (kind == "ps3") d.vendor_id = 0x054C, d.product_id = 0x0268;
+    else if (kind == "generic") d.vendor_id = 0x1234, d.product_id = 0x5678;
+    else d.vendor_id = 0x045E, d.product_id = 0x02EA;   // Xbox One S
+    static std::vector<std::string> names;                // SDL keeps the pointer
+    names.push_back("desmm scripted pad (" + kind + ")");
+    d.name = names.back().c_str();
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d);
+    if (!id) return false;
+    out.id = id;
+    out.joy = SDL_OpenJoystick(id);
+    out.kind = kind;
+    return out.joy != nullptr;
+}
+
+struct ScriptEnv {
+    App& app;
+    Rml::Context* ctx;
+    SDL_Window* window;        // the hidden window the events name (never shown)
+    SDL_Renderer* renderer;
+    int W, H;
+    std::function<void()> settle;
+    std::function<SDL_Surface*()> grab;   // draws the frame off screen and returns a new surface (caller frees)
+    ScriptHooks& hooks;
+    std::function<std::string()> last_url;
+};
+
+int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::path& shots, const std::string& prefix, const std::string& first_pad) {
+    std::ifstream in(path_from_utf8(script_file), std::ios::binary);
+    if (!in) {
+        std::fprintf(stderr, "cannot read the input script %s\n", script_file.c_str());
+        return 6;
+    }
+    std::vector<std::string> lines;
+    for (std::string l; std::getline(in, l);) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (lines.empty() && l.size() >= 3 && static_cast<unsigned char>(l[0]) == 0xEF) l = l.substr(3);   // UTF-8 BOM
+        lines.push_back(l);
+    }
+    std::error_code ec;
+    fs::create_directories(shots, ec);
+    std::ofstream log(shots / (prefix + ".jsonl"), std::ios::binary | std::ios::trunc);
+    if (!log) {
+        std::fprintf(stderr, "cannot write the step log in %s\n", path_to_utf8(shots).c_str());
+        return 6;
+    }
+
+    App& app = env.app;
+    g_probe_ctx = env.ctx;
+    const SDL_WindowID wid = SDL_GetWindowID(env.window);
+    std::vector<SDL_Gamepad*> pads;
+    std::vector<VirtualPad> vpads;
+    VirtualPad* cur_pad = nullptr;
+    auto ours = [&vpads](SDL_JoystickID id) {
+        for (const auto& v : vpads)
+            if (v.id == id) return true;
+        return false;
+    };
+    // controller events reach the app through SDL's own queue, like a real pad's
+    auto pump = [&] {
+        SDL_UpdateJoysticks();
+        SDL_PumpEvents();
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type >= SDL_EVENT_GAMEPAD_AXIS_MOTION && ev.type <= SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED) route_input(app, env.ctx, env.window, env.renderer, pads, ev, ours);
+        }
+        env.settle();
+    };
+    auto connect = [&](const std::string& kind) {
+        VirtualPad v;
+        if (!attach_virtual_pad(kind, v)) {
+            std::fprintf(stderr, "cannot attach a virtual pad: %s\n", SDL_GetError());
+            return false;
+        }
+        vpads.push_back(v);
+        cur_pad = &vpads.back();
+        pump();
+        return true;
+    };
+    vpads.reserve(16);
+    if (!connect(first_pad.empty() ? "xbox" : first_pad)) return 6;
+
+    auto send = [&](SDL_Event ev) {
+        if (!route_input(app, env.ctx, env.window, env.renderer, pads, ev, ours)) RmlSDL::InputEventHandler(env.ctx, env.window, ev);
+        env.settle();
+    };
+    auto key = [&](SDL_Keycode k, SDL_Keymod mod) {
+        SDL_SetModState(mod);   // RmlUi reads the modifiers from SDL's keyboard state, as with a real key press
+        for (bool down : {true, false}) {
+            SDL_Event ev{};
+            ev.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            ev.key.windowID = wid;
+            ev.key.key = k;
+            ev.key.scancode = SDL_GetScancodeFromKey(k, nullptr);
+            ev.key.mod = mod;
+            ev.key.down = down;
+            send(ev);
+        }
+        SDL_SetModState(SDL_KMOD_NONE);
+    };
+    float mx = -1, my = -1;
+    auto mouse_move = [&](float x, float y) {
+        SDL_Event ev{};
+        ev.type = SDL_EVENT_MOUSE_MOTION;
+        ev.motion.windowID = wid;
+        ev.motion.x = x;
+        ev.motion.y = y;
+        ev.motion.xrel = mx < 0 ? 0 : x - mx;
+        ev.motion.yrel = my < 0 ? 0 : y - my;
+        mx = x;
+        my = y;
+        send(ev);
+    };
+    auto mouse_click = [&](float x, float y) {
+        mouse_move(x, y);
+        for (bool down : {true, false}) {
+            SDL_Event ev{};
+            ev.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+            ev.button.windowID = wid;
+            ev.button.button = SDL_BUTTON_LEFT;
+            ev.button.down = down;
+            ev.button.clicks = 1;
+            ev.button.x = x;
+            ev.button.y = y;
+            send(ev);
+        }
+    };
+    auto pad_button = [&](SDL_GamepadButton b) {
+        if (!cur_pad) return;
+        SDL_SetJoystickVirtualButton(cur_pad->joy, int(b), true);
+        pump();
+        SDL_SetJoystickVirtualButton(cur_pad->joy, int(b), false);
+        pump();
+    };
+    auto pad_axis = [&](SDL_GamepadAxis ax, Sint16 v) {
+        if (!cur_pad) return;
+        SDL_SetJoystickVirtualAxis(cur_pad->joy, int(ax), v);
+        pump();
+        SDL_SetJoystickVirtualAxis(cur_pad->joy, int(ax), 0);
+        pump();
+    };
+    auto center_of = [&](const std::string& id, float& x, float& y) {
+        Rml::Element* e = app.nav_element(id);
+        if (!e) return false;
+        BoxF full, seen;
+        element_boxes(e, env.W, env.H, full, seen);
+        if (area(seen) <= 0) return false;
+        x = (seen.x0 + seen.x1) * 0.5f;
+        y = (seen.y0 + seen.y1) * 0.5f;
+        return true;
+    };
+
+    int step = 0;
+    auto record = [&](const std::string& cmd, int line, const std::string& extra) {
+        // a dialog the step asked for is answered now, the way the real one calls back later
+        auto pending = std::move(env.hooks.pending);
+        env.hooks.pending.clear();
+        for (auto& [cb, answer] : pending) {
+            cb(answer);
+            env.settle();
+        }
+        env.settle();
+        env.ctx->Update();
+        std::string slug;
+        for (char c : cmd) slug += (std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '+') ? c : '_';
+        if (slug.size() > 40) slug.resize(40);
+        char num[16];
+        std::snprintf(num, sizeof num, "%02d", step);
+        const std::string png = prefix + "_" + num + "_" + slug + ".png";
+        bool saved = false;
+        if (SDL_Surface* s = env.grab()) {
+            saved = save_surface(s, path_to_utf8(shots / png));
+            SDL_DestroySurface(s);
+        }
+        const AppState& st = app.state();
+        const std::string& nf = app.nav().focused();
+        Rml::Element* fe = nf.empty() ? nullptr : app.nav_element(nf);
+        const bool ring = !app.kb_focus().empty() && fe && fe->IsClassSet("kb");
+        Rml::Element* rf = env.ctx->GetFocusElement();
+        Rml::Element* hv = env.ctx->GetHoverElement();
+        const DeviceTracker& t = app.router_tracker();
+        std::string ev;
+        for (const auto& s : env.hooks.events) ev += std::string(ev.empty() ? "" : ",") + "\"" + jesc(s) + "\"";
+        env.hooks.events.clear();
+        std::string mods;
+        for (size_t i = 0; i < st.lib.mods.size(); ++i)
+            mods += std::string(i ? "," : "") + "{\"name\":\"" + jesc(st.lib.mods[i].name) + "\",\"on\":" + (st.lib.mods[i].on ? "true" : "false") + "}";
+        std::string o = "{\"step\":" + std::to_string(step) + ",\"line\":" + std::to_string(line) + ",\"cmd\":\"" + jesc(cmd) + "\",\"shot\":\"" + (saved ? jesc(png) : "") +
+                        "\",\"size\":[" + std::to_string(env.W) + "," + std::to_string(env.H) + "],\"screen\":\"" + screen_name(st.screen) +
+                        "\",\"modal\":" + std::to_string(int(st.modal.kind)) + ",\"prompt\":\"" + jesc(st.prompt) + "\",\"device\":\"" +
+                        (t.device() == Device::Controller ? "controller" : "kbm") + "\",\"pad_family\":" + std::to_string(int(t.family())) + ",\"focus\":\"" + jesc(nf) +
+                        "\",\"ring\":" + (ring ? "true" : "false") + ",\"focus_el\":" + (fe ? describe_element(fe, env.W, env.H) : "null") +
+                        ",\"rml_focus\":" + (rf && rf != app.document() ? describe_element(rf, env.W, env.H) : "null") + ",\"hover\":" +
+                        (hv && hv != app.document() && mx >= 0 ? describe_element(hv, env.W, env.H) : "null") + ",\"toast\":\"" + jesc(st.toast) +
+                        "\",\"url\":\"" + jesc(env.last_url ? env.last_url() : "") + "\",\"events\":[" + ev + "],\"mods\":[" + mods + "]" + extra + "}";
+        log << o << "\n";
+        log.flush();
+        std::printf("step %02d %-24s focus=%s%s\n", step, cmd.c_str(), nf.empty() ? "(none)" : nf.c_str(), ring ? "" : " (no ring)");
+        ++step;
+    };
+
+    record("start", 0, "");
+    int line_no = 0;
+    for (const std::string& raw : lines) {
+        ++line_no;
+        std::string l = raw;
+        while (!l.empty() && (l.back() == ' ' || l.back() == '\t')) l.pop_back();
+        size_t b = 0;
+        while (b < l.size() && (l[b] == ' ' || l[b] == '\t')) ++b;
+        l = l.substr(b);
+        if (l.empty() || l[0] == '#') continue;   // a comment line ('#' elsewhere is text: CSS selectors use it)
+        const auto sp = l.find(' ');
+        const std::string verb = l.substr(0, sp);
+        const std::string arg = sp == std::string::npos ? std::string() : l.substr(sp + 1);
+        std::string extra;
+        bool ok = true;
+        if (verb == "pad") {
+            static const std::map<std::string, SDL_GamepadButton> bt = {
+                {"up", SDL_GAMEPAD_BUTTON_DPAD_UP}, {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+                {"a", SDL_GAMEPAD_BUTTON_SOUTH}, {"b", SDL_GAMEPAD_BUTTON_EAST}, {"x", SDL_GAMEPAD_BUTTON_WEST}, {"y", SDL_GAMEPAD_BUTTON_NORTH},
+                {"lb", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"rb", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {"start", SDL_GAMEPAD_BUTTON_START}, {"back", SDL_GAMEPAD_BUTTON_BACK}};
+            auto it = bt.find(arg);
+            if (it != bt.end()) pad_button(it->second);
+            else if (arg == "lt") pad_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
+            else if (arg == "rt") pad_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+            else ok = false;
+        } else if (verb == "stick") {
+            if (arg == "up") pad_axis(SDL_GAMEPAD_AXIS_LEFTY, -32767);
+            else if (arg == "down") pad_axis(SDL_GAMEPAD_AXIS_LEFTY, 32767);
+            else if (arg == "left") pad_axis(SDL_GAMEPAD_AXIS_LEFTX, -32767);
+            else if (arg == "right") pad_axis(SDL_GAMEPAD_AXIS_LEFTX, 32767);
+            else ok = false;
+        } else if (verb == "connect") {
+            ok = connect(arg);
+        } else if (verb == "key") {
+            static const std::map<std::string, SDL_Keycode> kc = {
+                {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Enter", SDLK_RETURN}, {"Esc", SDLK_ESCAPE},
+                {"Space", SDLK_SPACE}, {"Backspace", SDLK_BACKSPACE}, {"Tab", SDLK_TAB}, {"PageUp", SDLK_PAGEUP}, {"PageDown", SDLK_PAGEDOWN},
+                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"Delete", SDLK_DELETE}};
+            std::string k = arg;
+            SDL_Keymod mod = SDL_KMOD_NONE;
+            if (k.rfind("Shift+", 0) == 0) mod = SDL_KMOD_LSHIFT, k = k.substr(6);
+            else if (k.rfind("Ctrl+", 0) == 0) mod = SDL_KMOD_LCTRL, k = k.substr(5);
+            auto it = kc.find(k);
+            if (it != kc.end()) key(it->second, mod);
+            else ok = false;
+        } else if (verb == "type") {
+            SDL_Event ev{};
+            ev.type = SDL_EVENT_TEXT_INPUT;
+            ev.text.windowID = wid;
+            ev.text.text = arg.c_str();
+            send(ev);
+        } else if (verb == "move" || verb == "click") {
+            float x = 0, y = 0;
+            ok = std::sscanf(arg.c_str(), "%f %f", &x, &y) == 2;
+            if (ok) verb == "move" ? mouse_move(x, y) : mouse_click(x, y);
+        } else if (verb == "move-id" || verb == "click-id") {
+            float x = 0, y = 0;
+            if (center_of(arg, x, y)) {
+                verb == "move-id" ? mouse_move(x, y) : mouse_click(x, y);
+                char buf[64];
+                std::snprintf(buf, sizeof buf, ",\"at\":[%.0f,%.0f]", x, y);
+                extra += buf;
+            } else {
+                extra += ",\"offscreen\":true";   // not on screen (or unknown): a mouse cannot reach it, nothing is clicked
+            }
+        } else if (verb == "wheel") {
+            SDL_Event ev{};
+            ev.type = SDL_EVENT_MOUSE_WHEEL;
+            ev.wheel.windowID = wid;
+            ev.wheel.y = -std::strtof(arg.c_str(), nullptr);
+            ev.wheel.mouse_x = mx;
+            ev.wheel.mouse_y = my;
+            send(ev);
+        } else if (verb == "wait") {
+            const double secs = std::atof(arg.c_str());
+            for (double t = 0; t < secs; t += 1.0 / 30.0) app.update(1.0 / 30.0);
+            env.settle();
+        } else if (verb == "dialog") {
+            env.hooks.answer = arg == "cancel" ? std::string() : arg;
+            continue;   // no step of its own
+        } else if (verb == "note") {
+            extra += ",\"note\":\"" + jesc(arg) + "\"";
+        } else if (verb == "focus-id") {   // test shortcut (the focus-ring survey): put the ring on an element without moving to it
+            ok = app.test_focus_nav(arg);
+            env.settle();
+        } else if (verb == "probe") {   // describe the elements a CSS selector matches (e.g. the toast)
+            Rml::ElementList found;
+            if (app.document()) app.document()->QuerySelectorAll(found, arg);
+            std::string list;
+            for (size_t i = 0; i < found.size(); ++i) list += std::string(i ? "," : "") + describe_element(found[i], env.W, env.H);
+            extra += ",\"probe\":[" + list + "]";
+        } else if (verb == "edges") {
+            // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
+            // real d-pad press of the virtual pad moves it; the focus the screen had is put back at the end
+            const std::string before = app.nav().focused();
+            std::vector<std::string> ids;
+            for (const auto& [id, e] : app.nav_elements()) ids.push_back(id);
+            std::string list;
+            int n = 0;
+            static const std::pair<const char*, SDL_GamepadButton> dirs[] = {
+                {"up", SDL_GAMEPAD_BUTTON_DPAD_UP}, {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT}};
+            for (const std::string& id : ids) {
+                std::string row = "{\"from\":\"" + jesc(id) + "\"";
+                bool any = false;
+                for (const auto& [dn, btn] : dirs) {
+                    if (!app.test_focus_nav(id)) break;
+                    env.settle();
+                    any = true;
+                    pad_button(btn);
+                    row += std::string(",\"") + dn + "\":\"" + jesc(app.nav().focused()) + "\"";
+                }
+                if (!any) continue;
+                list += std::string(n++ ? "," : "") + row + "}";
+            }
+            if (!before.empty()) app.test_focus_nav(before);
+            env.settle();
+            env.hooks.events.clear();   // the probe's own presses ask for nothing
+            extra += ",\"edges\":[" + list + "]";
+        } else if (verb == "targets" || verb == "navdump") {
+            std::string list;
+            int n = 0;
+            if (verb == "navdump") {
+                for (const auto& [id, e] : app.nav_elements()) {
+                    list += std::string(n++ ? "," : "") + "{\"nav\":\"" + jesc(id) + "\",\"el\":" + describe_element(e, env.W, env.H) + "}";
+                }
+            } else {
+                std::vector<Rml::Element*> stack{app.document()};
+                while (!stack.empty()) {
+                    Rml::Element* e = stack.back();
+                    stack.pop_back();
+                    if (!e || !e->IsVisible(true)) continue;
+                    for (int i = e->GetNumChildren() - 1; i >= 0; --i) stack.push_back(e->GetChild(i));
+                    const bool clickable = e->HasAttribute("data-act") || e->GetTagName() == "input" || e->GetTagName() == "textarea" || e->GetTagName() == "select";
+                    if (!clickable) continue;
+                    BoxF full, seen;
+                    element_boxes(e, env.W, env.H, full, seen);
+                    if (area(seen) <= 0) continue;
+                    const float w = full.x1 - full.x0, h = full.y1 - full.y0;
+                    if (w >= 24.f && h >= 24.f) continue;
+                    list += std::string(n++ ? "," : "") + describe_element(e, env.W, env.H);
+                }
+            }
+            extra += ",\"" + verb + "\":[" + list + "]";
+        } else {
+            ok = false;
+        }
+        if (!ok) {
+            std::fprintf(stderr, "input script line %d not understood: %s\n", line_no, raw.c_str());
+            extra += ",\"error\":\"not understood\"";
+        }
+        record(l, line_no, extra);
+    }
+    for (SDL_Gamepad* g : pads) SDL_CloseGamepad(g);
+    for (auto& v : vpads) {
+        if (v.joy) SDL_CloseJoystick(v.joy);
+        SDL_DetachVirtualJoystick(v.id);
+    }
+    std::printf("input script: %d steps, log %s\n", step, path_to_utf8(shots / (prefix + ".jsonl")).c_str());
+    return 0;
+}
 
 int run_snapshot(const Args& a, const fs::path& assets) {
     const std::string screen = a.get("--screen", "library");
@@ -405,6 +1010,25 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         settings.lang = lang;
         settings.setup_done = setup_done;
         Platform plat;
+        // --input-script: the dialogs, the clipboard and window requests are only written down (and answered by the script)
+        const bool scripted = a.has("--input-script");
+        ScriptHooks hooks;
+        if (scripted) {
+            using Cb = std::function<void(const std::string&)>;
+            auto ask = [&hooks](const std::string& what, const Cb& cb) {
+                hooks.events.push_back("dialog:" + what);
+                hooks.pending.push_back({cb, hooks.answer});
+            };
+            plat.pick_folder = [ask](const Cb& cb) { ask("pick_folder", cb); };
+            plat.pick_zip = [ask](const Cb& cb) { ask("pick_zip", cb); };
+            plat.pick_json = [ask](const Cb& cb) { ask("pick_json", cb); };
+            plat.pick_save_zip = [ask](const std::string& name, const Cb& cb) { ask("pick_save_zip:" + name, cb); };
+            plat.pick_save_json = [ask](const std::string& name, const Cb& cb) { ask("pick_save_json:" + name, cb); };
+            plat.set_clipboard = [&hooks](const std::string& t) { hooks.events.push_back("clipboard:" + t.substr(0, 40)); };
+            plat.minimize = [&hooks] { hooks.events.push_back("minimize"); };
+            plat.close = [&hooks] { hooks.events.push_back("close"); };
+            plat.raise = [&hooks] { hooks.events.push_back("raise"); };
+        }
         App app(backend, loc, settings, plat, true);
         if (!app.attach(ctx, (assets / "ui").generic_string())) {
             std::fprintf(stderr, "cannot load assets/ui/main.rml from %s\n", assets.string().c_str());
@@ -647,51 +1271,72 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             settle();
             ctx->Update();
 
-            SDL_Texture* layer = nullptr;
-            if (target && env_get("DESMM_SNAPSHOT_LAYER") == "1") {
-                // the window's layered path (UI in its own texture, composited over the header), to compare with the direct one
-                layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, W, H);
-                SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-                SDL_SetRenderTarget(renderer, layer);
-                SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
-                SDL_RenderClear(renderer);
-                render.begin_frame();
-                ctx->Render();
-                SDL_SetRenderTarget(renderer, target);
-                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
-                SDL_RenderClear(renderer);
-                hero.draw(W, 1.f, 32.f);
-                SDL_RenderTexture(renderer, layer, nullptr, nullptr);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
-                SDL_RenderClear(renderer);
-                hero.draw(W, 1.f, 32.f);
-                render.begin_frame();
-                ctx->Render();
-            }
-            if (target) {
-                SDL_Surface* px = SDL_RenderReadPixels(renderer, nullptr);
-                if (px) {
-                    surf = SDL_ConvertSurface(px, SDL_PIXELFORMAT_RGBA32);
-                    SDL_DestroySurface(px);
+            // draws the frame off screen and returns a copy of it (the caller frees it)
+            auto grab = [&]() -> SDL_Surface* {
+                SDL_Texture* layer = nullptr;
+                if (target && env_get("DESMM_SNAPSHOT_LAYER") == "1") {
+                    // the window's layered path (UI in its own texture, composited over the header), to compare with the direct one
+                    layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, W, H);
+                    SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+                    SDL_SetRenderTarget(renderer, layer);
+                    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+                    SDL_RenderClear(renderer);
+                    render.begin_frame();
+                    ctx->Render();
+                    SDL_SetRenderTarget(renderer, target);
+                    SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+                    SDL_RenderClear(renderer);
+                    hero.draw(W, 1.f, 32.f);
+                    SDL_RenderTexture(renderer, layer, nullptr, nullptr);
+                } else {
+                    SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
+                    SDL_RenderClear(renderer);
+                    hero.draw(W, 1.f, 32.f);
+                    render.begin_frame();
+                    ctx->Render();
+                }
+                SDL_Surface* frame = nullptr;
+                if (target) {
+                    SDL_Surface* px = SDL_RenderReadPixels(renderer, nullptr);
+                    if (px) {
+                        frame = SDL_ConvertSurface(px, SDL_PIXELFORMAT_RGBA32);
+                        SDL_DestroySurface(px);
+                    }
+                } else {
+                    SDL_RenderPresent(renderer);
+                    frame = SDL_DuplicateSurface(surf);
+                }
+                if (layer) SDL_DestroyTexture(layer);
+                return frame;
+            };
+            if (scripted) {
+                // test tooling: drive the screen with scripted keyboard / mouse / controller input, one picture per step
+                SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // the hidden window never has the focus
+                if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+                    std::fprintf(stderr, "cannot start SDL's controller support: %s\n", SDL_GetError());
+                    rc = 6;
+                } else {
+                    SDL_Window* input_win = hidden ? hidden : SDL_CreateWindow("snapshot-input", W, H, SDL_WINDOW_HIDDEN);
+                    const fs::path shots = a.has("--shots") ? path_from_utf8(a.get("--shots")) : path_from_utf8(out).parent_path();
+                    ScriptEnv env{app, ctx, input_win, renderer, W, H, settle, grab, hooks, [fixture]() { return fixture ? fixture->last_url : std::string(); }};
+                    rc = run_input_script(env, a.get("--input-script"), shots, a.get("--shot-prefix", "step"), a.get("--pad", "xbox"));
+                    if (input_win != hidden) SDL_DestroyWindow(input_win);
                 }
             } else {
-                SDL_RenderPresent(renderer);
-            }
-            if (layer) SDL_DestroyTexture(layer);
-            if (!surf) {
+            SDL_Surface* frame = grab();
+            if (!frame) {
                 std::fprintf(stderr, "cannot read the frame back: %s\n", SDL_GetError());
                 rc = 5;
             }
             // --crop x,y,w,h [--zoom N]: save an enlarged detail instead of the whole window (for reviewing small things)
-            SDL_Surface* result = surf;
-            if (surf && a.has("--crop")) {
+            SDL_Surface* result = frame;
+            if (frame && a.has("--crop")) {
                 int cx = 0, cy = 0, cw = W, ch = H;
                 std::sscanf(a.get("--crop").c_str(), "%d,%d,%d,%d", &cx, &cy, &cw, &ch);
                 const int zoom = std::max(1, std::atoi(a.get("--zoom", "3").c_str()));
                 if (SDL_Surface* z = SDL_CreateSurface(cw * zoom, ch * zoom, SDL_PIXELFORMAT_RGBA32)) {
                     const SDL_Rect src{cx, cy, cw, ch};
-                    SDL_BlitSurfaceScaled(surf, &src, z, nullptr, SDL_SCALEMODE_NEAREST);
+                    SDL_BlitSurfaceScaled(frame, &src, z, nullptr, SDL_SCALEMODE_NEAREST);
                     result = z;
                 }
             }
@@ -700,13 +1345,15 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 if (process_memory(&ws, &peak)) std::printf("memory: working set %.1f MB, peak %.1f MB (screen %s)\n", double(ws) / 1048576.0, double(peak) / 1048576.0, screen.c_str());
             }
             const bool saved = result && save_surface(result, out);
-            if (result != surf && result) SDL_DestroySurface(result);
+            if (result != frame && result) SDL_DestroySurface(result);
+            if (frame) SDL_DestroySurface(frame);
             if (!saved) {
                 std::fprintf(stderr, "cannot write %s: %s\n", out.c_str(), SDL_GetError());
                 rc = 5;
             } else {
                 std::printf("wrote %s (%dx%d, screen %s, lang %s, renderer %s)\n", out.c_str(), W, H, screen.c_str(), lang.c_str(), renderer_name.c_str());
             }
+            }   // not scripted
         }
         app.detach();
         Rml::Shutdown();
@@ -925,68 +1572,13 @@ int main(int argc, char** argv) {
                     app.rebuild_nav();
                     break;
                 }
-                case SDL_EVENT_KEY_DOWN:
-                case SDL_EVENT_KEY_UP: {
-                    const bool down = ev.type == SDL_EVENT_KEY_DOWN;
-                    const bool text = app.text_field_focused();
-                    if (ev.key.repeat && !text) break;   // the router has its own repeat for held directions
-                    if (app.on_key(to_key(ev.key.key), down)) break;
-                    RmlSDL::InputEventHandler(ctx, window, ev);
-                    break;
-                }
-                case SDL_EVENT_MOUSE_MOTION:
-                    SDL_ConvertEventToRenderCoordinates(renderer, &ev);
-                    app.on_mouse_move(int(ev.motion.x), int(ev.motion.y));
-                    RmlSDL::InputEventHandler(ctx, window, ev);
-                    break;
-                case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                case SDL_EVENT_MOUSE_BUTTON_UP:
-                    SDL_ConvertEventToRenderCoordinates(renderer, &ev);
-                    if (ev.button.button == SDL_BUTTON_LEFT) app.on_mouse_button(int(ev.button.x), int(ev.button.y), ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-                    RmlSDL::InputEventHandler(ctx, window, ev);
-                    break;
-                case SDL_EVENT_GAMEPAD_ADDED:
-                    if (SDL_Gamepad* g = SDL_OpenGamepad(ev.gdevice.which)) {
-                        pads.push_back(g);
-                        app.on_pad_connected(pad_family(g));
-                    }
-                    break;
-                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-                case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-                    SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gbutton.which);
-                    const PadFamily fam = g ? pad_family(g) : PadFamily::Generic;
-                    const bool down = ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-                    switch (ev.gbutton.button) {
-                        case SDL_GAMEPAD_BUTTON_SOUTH: app.on_pad_button(PadButton::South, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_EAST: app.on_pad_button(PadButton::East, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_WEST: app.on_pad_button(PadButton::West, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_NORTH: app.on_pad_button(PadButton::North, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: app.on_pad_button(PadButton::LeftShoulder, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: app.on_pad_button(PadButton::RightShoulder, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_DPAD_UP: app.on_pad_button(PadButton::DpadUp, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: app.on_pad_button(PadButton::DpadDown, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: app.on_pad_button(PadButton::DpadLeft, down, fam); break;
-                        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: app.on_pad_button(PadButton::DpadRight, down, fam); break;
-                        default: break;
-                    }
-                    break;
-                }
-                case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-                    SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gaxis.which);
-                    const PadFamily fam = g ? pad_family(g) : PadFamily::Generic;
-                    const float v = float(ev.gaxis.value) / 32767.f;
-                    if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) app.on_pad_axis(PadAxis::LeftX, v, fam);
-                    else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) app.on_pad_axis(PadAxis::LeftY, v, fam);
-                    else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) app.on_pad_axis(PadAxis::TriggerLeft, v, fam);
-                    else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) app.on_pad_axis(PadAxis::TriggerRight, v, fam);
-                    break;
-                }
                 case SDL_EVENT_DROP_BEGIN: app.on_drop_begin(); break;
                 case SDL_EVENT_DROP_COMPLETE: app.on_drop_end(); break;
                 case SDL_EVENT_DROP_FILE:
                     if (ev.drop.data) app.on_drop_file(ev.drop.data);
                     break;
                 default:
+                    if (route_input(app, ctx, window, renderer, pads, ev)) break;   // keyboard, mouse, controller
                     if (ev.type == wake_event) break;   // the worker finished something; update() below picks it up
                     if (ev.type == nxm_event) {         // a second copy of the program handed over a Nexus download link
                         for (const std::string& l : backend.take_nxm_links()) app.on_nxm_link(l);

@@ -1,0 +1,751 @@
+#!/usr/bin/env python3
+"""Controller / keyboard / mouse navigation checks of the window (the UX coordinator's test requests T-01..T-10).
+
+    python tools/nav_e2e.py [--exe PATH] [--out DIR] [--kit-game USRDIR] [--sizes 1180x780,1920x1080] [--only T-01,T-05]
+
+Every run starts desmm-ui.exe in snapshot mode on made-up data (nothing of the player's is read or written) with
+--input-script: keyboard and mouse input are SDL events that walk the same function the real window uses, controller input
+comes from an SDL virtual gamepad. After every input the frame is drawn off screen to a PNG and the focus is written to a
+JSON line. This script turns the test requests into checks over those logs and pictures.
+
+Results: <out>/T-xx/<size>/ (pictures, logs, scripts), <out>/T-xx/contact-<size>.png, <out>/results.json.
+--kit-game reads a game copy's USRDIR (read only) so the screens carry the game's art as on the player's PC (the logo
+makes the setup box taller: that is how BUG-001 shows); without it the look-alike kit is used.
+
+A check that fails today because of a known, reported bug is marked expected-fail ("XFAIL <bug>") and does not fail the
+run; if it starts passing it is reported as XPASS so the mark can be removed. Any other failure fails the run (exit 1).
+Nothing here touches the network, the registry or the player's folders.
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections import deque
+
+BUILD = r"C:\BoletariaWork\build\desmm"
+DEFAULT_OUT = r"C:\BoletariaWork\desmm-ux\nav-tests"
+DEFAULT_SIZES = ["1180x780", "1280x720", "1920x1080"]
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--exe", default=os.path.join(BUILD, "Release", "desmm-ui.exe"))
+ap.add_argument("--out", default=DEFAULT_OUT)
+ap.add_argument("--kit-game", default=os.environ.get("DESMM_KIT_GAME", ""))
+ap.add_argument("--no-kit-game", action="store_true", help="always the look-alike art, even when DESMM_KIT_GAME is set")
+ap.add_argument("--sizes", default=",".join(DEFAULT_SIZES))
+ap.add_argument("--only", default="")
+ap.add_argument("--no-sheets", action="store_true")
+ap.add_argument("--strict", action="store_true", help="ignore the expected-fail marks (raw pass / fail)")
+args = ap.parse_args()
+
+EXE = args.exe
+OUT = args.out
+SIZES = [s for s in args.sizes.split(",") if s]
+ONLY = set(s for s in args.only.split(",") if s)
+SCRATCH = os.path.join(OUT, "_scratch")
+KIT_GAME = args.kit_game if args.kit_game and not args.no_kit_game and os.path.isdir(args.kit_game) else ""
+KIT_DIR = os.path.join(OUT, "_kit-game" if KIT_GAME else "_kit-fallback")
+
+# the folder a long report path is saved to (only the name is used: the made-up backend writes nothing)
+LONG_REPORT = os.path.join(OUT, "_scratch", "pasta com nome bem comprido para ver onde o aviso aparece no rodape", "desmm-report.zip")
+
+results = []          # every check
+runs_done = {}        # (test, size) -> [shot paths in order] for the contact sheets
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# running the program
+# --------------------------------------------------------------------------------------------------------------------
+def run(test, size, name, screen, script, pad="xbox", do=None, extra=(), kit=True):
+    """Runs one script; returns the list of step records."""
+    d = os.path.join(OUT, test, size)
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):   # this run's old pictures and log only
+        if f.startswith(name + "_") and f.endswith(".png") or f == name + ".jsonl":
+            os.remove(os.path.join(d, f))
+    sp = os.path.join(d, name + ".txt")
+    with open(sp, "w", encoding="utf-8") as f:
+        f.write("\n".join(script) + "\n")
+    w, h = size.split("-")[0].split("x")
+    cmd = [EXE, "--snapshot", os.path.join(d, "_unused.png"), "--screen", screen, "--size", "%sx%s" % (w, h), "--input-script", sp, "--shots", d,
+           "--shot-prefix", name, "--pad", pad]
+    if kit and KIT_GAME and not size.endswith("-fallback"):
+        cmd += ["--kit-game", KIT_GAME, "--kit-dir", KIT_DIR]
+    else:
+        cmd += ["--kit-dir", os.path.join(OUT, "_kit-fallback")]
+    if do:
+        cmd += ["--do", ",".join(do)]
+    cmd += list(extra)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, stdin=subprocess.DEVNULL)
+    log = os.path.join(d, name + ".jsonl")
+    if r.returncode != 0 or not os.path.exists(log):
+        raise RuntimeError("run %s/%s/%s failed (%d): %s" % (test, size, name, r.returncode, (r.stderr or r.stdout)[-400:]))
+    steps = [json.loads(l) for l in open(log, encoding="utf-8") if l.strip()]
+    for s in steps:
+        s["_dir"] = d
+    runs_done.setdefault((test, size), []).extend(os.path.join(d, s["shot"]) for s in steps if s.get("shot"))
+    bad = [s for s in steps if s.get("error")]
+    if bad:
+        raise RuntimeError("run %s/%s/%s: script line not understood: %s" % (test, size, name, bad[0]["cmd"]))
+    return steps
+
+
+def check(test, size, cid, desc, ok, detail="", xfail=None, shot=None):
+    if args.strict:
+        xfail = None
+    status = ("XPASS" if ok else "XFAIL") if xfail else ("PASS" if ok else "FAIL")
+    results.append({"test": test, "size": size, "id": cid, "desc": desc, "status": status, "detail": detail, "bug": xfail or "", "shot": shot or ""})
+    print("  %-5s %s %-9s %s%s%s" % (status, test, size, desc, (" -- " + detail) if detail else "", (" [" + xfail + "]") if xfail else ""))
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# reading the logs
+# --------------------------------------------------------------------------------------------------------------------
+def edges_of(steps):
+    for s in steps:
+        if "edges" in s:
+            return {e["from"]: {k: e.get(k, e["from"]) for k in ("up", "down", "left", "right")} for e in s["edges"]}
+    return {}
+
+
+def navdump_of(steps):
+    for s in steps:
+        if "navdump" in s:
+            return {n["nav"]: n["el"] for n in s["navdump"]}
+    return {}
+
+
+def bfs(edges, start):
+    prev = {start: None}
+    q = deque([start])
+    while q:
+        n = q.popleft()
+        for d, t in edges.get(n, {}).items():
+            if t and t not in prev:
+                prev[t] = (n, d)
+                q.append(t)
+    return prev
+
+
+def path_to(edges, start, target):
+    prev = bfs(edges, start)
+    if target not in prev:
+        return None
+    out = []
+    n = target
+    while prev[n]:
+        n, d = prev[n]
+        out.append(d)
+    return list(reversed(out))
+
+
+def first_focus(steps):
+    """The focus after the first input of a run (the start record is skipped: a modal already holds a focus there)."""
+    for s in steps[1:]:
+        if s["cmd"].startswith(("pad ", "key ", "stick ")) and s["focus"]:
+            return s["focus"]
+    return ""
+
+
+def focus_seq(steps, verb_prefix):
+    return [s["focus"] for s in steps if s["cmd"].startswith(verb_prefix)]
+
+
+def vis(s):
+    fe = s.get("focus_el")
+    return bool(fe and fe.get("fully_visible"))
+
+
+def shot_of(s):
+    return os.path.join(s["_dir"], s["shot"]) if s.get("shot") else ""
+
+
+def short(n, k=44):
+    return n if len(n) <= k else n[:k] + "..."
+
+
+PAD_KEYS = {"up": "Up", "down": "Down", "left": "Left", "right": "Right"}
+
+
+def as_pad(path):
+    return ["pad " + d for d in path]
+
+
+def as_keys(path):
+    return ["key " + PAD_KEYS[d] for d in path]
+
+
+def mod_on(s, name):
+    for m in s.get("mods", []):
+        if m["name"] == name:
+            return m["on"]
+    return None
+
+
+def mod_names(s):
+    return [m["name"] for m in s.get("mods", [])]
+
+
+def rects_overlap(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    return ax < bx + bw and bx < ax + aw and ay < by + bh and by < ay + ah
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# is the focus ring something you can see (UX-006): the 3 px band around the element, focused against not focused
+# --------------------------------------------------------------------------------------------------------------------
+try:
+    from PIL import Image, ImageDraw
+except ImportError:   # contact sheets and the ring measure need Pillow; the navigation checks do not
+    Image = None
+
+
+def ring_change(png_a, png_b, rect):
+    """(outline, fill): the share of the element's perimeter where something within 3 px outside to 2 px inside the edge
+    clearly changed (any channel > 24 of 255) when it got the focus, and the share of its inside that changed. A complete 1 px
+    border in a new colour gives an outline near 1.0; a link whose text only gets lighter gives about 0 and a small fill."""
+    if not Image:
+        return None, None
+    a = Image.open(png_a).convert("RGB")
+    b = Image.open(png_b).convert("RGB")
+    x, y, w, h = [int(round(v)) for v in rect]
+    W, H = a.size
+    pa, pb = a.load(), b.load()
+
+    def diff(xx, yy):
+        if not (0 <= xx < W and 0 <= yy < H):
+            return False
+        ca, cb = pa[xx, yy], pb[xx, yy]
+        return max(abs(ca[0] - cb[0]), abs(ca[1] - cb[1]), abs(ca[2] - cb[2])) > 24
+
+    pos = hit = 0
+    for xx in range(x, x + w):
+        for band in (range(y - 3, y + 2), range(y + h - 2, y + h + 3)):
+            pos += 1
+            hit += any(diff(xx, yy) for yy in band)
+    for yy in range(y, y + h):
+        for band in (range(x - 3, x + 2), range(x + w - 2, x + w + 3)):
+            pos += 1
+            hit += any(diff(xx, yy) for xx in band)
+    inner = changed = 0
+    for yy in range(y + 3, y + h - 3):
+        for xx in range(x + 3, x + w - 3):
+            inner += 1
+            changed += diff(xx, yy)
+    return (hit / pos if pos else 0.0), (changed / inner if inner else 0.0)
+
+
+def ring_survey(test, size, screen, do=None, groups=None):
+    """Puts the ring on every focusable element of a screen (test shortcut) and measures the band around it."""
+    steps0 = run(test, size, "ring-%s" % screen, screen, ["navdump"], do=do)
+    nd = navdump_of(steps0)
+    ids = [i for i, e in nd.items() if e["fully_visible"] and (not groups or i.split("|")[0] in groups)]
+    steps = run(test, size, "ring-%s" % screen, screen, ["navdump"] + ["focus-id " + i for i in ids], do=do)
+    base = shot_of(steps[1])
+    out = []
+    for s in steps[2:]:
+        fe = s.get("focus_el")
+        if not fe or s["focus"] not in nd or fe["rect"] != nd[s["focus"]]["rect"]:
+            continue   # the element moved (scrolled): no fair comparison
+        outline, fill = ring_change(base, shot_of(s), fe["rect"])
+        out.append((s["focus"], fe["class"], outline, fill, shot_of(s)))
+    return out
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# the tests
+# --------------------------------------------------------------------------------------------------------------------
+def big(size):
+    return int(size.split("-")[0].split("x")[1]) >= 1000
+
+
+def setup_cut_expected(size):
+    """BUG-001: the setup box is taller than a short window. With the game's logo it no longer fits at 780 px; without the
+    logo it still fits at 780 px (not at 720 px)."""
+    h = int(size.split("-")[0].split("x")[1])
+    with_logo = bool(KIT_GAME) and not size.endswith("-fallback")
+    return h < 780 or (with_logo and h < 1000)
+
+
+def t01(size):
+    T = "T-01"
+    ed = edges_of(run(T, size, "edges", "setup", ["pad down", "edges"]))
+    pad = run(T, size, "pad", "setup", ["navdump"] + ["pad down"] * 6 + ["pad up"] * 2)
+    downs = focus_seq(pad, "pad down")
+    start = downs[0] if downs else ""
+    exp = ["setup|setup_pick", "setup|lang|pt-BR", "setup|lang|en", "setup|setup_continue"]
+    check(T, size, "first", "1o Baixo foca 'Mudar'", start == exp[0], "obtido: " + start, shot=shot_of(pad[2]))
+    got4 = downs[:4]
+    check(T, size, "order", "Baixo percorre Mudar > Português > English > Continuar", got4 == exp, "obtido: " + " > ".join(short(x, 22) for x in got4),
+          xfail="NAV-01", shot=shot_of(pad[2]))
+    before_cont = downs[:downs.index("setup|setup_continue")] if "setup|setup_continue" in downs else downs
+    check(T, size, "about-last", "'Sobre' não aparece antes de Continuar na sequência de Baixo", "foot|about" not in before_cont,
+          "sequência: " + " > ".join(short(x, 18) for x in downs))
+    p = path_to(ed, start, "setup|setup_continue")
+    check(T, size, "reach", "Continuar alcançável pelo direcional", p is not None, "caminho: " + (" ".join(p) if p is not None else "nenhum"))
+    if p is not None:
+        go = run(T, size, "pad-path", "setup", ["pad down"] + as_pad(p) + ["pad a"])
+        at = go[-2]
+        nd = navdump_of(pad)
+        cont = nd.get("setup|setup_continue", {})
+        check(T, size, "visible", "Continuar inteiro na tela e não coberto quando focado", vis(at),
+              "ret. %s, coberto por '%s'" % (at["focus_el"]["rect"], at["focus_el"]["covered_by"]) if at.get("focus_el") else "sem foco",
+              xfail="BUG-001" if setup_cut_expected(size) else None, shot=shot_of(at))
+        check(T, size, "accept", "A em Continuar leva à Biblioteca (passo 2)", go[-1]["screen"] == "library", "tela: " + go[-1]["screen"], shot=shot_of(go[-1]))
+        check(T, size, "ring", "foco com anel (classe kb) em todo passo", all(s["ring"] for s in go[1:-1] if s["focus"]), "")
+        check(T, size, "nodialog", "nenhum diálogo do Windows no caminho", not any(s["events"] for s in go), "")
+        kb = run(T, size, "kbd", "setup", ["key Down"] + as_keys(p) + ["key Enter"])
+        check(T, size, "kbd", "teclado: setas + Enter chegam à Biblioteca", kb[-1]["screen"] == "library", "tela: " + kb[-1]["screen"], shot=shot_of(kb[-1]))
+    tab = run(T, size, "tab", "setup", ["key Tab"] * 6 + ["key Shift+Tab"])
+    tabs = [((s["rml_focus"] or {}).get("label") or "") for s in tab[1:]]
+    check(T, size, "tab", "Tab move um foco visível (anel) entre os controles", any(s["ring"] for s in tab[1:]) and len(set(tabs)) > 1,
+          "Tab focou (RmlUi): " + " > ".join(short(t, 16) or "-" for t in tabs), xfail="NAV-02")
+    ms = run(T, size, "mouse", "setup", ["click-id setup|setup_continue"])
+    check(T, size, "mouse", "clique no centro de Continuar leva à Biblioteca", ms[-1]["screen"] == "library",
+          "tela: %s; %s" % (ms[-1]["screen"], "Continuar fora da janela, nada para clicar" if ms[-1].get("offscreen") else
+                             "elemento sob o cursor: %s" % ((ms[-1]["hover"] or {}).get("id") or (ms[-1]["hover"] or {}).get("class"))),
+          xfail="BUG-001" if setup_cut_expected(size) else None, shot=shot_of(ms[-1]))
+
+
+def make_fake_soulbrandt(root):
+    """A throw-away Soulbrandt 0.2.0 folder: the release file and the stand-in program built with the tests."""
+    sb = os.path.join(root, "sb")
+    os.makedirs(os.path.join(sb, "setup"), exist_ok=True)
+    with open(os.path.join(sb, "setup", "release-info.txt"), "w", encoding="utf-8") as f:
+        f.write("version=0.2.0\nexe=desmm-fake-soulbrandt.exe\n")
+    fake = os.path.join(os.path.dirname(EXE), "desmm_fake_soulbrandt.exe")
+    dst = os.path.join(sb, "desmm-fake-soulbrandt.exe")
+    if os.path.exists(fake):
+        shutil.copyfile(fake, dst)
+    else:
+        with open(dst, "wb") as f:
+            f.write(b"MZ")
+    return sb
+
+
+def t02(size):
+    T = "T-02"
+    ed = edges_of(run(T, size, "edges", "setup-notfound", ["pad down", "edges"]))
+    pad = run(T, size, "pad", "setup-notfound", ["navdump"] + ["pad down"] * 4 + ["pad right"])
+    downs = focus_seq(pad, "pad down")
+    start = downs[0] if downs else ""
+    check(T, size, "order", "Baixo: Escolher a pasta > Procurar de novo > idiomas", downs[:3] == ["setup|setup_pick", "setup|setup_retry", "setup|lang|pt-BR"],
+          "obtido: " + " > ".join(short(x, 22) for x in downs[:3]), xfail="NAV-03", shot=shot_of(pad[2]))
+    reach = bfs(ed, start)
+    check(T, size, "reach", "Escolher, Procurar de novo e os idiomas alcançáveis", all(n in reach for n in ["setup|setup_pick", "setup|setup_retry", "setup|lang|pt-BR", "setup|lang|en"]), "")
+    pick = run(T, size, "pick", "setup-notfound", ["pad down", "pad a"])
+    ev = pick[-1]["events"]
+    check(T, size, "dialog", "A em 'Escolher a pasta' não abre diálogo do Windows", not ev, "pedido: " + ", ".join(ev), xfail="UX-022", shot=shot_of(pick[-1]))
+    retry = run(T, size, "retry", "setup-notfound", ["pad down"] + as_pad(path_to(ed, start, "setup|setup_retry") or []) + ["pad a"])
+    check(T, size, "nopath", "existe caminho sem mouse até a Biblioteca", pick[-1]["screen"] == "library" or retry[-1]["screen"] == "library",
+          "Escolher -> diálogo; Procurar de novo -> continua em '%s'" % retry[-1]["screen"], xfail="UX-001", shot=shot_of(retry[-1]))
+    # the test kit as the .bat starts it: the real core, no Soulbrandt anywhere (BUG-002), and with a fake one
+    if size == SIZES[0]:
+        empty = os.path.join(SCRATCH, "t02-nosb")
+        shutil.rmtree(empty, ignore_errors=True)
+        os.makedirs(os.path.join(empty, "program"), exist_ok=True)
+        os.makedirs(os.path.join(empty, "data"), exist_ok=True)
+        real = ["--real", "--program", os.path.join(empty, "program"), "--data", os.path.join(empty, "data")]
+        k = run(T, size, "kit-sem-soulbrandt", "setup", ["navdump", "pad down", "pad down", "pad down"], extra=real)
+        nd = navdump_of(k)
+        check(T, size, "kit", "kit de teste (núcleo real, sem Soulbrandt) tem Continuar", "setup|setup_continue" in nd,
+              "botões: " + ", ".join(sorted(n for n in nd if n.startswith("setup|"))), xfail="BUG-002", shot=shot_of(k[1]))
+        fake_root = os.path.join(SCRATCH, "t02-fakesb")
+        shutil.rmtree(fake_root, ignore_errors=True)
+        sb = make_fake_soulbrandt(fake_root)
+        real2 = ["--real", "--program", sb, "--data", os.path.join(fake_root, "data")]
+        k2e = edges_of(run(T, size, "kit-soulbrandt-falso-edges", "setup", ["pad down", "edges"], extra=real2))
+        k2 = run(T, size, "kit-soulbrandt-falso", "setup", ["navdump", "pad down"], extra=real2)
+        s0 = first_focus(k2)
+        p = path_to(k2e, s0, "setup|setup_continue")
+        ok = False
+        detail = "Continuar não alcançável"
+        if p is not None:
+            k3 = run(T, size, "kit-soulbrandt-falso-continuar", "setup", ["pad down"] + as_pad(p) + ["pad a"], extra=real2)
+            ok = k3[-1]["screen"] == "library"
+            detail = "caminho %s -> tela %s" % (" ".join(p) or "(já focado)", k3[-1]["screen"])
+        check(T, size, "fakesb", "com um Soulbrandt falso (desmm_fake_soulbrandt) o controle passa da configuração", ok, detail)
+
+
+def t03(size):
+    T = "T-03"
+    ed = edges_of(run(T, size, "edges", "explore-nexus", ["pad down", "edges"]))
+    start_run = run(T, size, "start", "explore-nexus", ["pad rb", "pad down"], do=["go|lib"])
+    check(T, size, "rb", "RB da Biblioteca vai para Explorar", start_run[1]["screen"] == "explore", "tela: " + start_run[1]["screen"], shot=shot_of(start_run[1]))
+    start = start_run[-1]["focus"]
+    reach = bfs(ed, start)
+    for nid, what in [("filters|input", "busca"), ("filters|csort|recent", "ordem"), ("filters|ccat|visual", "categorias"), ("cards|nxmore", "Carregar mais"),
+                      ("side|cinstgo|nexus-4821", "Instalar do painel"), ("side|nxpage|nexus-4821", "Abrir a página")]:
+        check(T, size, "reach-" + what, "alcança %s pelo direcional" % what, nid in reach, "a partir de " + short(start, 30))
+    p = path_to(ed, start, "card|nexus-4821")
+    if p is None:
+        check(T, size, "card", "chega ao card do mod", False, "sem caminho")
+        return
+    seq = ["pad rb", "pad down"] + as_pad(p) + ["pad a"] + ["pad down"] * 10
+    go = run(T, size, "pad", "explore-nexus", seq, do=["go|lib"])
+    ia = 2 + len(p) + 1   # step of "pad a"
+    after_a = go[ia]
+    check(T, size, "panel", "A no card leva o foco ao painel", after_a["focus"].startswith("side|"), "foco: " + after_a["focus"], xfail="NAV-04", shot=shot_of(after_a))
+    downs = [s["focus"] for s in go[ia + 1:]]
+    check(T, size, "down-files", "depois de abrir o card, Baixo desce pelos arquivos do painel", any(f.startswith("side|") for f in downs),
+          "Baixo foi para: " + " > ".join(short(f, 18) for f in downs[:5]), xfail="NAV-04")
+    # the fewest presses from where A left the focus to Install, in any direction, then walked for real
+    pi = path_to(ed, after_a["focus"], "side|cinstgo|nexus-4821")
+    if pi is None:
+        check(T, size, "install-8", "Instalar alcançado em até 8 apertos depois de abrir o card", False, "sem caminho")
+    else:
+        wk = run(T, size, "pad-instalar", "explore-nexus", ["pad rb", "pad down"] + as_pad(p) + ["pad a"] + as_pad(pi) + as_pad(path_to(ed, "side|cinstgo|nexus-4821", "side|nxpage|nexus-4821") or []),
+                 do=["go|lib"])
+        at = next((s for s in wk[ia + 1:] if s["focus"] == "side|cinstgo|nexus-4821"), None)
+        check(T, size, "install-8", "Instalar alcançado em até 8 apertos depois de abrir o card", at is not None and len(pi) <= 8,
+              "mínimo %d apertos (%s)" % (len(pi), " ".join(pi)), xfail="UX-005" if len(pi) > 8 else None, shot=shot_of(at) if at else None)
+        side_steps = [s for s in wk[ia + 1:] if s["focus"].startswith("side|")]
+        check(T, size, "scroll", "o painel rola junto com o foco (cada item focado inteiro na tela)", bool(side_steps) and all(vis(s) for s in side_steps),
+              "fora da tela: " + ", ".join("%s %s" % (short(s["focus"], 26), s["focus_el"]["rect"]) for s in side_steps if not vis(s)))
+    # Back from a card: the request is "Voltar devolve o foco ao card de origem"
+    back = run(T, size, "back", "explore-nexus", ["pad rb", "pad down"] + as_pad(p) + ["pad a", "pad down", "pad b"], do=["go|lib"])
+    check(T, size, "back", "B devolve o foco ao card de origem (continua em Explorar)", back[-1]["screen"] == "explore" and back[-1]["focus"] == "card|nexus-4821",
+          "tela %s, foco %s" % (back[-1]["screen"], back[-1]["focus"]), xfail="NAV-05", shot=shot_of(back[-1]))
+    kb = run(T, size, "kbd", "explore-nexus", ["key PageDown", "key Down"] + as_keys(p) + ["key Enter", "key Esc"], do=["go|lib"])
+    check(T, size, "kbd", "PgDn vai para Explorar e Enter abre o card", kb[1]["screen"] == "explore" and kb[-2]["focus"] != "", "")
+
+
+def t04(size):
+    T = "T-04"
+    ed = edges_of(run(T, size, "edges", "explore-nexus-signedout", ["pad down", "edges"]))
+    s0 = run(T, size, "start", "explore-nexus-signedout", ["pad down"])
+    start = s0[-1]["focus"]
+    p = path_to(ed, start, "tabs|nxlogin")
+    check(T, size, "chip", "chip 'Entrar no Nexus' alcançável", p is not None, "")
+    if p is None:
+        return
+    go = run(T, size, "pad", "explore-nexus-signedout", ["pad down"] + as_pad(p) + ["pad a"] + ["pad down"] * 4 + ["pad right", "pad b"])
+    ia = 1 + len(p) + 1
+    check(T, size, "open", "A no chip abre o modal da conta", go[ia]["modal"] != 0, "modal %s" % go[ia]["modal"], shot=shot_of(go[ia]))
+    order = [go[ia]["focus"]] + [s["focus"] for s in go[ia + 1:ia + 6]]
+    exp = ["modal|nxkeypage", "modal|input", "modal|nxhandler|on", "modal|close", "modal|nxlogingo"]
+    check(T, size, "order", "ordem: chaves > campo > links do Nexus > Fechar > Entrar", order == exp, "obtido: " + " > ".join(o.replace("modal|", "") for o in order),
+          xfail="NAV-06")
+    check(T, size, "trap", "foco preso no modal", all(s["focus"].startswith("modal|") for s in go[ia:-1]), "")
+    me = edges_of(run(T, size, "modal-edges", "nexus-login", ["pad down", "edges"]))
+    out = sorted(set(t for e in me.values() for t in e.values() if not t.startswith("modal|")))
+    check(T, size, "trap-edges", "nenhuma direção sai do modal", not out, ", ".join(out))
+    check(T, size, "back", "B fecha e o foco volta ao chip", go[-1]["modal"] == 0 and go[-1]["focus"] == "tabs|nxlogin",
+          "modal %s, foco %s" % (go[-1]["modal"], go[-1]["focus"]), shot=shot_of(go[-1]))
+    pi = path_to(me, first_focus(run(T, size, "m0", "nexus-login", ["key Down"])), "modal|input") or []
+    kb = run(T, size, "kbd-enter-vazio", "nexus-login", ["key Down"] + as_keys(pi) + ["key Enter", "key Enter", "key Esc"])
+    check(T, size, "kbd-field-focus", "teclado chega ao campo da chave", kb[1 + len(pi)]["focus"] == "modal|input", "foco " + kb[1 + len(pi)]["focus"])
+    on_field = kb[-3]
+    check(T, size, "field", "Enter no campo da chave dá o cursor ao campo", (on_field.get("rml_focus") or {}).get("tag") == "input", "", shot=shot_of(on_field))
+    after = kb[-2]
+    check(T, size, "empty-enter", "Enter com o campo vazio não envia", after["modal"] != 0 and not after["toast"], "modal %s, aviso '%s'" % (after["modal"], after["toast"]),
+          shot=shot_of(after))
+    check(T, size, "esc", "Esc fecha o modal", kb[-1]["modal"] == 0, "")
+    tabr = run(T, size, "tab", "nexus-login", ["key Tab"] * 8)
+    outs = [((s["rml_focus"] or {}).get("label") or (s["rml_focus"] or {}).get("tag") or "-") for s in tabr[1:]]
+    check(T, size, "tab-trap", "Tab fica dentro do modal e mostra o foco", all(s["ring"] for s in tabr[1:]), "Tab focou: " + " > ".join(short(o, 14) for o in outs),
+          xfail="NAV-02")
+    acc = run(T, size, "conta", "nexus-account", ["pad down"] * 4)
+    order2 = [s["focus"].replace("modal|", "") for s in acc[1:4]]
+    check(T, size, "account", "modal da conta: Baixo percorre Parar de usar > Fechar > Sair", order2 == ["nxhandler|off", "close", "nxlogout"],
+          "obtido: " + " > ".join(order2), xfail="NAV-06")
+    ae = edges_of(run(T, size, "conta-edges", "nexus-account", ["pad down", "edges"]))
+    ra = bfs(ae, first_focus(acc))
+    check(T, size, "account-reach", "modal da conta: Fechar e Sair alcançáveis (qualquer direção)", "modal|close" in ra and "modal|nxlogout" in ra, "")
+
+
+def t05(size):
+    T = "T-05"
+    ed = edges_of(run(T, size, "edges", "library", ["pad down", "edges"]))
+    first = "row|Tradução PT-BR"
+    pad = run(T, size, "pad", "library", ["pad down"] * 5)
+    rows = focus_seq(pad, "pad down")
+    check(T, size, "rows", "Baixo percorre as 5 linhas em ordem", rows == ["row|" + n for n in mod_names(pad[0])], "obtido: " + " > ".join(short(r[4:], 14) for r in rows))
+    target = "row|Correção de reflexo de lente (exemplo)"
+    name = target[4:]
+    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "pad y", "pad rt", "pad lt"])
+    a, y = tog[3], tog[4]
+    check(T, size, "a-toggles", "A na linha liga/desliga o mod", mod_on(a, name) != mod_on(tog[2], name), "antes %s, depois de A %s" % (mod_on(tog[2], name), mod_on(a, name)),
+          xfail="NAV-07", shot=shot_of(a))
+    check(T, size, "y-toggles", "Y (contexto) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de Y %s" % mod_on(y, name), shot=shot_of(y))
+    rt, lt = tog[5], tog[6]
+    check(T, size, "rt", "RT desce o mod na ordem", mod_names(rt).index(name) == mod_names(y).index(name) + 1, " > ".join(mod_names(rt)), shot=shot_of(rt))
+    check(T, size, "lt", "LT sobe o mod de volta", mod_names(lt).index(name) == mod_names(y).index(name), "", shot=shot_of(lt))
+    kbo = run(T, size, "kbd-order", "library", ["key Down", "key Down", "key End", "key Home"])
+    check(T, size, "end-home", "End/Home mudam a ordem pelo teclado", mod_names(kbo[3]).index(name) == 2 and mod_names(kbo[4]).index(name) == 1,
+          " > ".join(short(n, 10) for n in mod_names(kbo[3])))
+    reach = bfs(ed, first)
+    for nid in ["side|stab|det", "side|stab|files", "side|stab|img", "side|stab|notes", "side|rm|Tradução PT-BR"]:
+        check(T, size, "reach-" + nid.split("|")[-1], "alcança %s" % nid.replace("side|", ""), nid in reach, "")
+    check(T, size, "right", "Direita da linha vai ao painel", ed.get(first, {}).get("right", "").startswith("side|"), ed.get(first, {}).get("right", ""))
+    prm = path_to(ed, first, "side|rm|Tradução PT-BR")
+    if prm is None:
+        check(T, size, "rm", "chega a Desinstalar", False, "")
+        return
+    seq = ["pad down"] + as_pad(prm)
+    go = run(T, size, "uninstall", "library", seq + ["pad a", "pad b", "pad a", "navdump"])
+    at = go[len(seq)]
+    check(T, size, "rm-visible", "Desinstalar fica inteiro na tela quando focado (o painel rola)", vis(at),
+          "ret. %s, visível %s" % (at["focus_el"]["rect"], at["focus_el"]["visible_frac"]) if at.get("focus_el") else "", shot=shot_of(at))
+    m = go[len(seq) + 1]
+    check(T, size, "modal", "A em Desinstalar abre a confirmação", m["modal"] == 1, "modal %s" % m["modal"], shot=shot_of(m))
+    c = go[len(seq) + 2]
+    check(T, size, "cancel", "B cancela e o foco volta a Desinstalar", c["modal"] == 0 and c["focus"] == "side|rm|Tradução PT-BR", "foco " + c["focus"], shot=shot_of(c))
+    nd = navdump_of(go)
+    ok_id = next((n for n in nd if n.startswith("modal|rmok")), None)
+    if ok_id:
+        mo = edges_of(run(T, size, "modal-edges", "library", seq + ["pad a", "edges"]))
+        pk = path_to(mo, go[-1]["focus"] or go[len(seq) + 3]["focus"], ok_id)
+        fin = run(T, size, "confirm", "library", seq + ["pad a"] + as_pad(pk or []) + ["pad a"])
+        e = fin[-1]
+        check(T, size, "confirm", "confirmar: o mod sai e o foco vai para uma linha vizinha", "Tradução PT-BR" not in mod_names(e) and e["focus"].startswith("row|") and e["ring"],
+              "foco '%s'; mods: %s" % (e["focus"], ", ".join(short(n, 10) for n in mod_names(e))), xfail="NAV-11", shot=shot_of(e))
+
+
+def t06(size):
+    T = "T-06"
+    ed = edges_of(run(T, size, "edges", "library", ["pad down", "edges"]))
+    start = "row|Tradução PT-BR"
+    reach = bfs(ed, start)
+    for nid, what in [("foot|report", "Relatório de problema"), ("foot|openmods", "Abrir a pasta de mods"), ("foot|about", "Sobre")]:
+        p = path_to(ed, start, nid)
+        check(T, size, "reach-" + nid, "alcança '%s' (controle e setas)" % what, nid in reach, "caminho: " + (" ".join(p) if p else "-"))
+    p = path_to(ed, start, "foot|report")
+    if p is None:
+        return
+    go = run(T, size, "report", "library", ["pad down"] + as_pad(p) + ["pad a", "navdump"])
+    check(T, size, "ring-foot", "o link do rodapé mostra o anel de foco", go[len(p) + 1]["ring"], "", shot=shot_of(go[len(p) + 1]))
+    check(T, size, "report-open", "A abre o relatório", go[-2]["modal"] != 0, "modal %s" % go[-2]["modal"], shot=shot_of(go[-2]))
+    me = edges_of(run(T, size, "report-edges", "library", ["pad down"] + as_pad(p) + ["pad a", "edges"]))
+    ps = path_to(me, go[-1]["focus"], "modal|reportok")
+    sv = run(T, size, "save", "library", ["probe #foot [data-act]", "pad down"] + as_pad(p) + ["pad a"] + as_pad(ps or []) +
+             ["dialog " + LONG_REPORT, "pad a", "probe .toast", "probe #foot [data-act]"])
+    ev = sv[-3]["events"]
+    width_before = {l["act"]: l["rect"][2] for l in sv[1].get("probe", [])}
+    check(T, size, "save-dialog", "Salvar relatório não abre diálogo do Windows", not ev, "pedido: " + ", ".join(ev), xfail="UX-022", shot=shot_of(sv[-3]))
+    toast = sv[-2].get("probe", [])
+    links = sv[-1].get("probe", [])
+    # the toast's text runs past its own box (nowrap), so the box alone is not enough: the links must also keep their width
+    over = [l["label"] for l in links if toast and rects_overlap(toast[0]["rect"], l["rect"])]
+    squeezed = ["%s %d->%d px" % (l["label"], width_before.get(l["act"], 0), l["rect"][2]) for l in links if l["rect"][2] < 0.9 * width_before.get(l["act"], 0)]
+    check(T, size, "toast", "o aviso depois de salvar não cobre nem espreme os links do rodapé", bool(toast) and not over and not squeezed,
+          ("aviso '%s'; cobre: %s; espremidos: %s" % (short(toast[0]["label"], 30), ", ".join(over) or "-", ", ".join(squeezed) or "-")) if toast else "sem aviso",
+          xfail="BUG-008" if int(size.split("x")[0]) < 1600 else None, shot=shot_of(sv[-2]))   # a wide window has room for the long path
+    kb = run(T, size, "kbd", "library", ["key Down"] + as_keys(path_to(ed, start, "foot|about") or []) + ["key Enter", "key Esc"])
+    check(T, size, "kbd-about", "teclado: setas + Enter abrem 'Sobre', Esc fecha", kb[-2]["modal"] != 0 and kb[-1]["modal"] == 0, "", shot=shot_of(kb[-2]))
+
+
+def t07(size):
+    T = "T-07"
+    ed = edges_of(run(T, size, "edges", "library", ["pad down", "edges"]))
+    p = path_to(ed, "row|Tradução PT-BR", "main|instfile")
+    check(T, size, "reach", "alcança 'Instalar de arquivo'", p is not None, "")
+    if p is not None:
+        go = run(T, size, "instfile", "library", ["pad down"] + as_pad(p) + ["pad a"])
+        ev = go[-1]["events"]
+        check(T, size, "dialog", "'Instalar de arquivo' com controle não depende do diálogo do Windows", not ev, "pedido: " + ", ".join(ev), xfail="UX-022", shot=shot_of(go[-1]))
+    de = edges_of(run(T, size, "drop-edges", "drop-review", ["pad down", "edges"]))
+    dr = run(T, size, "drop", "drop-review", ["navdump", "pad down", "pad down", "pad down", "pad down", "pad down"])
+    nd = navdump_of(dr)
+    items = sorted(n for n in nd if n.startswith("modal|dtog|"))
+    start = dr[2]["focus"]
+    reach = bfs(de, start)
+    check(T, size, "items", "todos os itens e o botão de instalar alcançáveis", all(i in reach for i in items + ["modal|dropgo", "modal|close"]),
+          "faltam: " + ", ".join(i for i in items + ["modal|dropgo", "modal|close"] if i not in reach))
+    check(T, size, "trap", "foco preso no modal", all(t.startswith("modal|") for e in de.values() for t in e.values()), "")
+    label0 = nd.get("modal|dropgo", {}).get("label", "")
+    tg = run(T, size, "toggle", "drop-review", ["pad down", "pad a", "probe [data-key=modal|dropgo]", "probe #modal button"])
+    labels = [b["label"] for b in tg[-1].get("probe", [])]
+    check(T, size, "toggle", "A no item marca/desmarca (o botão muda a contagem)", label0 not in labels, "antes '%s', depois %s" % (label0, labels), shot=shot_of(tg[2]))
+    pg = path_to(de, start, "modal|dropgo")
+    if pg is not None:
+        fin = run(T, size, "confirm", "drop-review", ["pad down"] + as_pad(pg) + ["pad a"])
+        check(T, size, "confirm", "A em Instalar fecha a revisão", fin[-1]["modal"] != 19, "modal %s" % fin[-1]["modal"], shot=shot_of(fin[-1]))
+
+
+def t08(size):
+    T = "T-08"
+    ed = edges_of(run(T, size, "edges", "collections", ["pad down", "edges"]))
+    s0 = run(T, size, "start", "collections", ["navdump", "pad down", "probe #sharecode"])
+    start = s0[2]["focus"]
+    reach = bfs(ed, start)
+    nd = navdump_of(s0)
+    for nid in ["main|cshare", "main|ccopy", "main|csave", "side|cinstcoll|0", "side|cinstcoll|3"]:
+        check(T, size, "reach-" + nid, "alcança %s" % nid, nid in reach, "")
+    code = s0[-1].get("probe", [])
+    check(T, size, "codebox", "a caixa do código recebe foco", any("sharecode" in (e.get("id") or "") for e in nd.values()),
+          "caixa do código presente: %s, sem data-nav" % bool(code), xfail="NAV-08", shot=shot_of(s0[-1]))
+    pc = path_to(ed, start, "main|ccopy")
+    if pc is not None:
+        cp = run(T, size, "copy", "collections", ["pad down"] + as_pad(pc) + ["pad a"])
+        check(T, size, "copy", "Copiar funciona pelo controle (vai para a área de transferência)", any(e.startswith("clipboard:") for e in cp[-1]["events"]),
+              ", ".join(cp[-1]["events"]), shot=shot_of(cp[-1]))
+    ps = path_to(ed, start, "main|csave")
+    if ps is not None:
+        sv = run(T, size, "save", "collections", ["pad down"] + as_pad(ps) + ["pad a"])
+        check(T, size, "save", "'Salvar arquivo...' com controle não depende do diálogo do Windows", not sv[-1]["events"], ", ".join(sv[-1]["events"]), xfail="UX-022")
+    pl = path_to(ed, start, "side|cinstcoll|3")
+    if pl is not None:
+        sl = run(T, size, "list-scroll", "collections", ["pad down"] + as_pad(pl))
+        check(T, size, "scroll", "a lista da direita rola com o foco (último 'Instalar a coleção' inteiro na tela)", vis(sl[-1]),
+              "ret. %s" % (sl[-1]["focus_el"] or {}).get("rect"), shot=shot_of(sl[-1]))
+    ie = edges_of(run(T, size, "import-edges", "collections-import", ["pad down", "edges"]))
+    im = run(T, size, "import", "collections-import", ["navdump", "pad down"] + ["pad down"] * 5)
+    ndi = navdump_of(im)
+    want = [n for n in ndi if n.startswith("modal|")]
+    ri = bfs(ie, im[2]["focus"])
+    check(T, size, "import-reach", "no import: itens, 'página do autor' e Instalar alcançáveis", all(n in ri for n in want), "faltam: " + ", ".join(n for n in want if n not in ri),
+          shot=shot_of(im[2]))
+
+
+def t09(size):
+    T = "T-09"
+    ed = edges_of(run(T, size, "edges", "restore", ["pad down", "edges"]))
+    s0 = run(T, size, "start", "restore", ["pad down"])
+    start = s0[-1]["focus"]
+    pg = path_to(ed, start, "list|rpgo|1")
+    if pg is not None:
+        ap_ = run(T, size, "apply", "restore", ["pad down"] + as_pad(pg) + ["pad a", "pad b"])
+        check(T, size, "apply", "A em 'Voltar a este ponto' abre a confirmação; B cancela", ap_[-2]["modal"] != 0 and ap_[-1]["modal"] == 0, "", shot=shot_of(ap_[-2]))
+    else:
+        check(T, size, "apply", "alcança 'Voltar a este ponto'", False, "")
+    pn = path_to(ed, start, "main|rpnew")
+    check(T, size, "reach-new", "alcança 'Criar ponto de restauração'", pn is not None, "")
+    if pn is None:
+        return
+    pad = run(T, size, "new-pad", "restore", ["pad down"] + as_pad(pn) + ["pad a", "navdump", "pad a"])
+    check(T, size, "pad-modal-focus", "o modal abre com o foco no campo de nome", pad[-3]["focus"] == "modal|input", "foco " + pad[-3]["focus"], shot=shot_of(pad[-3]))
+    field = pad[-1]
+    check(T, size, "pad-field", "com controle, A no campo de nome dá o cursor ao campo", (field.get("rml_focus") or {}).get("tag") == "input",
+          "foco %s" % field["focus"], shot=shot_of(field))
+    kb = run(T, size, "new-kbd", "restore", ["key Down"] + as_keys(pn) + ["key Enter", "key Enter", "type Teste de navegacao", "key Enter"])
+    check(T, size, "kbd-field", "teclado: digitar o nome e Enter cria o ponto (modal fecha)", kb[-1]["modal"] == 0 and kb[-3].get("rml_focus") is not None,
+          "modal depois do Enter: %s" % kb[-1]["modal"], shot=shot_of(kb[-2]))
+    ue = edges_of(run(T, size, "update-edges", "update-centre", ["pad down", "edges"]))
+    uc = run(T, size, "update", "update-centre", ["navdump", "pad down"] + ["pad down"] * 4 + ["pad b"])
+    ndu = navdump_of(uc)
+    ru = bfs(ue, uc[2]["focus"])
+    want = [n for n in ndu if n.startswith("modal|")]
+    check(T, size, "update-reach", "central: Atualizar tudo, notas e Fechar alcançáveis", all(n in ru for n in want), "faltam: " + ", ".join(n for n in want if n not in ru),
+          shot=shot_of(uc[2]))
+    check(T, size, "update-close", "B fecha a central", uc[-1]["modal"] == 0, "")
+
+
+def t10(size):
+    T = "T-10"
+    sw = run(T, size, "troca", "library", ["pad down", "pad down", "move 600 300", "pad down", "key Down", "connect ps5", "pad down", "move 600 300", "key Down"])
+    pd, mv, back = sw[2], sw[3], sw[4]
+    check(T, size, "glyph-pad", "Controle Xbox: barra mostra botões Xbox", pd["prompt"] == "xbox", pd["prompt"], shot=shot_of(pd))
+    check(T, size, "glyph-mouse", "mouse: barra volta ao teclado/mouse na hora", mv["prompt"] == "kbm", mv["prompt"], shot=shot_of(mv))
+    check(T, size, "ring-hides", "o anel some com o mouse", not mv["ring"], "")
+    check(T, size, "ring-same", "o 1o direcional depois do mouse mostra o anel no mesmo elemento", back["ring"] and back["focus"] == pd["focus"],
+          "antes %s, depois %s" % (short(pd["focus"], 26), short(back["focus"], 26)), xfail="NAV-09", shot=shot_of(back))
+    check(T, size, "glyph-ps", "Controle PlayStation: barra mostra botões PlayStation", sw[7]["prompt"] == "ps", sw[7]["prompt"], shot=shot_of(sw[7]))
+    check(T, size, "glyph-kbd", "teclado: barra de teclado", sw[5]["prompt"] == "kbm" and sw[9]["prompt"] == "kbm", "")
+    small = {}
+    for screen, do in [("library", None), ("notes", None), ("explore-installing", None), ("explore-nexus", None), ("collections", None), ("restore", None),
+                       ("setup", None), ("install-progress", None)]:
+        tr = run(T, size, "alvos-" + screen, screen, ["targets"], do=do)
+        for e in tr[-1].get("targets", []):
+            w, h = e["rect"][2], e["rect"][3]
+            kind = e["act"].split("|")[0] or e["tag"]
+            k = small.setdefault(kind, {"n": 0, "min": (w, h), "screens": set(), "label": e["label"]})
+            k["n"] += 1
+            k["screens"].add(screen)
+            if w * h < k["min"][0] * k["min"][1]:
+                k["min"] = (w, h)
+    with open(os.path.join(OUT, T, size, "small-targets.json"), "w", encoding="utf-8") as f:
+        json.dump({k: {"n": v["n"], "min": v["min"], "screens": sorted(v["screens"]), "label": v["label"]} for k, v in small.items()}, f, ensure_ascii=False, indent=1)
+    desc = "; ".join("%s %dx%d (%d, ex. '%s')" % (k, v["min"][0], v["min"][1], v["n"], short(v["label"], 14)) for k, v in sorted(small.items(), key=lambda kv: kv[1]["min"][0] * kv[1]["min"][1]))
+    check(T, size, "targets", "com mouse, todos os alvos clicáveis com 24x24 px ou mais", not small, "tipos menores: " + desc, xfail="NAV-10")
+
+
+def ring_checks(size):
+    T = "T-10"
+    weak = []
+    survey = []
+    for screen in ["setup", "library", "explore-nexus", "nexus-login", "collections", "restore", "drop-review"]:
+        for nid, cls, outline, fill, shot in ring_survey(T, size, screen):
+            survey.append({"screen": screen, "nav": nid, "class": cls.replace(" kb", ""), "outline": outline, "fill": fill, "shot": shot})
+            if outline is not None and outline < 0.5 and fill < 0.4:
+                weak.append("%s:%s (%s) contorno %.0f%%, preenchimento %.0f%%" % (screen, short(nid, 26), cls.replace(" kb", ""), outline * 100, fill * 100))
+    if Image is None:
+        check(T, size, "ring-visible", "anel de foco visível (borda muda em volta do elemento)", True, "Pillow ausente: medida não feita")
+    else:
+        with open(os.path.join(OUT, T, size, "ring-survey.json"), "w", encoding="utf-8") as f:
+            json.dump(survey, f, ensure_ascii=False, indent=1)
+        check(T, size, "ring-visible", "foco visível sem procurar: contorno em >=50% da borda ou >=40% do fundo trocado (não só cor do texto)", not weak,
+              "%d de %d fracos: %s" % (len(weak), len(survey), "; ".join(weak[:10])), xfail="UX-006")
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10)]
+
+
+def contact_sheet(test, size, shots):
+    if not Image or not shots:
+        return
+    thumbs = []
+    for p in shots:
+        if not os.path.exists(p):
+            continue
+        im = Image.open(p).convert("RGB")
+        im.thumbnail((360, 240))
+        thumbs.append((os.path.basename(p), im))
+    if not thumbs:
+        return
+    cols = 5
+    cw, ch = 370, 268
+    rows = (len(thumbs) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * cw, rows * ch), (24, 22, 20))
+    dr = ImageDraw.Draw(sheet)
+    for i, (name, im) in enumerate(thumbs):
+        x, y = (i % cols) * cw + 5, (i // cols) * ch + 5
+        sheet.paste(im, (x, y))
+        dr.text((x, y + im.size[1] + 4), name[:58], fill=(220, 210, 190))
+    sheet.save(os.path.join(OUT, test, "contact-%s.png" % size))
+
+
+def main():
+    if not os.path.exists(EXE):
+        print("desmm-ui.exe not found: " + EXE)
+        return 2
+    os.makedirs(SCRATCH, exist_ok=True)
+    print("kit: " + ("game copy (read only) " + KIT_GAME if KIT_GAME else "look-alike (no --kit-game)"))
+    for tid, fn in TESTS:
+        if ONLY and tid not in ONLY:
+            continue
+        sizes = list(SIZES)
+        if tid == "T-01" and KIT_GAME:
+            sizes.append(SIZES[0] + "-fallback")   # the same screen without the game's art (the logo makes the box taller)
+        for size in sizes:
+            print("== %s %s" % (tid, size))
+            try:
+                fn(size)
+                if tid == "T-10":
+                    ring_checks(size)
+            except Exception as e:  # a run that cannot even start is a failure of its own
+                check(tid, size, "run", "o teste rodou até o fim", False, str(e)[:300])
+    if not args.no_sheets:
+        for (test, size), shots in runs_done.items():
+            contact_sheet(test, size, shots)
+    saved = list(results)
+    rp = os.path.join(OUT, "results.json")
+    if ONLY and os.path.exists(rp):   # a partial run keeps the other tests' last results
+        try:
+            saved = [r for r in json.load(open(rp, encoding="utf-8")) if r["test"] not in ONLY] + saved
+        except (ValueError, KeyError):
+            pass
+    with open(rp, "w", encoding="utf-8") as f:
+        json.dump(saved, f, ensure_ascii=False, indent=1)
+    count = {k: sum(1 for r in results if r["status"] == k) for k in ("PASS", "FAIL", "XFAIL", "XPASS")}
+    print("\n%(PASS)d passed, %(FAIL)d failed, %(XFAIL)d expected failures (known bugs), %(XPASS)d unexpectedly passed" % count)
+    for r in results:
+        if r["status"] in ("FAIL", "XPASS"):
+            print("  %s %s %s %s: %s" % (r["status"], r["test"], r["size"], r["desc"], r["detail"]))
+    return 1 if count["FAIL"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
