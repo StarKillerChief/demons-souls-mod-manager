@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <thread>
 
@@ -110,7 +111,29 @@ NexusModSummary summary_of(const Json& m) {
 }
 
 Diagnostic bad_answer(const std::string& what) {
-    return make_error(ErrorCode::NetworkError, "nexus", "Nexus's answer (" + what + ") could not be understood.", "Try again later.");
+    return make_error(ErrorCode::NexusBadAnswer, "nexus", "Nexus's answer (" + what + ") could not be understood.", "Try again later.");
+}
+
+// Nexus hands out the CDN address with the file's own name in it, and older files have spaces, apostrophes or accents in the name
+// ("Royal HUD-57-1-5-2-1745425010.rar"). Browsers fix such an address up silently; our validator (rightly) refuses a raw space, so
+// the characters that cannot appear in a URL are percent-encoded first. Everything already encoded stays as it is.
+std::string encode_uri(const std::string& in) {
+    size_t b = 0, e = in.size();
+    while (b < e && (unsigned char)in[b] <= 0x20) ++b;
+    while (e > b && (unsigned char)in[e - 1] <= 0x20) --e;
+    static const char* hex = "0123456789ABCDEF";
+    std::string out;
+    for (size_t i = b; i < e; ++i) {
+        const unsigned char c = (unsigned char)in[i];
+        if (c <= 0x20 || c >= 0x7F || std::strchr("\"<>\\^`{|}", c)) {
+            out += '%';
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        } else {
+            out += char(c);
+        }
+    }
+    return out;
 }
 
 }  // namespace
@@ -391,7 +414,11 @@ Result<NexusFileList> parse_nexus_files(const std::string& json) {
         x.description = markup_to_text(f.str("description"));
         x.primary = f.bool_or("is_primary");
         x.size_bytes = uint64_t(num(f, "size_in_bytes"));
-        if (!x.size_bytes) x.size_bytes = uint64_t(num(f, "size_kb")) * 1024;
+        if (!x.size_bytes) {   // large files often come with size_in_bytes null or 0: only the rounded KB is known, so allow for the rounding
+            const uint64_t kb = uint64_t(num(f, "size_kb"));
+            x.size_bytes = kb * 1024;
+            x.size_slack = x.size_bytes ? 1024 : 0;
+        }
         x.uploaded = num(f, "uploaded_timestamp");
         x.can_open = x.file_name.empty() || archive_name_openable(x.file_name);
         if (x.name.empty()) x.name = x.file_name;
@@ -781,7 +808,7 @@ Result<ReleaseAsset> NexusClient::resolve(const NexusRequest& rq) {
     auto j = Json::parse(r->body);
     if (!j.ok() || !j->is_array() || j->array.empty()) return bad_answer("download link");
     for (const Json& e : j->array) {
-        const std::string uri = e.str("URI");
+        const std::string uri = encode_uri(e.str("URI"));
         if (uri.empty() || !validate_url(uri, o_.url_policy).ok()) continue;
         ReleaseAsset a;
         a.url = uri;

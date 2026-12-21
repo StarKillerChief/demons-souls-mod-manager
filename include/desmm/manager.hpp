@@ -397,6 +397,7 @@ private:
                                                        const OpContext& ctx, double lo, double hi);
     Result<CatalogInstallOutcome> install_nexus_unlocked(const NexusInstallRequest& rq, const OpContext& ctx, double lo, double hi);
     std::string nexus_folder_of(int64_t mod_id, const NexusFilePick& pick, const NexusFileList& files);
+    bool main_folder_taken(int64_t mod_id, const std::string& base);
     CatalogLoadOptions catalog_options_unlocked(bool network);
     Result<std::vector<CatalogSourceCfg>> sources_unlocked();
     struct EntryInstall;

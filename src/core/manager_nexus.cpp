@@ -160,6 +160,12 @@ int64_t Manager::nexus_guess_mod(const std::string& name) {
 
 // ------------------------------------------------------------------------------------------------------------- installing
 
+// Is the folder `base` already the home of another main file of this Nexus mod?
+bool Manager::main_folder_taken(int64_t mod_id, const std::string& base) {
+    auto it = state_.mods.find(base);
+    return it != state_.mods.end() && it->second.source.kind == "nexus" && it->second.source.nexus_mod_id == mod_id && it->second.source.extra.empty();
+}
+
 // The folder an installed copy of this file already lives in (an update goes into it), or "".
 std::string Manager::nexus_folder_of(int64_t mod_id, const NexusFilePick& pick, const NexusFileList& files) {
     std::error_code ec;
@@ -167,7 +173,11 @@ std::string Manager::nexus_folder_of(int64_t mod_id, const NexusFilePick& pick, 
         if (meta.source.kind != "nexus" || meta.source.nexus_mod_id != mod_id) continue;
         if (!fs::is_directory(loc_.mods_dir / path_from_utf8(name), ec)) continue;
         if (!pick.extra) {
-            if (meta.source.extra.empty()) return name;
+            // A mod page can have several main files (a base and a ReShade preset, say). Only the same file, or a newer version of
+            // it, goes into the folder that holds it; another main file gets a folder of its own instead of replacing this one.
+            if (!meta.source.extra.empty()) continue;
+            const int64_t installed = std::atoll(meta.source.variant_id.c_str());
+            if (installed <= 0 || installed == pick.file_id || files.latest_of(installed) == pick.file_id) return name;
         } else if (!meta.source.extra.empty()) {
             const int64_t installed = std::atoll(meta.source.extra.c_str());
             if (installed == pick.file_id || (installed > 0 && files.latest_of(installed) == pick.file_id)) return name;
@@ -202,7 +212,8 @@ Result<InstallOutcome> Manager::install_nexus_file_unlocked(const NexusInstallRe
     }
     DownloadRequest dr;
     dr.url = asset->url;
-    dr.size = f ? f->size_bytes : 0;   // Nexus gives the size, not a checksum: the size is the integrity check we have
+    dr.size = f ? f->size_bytes : 0;
+    dr.size_slack = f ? f->size_slack : 0;   // Nexus gives the size, not a checksum: the size is the integrity check we have
     dr.allow_unverified = true;
     dr.label = f && !f->file_name.empty() ? f->file_name : (f ? f->name : std::to_string(pick.file_id));
     auto dl = download_to_cache(*client, dr, download_options_unlocked(), slice(ctx, 5, 65), 0, 100);
@@ -253,7 +264,7 @@ Result<CatalogInstallOutcome> Manager::install_nexus_unlocked(const NexusInstall
             s.replace = true;
         } else if (!p.folder.empty()) {
             s.folder = p.folder;
-        } else if (!p.extra) {
+        } else if (!p.extra && !main_folder_taken(rq.mod_id, base)) {
             s.folder = base;
         } else {
             const std::string label = !p.label.empty() ? p.label : (f ? f->name : std::to_string(p.file_id));

@@ -568,3 +568,26 @@ TEST(ui_the_built_in_translation_is_labelled_as_included_and_nexus_mods_as_nexus
     CHECK_EQ(catalog_row_of(n, d).source, std::string("Nexus"));
     CHECK(catalog_row_of(n, d).installable);
 }
+
+TEST(ui_download_errors_say_what_failed_and_not_always_no_internet) {
+    for (const char* lang : {"pt-BR", "en"}) {
+        Localizer l = loc_of(lang);
+        const bool en = std::string(lang) == "en";
+        ErrorInfo e;
+        e.code = 53;
+        CHECK(!has(error_text(l, e), en ? "reach the internet" : "falar com a internet"));
+        CHECK(has(error_text(l, e), "Nexus"));
+        e.code = 45;
+        CHECK(has(error_text(l, e), "Nexus"));
+        CHECK(!has(error_text(l, e), en ? "checksum" : "catálogo anunciou"));
+        e.code = 42;
+        e.message = "The server refused the download of \"x\" (error 403).";
+        CHECK(has(error_text(l, e), "403"));
+        e.message = "Nexus answered with error 429.";
+        CHECK(has(error_text(l, e), "429"));
+        e.message = "The download of \"x\" is no longer available on the server.";   // no number in it: still a sentence
+        CHECK(!error_text(l, e).empty());
+        e.code = 41;
+        CHECK(has(error_text(l, e), en ? "reach the internet" : "falar com a internet"));
+    }
+}

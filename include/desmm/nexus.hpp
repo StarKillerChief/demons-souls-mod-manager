@@ -81,6 +81,7 @@ struct NexusFile {
     std::string description;
     bool primary = false;
     uint64_t size_bytes = 0;
+    uint64_t size_slack = 0;   // 1024 when Nexus gave only a rounded size in KB; 0 when the byte count is exact
     int64_t uploaded = 0;             // unix seconds
     bool can_open = true;             // .zip / .bmod: false for .7z and .rar (not supported yet)
     /// "main" (the choices: main files and their updates) or "extra" (optional files and the rest worth showing).

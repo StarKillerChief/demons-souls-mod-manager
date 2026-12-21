@@ -75,6 +75,7 @@ enum {
     DESMM_ERR_NEXUS_NEEDS_WEBSITE = 50,   /* a free account: start the download from the mod's page (nxm link) */
     DESMM_ERR_NEXUS_RATE_LIMITED = 51,    /* Nexus asked for a pause; error.related[0] = seconds to wait */
     DESMM_ERR_NEXUS_LINK_EXPIRED = 52,    /* the nxm link's key expired */
+    DESMM_ERR_NEXUS_BAD_ANSWER = 53,      /* Nexus answered with something unreadable (not a connection problem) */
     DESMM_ERR_RESTORE_NOT_FOUND = 60,
     DESMM_ERR_RESTORE_SOURCE_MISSING = 61,
     DESMM_ERR_GENERATOR_FAILED = 70,      /* a mod built on this PC (the PT-BR translation) failed to build */

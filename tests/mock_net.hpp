@@ -24,6 +24,7 @@ struct Route {
     std::string content_range_total_override;
     std::string etag;             // sent as the ETag; a request carrying it back gets a 304
     std::vector<std::pair<std::string, std::string>> headers;   // response headers (lower-case names)
+    bool hide_length = false;     // a chunked answer: no Content-Length
     bool network_error = false;   // the request fails before any answer (the connection is down)
 };
 
@@ -65,6 +66,10 @@ public:
             }
         }
         h.content_length = body.size();
+        if (r.hide_length) {
+            h.content_length.reset();
+            h.total_length.reset();
+        }
         if (cb.on_head && !cb.on_head(h)) return ok_status();
         size_t sent = 0;
         while (sent < body.size()) {

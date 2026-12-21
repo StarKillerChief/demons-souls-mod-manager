@@ -15,6 +15,9 @@ namespace {
 
 bool transient_status(int s) { return s >= 500 || s == 408 || s == 429; }
 
+// Is `n` the announced size, allowing `slack` bytes either way (a size announced in rounded kilobytes)?
+bool size_matches(uint64_t n, uint64_t want, uint64_t slack) { return n + slack >= want && n <= want + slack; }
+
 Diagnostic status_error(const std::string& label, int status) {
     std::string msg = "The server refused the download of \"" + label + "\" (error " + std::to_string(status) + ").";
     std::string hint = "Try again later.";
@@ -116,11 +119,11 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
     for (int attempt = 1; attempt <= std::max(1, opt.max_attempts) && !done;) {
         if (ctx.cancelled()) return make_error(ErrorCode::Cancelled, label, "The download was cancelled.");
         uint64_t have = fs::exists(part, ec) ? uint64_t(fs::file_size(part, ec)) : 0;
-        if (rq.size && have > rq.size) {
+        if (rq.size && have > rq.size + rq.size_slack) {
             fs::remove(part, ec);
             have = 0;
         }
-        if (rq.size && have == rq.size && have > 0) break;   // everything is here already; verify below
+        if (rq.size && !rq.size_slack && have == rq.size && have > 0) break;   // everything is here already; verify below
 
         HttpRequest req;
         req.url = rq.url;
@@ -149,7 +152,7 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
                 return false;
             }
             if (h.total_length) total_expected = *h.total_length;
-            if (rq.size && h.total_length && *h.total_length != rq.size) {
+            if (rq.size && h.total_length && !size_matches(*h.total_length, rq.size, rq.size_slack)) {
                 fatal = make_error(ErrorCode::SizeMismatch, label, "The file on the server for \"" + label + "\" is not the size that was announced, so it was not downloaded.",
                                    "Refresh the listing and try again.");
                 fatal_set = true;
@@ -202,7 +205,16 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
         }
         done = true;
     }
-    if (!done && !(rq.size && fs::exists(part, ec) && fs::file_size(part, ec) == rq.size)) return last_err;
+    if (!done && !(rq.size && !rq.size_slack && fs::exists(part, ec) && fs::file_size(part, ec) == rq.size)) return last_err;
+    // The server may not have said how long the file is (chunked answer): the bytes we hold must still be the announced size.
+    if (rq.size) {
+        const uint64_t got = fs::exists(part, ec) ? uint64_t(fs::file_size(part, ec)) : 0;
+        if (!size_matches(got, rq.size, rq.size_slack)) {
+            fs::remove(part, ec);
+            return make_error(ErrorCode::SizeMismatch, label, "The file on the server for \"" + label + "\" is not the size that was announced (" + std::to_string(got) + " bytes, announced " + std::to_string(rq.size) + "), so it was not installed.",
+                              "Refresh the listing and try again.");
+        }
+    }
 
     auto h = hash_with_progress(part, ctx, mid, hi, label);
     if (!h.ok()) return h.error();

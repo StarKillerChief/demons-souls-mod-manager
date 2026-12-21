@@ -21,6 +21,7 @@ struct DownloadRequest {
     std::string url;
     std::string sha256;              // the expected digest; empty = the source gives none
     uint64_t size = 0;               // the expected size; 0 = unknown
+    uint64_t size_slack = 0;         // bytes either way that still count as "the announced size" (a size announced in rounded kilobytes)
     bool allow_unverified = false;   // accept a download with no expected digest (its digest is then recorded locally)
     std::string label;               // shown in progress and errors
 };

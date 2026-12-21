@@ -231,8 +231,21 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         case 33: key = "err.archive_multivolume"; break;
         case 34: key = "err.archive_memory"; break;
         case 31: key = "err.archive_compression"; break;
-        case 40: case 41: case 42: key = "err.network"; break;
-        case 43: case 44: case 45: key = "err.hash"; break;
+        case 40: case 41: key = "err.network"; break;
+        case 42: {   // the core's message carries the HTTP status: "... (error 403)." or "... with error 429."
+            const size_t at = e.message.rfind("error ");
+            const int status = at == std::string::npos ? 0 : std::atoi(e.message.c_str() + at + 6);
+            const char* k = status == 403 || status == 401 ? "err.http_denied"
+                            : status == 404 || status == 410 ? "err.http_gone"
+                            : status == 429 ? "err.http_busy"
+                            : status >= 500 ? "err.http_down" : "err.http";
+            if (loc.has(k)) return loc.tr(k, {status > 0 ? std::to_string(status) : std::string("?")});
+            key = "err.network";
+            break;
+        }
+        case 43: case 44: key = "err.hash"; break;
+        case 45: key = "err.size"; break;
+        case 53: key = "err.nx_answer"; break;
         case 46: case 47: key = "err.release"; break;
         case 48: key = "err.nexus"; break;
         case 49: key = "err.nx_signin"; break;

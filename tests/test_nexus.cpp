@@ -176,8 +176,8 @@ TEST(nexus_answers_are_parsed_like_the_documented_shapes) {
     CHECK(!s->mods[0].supports_manager);
     CHECK(s->mods[1].supports_manager);
     CHECK_EQ(s->total, int64_t(2));
-    CHECK_ERR(parse_nexus_search("{}"), ErrorCode::NetworkError);
-    CHECK_ERR(parse_nexus_search("nope"), ErrorCode::NetworkError);
+    CHECK_ERR(parse_nexus_search("{}"), ErrorCode::NexusBadAnswer);
+    CHECK_ERR(parse_nexus_search("nope"), ErrorCode::NexusBadAnswer);
 
     auto m = parse_nexus_mod(mod_json(91, "Cool Fog"));
     CHECK_OK(m);
@@ -209,7 +209,7 @@ TEST(nexus_answers_are_parsed_like_the_documented_shapes) {
     CHECK_OK(u);
     CHECK_EQ(u->name, std::string("Tester"));
     CHECK(u->premium);
-    CHECK_ERR(parse_nexus_user("[]"), ErrorCode::NetworkError);
+    CHECK_ERR(parse_nexus_user("[]"), ErrorCode::NexusBadAnswer);
 }
 
 // ---------------------------------------------------------------------------------------------------------- the client
@@ -285,7 +285,7 @@ TEST(nexus_answers_are_cached_on_disk_and_a_saved_copy_covers_a_dead_connection)
     CHECK_EQ(b->mods.size(), size_t(1));
 
     t.now += 31 * 60;                                                 // past the 30 minutes
-    t.http.routes[kV3 + "/mods/search"] = {Route{200, "", true, -1, "", "", {}, true}};   // the connection is down
+    t.http.routes[kV3 + "/mods/search"] = {Route{.status = 200, .network_error = true}};   // the connection is down
     auto c = t.c->search(q);
     CHECK_OK(c);                                                      // the saved copy is used
     CHECK(c->stale);
@@ -450,7 +450,7 @@ TEST(nexus_download_links_premium_free_and_expired) {
     r.key.clear();
     r.expires = 0;
     t.http.routes[link_url(91, 1001)] = {Route{200, "[]"}};
-    CHECK_ERR(t.c->resolve(r), ErrorCode::NetworkError);
+    CHECK_ERR(t.c->resolve(r), ErrorCode::NexusBadAnswer);   // not a connection problem: the window must not say "no internet"
 }
 
 TEST(nexus_pictures_only_come_from_nexus_servers_and_only_as_jpeg_or_png) {
@@ -1155,4 +1155,102 @@ TEST(nexus_the_c_abi_reports_status_and_refuses_bad_keys_and_links_without_touch
     CHECK_EQ(desmm_check_updates_nexus(m, nullptr, nullptr, nullptr, &out), 0);
     CHECK_EQ(take(out).get("updates")->array.size(), size_t(0));
     desmm_close(m);
+}
+
+// ------------------------------------------------------------------------------------- the two bugs found with a real account
+
+namespace {
+
+// A files.json entry the way Nexus really sends big files: size_in_bytes null (or 0), only the rounded kilobytes.
+std::string raw_file(int id, const std::string& name, const std::string& file_name, bool primary, const std::string& category, const std::string& kb, const std::string& bytes) {
+    return R"({"id":[)" + std::to_string(id) + R"(,2952],"uid":1,"file_id":)" + std::to_string(id) + R"(,"name":")" + name + R"(","version":"1","category_id":1,"category_name":")" + category + R"(","is_primary":)" +
+           (primary ? "true" : "false") + R"(,"size":)" + kb + R"(,"file_name":")" + file_name + R"(","uploaded_timestamp":1700000000,"mod_version":"1","description":"","size_kb":)" + kb + R"(,"size_in_bytes":)" + bytes + "}";
+}
+
+}  // namespace
+
+TEST(nexus_a_size_given_only_in_rounded_kilobytes_is_checked_with_the_rounding_allowed) {
+    auto f = parse_nexus_files(R"({"files":[)" + raw_file(725, "PC Remaster", "a b.zip", false, "MAIN", "409598", "null") + "," + raw_file(712, "x", "x.zip", false, "OLD_VERSION", "226453", "0") + "," +
+                               raw_file(736, "r", "r.zip", false, "MAIN", "0", "922") + "," + raw_file(740, "z", "z.zip", false, "MAIN", "0", "null") + R"(],"file_updates":[]})");
+    CHECK_OK(f);
+    CHECK_EQ(f->find(725)->size_bytes, uint64_t(409598) * 1024);
+    CHECK_EQ(f->find(725)->size_slack, uint64_t(1024));
+    CHECK_EQ(f->find(712)->size_slack, uint64_t(1024));
+    CHECK_EQ(f->find(736)->size_bytes, uint64_t(922));   // exact bytes: no slack
+    CHECK_EQ(f->find(736)->size_slack, uint64_t(0));
+    CHECK_EQ(f->find(740)->size_bytes, uint64_t(0));     // nothing known: no size check at all
+}
+
+TEST(nexus_a_normal_file_is_not_called_a_mismatch_when_nexus_only_gave_rounded_kilobytes) {
+    Nx t;
+    // zip1 is a few hundred bytes: "1 KB" is within the rounding; "3 KB" is not
+    t.http.routes[files_url(91)] = {Route{200, R"({"files":[)" + raw_file(1001, "Cool Fog", "Cool Fog 91 1 2026-07-31T23-13Z n107fkQpx.zip", true, "MAIN", "1", "null") + R"(],"file_updates":[]})"}};
+    auto ok = t.m->install_nexus(t.request(false));
+    CHECK_OK(ok);
+    Nx u;
+    u.http.routes[files_url(91)] = {Route{200, R"({"files":[)" + raw_file(1001, "Cool Fog", "Cool Fog.zip", true, "MAIN", "3", "null") + R"(],"file_updates":[]})"}};
+    CHECK_ERR(u.m->install_nexus(u.request(false)), ErrorCode::SizeMismatch);
+}
+
+TEST(nexus_a_download_with_no_content_length_is_still_checked_against_the_announced_size) {
+    Nx t;
+    t.http.routes[cdn_url(91, 1001)] = {Route{.status = 200, .body = t.zip1, .hide_length = true}};   // chunked, right bytes
+    CHECK_OK(t.m->install_nexus(t.request(false)));
+    Nx u;
+    u.http.routes[cdn_url(91, 1001)] = {Route{.status = 200, .body = u.zip1 + "tampered", .hide_length = true}};   // chunked, wrong bytes
+    CHECK_ERR(u.m->install_nexus(u.request(false)), ErrorCode::SizeMismatch);
+    CHECK(u.m->state()->mods.empty());
+}
+
+TEST(nexus_a_download_address_with_spaces_and_accents_is_encoded_not_refused) {
+    // the real cause of "Royal HUD": its file name has spaces, and the CDN address carried them
+    Nx t;
+    t.http.routes[link_url(91, 1001)] = {Route{200, link_json("https://cf-files.nexusmods.com/cdn/2952/91/Royal HUD-91-1-5-2 \xC3\xA9.zip?md5=a_b&expires=1")}};
+    const std::string enc = "https://cf-files.nexusmods.com/cdn/2952/91/Royal%20HUD-91-1-5-2%20%C3%A9.zip?md5=a_b&expires=1";
+    t.http.routes[enc] = {Route{200, t.zip1}};
+    CHECK_OK(t.m->install_nexus(t.request(false)));
+    bool asked = false;
+    for (const HttpRequest& q : t.http.requests) asked = asked || q.url == enc;
+    CHECK(asked);
+    // an address that is already encoded is left alone
+    Nx u;
+    u.http.routes[link_url(91, 1001)] = {Route{200, link_json("https://cf-files.nexusmods.com/cdn/a%20b.zip")}};
+    u.http.routes["https://cf-files.nexusmods.com/cdn/a%20b.zip"] = {Route{200, u.zip1}};
+    CHECK_OK(u.m->install_nexus(u.request(false)));
+    // an answer with no usable address is the answer's fault, not the connection's
+    Nx v;
+    v.http.routes[link_url(91, 1001)] = {Route{200, link_json("http://insecure.example/x.zip")}};
+    CHECK_ERR(v.m->install_nexus(v.request(false)), ErrorCode::NexusBadAnswer);
+}
+
+TEST(nexus_a_refusing_download_server_is_reported_with_its_status_not_as_no_internet) {
+    for (int status : {403, 404, 429, 503}) {
+        Nx t;
+        t.http.routes[cdn_url(91, 1001)] = {Route{status, ""}};
+        auto r = t.m->install_nexus(t.request(false));
+        CHECK_ERR(r, ErrorCode::HttpStatus);
+        CHECK(r.error().message.find(status == 404 ? "no longer available" : std::to_string(status)) != std::string::npos);
+    }
+    Nx n;   // really no connection
+    n.http.routes[cdn_url(91, 1001)] = {Route{.status = 200, .network_error = true}};
+    CHECK_ERR(n.m->install_nexus(n.request(false)), ErrorCode::NetworkError);
+}
+
+TEST(nexus_a_second_main_file_of_the_same_mod_gets_its_own_folder) {
+    Nx t;
+    const std::string zipb = th::build_zip({file("menu/c.tpf", "preset")});
+    t.http.routes[files_url(91)] = {Route{200, files_json({{1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, t.zip1.size()}, {1005, "Preset", "Preset-91-1-0-1700000005.zip", "1.0", "MAIN", false, zipb.size()}})}};
+    t.http.routes[link_url(91, 1005)] = {Route{200, link_json(cdn_url(91, 1005))}};
+    t.http.routes[cdn_url(91, 1005)] = {Route{200, zipb}};
+    CHECK_OK(t.m->install_nexus(t.request(false)));
+    NexusInstallRequest rq = t.request(false);
+    rq.files[0].file_id = 1005;
+    rq.files[0].label = "Preset";
+    CHECK_OK(t.m->install_nexus(rq));
+    CHECK_EQ(t.m->state()->mods.size(), size_t(2));
+    CHECK(t.m->state()->mods.count("Cool Fog") == 1);
+    CHECK(t.m->state()->mods.count("Cool Fog - Preset") == 1);
+    // installing the first one again updates its own folder, not the other
+    CHECK_OK(t.m->install_nexus(t.request(false)));
+    CHECK_EQ(t.m->state()->mods.size(), size_t(2));
 }
