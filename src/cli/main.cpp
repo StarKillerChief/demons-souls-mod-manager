@@ -247,7 +247,7 @@ void print_convert(const Json& j) {
     const Json* b = j.get("built");
     if (b)
         for (const Json& v : b->array) {
-            std::printf("Built \"%s\" (version %s) in %s%s\n", v.str("name").c_str(), v.str("variant").c_str(), v.str("folder").c_str(), v.str("name").empty() ? "" : "  [installed]");
+            std::printf("Built version %s in %s%s\n", v.str("variant").c_str(), v.str("folder").c_str(), v.str("name").empty() ? "" : ("  [installed as \"" + v.str("name") + "\"]").c_str());
             if (const Json* fl = v.get("files"))
                 for (const Json& f : fl->array)
                     std::printf("   %s  %s bytes  sha256 %s%s\n", f.str("path").c_str(), std::to_string(f.int_or("bytes")).c_str(), f.str("sha256").c_str(),
