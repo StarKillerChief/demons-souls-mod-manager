@@ -232,3 +232,89 @@ CLI: `desmm compat <archive|folder>` (exit 1 when a plain install is refused), `
 5. Real Nexus pages for PS5 and EU mods are needed to replace the text guesses.
 6. When Soulbrandt's game files change (an update of the disc files), the author's checksums stop matching and the player sees "your
    file is not the version this mod was made for": correct, but then only the author can fix it.
+
+## 7. Two mods in the same file (found with "Demon's Souls PC Remaster" + "Tradução PT-BR")
+
+Evidence: `C:\BoletariaWork\desmm-compat\pcremaster` (logs and shots), the clone runs in `C:\BoletariaWork\desmm-compat\conflict`
+(deleted at the end of the task; the numbers are kept here).
+
+### What Soulbrandt 0.2.2 does, read from its own docs (docs/143, sections 4d and 4e) and its logs
+
+* It merges only **param archives and loose params, text archives (`msg/*.msgbnd[.dcx]`) and equipment pieces
+  (`parts/*.partsbnd[.dcx]`)**. A texture pack (`.tpf`, `.tpf.dcx`) is **given whole by the higher mod**. Maps and scripts
+  likewise.
+* `mod_textures` (4e) is only a cache of "textures bigger than the disc's, cut to the disc's size"; `mod_merged` holds the
+  merged params and texts. Neither is an input: there is **no way to ship one texture** (a folder of DDS files named by
+  texture, a per-texture override) in 0.2.2. `menu/menu.tpf.dcx` is therefore all-or-nothing.
+* So with the translation first, `menu/menu.tpf.dcx` comes from the translation; the other mod's `Title`, `Logo_03`
+  (changed) and `Logo_04` (added) never reach the game. `desmm check` used to say nothing because both mods are "look
+  only" and only the conflict view lists whole-file overlaps.
+
+Measured on the real files (disc, translation, PC Remaster; 39 / 39 / 40 textures): the translation changes `Menu14`..`Menu18`,
+PC Remaster changes `Title`, `Logo_03` and adds `Logo_04`. No texture is changed by both.
+
+### What the manager does now
+
+1. **`check` / `merge --plan`** (`Manager::merge_plan`): for every whole-file overlap between mods that are on, it compares
+   the lower mod's file with the winner's and with the disc's own file. A lower mod that is a copy of the disc's file loses
+   nothing (as Soulbrandt counts it). Otherwise it is reported as *hidden content*, grouped per pair of mods, with a plain
+   PT-BR sentence beside the English one (`message_pt`): `"A" esconde mudanças de "B" no menu (texturas: Logo_03, Logo_04,
+   Title). O gerenciador pode combinar os dois mods para manter as mudanças de ambos.` Non-texture files give
+   `"A" esconde N arquivos de "B" (...)`. Issue codes: `conflict.hidden_textures`, `conflict.hidden_files` (warnings),
+   `merge.stale` (warning).
+2. **`merge` / `desmm_merge_apply` / `Manager::merge_apply`**: for texture packs it reads the disc's pack and each mod's
+   pack (DCX EDGE or DFLT, then TPF), finds each mod's changed or added textures, and writes **one more mod**, "Merged
+   textures (made by the manager)", with a pack that has all of them (the higher mod wins a texture both change; added
+   textures keep their place). The pack is written in the PS3 game's own DCX flavour (EDGE, 64 KB chunks), a format the
+   game reads. The merged mod is placed above the mods it combines and turned on; it is built on this PC from the mods'
+   own files, is never shared, and holds a marker `desmm-merged.json` with what it was built from.
+3. When a source mod changes or the order changes, the plan says `up_to_date = false` (and `check` warns `merge.stale`);
+   `merge_apply` rebuilds it, or removes the merged mod when no pack needs it. **The caller must run `merge_apply` after any
+   install, update, uninstall, enable, disable or reorder** (the UI engineer: one call, no arguments, a no-op when nothing
+   changed; progress events as for installs). The core does not run it by itself, to keep every operation's side effects
+   explicit.
+4. The conflict view (`ConflictIndex`) counts a file whose winner is the merged mod as `merged` (nobody loses it).
+5. Proof: Soulbrandt clone, same frames (title screen after the autosave notice, auto-continue on), three runs: translation
+   first (baseline), the merged mod on top, PC Remaster alone. The merged run differs from the baseline in 8.9 % of the
+   frame (PC Remaster's title backdrop) and from "PC Remaster alone" in 0.3 % (only the text, which is Portuguese in the
+   merged run); the menus and the loading screens stay translated.
+
+Limits: only texture packs are combined. Two mods that change the *same texture* still clash (the higher wins, reported in
+`MergeItem::clashes`). A pack the manager cannot read (another DCX kind, not a TPF) falls back to the plain overlap
+report. It needs the disc's own file (to know what each mod changed); without the game folder only whole-file overlaps are
+reported.
+
+## 8. Mod root files and files the game does not use
+
+* A `.json` or `.png` **beside the game's folders** (the PT-BR pack's `ptbr.json`, a preview picture) is the mod's own
+  description: it no longer makes the mod a gameplay mod and does not count as one of its files. Soulbrandt shows the
+  translation as "look, 25 files". Inside the game's folders nothing changed (a `.png` is a texture there, a `.json` is
+  still an unknown file). `mod.toml`, `.ini` and `.dll` beside the folders are still gameplay.
+* **Not used by the game** (`ModInfo::unread`, `check` code `mod.unread_files`, info only; the files still count as the
+  mod's files and still decide its kind): backup copies (`*.prev`, `*.bak`, `*.old`, `*.orig`, `*.backup`, `*.bkp`, `*~`)
+  at a name the disc does not have; an uncompressed `*.parambnd` whose `.parambnd.dcx` twin the disc has; a loose
+  `param/drawparam/*.param`. Evidence: a run of the game with PC Remaster opened `param/drawparam/*.parambnd.dcx` and never the
+  plain `.parambnd` or the `*bank.param` files although the disc has them. PC Remaster: 149 such files (10 uncompressed
+  `.parambnd`, 20 backup copies, 119 loose `.param`), and the old "never opens" count stays at 1.
+
+## 9. Proposal for the owner: "MSB that only adds static objects"
+
+Today any `map/mapstudio/*.msb` makes a mod **gameplay (offline)**. PC Remaster changes 42 of them to add props, so online
+play is off although the visible change is decoration. The rule is unchanged. What it would take to recognise "adds only
+static objects" safely:
+
+* Read the MSB (a big-endian binary of model, event, point, region and part tables) of the mod and of the disc, and
+  compare the **part table**: every part in the disc's file must be byte-identical in the mod's file (same model, position,
+  entity IDs, flags), and every added part must be of a static kind (map piece / object with no event or behaviour: not an
+  enemy, not an NPC, not an item pickup, not a region, not an event, no collision change), and the other tables must be
+  identical.
+* The risks: (1) a "prop" with collision changes where a player can stand and others cannot (a wall in a fight, a ledge):
+  that is gameplay in a co-op session, and an invader can be blocked; (2) object flags (breakable, lootable, a bonfire or
+  a treasure, a fog gate) hide inside "objects"; (3) entity IDs: a new part with an ID a script uses changes script
+  behaviour; (4) the loading memory: many props can push a world over the game's limits, which is a crash risk rather than
+  a fairness one; (5) the parser must be exact: a false "safe" lets a gameplay mod into vanilla matchmaking, which is the
+  failure this rule exists to avoid. Hence: default to gameplay when anything is unrecognised, do it as a **catalog-side
+  label** (a reviewed `network_class = "client-fix"` in the registry for a specific file hash) before any generic parser,
+  and keep a visible "this mod adds objects; the manager checked the map files" line so the player sees why online stays on.
+* Suggested order: first the reviewed-hash label for PC Remaster (cheap, fully reversible), the generic parser only if more
+  mods need it.

@@ -301,6 +301,12 @@ DESMM_API int desmm_set_meta(desmm_manager* h, const char* name, const char* pat
 DESMM_API int desmm_state(desmm_manager* h, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.state()); });
 }
+DESMM_API int desmm_merge_plan(desmm_manager* h, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.merge_plan()); });
+}
+DESMM_API int desmm_merge_apply(desmm_manager* h, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.merge_apply(make_ctx(cb, user, cancel))); });
+}
 DESMM_API int desmm_check(desmm_manager* h, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.check()); });
 }

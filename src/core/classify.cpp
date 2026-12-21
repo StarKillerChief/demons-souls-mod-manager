@@ -172,6 +172,13 @@ bool is_note_file(const std::string& low) {
     return false;
 }
 
+// A mod's own description beside the game's folders (a .json such as the PT-BR pack's ptbr.json, a preview .png): Soulbrandt
+// does not take it for one of the game's files, so it must not make the mod a gameplay mod. Inside the game's folders a
+// .json or .png stays what it is (a .png is a texture there).
+bool is_root_metadata(const std::string& low_rel) {
+    return low_rel.find('/') == std::string::npos && (ends_with(low_rel, ".json") || ends_with(low_rel, ".png"));
+}
+
 bool is_junk_file(const std::string& low_rel, const std::string& low_name) {
     return one_of(low_name, kJunkNames) || low_rel.find("__macosx/") != std::string::npos || starts_with(low_rel, "__macosx/");
 }
@@ -247,6 +254,45 @@ bool GameIndex::game_opens(const std::string& relIn) const {
 // -------------------------------------------------------------------------------------------------------- classify
 
 namespace {
+
+// A file the game could open by name but would not use, and why (only with the game's file list).
+const char* unread_code(const std::string& low, const GameIndex* game) {
+    if (!game || game->empty()) return nullptr;
+    const std::string name = low.substr(low.rfind('/') + 1);
+    // Evidence: a run of the game with the PC Remaster mod opened param/drawparam/*.parambnd.dcx and never the uncompressed
+    // .parambnd or the loose *bank.param beside them, although the disc has both (docs/compatibility.md, "Files the game does not use").
+    if (ends_with(low, ".parambnd") && game->has_path(low + ".dcx")) return "uncompressed_copy";
+    if (ends_with(low, ".param") && starts_with(low, "param/drawparam/")) return "loose_param";
+    if (game->has_path(low)) return nullptr;
+    for (const char* e : {".prev", ".bak", ".old", ".orig", ".backup", ".bkp", "~"})
+        if (ends_with(name, e)) return "backup_copy";
+    return nullptr;
+}
+
+void note_unread(ModInfo& m, const char* code, const std::string& rel) {
+    static const struct { const char* code; const char* en; const char* pt; } kReasons[] = {
+        {"backup_copy", "an editor's backup copy", "c\xC3\xB3pia de seguran\xC3\xA7" "a do editor"},
+        {"uncompressed_copy", "the game opens the compressed .parambnd.dcx of this file, not this uncompressed copy", "o jogo abre o .parambnd.dcx (compactado) deste arquivo, n\xC3\xA3" "o esta c\xC3\xB3pia sem compactar"},
+        {"loose_param", "the game reads the draw parameters from the .parambnd.dcx files, not these loose files", "o jogo l\xC3\xAA" " os par\xC3\xA2" "metros de luz e n\xC3\xA9" "voa dos arquivos .parambnd.dcx, n\xC3\xA3" "o destes arquivos soltos"},
+    };
+    ++m.unread_files;
+    for (UnreadGroup& g : m.unread)
+        if (g.code == code) {
+            ++g.count;
+            if (g.samples.size() < kSamples) g.samples.push_back(rel);
+            return;
+        }
+    for (const auto& r : kReasons)
+        if (std::string(r.code) == code) {
+            UnreadGroup g;
+            g.code = code;
+            g.reason = r.en;
+            g.reason_pt = r.pt;
+            g.count = 1;
+            g.samples.push_back(rel);
+            m.unread.push_back(std::move(g));
+        }
+}
 
 // A file the game never opens: it is in a folder the game does not have, or ends in a way none of its files do.
 bool unused_file(const std::string& low, const GameIndex* game) {
@@ -351,7 +397,7 @@ bool only_extras(const ModInfo& m, const Skip& skip) {
         const std::string rel = generic_relative(it->path(), m.folder);
         const std::string low = ascii_lower(rel);
         const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
-        if (is_junk_file(low, name) || is_note_file(low) || skip.count(low)) continue;
+        if (is_junk_file(low, name) || is_note_file(low) || is_root_metadata(low) || skip.count(low)) continue;
         if (is_plugin_name(name)) {
             any = true;
             continue;
@@ -370,7 +416,8 @@ void walk(ModInfo& m, const ScanOptions& opt, const Skip& skip) {
         const std::string rel = generic_relative(it->path(), m.root);
         const std::string low = ascii_lower(rel);
         const std::string name = ascii_lower(path_to_utf8(it->path().filename()));
-        if (is_junk_file(low, name) || is_note_file(low)) continue;   // the mod's notes and pictures: not the game's files
+        if (low == "desmm-merged.json") add_feature(m, "desmm_merge");   // the manager's own combined mod
+        if (is_junk_file(low, name) || is_note_file(low) || is_root_metadata(low)) continue;   // the mod's notes and pictures: not the game's files
         if (skip.count(prefix + low)) continue;                      // program and patch files: counted as such, not as the game's files
         const bool top = low.find('/') == std::string::npos;
         // A native plugin: found outside the game's folders (a .dll in `movie/` is the mod's own business).
@@ -392,6 +439,7 @@ void walk(ModInfo& m, const ScanOptions& opt, const Skip& skip) {
             continue;
         }
         ++m.files;
+        if (const char* why = unread_code(low, opt.game)) note_unread(m, why, rel);
         if (opt.collect_files) m.file_list.push_back({rel});
         const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
         if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
