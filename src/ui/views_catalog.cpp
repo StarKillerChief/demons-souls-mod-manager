@@ -4,6 +4,7 @@
 #include "ui/views_catalog.hpp"
 
 #include <algorithm>
+#include <ctime>
 #include <cstdio>
 #include <set>
 
@@ -78,6 +79,19 @@ std::string format_date(const std::string& iso, const std::string& lang) {
     if (iso.size() < 10 || iso[4] != '-' || iso[7] != '-') return {};
     if (lang.compare(0, 2, "pt") == 0) return iso.substr(8, 2) + "/" + iso.substr(5, 2) + "/" + iso.substr(0, 4);
     return iso.substr(0, 10);
+}
+
+std::string format_date_unix(int64_t t, const std::string& lang) {
+    const std::time_t tt = std::time_t(t);
+    std::tm tmv{};
+#ifdef _WIN32
+    gmtime_s(&tmv, &tt);
+#else
+    gmtime_r(&tt, &tmv);
+#endif
+    char b[16];
+    std::strftime(b, sizeof b, "%Y-%m-%d", &tmv);
+    return format_date(b, lang);
 }
 
 const ModRow* installed_file_row(const AppState& s, const CatalogRow& row, const CatalogVariantRow& v) {
@@ -714,7 +728,7 @@ std::string collections_html(const AppState& s, const Localizer& loc) {
     h += "<p class=\"cp\">" + html_escape(loc.tr("coll.what")) + "</p><p class=\"cp\">" + html_escape(loc.tr("coll.how")) + "</p>";
     if (!cs.share_text.empty()) {
         if (!cs.share_code.empty()) {
-            h += "<div class=\"codewrap\"><div class=\"codebox\" id=\"sharecode\">" + code_preview_html(cs.share_code) + "</div>" +
+            h += "<div class=\"codewrap\"><div class=\"codebox\" id=\"sharecode\" data-act=\"ccopy|box\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("hint.ccopy")) + "\">" + code_preview_html(cs.share_code) + "</div>" +
                  btn(cs.copied_left > 0 ? "copybig done" : "copybig primary", "ccopy", "main", html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + "</div>";
             h += "<div class=\"muted small codehint\">" + html_escape(loc.tr("coll.code.hint", {std::to_string(cs.share_code.size())})) + "</div>";
         }

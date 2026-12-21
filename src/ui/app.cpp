@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <ctime>
 #include <set>
+#include <ctime>
+#include <cstdio>
 
 namespace desmm::ui {
 
@@ -198,6 +200,7 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("scrim")) t->SetClass("show", !modal.empty());
     const std::string drop = view_drop(state_, loc_);
     set_inner(element("drop"), drop);
+    set_inner(element("toastbox"), view_toast(state_, loc_));
     if (auto* t = element("drop")) t->SetClass("show", !drop.empty());
 
     if (ctx_) ctx_->Update();   // layout, so the scroll offsets and the nav rectangles are right
@@ -249,6 +252,7 @@ void App::rebuild_nav() {
             if (it == nav_elements_.end()) continue;
             std::string chain = it->second->GetAttribute<Rml::String>("data-chain", "");
             if (chain.empty() && state_.screen == Screen::Explore && state_.modal.kind == ModalKind::None && id.rfind("side|", 0) == 0) chain = "explore-side";   // the panel reads top to bottom
+            if (chain.empty() && state_.modal.kind != ModalKind::None && id.rfind("modal|", 0) == 0) chain = "modal";   // a dialog reads top to bottom: Down always reaches the buttons
             if (chain.empty()) continue;
             auto prev = last_of.find(chain);
             if (prev != last_of.end()) {
@@ -760,8 +764,11 @@ void App::poll_game() {
 
 void App::set_toast(const std::string& t) {
     state_.toast = t;
-    toast_left_ = 6.0;
-    if (doc_) set_inner(element("foot"), view_foot(state_, loc_));
+    toast_left_ = 6.0 + double(t.size() > 60 ? (t.size() - 60) / 40 : 0);   // longer messages stay a little longer
+    if (doc_) {
+        set_inner(element("foot"), view_foot(state_, loc_));
+        set_inner(element("toastbox"), view_toast(state_, loc_));
+    }
     dirty_ = true;
 }
 
@@ -930,6 +937,7 @@ void App::do_action(const std::string& act) {
         return rebuild_regions();
     }
     if (k == "instfile") {
+        if (state_.modal.kind == ModalKind::PcPick) close_modal();
         if (plat_.pick_zip) plat_.pick_zip([this](const std::string& path) {
             if (!path.empty()) main_.push([this, path] { begin_install(path); });
         });
@@ -1190,12 +1198,76 @@ void App::do_action(const std::string& act) {
             });
         return;
     }
+    if (k == "toastx") {
+        state_.toast.clear();
+        toast_left_ = 0;
+        if (doc_) set_inner(element("toastbox"), view_toast(state_, loc_));
+        rebuild_nav();
+        return;
+    }
     if (k == "report") {
         Modal m;
         m.kind = ModalKind::Report;
         return open_modal(std::move(m));
     }
-    if (k == "reportok") {
+    if (k == "reportok") {   // write the report straight into Downloads: no Windows dialog; the modal then says where it went
+        const std::string dir = be_.downloads_dir();
+        if (dir.empty()) return do_action("repother");
+        char stamp[32];
+        const std::time_t now = std::time(nullptr);
+        std::tm tmv{};
+#ifdef _WIN32
+        localtime_s(&tmv, &now);
+#else
+        localtime_r(&now, &tmv);
+#endif
+        std::strftime(stamp, sizeof stamp, "%Y-%m-%d-%H%M", &tmv);
+        const std::string path = dir + "/desmm-relatorio-" + stamp + ".zip";
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, path, res] {
+            *res = be_.make_report(path);
+            main_.push([this, res, path] {
+                --busy_;
+                if (!res->ok) return show_error(res->error);
+                Modal m;
+                m.kind = ModalKind::Report;
+                m.arg = path;
+                open_modal(std::move(m));
+            });
+        });
+        return;
+    }
+    if (k == "repshow") {
+        if (!state_.modal.arg.empty()) be_.reveal_in_folder(state_.modal.arg);
+        return;
+    }
+    if (k == "repcopy") {
+        if (plat_.set_clipboard && !state_.modal.arg.empty()) {
+            plat_.set_clipboard(state_.modal.arg);
+            set_toast(loc_.tr("rep.copied"));
+        }
+        return;
+    }
+    if (k == "repissue") {   // a prefilled new issue in the browser; nothing is uploaded: the person attaches the zip themselves
+        const std::string file = state_.modal.arg.substr(state_.modal.arg.find_last_of("/\\") == std::string::npos ? 0 : state_.modal.arg.find_last_of("/\\") + 1);
+        auto enc = [](const std::string& t) {
+            std::string o;
+            for (unsigned char ch : t) {
+                if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') o += char(ch);
+                else {
+                    char b[4];
+                    std::snprintf(b, sizeof b, "%%%02X", ch);
+                    o += b;
+                }
+            }
+            return o;
+        };
+        const std::string body = loc_.tr("rep.issue.body", {file});
+        be_.open_url("https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title=" + enc(loc_.tr("rep.issue.title")) + "&body=" + enc(body));
+        return;
+    }
+    if (k == "repother") {   // the old way, when the folder cannot be written or the person wants it elsewhere
         close_modal();
         if (plat_.pick_save_zip) plat_.pick_save_zip("desmm-report.zip", [this](const std::string& path) {
             if (path.empty()) return;
@@ -1213,6 +1285,41 @@ void App::do_action(const std::string& act) {
             });
         });
         return;
+    }
+    if (k == "pcpick") {   // "Install from this computer": recent downloads in a list first, the file dialog only as the last choice
+        if (state_.modal.kind != ModalKind::None || state_.screen == Screen::Setup) return;
+        ++busy_;
+        auto files = std::make_shared<std::vector<LocalFile>>();
+        worker_.submit([this, files] {
+            *files = be_.list_downloads(30);
+            main_.push([this, files] {
+                --busy_;
+                if (state_.modal.kind != ModalKind::None) return;
+                Modal m;
+                m.kind = ModalKind::PcPick;
+                m.arg = be_.downloads_dir();
+                for (const auto& f : *files) {
+                    DropItem it;
+                    it.path = f.path;
+                    it.name = f.name;
+                    it.status = "file";
+                    it.checked = false;
+                    it.detail = human_size(f.size) + " · " + format_date_unix(f.modified_unix, state_.lang);
+                    m.drops.push_back(std::move(it));
+                }
+                open_modal(std::move(m));
+            });
+        });
+        return;
+    }
+    if (k == "pcgo") {
+        std::vector<std::string> picked;
+        for (const auto& it : state_.modal.drops)
+            if (it.checked) picked.push_back(it.path);
+        close_modal();
+        if (picked.empty()) return;
+        drop_batch_ = std::move(picked);
+        return review_drops();
     }
     if (k == "about") {
         Modal m;
@@ -1253,7 +1360,10 @@ bool App::update(double dt) {
         toast_left_ -= dt;
         if (toast_left_ <= 0) {
             state_.toast.clear();
-            if (doc_) set_inner(element("foot"), view_foot(state_, loc_));
+            if (doc_) {
+        set_inner(element("foot"), view_foot(state_, loc_));
+        set_inner(element("toastbox"), view_toast(state_, loc_));
+    }
             dirty_ = true;
         }
     }

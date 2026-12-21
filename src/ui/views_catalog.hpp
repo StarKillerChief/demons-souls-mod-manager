@@ -29,6 +29,8 @@ std::string platform_of(const CatalogRow& r);
 std::string external_program_of(const CatalogRow& r);
 /// "2026-12-12T10:00:00Z" -> "12/12/2026" (pt-BR) / "2026-12-12"; "" when the text is not a date.
 std::string format_date(const std::string& iso, const std::string& lang);
+/// The same from a unix time (UTC).
+std::string format_date_unix(int64_t unix_time, const std::string& lang);
 /// The library folder a Nexus file was installed as, or null.
 const ModRow* installed_file_row(const AppState& s, const CatalogRow& row, const CatalogVariantRow& v);
 /// How many folders of this entry are installed (one per file).

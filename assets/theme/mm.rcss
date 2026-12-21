@@ -439,7 +439,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 
 /* ---- Collections ---- */
 .cp { font-size: 15.5dp; color: #b0a58c; line-height: 1.45; margin: 4dp 0 12dp 0; }
-.codebox { display: block; border: 1dp #3b372f; background-color: #0a0908; padding: 12dp 16dp; max-width: 620dp; margin: 6dp 0 8dp 0; color: #efe3c4; font-size: 15dp; letter-spacing: 1dp; line-height: 1.5; }
+.codebox { display: block; border: 2dp #3b372f; background-color: #0a0908; padding: 12dp 16dp; max-width: 620dp; margin: 6dp 0 8dp 0; color: #efe3c4; font-size: 15dp; letter-spacing: 1dp; line-height: 1.5; }
 .codebox > div { display: block; }
 .codebox.empty { color: #857b66; font-size: 14dp; letter-spacing: 0; }
 .codewrap { display: flex; flex-direction: row; align-items: center; max-width: 720dp; margin: 6dp 0 4dp 0; }
@@ -512,8 +512,22 @@ textarea:focus, input:focus { border-color: #b0a58c; }
  * Last in the file so it wins over the state colours (selected, danger, primary). Rows and restore points use the red band
  * plus a ring on the left edge. */
 .tab.kb, .nxchip.kb, .play.kb, .btn.kb, .btn.danger.kb, .btn.primary.kb, .link.kb, .jb.kb, .chip.kb, .chip.cur.kb, .opt.kb, .opt.cur.kb, .sw.kb, .sw.cur.kb,
-.segb.kb, .segb.cur.kb, .stab.kb, .stab.cur.kb, .switch.kb, .card.kb, .card.sel.kb, .arr.kb, .drow.kb, .rinfo.kb { border-color: #e6d7b0; }
+.segb.kb, .segb.cur.kb, .stab.kb, .stab.cur.kb, .switch.kb, .card.kb, .card.sel.kb, .arr.kb, .drow.kb, .rinfo.kb, .codebox.kb { border-color: #e6d7b0; }
 .link.kb, .jb.kb, .stab.kb, .tab.kb { color: #efe3c4; }
 .row.kb, .rp.kb, .rp.sel.kb { border-left: 3dp #e6d7b0; }
 .arr.kb { background-color: #ffffff20; }
 textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
+
+/* ---- install from this computer: top button, drag hint, drag overlay ---- */
+.pcchip { margin-left: 0; color: #d6c9ab; }
+.pcchip .ic { width: 12dp; height: 12dp; margin: 0 6dp 0 0; vertical-align: middle; image-color: #d6c9ab; }
+.draghint { margin-left: 14dp; align-self: center; }
+#drop .dropsmall b { color: #efe3c4; }
+#drop .dropnote { margin-top: 4dp; margin-bottom: 26dp; }
+
+/* ---- the floating message: above the footer, on the right, wrapped, never over the links ---- */
+#toastbox { position: absolute; right: 24dp; bottom: 56dp; max-width: 460dp; z-index: 8; }
+.toastc { display: flex; flex-direction: row; align-items: flex-start; background-color: #0a0908f2; border: 2dp #55663f; padding: 8dp 8dp 8dp 14dp; }
+.toastc .tmsg { flex: 1; font-size: 14dp; color: #b9d19c; word-break: break-word; line-height: 1.3; padding-top: 2dp; }
+.toastc .jb { flex: none; margin-left: 8dp; }
+.codebox { cursor: pointer; }

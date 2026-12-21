@@ -34,6 +34,8 @@ std::string view_tray(const AppState& s, const Localizer& loc);
 std::string view_foot(const AppState& s, const Localizer& loc);
 std::string view_modal(const AppState& s, const Localizer& loc);   // "" when none is open
 std::string view_drop(const AppState& s, const Localizer& loc);
+/// The message that floats above the footer (right side, wrapped, with a close button); empty when there is none.
+std::string view_toast(const AppState& s, const Localizer& loc);
 
 int job_percent(const Job& j);
 

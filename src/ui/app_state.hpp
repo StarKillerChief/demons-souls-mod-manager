@@ -22,7 +22,8 @@ enum class ModalKind {
     InstallVariants,  // the archive holds several versions: pick one (install_path, variants, pick)
     RestoreNew,       // name the point
     RestoreApply,     // arg = id: what changes, then go
-    Report,
+    Report,           // arg = the saved file once the report was written (to Downloads, without a dialog)
+    PcPick,           // "Install from this computer": recent downloads (drops, arg = the folder shown) to tick, then the usual review
     Error,            // error + the buttons that fix it
     NewGroup,
     About,

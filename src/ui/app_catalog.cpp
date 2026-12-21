@@ -4,6 +4,7 @@
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 
 #include <algorithm>
+#include <ctime>
 
 #include "ui/app.hpp"
 #include "ui/views_catalog.hpp"
@@ -405,7 +406,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     // Explore: browsing (all local; nothing is fetched)
     if (k == "bsel") {
         ex.sel = a1;
-        if (kb_mode_ && kb_focus_.rfind("cards|", 0) == 0) {   // chosen with the keyboard / controller: the focus follows into the panel
+        if (kb_mode_ && kb_focus_.rfind("card|", 0) == 0) {   // chosen with the keyboard / controller: the focus follows into the panel
             panel_origin_ = kb_focus_;
             panel_focus_pending_ = true;
         }
@@ -672,7 +673,32 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "csave") {
-        if (state_.coll.share_text.empty() || !plat_.pick_save_json) return true;
+        if (state_.coll.share_text.empty()) return true;
+        if (const std::string dir = be_.downloads_dir(); !dir.empty()) {   // straight into Downloads, no Windows dialog
+            char stamp[32];
+            const std::time_t now = std::time(nullptr);
+            std::tm tmv{};
+#ifdef _WIN32
+            localtime_s(&tmv, &now);
+#else
+            localtime_r(&now, &tmv);
+#endif
+            std::strftime(stamp, sizeof stamp, "%Y-%m-%d-%H%M", &tmv);
+            const std::string path = dir + "/colecao-" + stamp + ".json";
+            ++busy_;
+            auto res = std::make_shared<OpResult>();
+            const std::string text = state_.coll.share_text;
+            worker_.submit([this, path, text, res] {
+                *res = be_.write_text_file(path, text);
+                main_.push([this, res, path] {
+                    --busy_;
+                    if (!res->ok) show_error(res->error);
+                    else set_toast(loc_.tr("coll.saved", {path}));
+                });
+            });
+            return true;
+        }
+        if (!plat_.pick_save_json) return true;
         plat_.pick_save_json("colecao.json", [this](const std::string& path) {
             if (path.empty()) return;
             main_.push([this, path] {

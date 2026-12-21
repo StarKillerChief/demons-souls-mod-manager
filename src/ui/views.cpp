@@ -287,7 +287,7 @@ namespace {
 std::string kc(const std::string& label) { return "<span class=\"kc\">" + html_escape(label) + "</span>"; }
 std::string kc_icon(const char* ic) { return std::string("<span class=\"kc\"><span class=\"ic ic-") + ic + "\"></span></span>"; }
 
-enum class Pr { Move, Accept, Back, TabPrev, TabNext };
+enum class Pr { Move, Accept, Back, TabPrev, TabNext, Context, Select, Start };
 
 std::string glyph(const AppState& s, Pr p) {
     const std::string& st = s.prompt;
@@ -298,6 +298,9 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::Back: return "<span class=\"pg g-circ\"></span>";
             case Pr::TabPrev: return "<span class=\"pg g-l1\"></span>";
             case Pr::TabNext: return "<span class=\"pg g-r1\"></span>";
+            case Pr::Context: return kc("Y");
+            case Pr::Select: return kc("Select");
+            case Pr::Start: return kc("Start");
         }
     }
     if (st == "xbox") {
@@ -307,6 +310,9 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::Back: return "<span class=\"xb xbb\">B</span>";
             case Pr::TabPrev: return kc("LB");
             case Pr::TabNext: return kc("RB");
+            case Pr::Context: return "<span class=\"xb xy\">Y</span>";
+            case Pr::Select: return kc("View");
+            case Pr::Start: return kc("Menu");
         }
     }
     switch (p) {
@@ -315,6 +321,9 @@ std::string glyph(const AppState& s, Pr p) {
         case Pr::Back: return kc("Esc");
         case Pr::TabPrev: return kc("PgUp");
         case Pr::TabNext: return kc("PgDn");
+        case Pr::Context: return kc("Space");
+        case Pr::Select: return kc("Ctrl O");
+        case Pr::Start: return kc("Enter");
     }
     return {};
 }
@@ -373,6 +382,7 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
         h += "</div>";
     }
     h += "<span class=\"navg\">" + glyph(s, Pr::TabNext) + "</span><span class=\"sp\"></span>";
+    h += "<div class=\"nxchip pcchip\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + ico("plus") + html_escape(loc.tr("pc.btn")) + "</div>";
     const NexusAccount& a = s.nexus;
     const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {a.name}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
     h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\">" + html_escape(label) + "</div></div>";
@@ -385,16 +395,20 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.confirm")) + prompt_item(glyph(s, Pr::Back), loc.tr("prompt.close"));
     } else if (s.screen == Screen::Setup) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.choose"));
+        if (s.setup.program_found && s.setup.mods_supported) h += prompt_item(glyph(s, Pr::Start), loc.tr("prompt.continue"));
     } else {
-        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.toggle" : "prompt.open"));
+        // what each button really does here: A selects a library row (Y turns it on or off); on Explore A opens the card's panel
+        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.select" : "prompt.open"));
+        if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.toggle"));
+        if (s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.opennexus"));
         h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
+        h += prompt_item(glyph(s, Pr::Select), loc.tr("prompt.pcpick"));
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
     }
     h += "</div>";
     if (s.art_busy)
         h += "<span class=\"artline\">" + html_escape(loc.tr("art.making")) + "</span><div class=\"artbar\"><i style=\"width:" + std::to_string(std::clamp(s.art_pct, 0, 100)) + "%\"></i></div><span class=\"muted\">" +
              std::to_string(std::clamp(s.art_pct, 0, 100)) + "%</span>";
-    if (!s.toast.empty()) h += "<span class=\"toast\">" + html_escape(s.toast) + "</span>";
     h += "<span class=\"sp\"></span>";
     if (s.screen != Screen::Setup) {
         h += "<span class=\"link\" data-act=\"report\" data-nav=\"foot\">" + html_escape(loc.tr("report")) + "</span>";
@@ -431,9 +445,16 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
     return h;
 }
 
+std::string view_toast(const AppState& s, const Localizer& loc) {
+    (void)loc;
+    if (s.toast.empty()) return "";
+    return "<div class=\"toastc\"><span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
+}
+
 std::string view_drop(const AppState& s, const Localizer& loc) {
     if (!s.dragging) return "";
-    return "<div class=\"dropbig\">" + html_escape(loc.tr("drop.title")) + "</div><div class=\"dropsmall\">" + html_escape(loc.tr("drop.sub")) + "</div>";
+    // the order the owner asked for: title, what is accepted (bold), the promise, a larger gap
+    return "<div class=\"dropbig\">" + html_escape(loc.tr("drop.title")) + "</div><div class=\"dropsmall\"><b>" + html_escape(loc.tr("pc.accepts")) + "</b></div><div class=\"dropsmall dropnote\">" + html_escape(loc.tr("drop.review")) + "</div>";
 }
 
 // --- setup ----------------------------------------------------------------------------------------------------------
@@ -520,7 +541,7 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
     h += "<div class=\"ecard main\"><div class=\"et\">" + ico("search") + "<span>" + html_escape(loc.tr("empty.explore.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.explore.body")) + "</div>" +
          btn("primary", "go|explore", "main", html_escape(loc.tr("empty.explore.btn"))) + "</div>";
     h += "<div class=\"ecard\"><div class=\"et\">" + ico("plus") + "<span>" + html_escape(loc.tr("empty.file.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.file.body")) + "</div>" +
-         btn("", "instfile", "main", html_escape(loc.tr("instfile"))) + "</div>";
+         btn("", "pcpick", "main", html_escape(loc.tr("pc.btn"))) + "</div>";
     h += "<div class=\"ecard sug\"><div class=\"et\"><span class=\"tag\">" + html_escape(loc.tr("empty.sug.tag")) + "</span></div><div class=\"pic\" style=\"background-color:#2f5a26\"></div>";
     h += "<div class=\"et\"><span>" + html_escape(loc.tr("empty.sug.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.sug.body")) + "</div>";
     h += "<div class=\"sbtns\">" + btn("small primary", "sugptbr", "main", html_escape(loc.tr("empty.sug.btn"))) + "</div></div>";
@@ -738,11 +759,12 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     }
     if (s.lib.game_running && !s.game_notice_dismissed)
         h += notice("warn", "!", "<b>" + html_escape(loc.tr("open.title")) + "</b> " + html_escape(loc.tr("open.body")), btn("small", "gameclosed", "main", html_escape(loc.tr("open.closed"))));
-    h += "<div class=\"actions\">" + btn("", "instfile", "main", ico("plus") + html_escape(loc.tr("instfile")));
+    h += "<div class=\"actions\">";
     size_t nupd = 0;
     for (const auto& m : s.lib.mods)
         if (!m.update.empty()) ++nupd;
     h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
+    h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
     h += "<span class=\"sp\"></span><span class=\"muted small\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(s.lib.mods.size())})) + " · " +
          (offline ? "<span class=\"warnc\">offline</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     if (offline) {
@@ -914,7 +936,27 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
             }
             return h + foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
         }
+        case ModalKind::PcPick: {
+            size_t n = 0;
+            for (const auto& it : m.drops) n += it.checked;
+            std::string h = "<h3>" + html_escape(loc.tr("pc.title")) + "</h3><p class=\"small\"><b>" + html_escape(loc.tr("pc.accepts")) + "</b></p><p class=\"small\">" + html_escape(loc.tr("drop.review")) + "</p>";
+            h += "<div class=\"sect\">" + html_escape_up(loc.tr("pc.recent")) + " <span class=\"muted small\">" + html_escape(m.arg) + "</span></div><div class=\"dlist\">";
+            if (m.drops.empty()) h += "<p class=\"muted small\">" + html_escape(loc.tr("pc.none")) + "</p>";
+            for (size_t i = 0; i < m.drops.size(); ++i) {
+                const DropItem& it = m.drops[i];
+                h += "<div class=\"drow\" data-act=\"dtog|" + std::to_string(i) + "\" data-nav=\"modal\"><div class=\"switch" + std::string(it.checked ? " on" : "") + "\"><span class=\"knob\"></span></div><div class=\"rinfo\"><div class=\"rname rn2\">" +
+                     html_escape(it.name) + "</div><div class=\"dst info\">" + html_escape(it.detail) + "</div></div></div>";
+            }
+            h += "</div><div class=\"sbtns\">" + btn("sec", "instfile", "modal", ico("folder") + html_escape(loc.tr("pc.other"))) + "</div>";
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn(n ? "primary" : "disabled", "pcgo", "modal", ico("down") + html_escape(loc.tr("pc.go", {std::to_string(n)})), n == 0));
+        }
         case ModalKind::Report:
+            if (!m.arg.empty()) {   // saved: the file is already in Downloads
+                return "<h3>" + html_escape(loc.tr("rep.saved.title")) + "</h3><div class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("rep.saved")) + "</span></div><p class=\"small fp\">" + html_escape(m.arg) + "</p><p class=\"small\">" +
+                       html_escape(loc.tr("rep.issue.how")) + "</p><div class=\"sbtns\">" + btn("sec", "repshow", "modal", ico("folder") + html_escape(loc.tr("rep.show"))) + btn("sec", "repcopy", "modal", html_escape(loc.tr("rep.copy"))) +
+                       btn("sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" +
+                       foot(btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "repissue", "modal", ico("globe") + html_escape(loc.tr("rep.issue"))));
+            }
             return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3><p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>" + html_escape(loc.tr("rep.l1")) + "</li><li>" + html_escape(loc.tr("rep.l2")) + "</li><li>" + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
                    html_escape(loc.tr("rep.note")) + "</p>" + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
