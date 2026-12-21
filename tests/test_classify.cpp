@@ -83,13 +83,33 @@ TEST(kind_one_gameplay_file_makes_the_mod_gameplay) {
 }
 
 TEST(kind_any_non_note_file_beside_the_game_folders_is_gameplay) {
-    for (const char* rel : {"mod.toml", "settings.json", "tweak.ini", "thing.dll"}) {
+    for (const char* rel : {"mod.toml", "tweak.ini", "thing.dll"}) {
         th::TempDir d;
         put(d.path(), "Mod/menu/a.tpf");
         put(d.path(), std::string("Mod/") + rel);
         ModInfo m = scan(d / "Mod");
         CHECK_EQ(m.kind, Kind::Gameplay);
     }
+}
+
+TEST(kind_a_json_or_picture_at_the_top_is_the_mods_description_not_a_game_file) {
+    th::TempDir d;
+    put(d.path(), "Mod/menu/a.tpf");
+    put(d.path(), "Mod/ptbr.json", "{}");
+    put(d.path(), "Mod/preview.png");
+    ModInfo m = scan(d / "Mod");
+    CHECK(m.usable());
+    CHECK_EQ(m.kind, Kind::Look);           // online play stays on
+    CHECK_EQ(m.files, size_t(1));
+    // inside the game's folders a .json is still a file the game could open
+    th::TempDir d2;
+    put(d2.path(), "Mod/menu/a.tpf");
+    put(d2.path(), "Mod/param/gameparam/x.json", "{}");
+    CHECK_EQ(scan(d2 / "Mod").kind, Kind::Gameplay);
+    // a mod with nothing else is still empty
+    th::TempDir d3;
+    put(d3.path(), "Mod/ptbr.json", "{}");
+    CHECK(!scan(d3 / "Mod").usable());
 }
 
 TEST(kind_note_files_are_not_the_mods_files) {

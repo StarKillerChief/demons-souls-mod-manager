@@ -44,6 +44,8 @@ add_library(desmm_core STATIC
     src/core/compat.cpp
     src/core/despatcher.cpp
     src/core/conflicts.cpp
+    src/core/texmerge.cpp
+    src/core/merge.cpp
     src/core/zip_reader.cpp
     src/core/archive_la.cpp
     src/core/roots.cpp
@@ -205,6 +207,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_compat.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
+        tests/test_merge.cpp
         tests/test_zip.cpp
         tests/test_archives.cpp
         tests/test_install.cpp

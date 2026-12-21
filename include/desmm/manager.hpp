@@ -22,6 +22,7 @@
 #include "desmm/despatcher.hpp"
 #include "desmm/collection.hpp"
 #include "desmm/conflicts.hpp"
+#include "desmm/merge.hpp"
 #include "desmm/download.hpp"
 #include "desmm/error.hpp"
 #include "desmm/http.hpp"
@@ -138,6 +139,7 @@ struct InstallOutcome {
     std::string restore_id;
     ModInfo info;                    // the installed folder, classified
     ArchiveAnalysis analysis;        // always filled; for NeedsVariant it lists the choices
+    std::vector<std::string> warnings;   // what a build tool asked the player to know ("AVISO"/"ATENCAO" lines), as it printed them
 };
 
 /// Builds a mod from a DeSPatcher-style package and the player's own game files, then installs it (docs/compatibility.md section 5).
@@ -271,6 +273,7 @@ struct CheckIssue {
     std::string code;
     std::string subject;
     std::string message;
+    std::string message_pt;   // plain PT-BR for the issues the player acts on (empty: show `message`)
 };
 struct CheckReport {
     std::vector<CheckIssue> issues;
@@ -314,6 +317,11 @@ public:
     /// Applies a queued order change when the game is not running. Called automatically by every other call.
     Result<PendingReport> apply_pending();
     Result<ConflictIndex> conflicts(bool only_enabled = true);
+    /// Where a whole-file overlap hides a lower mod's changes, and what the manager can do about texture packs. Reads only.
+    Result<MergeReport> merge_plan();
+    /// Builds (or updates, or removes) the "Merged textures" mod from the plan and puts it above the mods it combines.
+    /// Nothing is written unless a texture pack needs it. Safe to call after every change to the mods.
+    Result<MergeOutcome> merge_apply(const OpContext& ctx = {});
 
     // --- install, update, uninstall, variants, fix ---
     Result<ArchiveAnalysis> analyze(const std::filesystem::path& archive);
@@ -442,6 +450,7 @@ private:
     Result<CatalogInstallOutcome> install_catalog_unlocked(const CatalogInstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
+    Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
     void tidy_after_op();
     /// Takes the cross-process lock for a change (waiting up to opt_.lock_wait_ms) and re-reads state.json if another
     /// process changed it. On failure `why` is a plain-language "another copy of the manager is busy".

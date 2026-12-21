@@ -416,8 +416,8 @@ Status Manager::housekeeping() {
 Result<CheckReport> Manager::check() {
     std::lock_guard<std::mutex> lock(mu_);
     CheckReport rep;
-    auto add = [&](const char* sev, const char* code, std::string subject, std::string msg) {
-        rep.issues.push_back({sev, code, std::move(subject), std::move(msg)});
+    auto add = [&](const char* sev, const char* code, std::string subject, std::string msg, std::string msg_pt = {}) {
+        rep.issues.push_back({sev, code, std::move(subject), std::move(msg), std::move(msg_pt)});
     };
     std::error_code ec;
     if (!loc_.program_found) add("warning", "soulbrandt.not_found", "", "Soulbrandt's program folder was not found. The mods folder is still used as given.");
@@ -480,7 +480,27 @@ Result<CheckReport> Manager::check() {
             gameplay_on.push_back(v.info.name);
         }
         if (v.info.usable() && v.info.unused_files > 0)
-            add("info", "mod.unused_files", v.info.name, "The game never opens " + std::to_string(v.info.unused_files) + " of its files, so they change nothing.");
+            add("info", "mod.unused_files", v.info.name, "The game never opens " + std::to_string(v.info.unused_files) + " of its files, so they change nothing.",
+                "O jogo nunca abre " + std::to_string(v.info.unused_files) + " arquivo(s) deste mod, ent\xC3\xA3o eles n\xC3\xA3o mudam nada.");
+        if (v.info.usable() && v.info.unread_files > 0) {
+            std::string en, pt;
+            for (const UnreadGroup& g : v.info.unread) {
+                en += (en.empty() ? "" : "; ") + std::to_string(g.count) + " (" + g.reason + ")";
+                pt += (pt.empty() ? "" : "; ") + std::to_string(g.count) + " (" + g.reason_pt + ")";
+            }
+            add("info", "mod.unread_files", v.info.name, std::to_string(v.info.unread_files) + " of its files are not used by the game: " + en + ". They change nothing.",
+                std::to_string(v.info.unread_files) + " arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo: " + pt + ". Eles n\xC3\xA3o mudam nada.");
+        }
+    }
+    // mods that hide each other's changes (a whole file the game takes from the higher mod only)
+    if (auto full = list_unlocked(true); full.ok()) {
+        if (auto mp = merge_plan_unlocked(full.value(), nullptr); mp.ok()) {
+            for (const HiddenContent& h : mp->hidden)
+                add("warning", h.combinable ? "conflict.hidden_textures" : "conflict.hidden_files", h.loser, h.message, h.message_pt);
+            if (mp->merged_mod_present && !mp->up_to_date)
+                add("warning", "merge.stale", kMergedModName, "The combined textures do not match the mods any more. Run \"merge\" to rebuild them.",
+                    "As texturas combinadas n\xC3\xA3o batem mais com os mods (algum mudou). Combine de novo para refazer.");
+        }
     }
     if (!gameplay_on.empty()) {
         std::string names;

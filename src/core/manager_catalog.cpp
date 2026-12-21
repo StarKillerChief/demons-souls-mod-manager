@@ -3,6 +3,7 @@
 // folder built on this PC from the player's own game), update checks, and collections.
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <functional>
 #include <set>
 
@@ -189,7 +190,12 @@ Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what,
         }
         return r->installed.front();
     }
-    if (e.source.kind == "generated") return install_generated_unlocked(what, ctx, lo, hi);
+    if (e.source.kind == "generated") {
+        auto g = install_generated_unlocked(what, ctx, lo, hi);
+        if (g.ok() && notes)
+            for (const auto& w : g->warnings) notes->push_back(w);
+        return g;
+    }
 
     GithubInstallRequest g;
     g.repo = e.source.repo;
@@ -214,6 +220,25 @@ Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what,
 }
 
 namespace {
+
+// A line the build tool prints to warn the player ("AVISO: ..." or "ATENCAO: ..."): the text after the label, else empty.
+std::string tool_warning(const std::string& line) {
+    size_t i = 0;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '[' || line[i] == '!' || line[i] == '*' || line[i] == '#')) ++i;
+    const std::string rest = line.substr(i);
+    for (const char* label : {"AVISO", "ATENCAO", "ATEN\xC3\x87\xC3\x83O", "ATEN\xC3\x87" "AO"}) {
+        const size_t n = std::strlen(label);
+        if (rest.size() < n || ascii_lower(rest.substr(0, n)) != ascii_lower(std::string(label))) continue;
+        size_t k = n;
+        if (k < rest.size() && rest[k] == ']') ++k;
+        if (k < rest.size() && rest[k] != ':' && rest[k] != ' ' && rest[k] != '-') continue;   // a word that only starts with it
+        while (k < rest.size() && (rest[k] == ':' || rest[k] == ' ' || rest[k] == '-')) ++k;
+        std::string t = rest.substr(k);
+        while (!t.empty() && (t.back() == ' ' || t.back() == '\r' || t.back() == '\n')) t.pop_back();
+        return t.empty() ? std::string("The build tool printed a warning.") : t;
+    }
+    return {};
+}
 
 // The helper's "@@{json}" progress lines to a fraction of its work.
 double tool_fraction(const std::string& line, double previous) {
@@ -315,24 +340,42 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
     remove_all_quiet(fs::path(out.string() + ".new"));
     IProcessRunner* runner = runner_unlocked();
     if (!runner) return make_error(ErrorCode::Unsupported, e.id, "This build cannot build the translation on this system.", "");
-    ProcessSpec spec;
-    spec.exe = python;
-    spec.cwd = script.parent_path();
-    spec.args = {"-I", "-X", "utf8", path_to_utf8(script), "install", "--game", path_to_utf8(usr), "--mod-out", path_to_utf8(out), "--fonts", opts["fonts"]};
-    spec.env = {{"PTBR_PROGRESS", "1"}, {"PYTHONIOENCODING", "utf-8"}};
-    double frac = 0;
-    ctx.report_step("generate", 45, 45, 0, 1, e.name);
-    auto run = runner->run(
-        spec,
-        [&](const std::string& line) {
-            frac = tool_fraction(line, frac);
-            ctx.report_step("generate", 45, 90, uint64_t(frac * 1000), 1000, e.name);
-        },
-        ctx.cancel);
+    // --program lets the tool install what lives next to Soulbrandt's program (the movie subtitles); older tools do not know it
+    const bool with_program = loc_.program_found && !loc_.program_dir.empty() && fs::is_directory(loc_.program_dir, ec);
+    std::vector<std::string> warnings;
+    auto run_tool = [&](bool pass_program, bool* flag_unknown) -> Result<ProcessResult> {
+        ProcessSpec spec;
+        spec.exe = python;
+        spec.cwd = script.parent_path();
+        spec.args = {"-I", "-X", "utf8", path_to_utf8(script), "install", "--game", path_to_utf8(usr), "--mod-out", path_to_utf8(out), "--fonts", opts["fonts"]};
+        if (pass_program) {
+            spec.args.push_back("--program");
+            spec.args.push_back(path_to_utf8(loc_.program_dir));
+        }
+        spec.env = {{"PTBR_PROGRESS", "1"}, {"PYTHONIOENCODING", "utf-8"}};
+        double frac = 0;
+        warnings.clear();
+        ctx.report_step("generate", 45, 45, 0, 1, e.name);
+        return runner->run(
+            spec,
+            [&](const std::string& line) {
+                frac = tool_fraction(line, frac);
+                ctx.report_step("generate", 45, 90, uint64_t(frac * 1000), 1000, e.name);
+                if (auto w = tool_warning(line); !w.empty() && std::find(warnings.begin(), warnings.end(), w) == warnings.end()) warnings.push_back(w);
+                if (flag_unknown && line.find("unrecognized arguments") != std::string::npos) *flag_unknown = true;
+            },
+            ctx.cancel);
+    };
     auto cleanup = [&] {
         remove_all_quiet(out);
         remove_all_quiet(fs::path(out.string() + ".new"));
     };
+    bool unknown_flag = false;
+    auto run = run_tool(with_program, &unknown_flag);
+    if (run.ok() && run->exit_code != 0 && with_program && unknown_flag) {   // an older tool: build without it
+        cleanup();
+        run = run_tool(false, nullptr);
+    }
     if (!run.ok()) {
         cleanup();
         return run.error();
@@ -362,6 +405,7 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
     ir.version = rel->tag;
     auto r = install_unlocked(ir, ctx, 90, 100);
     if (!r.ok()) cleanup();
+    else r->warnings = warnings;
     return r;
 }
 

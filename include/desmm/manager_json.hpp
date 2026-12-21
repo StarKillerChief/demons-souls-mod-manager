@@ -26,6 +26,8 @@ Json to_json(const RestorePoint& p);
 Json to_json(const std::vector<RestorePoint>& v);
 Json to_json(const RestoreReport& r);
 Json to_json(const CheckReport& r);
+Json to_json(const MergeReport& r);
+Json to_json(const MergeOutcome& o);
 Json to_json(const PendingReport& r);
 Json to_json(const ModMeta& m);
 Json to_json(const ManagerState& s);
