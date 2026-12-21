@@ -1,0 +1,232 @@
+# Compatibility: mods Soulbrandt cannot load as they are
+
+Code: `include/desmm/compat.hpp`, `src/core/compat.cpp` (analysis), `include/desmm/despatcher.hpp`, `src/core/despatcher.cpp`
+(DeSPatcher conversion), `Manager::compat` / `Manager::convert_mod` (`manager_install.cpp`), CLI `desmm compat` and `desmm convert`.
+Tests: `tests/test_compat.cpp` (synthetic fixtures only).
+
+## 1. What "compatible" means
+
+Soulbrandt loads one thing from a mod: **files laid out like the game's own `PS3_GAME\USRDIR`** (plus, since 0.2.2, a program
+patch file, a changed program and native plugins; see `docs/soulbrandt-contract.md`). A package is incompatible when what it
+holds is meant for something else: another program that edits files for you, another emulator, another game version, another
+game. Compatibility is therefore decided from **what is in the package**, never from what the page says; the page text
+(Nexus name, summary, description, file names) only gives hints before the download and never blocks by itself unless the file
+name itself shows the problem (an `.exe` download, a name with "PS5").
+
+Three actions, in this order of strength (`CompatAction`):
+
+| Action | Meaning | The manager |
+|---|---|---|
+| **Info** | works, the player should know (RPCS3 `patch.yml`) | installs |
+| **Warn** | installs, but part of it does nothing or may not fit | installs, shows the note |
+| **Convert** | useless as it is, but the manager can build a normal mod from the player's own files | refuses a plain install; offers the button |
+| **Block** | nothing in it would load | refuses a plain install (`ErrorCode::ModIncompatible`); `allow_incompatible` / CLI `--force` overrides |
+
+Confidence (`Confidence`): **High** = the structure is unmistakable (several independent files agree, or a header parses),
+**Medium** = one strong signal, **Low** = text only. High and Medium findings may Block; Low findings never go above Warn.
+
+## 2. Taxonomy
+
+"Verified" means seen in real files on this PC (Better Archstones in the player's mods folder, the "Demon's Souls PC Remaster"
+preset, the RPCS3 game copy, read only). "From knowledge" means not checked against a real sample here: the rule is written but the
+confidence is capped at Medium and the doc says what would confirm it.
+
+| Kind (`code`) | Evidence in the package | Detection rule | Conf. | Action | Needs external program |
+|---|---|---|---|---|---|
+| `despatcher` | `DeSPatcher.exe` (+ Python runtime), `mods/<variant>/data.json` with `"hashes"`, `mods/<variant>/mNN.patch` (verified, section 3) | a folder holds `mNN.patch` **and** a `data.json` whose `hashes` is `{ "N": 64-hex }` (read as evidence); the program file raises High | High (Medium without the exe) | **Convert** (Block when `data.json` is not in that layout) | yes, until converted |
+| `external_program` | `.exe .bat .cmd .msi .ps1 .vbs .jar .py .com .scr` anywhere | any such file, except DeSPatcher's own and ReShade's | High when nothing in the package is laid out like the game or the name says setup/install/patch/loader/inject/launcher/unpack/tool; Medium otherwise | **Block** when there are no game-shaped files, **Warn** beside game files (the files install, the program is never run) | yes |
+| `reshade_preset` | `.ini` with `Techniques=` and `[X.fx]` sections (verified on the PC Remaster preset), `.fx/.fxh` files, a `reshade-shaders` folder | the `.ini` is read (up to 128 KB); `Techniques=`+`.fx` section = High, one of them or `EffectSearchPaths=` = Medium | High / Medium | Block alone, Warn beside game files | yes (ReShade) |
+| `dll_injector` | ReShade's own DLL, or a DLL named like a Windows library: `dxgi d3d9 d3d10 d3d11 d3d12 opengl32 dinput8 dinput version winmm xinput1_3 xinput1_4 xinput9_1_0 dsound wininet d3dcompiler_47` | by file name only (from knowledge: these are the usual proxy names) | Medium | Block | yes |
+| `cheat_table` | `.ct`, `.cetrainer` | by extension | Medium | Block | yes |
+| `unpacked_source` | `*-yabber-*.xml` / `*_yabber-*.xml` left by the Yabber unpacker (from knowledge of the tool's naming; no sample here) | by file name | Medium | Block | yes (the editing tool, to repack) |
+| `save_data` | `PARAM.SFO` whose `CATEGORY` is `SD` (the SFO is parsed), or `PARAM.PFD` | SFO header and keys read from the first 128 KB | High (SFO) / Medium (PFD only) | Block | no |
+| `ps3_package` | `.pkg`, `.rap`, `.rif` | by extension | Medium | Block | yes (console or emulator) |
+| `rpcs3_config` | `config.yml`, `config_*.yml`, `games.yml`, `gui_settings.ini`, `custom_configs/`, `input_configs/`, `rpcs3.exe` | by name; from the page: the description names RPCS3 and never Soulbrandt (Low, Info) | Medium | Warn | no |
+| `rpcs3_patch` | `patch.yml`, `*_patch.yml` | by name (the same rule the classifier uses) | High | **Info**: Soulbrandt 0.2.2 reads it (docs/143 4c) and applies it when the player presses Fix it | no |
+| `other_region` | `PARAM.SFO` with another `TITLE_ID`; a `patch.yml` naming only other serials; a folder named with another title id; a `msg/<xx>_<lang>/` folder whose prefix is not `na` | title ids matched as `B[LC]xx#####` and compared with the player's (`BLUS30443`) | High (SFO) / Medium (patch, `msg` folder) / Low (folder name, page text) | Warn | no |
+| `ps5_remake` | page text only: "PS5", "PlayStation 5", "Bluepoint" (High in the title, file names or category; Low in the description), "remake" as a word (Medium in the title) | no file in a package can show it (section 4) | High/Medium: Block; Low: Warn | see left | no |
+| (handled by the classifier) | loose files, extra wrapper folder, two versions, `Locked` `.sdat/.edat` with an NPD header, `EBOOT`/xdelta that the game must read, empty | `classify_mod` (`Problem`) | n/a | Fix it / choose / etc. | no |
+| (handled by the archive reader) | encrypted archive, split archive (`.part1.rar`, `.7z.001`), unsupported compression, a download that is a self-extracting `.exe` | `ArchiveEncrypted`, `ArchiveMultiVolume`, ... ; an `.exe` download is `external_program` from the page | n/a | error with plain message | no |
+
+Rules that keep the list honest:
+
+* One finding per kind, the strongest action first. A DeSPatcher package does not also report its own `.exe`.
+* `needs_external_program` is true when a finding that is Warn or stronger has the flag. `ps5` is true only for Medium or High;
+  a Low hint sets `ps5_maybe` (the filter "Só mods para PS3 / Soulbrandt" should hide `ps5`, not `ps5_maybe`).
+* "Remaster" is not "remake": the "Demon's Souls PC Remaster" ReShade preset (a PS3-look mod) is correctly not `ps5` (tested).
+* Several kinds can hold at once (a ReShade package with a `dxgi.dll` and a preset).
+
+### What the player reads (PT-BR, short) and the button
+
+| Kind | Message | Button |
+|---|---|---|
+| `despatcher` (Convert) | Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O gerenciador pode montar o mod a partir do seu jogo, sem rodar o programa. | Montar a partir do seu jogo |
+| `despatcher` (Block) | Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa, e não dá para montá-lo aqui. | Abrir página do mod |
+| `external_program` (Block) | Este mod vem como programa (instalador ou ferramenta) que roda fora do jogo. O gerenciador não executa programas de mods. | Abrir página do mod |
+| `external_program` (Warn) | Este mod traz um programa junto dos arquivos. O gerenciador instala só os arquivos e nunca executa o programa. | |
+| `reshade_preset` | Isto é um preset do ReShade. O ReShade é um programa separado que você instala por conta própria; o Soulbrandt não lê esse arquivo. | Como usar o ReShade |
+| `dll_injector` | Este mod traz o ReShade ou outra DLL que se injeta no jogo. O Soulbrandt não carrega isso como mod, e o gerenciador não instala programas de terceiros. | Abrir página do mod |
+| `cheat_table` | Isto é uma tabela do Cheat Engine, que mexe no jogo por fora. Não é um mod do Soulbrandt. | Abrir página do mod |
+| `unpacked_source` | Os arquivos deste mod estão desempacotados (saída de uma ferramenta de edição). O Soulbrandt precisa deles empacotados como no jogo. | Abrir página do mod |
+| `save_data` | Isto é um save de PS3, não um mod. O gerenciador não instala saves. | Abrir página do mod |
+| `ps3_package` | Este arquivo é um pacote de PS3 (.pkg/.rap), instalado pelo console ou pelo emulador. Não serve para o Soulbrandt. | Abrir página do mod |
+| `rpcs3_config` | Há arquivos de configuração do emulador RPCS3. Eles não fazem nada no Soulbrandt. | |
+| `rpcs3_patch` | Traz um patch de programa (patch.yml). O Soulbrandt aplica quando você aperta Fix it na janela Mods do jogo; o mod fica só para jogo offline. | |
+| `other_region` | Este mod parece ser para outra versão do jogo (BLES00932). Pode não funcionar na sua (BLUS30443). | |
+| `ps5_remake` | Este mod é para o remake de PS5, não para o jogo de PS3 que o Soulbrandt roda. (Low: A página fala do remake de PS5. Confira se o mod é para o jogo de PS3.) | Abrir página do mod |
+
+Before the download (`analyze_compat_meta`) the same kinds appear with softer words ("parece ser...") and Warn instead of Block,
+except an `.exe`/`.msi` file name and a High PS5 name.
+
+## 3. DeSPatcher mods (Better Archstones): the evidence
+
+Everything here was read from the copy in the player's mods folder (read only; `DeSPatcher.exe` was never run, only its bytes
+were read) and from the RPCS3 game copy (read only). Numbers are the real ones.
+
+**The package.** `DeSPatcher.exe` (68,608 bytes; py2exe, Python 3.7, Tk), `library.zip` (the Python library: it includes
+`diff_match_patch`), the Python/Tcl/Tk DLLs, `DeSPatcher.log`, and `mods/` with 5 variants: `warpmod_a`, `warpmod_b_cheat`,
+`warpmod_b_nocheat`, `warpmod_b+_cheat`, `warpmod_b+_nocheat`. Each variant folder has `data.json` and one `mNN.patch` per map
+(`m01`..`m08`, never `m07`). Nothing is laid out like the game's folders.
+
+**`data.json`**: `{"hashes": {"2": "<sha256>", ...}, "description": "..."}`. Verified: each hash is the SHA-256 of the
+**patched** file (not of the original): the result bytes of `m02.patch` hash to `hashes["2"]` for every one of the 25
+(variant, map) pairs.
+
+**`mNN.patch`** is a [diff-match-patch](https://github.com/google/diff-match-patch) `patch_toText` file (header
+`@@ -1,428702 +1,438174 @@`, lines starting with space, `-`, `+`, `%XX` escapes, CRLF because it was written in text mode). It is a
+patch over the **hex text** of the file (two lowercase hex characters per byte), not over bytes. In all 25 patches there is exactly
+one hunk that covers the whole file except its last byte: the "deleted" text is the original file's hex, the "inserted" text is the
+new file's hex. So **the patch carries the complete new file**; nothing has to be computed from the player's file except checking
+that it is the right one, and the final byte (the hunk stops 2 hex characters before the end, so the player's last byte is kept:
+for these files `0x00`, and the author's checksum includes it).
+
+**The target.** From the program's own strings (its bytecode was read as bytes): `"m0"`, `".luabnd.dcx.sdat"`, `".bak"`, `".patch"`,
+`"data.json"`, `"hashes"`, the hint "Browse to the game's script directory (PS3_GAME/USRDIR/script), and then apply patches", a
+`diff_match_patch` import, and a table of 7 SHA-256 values. Those 7 are the hashes of the **original**
+`script/m01 m02 m03 m04 m05 m06 m08 .luabnd.dcx.sdat` and **all 7 equal the files in the RPCS3 copy** (BLUS30443); this is how the
+target file name and the supported game version were confirmed. The program therefore: checks the original hash, makes a `.bak`,
+turns the file to hex, applies the patch (approximate matching allowed), writes the result back **over the `.sdat`**, and checks
+`data.json`'s hash.
+
+**The files involved (formats):**
+
+| File | What it is | Evidence |
+|---|---|---|
+| `script/mNN.luabnd.dcx.sdat` (the original, 214,352 bytes for m02) | an SDATA/NPD container: starts `NPD\0`, encrypted | first bytes `4e 50 44 00 00 00 00 02` |
+| `script/mNN.luabnd.dcx` (213,856) | the same file decrypted; identical to RPCS3's `.sdat.unedat` (same SHA-256) | hashes compared |
+| the DCX inside | `DCX\0` header, `DCS` (unpacked 1,208,359 / packed 213,440), `DCP` method **`EDGE`** (the PS3's chunked compression: an `EgdT` chunk table of 19 chunks of 64 KB), not zlib | header bytes read |
+| `script/mNN.luabnd` (1,208,359) | a **BND3** archive (`BND307D7R6`) of compiled Lua scripts | magic and entry names |
+| the mod's result (219,088 bytes for variant a, m02) | starts `DCX\0`: a plain, **un-encrypted DCX**, i.e. what the `.unedat` is | first bytes |
+
+**What the manager can already do with these:** nothing with DCX, EDGE, BND3 or SDATA/NPD: `src/core` has no reader or writer for any
+of them (it only names `.dcx` files, and recognises an `NPD\0` header to report "Locked files"; `art.cpp` does not use them). **It is not
+missing for this task**, because the patch holds the whole result: no unpack, no repack. What would be needed for patches that are
+real deltas, or to say *which scripts a mod changes*: an EDGE decompressor (chunk table + raw deflate; not verified here), a BND3
+reader, and the same two writers. Not built; no mod seen needs them.
+
+**Why the earlier assumption was wrong.** The Jarvis audit (UX-004) and spec 08 say the patches are over "unpacked map files". They are over
+**script archives** (`script/`, Lua), not maps, and nothing is unpacked.
+
+### The conversion (what `desmm convert` does)
+
+Inputs: the package (archive or folder), the player's game folder (`Locations::game_usrdir`, found from Soulbrandt's setup or `--game`),
+an optional variant. Never run: any program in the package. Never written: the player's game folder, the package, the mods folder
+except through the normal install.
+
+1. `read_despatcher_package`: find `mods/<variant>/data.json` (up to 3 folders deep), read variants, their map numbers and checksums.
+   Notes for oddities (a checksum with no patch file is skipped with a note).
+2. For each map of the chosen variant: read `USRDIR/script/mNN.luabnd.dcx.sdat` (read only, limit 256 MB) and parse the patch.
+3. **Verify the player's file** by applying the patch **strictly**: the hunk's expected text must be found exactly at its position. The
+   original program allows approximate matches; this does not: a different file is refused instead of producing a half-patched
+   script. That check is equivalent to checking the original hash (the hunk contains the original's whole hex).
+4. Decode the hex, compute SHA-256, **compare with `data.json`**. A mismatch refuses everything (no partial mod).
+5. Write `script/mNN.luabnd.dcx.sdat` into a new folder (staging; the same name the game opens, as the program wrote it), plus
+   `BUILT-LOCALLY.txt` (a `.txt`, which the game ignores): says it was built on this PC from the player's own files, "do not share this
+   folder", source, version, per-file SHA-256, the author's description.
+6. Install the folder through the normal path (`InstallRequest.staged_folder`): restore point, swap, load order (off unless asked). The mod is named
+   `<Mod> - <variant>`; each variant is its own mod (they are alternatives: the UI should offer one, not all five).
+7. Failure at any step removes the folder; nothing is left in staging or in `mods\`.
+
+Game data: the output contains the mod author's edited scripts and the player's last byte. It exists only on the player's PC, is
+marked, and is never uploaded or cached for sharing. The repo has no mod contents: the tests use made-up bytes.
+
+**Not verified (needs Fábio's test, see section 6):** that Soulbrandt opens a plain DCX placed under the `.sdat` name in a mod. Reasons to
+expect yes: the contract's "Locked files" rule only flags `.sdat` files that still have the `NPD\0` header, and Soulbrandt resolves
+a protected file to its plain twin before decrypting. Not proven by anything run.
+
+### Dry run on the real package (local only)
+
+`desmm --no-env --data C:\BoletariaWork\desmm-compat\data --game "<RPCS3 game folder>" convert "<Better Archstones folder>" --name "Better Archstones" --out C:\BoletariaWork\desmm-compat\dry`
+built all five variants (25 files) in about 1 second; **every result matched the author's SHA-256** (as did the independent Python check),
+the files start with `DCX\0`, and the RPCS3 folder and the player's mods folder were not changed. Outputs are in
+`C:\BoletariaWork\desmm-compat\dry` only.
+
+## 4. Other classes: what was and was not found
+
+* **PS5 remake mods.** No file evidence exists: the remake is not on PC and nothing in this repo or on this PC shows what such a
+  mod's files would be. Detection is page text only (table above) and is written so that a PS3 mod that merely compares itself to
+  the remake is a Low hint (`ps5_maybe`, a warning), not hidden. If real PS5-tagged Nexus pages appear, the sample text should
+  replace the guesses.
+* **Other regions (BLES vs BLUS).** The US disc has `msg/na_english`; the EU tree is not on this PC. Hence the `msg/<xx>_*` rule is
+  Medium and capped at Warn. Paths are not region-specific for most folders (nothing here shows otherwise), so a mod for EU
+  usually shows up as `Needs attention: No game files` (unused files) or silently does nothing; the title id in an SFO or `patch.yml` is
+  the reliable signal. DeSPatcher-style mods are tied to a region by checksums: a wrong game file gives `convert.mismatch`.
+* **RPCS3 `patch.yml`.** Soulbrandt 0.2.2 reads it, so it is supported (Info); only the serial check can warn.
+* **Memory patches / cheat engines**: `cheat_table`.
+* **Installers `.exe/.bat`**: `external_program`. A Nexus file whose name ends `.exe`/`.msi` is detected before download.
+* **ReShade**: the preset in the player's folder (a lone `.ini`) is a preset for a program Soulbrandt does not run; Soulbrandt would
+  show it as `Needs attention` or a gameplay mod with no game files. The ReShade program itself is external: the manager neither
+  installs nor configures it. The "PC Remaster" page publishes ReShade and the preset as two main files (Jarvis audit item 16), so the
+  preset must be installable per file with a clear "needs ReShade" note, not silently dropped: see the open question on the
+  Block/Warn choice.
+* **Loose files in the wrong place / extra top folder**: already the classifier's job (`Fix it`, content-root search).
+* **Archives that cannot be opened**: see the architecture doc; messages exist.
+
+## 5. API for the UI (nothing in `src/ui` was touched)
+
+C++ (core) and C ABI, all JSON in the shape below.
+
+| Call | Use |
+|---|---|
+| `Manager::analyze(archive)` / `desmm_analyze` | the result now has `compat` (below): show the block "Este mod não instala sozinho" after the download and before installing |
+| `Manager::compat(path)` / `desmm_compat(path)` | an archive file or an installed mod's folder (the Library's "Needs attention" explanation) |
+| `analyze_compat_meta(CompatMeta)` (C++, pure, no network) | badge a card or panel from Nexus text before download: `needs_external_program`, `ps5`, `ps5_maybe` |
+| `Manager::install_archive` / `desmm_install` | refuses with `mod.incompatible` when `compat.blocks_install`; `"allow_incompatible": true` overrides |
+| `Manager::convert_mod` / `desmm_convert` | the "Montar a partir do seu jogo" button; progress step `convert`; `out_dir` only builds (dry run) |
+| `Manager::check` / `desmm check` | each mod that is under Needs attention gets `compat.<kind>` warnings |
+
+```json
+"compat": {
+  "needs_external_program": true, "ps5": false, "ps5_maybe": false, "convertible": true,
+  "blocks_install": true, "has_game_files": false, "worst": "convert",
+  "headline_pt": "Este mod foi feito para o programa DeSPatcher ...",
+  "findings": [{ "kind": "despatcher", "action": "convert", "confidence": "high",
+                 "reason": "...", "message_pt": "...", "button_pt": "Montar a partir do seu jogo",
+                 "needs_external_program": true, "evidence": ["DeSPatcher.exe", "mods/warpmod_a/data.json"] }]
+}
+```
+
+Filters: **"Só mods para PS3 / Soulbrandt"** hides `ps5`. **"Esconder mods que precisam de programa externo"** hides
+`needs_external_program` (including `despatcher`, even though it can be converted: the button lives in the panel). For a Nexus
+card use `analyze_compat_meta(...)`; after a download use `analyze`.
+
+CLI: `desmm compat <archive|folder>` (exit 1 when a plain install is refused), `desmm check <path>` (same), `desmm convert <package>
+[--variant V] [--name N] [--on] [--replace] [--out DIR]`, `desmm install ... --force`.
+
+## 6. Open questions
+
+1. **Does Soulbrandt load the converted file?** Needs one test by Fábio (checklist to write when the UI wires the button): install
+   "Better Archstones - warpmod_a", open the game, check the Mods window says usable (gameplay), load a save, use a bonfire archstone
+   and see the changed warp list. If the game ignores a plain DCX under `.sdat`, fall back to writing `mNN.luabnd.dcx` (and, if needed,
+   `.sdat.unedat`) instead; the converter only changes `despatcher_target_rel`.
+2. Block or Warn for a ReShade preset when it is the only content? Written as Block (matches the decision "bloquear mods que precisam de
+   programa externo"), but the PC Remaster case shows the player wants to keep the preset file. A middle way: install the preset into
+   `<mods>\<name>\` as a note-only mod and tell the player where to copy it for ReShade. The manager does not write next to the game's
+   program, so it cannot place it in ReShade's folder.
+3. The 5 DeSPatcher variants are alternatives; the UI should ask which one (the `data.json` description is the text to show), and
+   remove the other if the player changes their mind (they overwrite the same files, so two on at once is a conflict).
+4. Other DeSPatcher mods may exist; the target name was confirmed only from this program. The strict apply makes a wrong guess harmless
+   (it refuses), but the page text hint cannot say which mods are DeSPatcher until they are seen.
+5. Real Nexus pages for PS5 and EU mods are needed to replace the text guesses.
+6. When Soulbrandt's game files change (an update of the disc files), the author's checksums stop matching and the player sees "your
+   file is not the version this mod was made for": correct, but then only the author can fix it.

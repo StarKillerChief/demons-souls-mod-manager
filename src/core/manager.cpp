@@ -472,6 +472,10 @@ Result<CheckReport> Manager::check() {
         if (!v.info.usable()) {
             add(v.info.enabled ? "warning" : "info", ("mod." + std::string(problem_code(v.info.problem))).c_str(), v.info.name,
                 std::string(problem_label(v.info.problem)) + ": " + v.info.reason);
+            // why it does not load: a package made for another tool (docs/compatibility.md)
+            const CompatReport cr = analyze_compat_folder(v.info.folder);
+            for (const CompatFinding& f : cr.findings)
+                if (f.action >= CompatAction::Warn) add("warning", ("compat." + f.code).c_str(), v.info.name, f.reason + (f.action == CompatAction::Convert ? " The manager can build it from your own game files: desmm convert." : ""));
         } else if (v.info.enabled && v.info.kind == Kind::Gameplay) {
             gameplay_on.push_back(v.info.name);
         }

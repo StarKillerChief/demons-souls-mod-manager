@@ -247,6 +247,63 @@ Json to_json(const ConflictIndex& c) {
     return j;
 }
 
+Json to_json(const CompatReport& r) {
+    Json j = Json::object_();
+    j.set("needs_external_program", r.needs_external_program);
+    j.set("ps5", r.ps5);
+    j.set("ps5_maybe", r.ps5_maybe);
+    j.set("convertible", r.convertible);
+    j.set("blocks_install", r.blocks_install());
+    j.set("has_game_files", r.has_game_files);
+    j.set("worst", compat_action_code(r.worst));
+    j.set("headline_pt", r.headline_pt());
+    Json fs = Json::array_();
+    for (const CompatFinding& f : r.findings) {
+        Json x = Json::object_();
+        x.set("kind", f.code);
+        x.set("action", compat_action_code(f.action));
+        x.set("confidence", confidence_code(f.confidence));
+        x.set("reason", f.reason);
+        x.set("message_pt", f.message_pt);
+        x.set("button_pt", f.button_pt);
+        x.set("needs_external_program", f.needs_external_program);
+        Json ev = Json::array_();
+        for (const std::string& e : f.evidence) ev.push(Json::string_(e));
+        x.set("evidence", std::move(ev));
+        fs.push(std::move(x));
+    }
+    j.set("findings", std::move(fs));
+    return j;
+}
+
+Json to_json(const ConvertOutcome& o) {
+    Json j = Json::object_();
+    Json a = Json::array_();
+    for (size_t i = 0; i < o.built.size(); ++i) {
+        Json x = Json::object_();
+        if (i < o.installed.size()) {
+            x.set("name", o.installed[i].name);
+            x.set("enabled", o.installed[i].enabled);
+        }
+        x.set("variant", o.built[i].variant);
+        x.set("folder", path_to_utf8(o.built[i].folder));
+        Json files = Json::array_();
+        for (const ConvertedFile& f : o.built[i].files) {
+            Json y = Json::object_();
+            y.set("path", f.rel);
+            y.set("bytes", f.bytes);
+            y.set("sha256", f.sha256);
+            y.set("checked_against_author", f.checked_against_author);
+            files.push(std::move(y));
+        }
+        x.set("files", std::move(files));
+        a.push(std::move(x));
+    }
+    j.set("built", std::move(a));
+    j.set("installed_count", o.installed.size());
+    return j;
+}
+
 Json to_json(const ArchiveAnalysis& a) {
     Json j = Json::object_();
     j.set("archive", a.archive);
@@ -258,6 +315,7 @@ Json to_json(const ArchiveAnalysis& a) {
     j.set("loose", a.loose);
     j.set("files", a.files);
     j.set("bytes", a.bytes);
+    j.set("compat", to_json(a.compat));
     return j;
 }
 

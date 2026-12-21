@@ -284,6 +284,44 @@ Result<ExtractStats> extract(const fs::path& file, const std::string& kind, cons
     return stats;
 }
 
+Result<std::map<std::string, std::string>> read_files(const fs::path& file, const std::string& kind, const std::vector<ZipEntry>& entries,
+                                                      const std::vector<std::string>& paths, uint64_t max_each) {
+    const std::string label = path_to_utf8(file.filename());
+    std::set<std::string> want(paths.begin(), paths.end());
+    std::map<std::string, std::string> out;
+    size_t wanted_left = 0;
+    for (const ZipEntry& z : entries)
+        if (!z.is_dir && want.count(z.path) && z.size <= max_each) ++wanted_left;
+    if (wanted_left == 0) return out;
+    Diagnostic err;
+    ReadPtr a = open_reader(file, kind, label, &err);
+    if (!a) return err;
+    struct archive_entry* e = nullptr;
+    size_t index = 0;
+    while (index < entries.size() && wanted_left > 0) {
+        const int rc = archive_read_next_header(a.get(), &e);
+        if (rc == ARCHIVE_EOF) break;
+        if (rc != ARCHIVE_OK && rc != ARCHIVE_WARN) return from_archive_error(a.get(), label, kind);
+        const ZipEntry& z = entries[index++];
+        if (entry_name(e) != z.path && entry_name(e) != z.path + "/")
+            return make_error(ErrorCode::ArchiveCorrupt, z.path, "The archive changed while it was being read.", "Download it again.");
+        if (z.is_dir || !want.count(z.path) || z.size > max_each) continue;
+        std::string data;
+        const void* buf = nullptr;
+        size_t n = 0;
+        la_int64_t off = 0;
+        int r;
+        while ((r = archive_read_data_block(a.get(), &buf, &n, &off)) == ARCHIVE_OK) {
+            if (data.size() + n > z.size) return make_error(ErrorCode::ArchiveCompressionBomb, z.path, "A file in the archive holds more data than it declares.", "Do not install this mod.");
+            data.append(static_cast<const char*>(buf), n);
+        }
+        if (r != ARCHIVE_EOF || data.size() != z.size) return from_archive_error(a.get(), z.path, kind);
+        out[z.path] = std::move(data);
+        --wanted_left;
+    }
+    return out;
+}
+
 }  // namespace desmm::la
 
 #endif  // DESMM_HAVE_LIBARCHIVE

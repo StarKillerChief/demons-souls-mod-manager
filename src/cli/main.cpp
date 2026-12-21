@@ -35,8 +35,8 @@ struct Args {
     }
 };
 
-const std::set<std::string> kValueOpts = {"--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version"};
-const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--no-env", "--help", "-h"};
+const std::set<std::string> kValueOpts = {"--out", "--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version"};
+const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--force", "--no-env", "--help", "-h"};
 
 std::vector<std::string> utf8_args(int argc, char** argv) {
     std::vector<std::string> out;
@@ -226,6 +226,35 @@ void print_analysis(const Json& a) {
                         bytes_human(v.int_or("bytes")).c_str(), v.bool_or("online") ? "online ok" : "OFFLINE (gameplay)");
 }
 
+void print_compat(const Json& c) {
+    const Json* fs = c.get("findings");
+    if (!fs || fs->array.empty()) {
+        std::printf("Compatible: nothing in it needs another program or another game version.\n");
+    } else {
+        std::printf("%s\n", c.str("headline_pt").c_str());
+        for (const Json& f : fs->array) {
+            std::printf("  [%-7s %-6s] %s: %s\n", f.str("action").c_str(), f.str("confidence").c_str(), f.str("kind").c_str(), f.str("reason").c_str());
+            if (const Json* ev = f.get("evidence"))
+                for (const Json& e : ev->array) std::printf("      evidence: %s\n", e.string.c_str());
+            if (!f.str("button_pt").empty()) std::printf("      button: %s\n", f.str("button_pt").c_str());
+        }
+    }
+    std::printf("needs external program: %s   ps5: %s   convertible: %s   blocks a plain install: %s\n", c.bool_or("needs_external_program") ? "yes" : "no",
+                c.bool_or("ps5") ? "yes" : "no", c.bool_or("convertible") ? "yes" : "no", c.bool_or("blocks_install") ? "yes" : "no");
+}
+
+void print_convert(const Json& j) {
+    const Json* b = j.get("built");
+    if (b)
+        for (const Json& v : b->array) {
+            std::printf("Built version %s in %s%s\n", v.str("variant").c_str(), v.str("folder").c_str(), v.str("name").empty() ? "" : ("  [installed as \"" + v.str("name") + "\"]").c_str());
+            if (const Json* fl = v.get("files"))
+                for (const Json& f : fl->array)
+                    std::printf("   %s  %s bytes  sha256 %s%s\n", f.str("path").c_str(), std::to_string(f.int_or("bytes")).c_str(), f.str("sha256").c_str(),
+                                f.bool_or("checked_against_author") ? "  (matches the author's checksum)" : "");
+        }
+}
+
 void print_restore_list(const Json& j) {
     if (!j.is_array() || j.array.empty()) {
         std::printf("No restore points yet.\n");
@@ -269,6 +298,9 @@ void usage() {
         "  enable <name>...             turn mods on        disable <name>...   turn mods off\n"
         "  move <name> up|down|top|bottom|<index> [n]\n"
         "  analyze <archive>            what a .zip, .7z or .rar holds, and its versions\n"
+        "  compat <path>                why Soulbrandt cannot load a package (archive or folder), and what the manager does about it\n"
+        "  convert <package> [--variant V] [--name N] [--on] [--replace] [--out DIR]\n"
+        "                               build a DeSPatcher mod from your own game files (--out: only build there, install nothing)\n"
         "  install <archive> [--name N] [--variant N] [--on] [--replace]\n"
         "  install-github <owner/repo> [--tag T] [--asset A] [--name N] [--variant N] [--off] [--replace]\n"
         "                               [--allow-unverified]   (HTTPS, SHA-256 verified)\n"
@@ -392,6 +424,23 @@ int main(int argc, char** argv) {
         rc = desmm_analyze(m, name_at(1).c_str(), &out);
         return finish(rc, print_analysis);
     }
+    if (cmd == "compat" || (cmd == "check" && a.pos.size() > 1)) {
+        rc = desmm_compat(m, name_at(1).c_str(), &out);
+        Json j = parse(out ? std::string(out) : std::string());
+        const int code = finish(rc, print_compat);
+        return code != 0 ? code : (j.bool_or("blocks_install") ? 1 : 0);
+    }
+    if (cmd == "convert") {
+        Json rq = Json::object_();
+        rq.set("package", name_at(1));
+        rq.set("variant", a.get("--variant"));
+        rq.set("name", a.get("--name"));
+        rq.set("enable", a.has("--on"));
+        rq.set("replace", a.has("--replace"));
+        rq.set("out_dir", a.get("--out"));
+        rc = desmm_convert(m, rq.dump(0).c_str(), on_progress, &prog, cancel, &out);
+        return finish(rc, print_convert);
+    }
     if (cmd == "install") {
         Json rq = Json::object_();
         rq.set("archive", name_at(1));
@@ -399,6 +448,7 @@ int main(int argc, char** argv) {
         if (a.opt.count("--variant")) rq.set("variant", int(std::strtol(a.get("--variant").c_str(), nullptr, 10)));
         rq.set("enable", a.has("--on"));
         rq.set("replace", a.has("--replace"));
+        rq.set("allow_incompatible", a.has("--force"));
         if (a.opt.count("--version")) rq.set("version", a.get("--version"));
         rc = desmm_install(m, rq.dump(0).c_str(), on_progress, &prog, cancel, &out);
         return finish(rc, print_install);

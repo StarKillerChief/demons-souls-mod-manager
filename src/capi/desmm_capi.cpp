@@ -206,6 +206,26 @@ DESMM_API int desmm_analyze(desmm_manager* h, const char* archive_path, char** o
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.analyze(desmm::path_from_utf8(s_or_empty(archive_path)))); });
 }
 
+DESMM_API int desmm_compat(desmm_manager* h, const char* path, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.compat(desmm::path_from_utf8(s_or_empty(path)))); });
+}
+
+DESMM_API int desmm_convert(desmm_manager* h, const char* request_json, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto j = Json::parse(s_or_empty(request_json));
+        if (!j.ok() || !j->is_object()) return fail_msg(out, desmm::ErrorCode::InvalidArgument, "The convert request is not a JSON object.");
+        desmm::ConvertRequest rq;
+        rq.package = desmm::path_from_utf8(j->str("package"));
+        rq.variant = j->str("variant");
+        rq.name = j->str("name");
+        rq.enable = j->bool_or("enable");
+        rq.replace = j->bool_or("replace");
+        if (!j->str("out_dir").empty()) rq.out_dir = desmm::path_from_utf8(j->str("out_dir"));
+        if (!j->str("game_usrdir").empty()) rq.game_usrdir = desmm::path_from_utf8(j->str("game_usrdir"));
+        return emit_result(out, m.convert_mod(rq, make_ctx(cb, user, cancel)));
+    });
+}
+
 DESMM_API int desmm_install(desmm_manager* h, const char* request_json, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) {
         auto j = Json::parse(s_or_empty(request_json));
@@ -217,6 +237,7 @@ DESMM_API int desmm_install(desmm_manager* h, const char* request_json, desmm_pr
         rq.enable = j->bool_or("enable");
         rq.replace = j->bool_or("replace");
         rq.version = j->str("version");
+        rq.allow_incompatible = j->bool_or("allow_incompatible");
         rq.source = source_from(j->get("source"));
         return install_result(out, m.install_archive(rq, make_ctx(cb, user, cancel)));
     });

@@ -18,6 +18,8 @@
 
 #include "desmm/catalog.hpp"
 #include "desmm/classify.hpp"
+#include "desmm/compat.hpp"
+#include "desmm/despatcher.hpp"
 #include "desmm/collection.hpp"
 #include "desmm/conflicts.hpp"
 #include "desmm/download.hpp"
@@ -110,6 +112,7 @@ struct ArchiveAnalysis {
     bool loose = false;            // no game folders in it: the files are loose (it will land under Needs attention)
     size_t files = 0;
     uint64_t bytes = 0;
+    CompatReport compat;           // what Soulbrandt cannot load in this package and what to tell the player (docs/compatibility.md)
 };
 
 struct InstallRequest {
@@ -118,6 +121,7 @@ struct InstallRequest {
     std::optional<int> variant;       // required when the archive has several
     bool enable = false;              // a mod from a file lands off; a catalog's lands on
     bool replace = false;             // the mod exists: replace it (an update)
+    bool allow_incompatible = false;  // install a package the compatibility analysis would block (the player insisted)
     ModSource source;                 // recorded as is (kind "file" when empty)
     std::string version;
     std::string reason;               // restore point reason override ("update"); default install / update
@@ -134,6 +138,22 @@ struct InstallOutcome {
     std::string restore_id;
     ModInfo info;                    // the installed folder, classified
     ArchiveAnalysis analysis;        // always filled; for NeedsVariant it lists the choices
+};
+
+/// Builds a mod from a DeSPatcher-style package and the player's own game files, then installs it (docs/compatibility.md section 5).
+struct ConvertRequest {
+    std::filesystem::path package;    // the downloaded archive, or a folder it was unpacked into
+    std::string variant;              // the variant to build (a data.json folder's name); empty = all of them
+    std::string name;                 // base folder name; the variant is appended ("Better Archstones - warpmod_a"); empty = from the package
+    bool enable = false;
+    bool replace = false;
+    std::filesystem::path game_usrdir;   // empty = the one Soulbrandt's setup found
+    std::filesystem::path out_dir;       // when set: only build, into <out_dir>/<name - variant>, and install nothing (a dry run)
+};
+struct ConvertOutcome {
+    std::vector<InstallOutcome> installed;   // one per built variant
+    std::vector<ConvertedVariant> built;     // what was written (files, checksums)
+    std::vector<std::string> notes;
 };
 
 struct GithubInstallRequest {
@@ -290,6 +310,10 @@ public:
 
     // --- install, update, uninstall, variants, fix ---
     Result<ArchiveAnalysis> analyze(const std::filesystem::path& archive);
+    /// Compatibility of an archive (file) or an unpacked/installed mod (folder): see compat.hpp. Reads, never extracts to the mods folder.
+    Result<CompatReport> compat(const std::filesystem::path& archive_or_folder);
+    /// Builds the variants of a DeSPatcher package from the player's own game files and installs them as ordinary mods.
+    Result<ConvertOutcome> convert_mod(const ConvertRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> install_archive(const InstallRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> install_github(const GithubInstallRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> switch_variant(const std::string& name, int variant, const OpContext& ctx = {});

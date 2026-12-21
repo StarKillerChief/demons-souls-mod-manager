@@ -434,4 +434,21 @@ Result<ExtractStats> ZipArchive::extract(const fs::path& dest, const std::string
     return stats;
 }
 
+Result<std::map<std::string, std::string>> ZipArchive::read_files(const std::vector<std::string>& paths, uint64_t max_each) {
+    auto& im = *impl_;
+#ifdef DESMM_HAVE_LIBARCHIVE
+    if (im.kind != "zip") return la::read_files(im.file, im.kind, im.entries, paths, max_each);
+#endif
+    std::map<std::string, std::string> out;
+    const std::set<std::string> want(paths.begin(), paths.end());
+    for (const ZipEntry& e : im.entries) {
+        if (e.is_dir || !want.count(e.path) || e.size > max_each) continue;
+        std::string data(size_t(e.size), '\0');
+        if (e.size > 0 && !mz_zip_reader_extract_to_mem(&im.zip, e.index, data.data(), data.size(), 0))
+            return make_error(ErrorCode::ArchiveCorrupt, e.path, "The file \"" + e.path + "\" in the archive is damaged.", "Download the mod again.");
+        out[e.path] = std::move(data);
+    }
+    return out;
+}
+
 }  // namespace desmm

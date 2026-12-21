@@ -2,6 +2,7 @@
 // Shared by the zip reader (miniz) and the 7-Zip / RAR reader (libarchive): the checks that do not depend on the format.
 #pragma once
 
+#include <map>
 #include <set>
 #include <string>
 
@@ -36,6 +37,9 @@ Result<Listing> list(const std::filesystem::path& file, const std::string& kind,
 /// Extracts the files below `prefix` (see ZipArchive::extract). `entries` is the listing made by list().
 Result<ExtractStats> extract(const std::filesystem::path& file, const std::string& kind, const std::vector<ZipEntry>& entries, const std::filesystem::path& dest,
                              const std::string& prefix, const ZipLimits& limits, const OpContext& ctx, double lo, double hi);
+/// Reads the named small files into memory (see ZipArchive::read_files).
+Result<std::map<std::string, std::string>> read_files(const std::filesystem::path& file, const std::string& kind, const std::vector<ZipEntry>& entries,
+                                                      const std::vector<std::string>& paths, uint64_t max_each);
 }  // namespace la
 #endif
 
