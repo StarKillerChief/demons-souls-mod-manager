@@ -405,6 +405,10 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     // Explore: browsing (all local; nothing is fetched)
     if (k == "bsel") {
         ex.sel = a1;
+        if (kb_mode_ && kb_focus_.rfind("cards|", 0) == 0) {   // chosen with the keyboard / controller: the focus follows into the panel
+            panel_origin_ = kb_focus_;
+            panel_focus_pending_ = true;
+        }
         rebuild_regions();
         if (const CatalogRow* r = find_catalog_row(ex, a1); r && r->kind == "nexus") nexus_fetch_detail(a1);
         return true;

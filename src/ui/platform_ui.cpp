@@ -10,6 +10,7 @@
 #  include <windows.h>
 #  include <shellapi.h>
 #  include <psapi.h>
+#  include <shlobj.h>
 #endif
 
 namespace desmm::ui {
@@ -32,6 +33,19 @@ bool open_folder(const std::filesystem::path& folder) {
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
+std::filesystem::path downloads_folder() {
+    PWSTR p = nullptr;
+    std::filesystem::path out;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &p)) && p) out = p;
+    if (p) CoTaskMemFree(p);
+    return out;
+}
+
+bool reveal_file(const std::filesystem::path& file) {
+    const std::wstring arg = L"/select,\"" + file.wstring() + L"\"";
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL)) > 32;
+}
+
 bool process_memory(size_t* working_set, size_t* peak_working_set) {
     PROCESS_MEMORY_COUNTERS pmc{};
     if (!GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof pmc)) return false;
@@ -42,7 +56,7 @@ bool process_memory(size_t* working_set, size_t* peak_working_set) {
 
 bool open_url(const std::string& url) {
     // only https links, with nothing that could pass for another command
-    if (url.size() < 9 || url.size() > 400 || url.compare(0, 8, "https://") != 0 || url.find_first_of(" \t\r\n\"<>^|") != std::string::npos) return false;
+    if (url.size() < 9 || url.size() > 2000 || url.compare(0, 8, "https://") != 0 || url.find_first_of(" \t\r\n\"<>^|") != std::string::npos) return false;
     const int n = MultiByteToWideChar(CP_UTF8, 0, url.data(), int(url.size()), nullptr, 0);
     std::wstring w(size_t(n), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, url.data(), int(url.size()), w.data(), n);
@@ -76,6 +90,8 @@ void raise_other_window(const std::wstring& title) {
 
 bool launch_detached(const std::filesystem::path&, const std::filesystem::path&) { return false; }
 bool open_folder(const std::filesystem::path&) { return false; }
+std::filesystem::path downloads_folder() { return {}; }
+bool reveal_file(const std::filesystem::path&) { return false; }
 bool open_url(const std::string&) { return false; }
 bool process_memory(size_t*, size_t*) { return false; }
 SingleInstance::~SingleInstance() = default;

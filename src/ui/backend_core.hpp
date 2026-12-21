@@ -68,6 +68,9 @@ public:
     OpResult make_report(const std::string& out_path) override;
     OpResult launch_game() override;
     void open_mods_folder() override;
+    std::vector<LocalFile> list_downloads(int days) override;
+    std::string downloads_dir() override;
+    void reveal_in_folder(const std::string& path) override;
     void open_mod_folder(const std::string& name) override;
     NexusAccount nexus_account() override;
     OpResult nexus_refresh_account(NexusAccount& out) override;

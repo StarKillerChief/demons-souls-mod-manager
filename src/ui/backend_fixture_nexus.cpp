@@ -33,6 +33,8 @@ const Fx kMods[] = {
     {2764, "Menu em alta resolução (exemplo)", "Faísca", "User Interface", "Ícones do menu redesenhados em alta resolução.", 8412, "2026-10-28T10:00:00Z", false},
     {640, "Trilha sonora alternativa (exemplo)", "Gelo", "Audio", "Troca algumas músicas dos chefes.", 4210, "2026-03-14T10:00:00Z", false},
     {1999, "Tradução de itens raros (exemplo)", "Hera", "Translation", "Nomes de itens raros revisados.", 3100, "2026-07-19T10:00:00Z", false},
+    {5100, "HUD do remake para PS5 (exemplo)", "Ícaro", "User Interface", "Um HUD novo para o remake de PS5 (2020).", 2800, "2026-06-02T10:00:00Z", false},
+    {5200, "Archstones melhores (exemplo)", "Jade", "Gameplay", "Teleporte livre entre archstones. Vem como patch para o DeSPatcher.", 2500, "2026-04-18T10:00:00Z", false},
 };
 
 constexpr size_t kPageSize = 6;
@@ -211,19 +213,33 @@ OpResult FixtureBackend::install_nexus(const NexusInstallUi& rq, const ProgressF
     }
     for (const char* step : {"resolve", "download", "verify", "extract", "swap", "finish"})
         if (progress) progress({step, 50, 1, 2, ""});
-    ModRow m;
-    m.name = sanitize_mod_name(rq.mod_name);
-    m.on = true;
-    m.source = "Nexus";
-    m.version = "1.2";
-    m.online = true;
-    m.catalog = "nexus-" + std::to_string(rq.mod_id);
-    m.areas = {"menu"};
-    m.files = 1;
-    m.swatch = 0x3a3a3a;
-    lib_.mods.push_back(m);
-    r.names.push_back(m.name);
-    r.name = m.name;
+    // one folder per file (as the core does): the first main file is the mod's own folder, any other gets "<mod> - <label>"
+    auto add = [&](int64_t file_id, const std::string& folder, bool extra) {
+        ModRow m;
+        m.name = folder;
+        m.on = true;
+        m.source = "Nexus";
+        m.version = "1.2";
+        m.online = true;
+        m.catalog = "nexus-" + std::to_string(rq.mod_id);
+        m.nexus_file_id = file_id;
+        if (extra) m.extra = std::to_string(file_id);
+        m.areas = {"menu"};
+        m.files = 1;
+        m.swatch = 0x3a3a3a;
+        lib_.mods.push_back(m);
+        r.names.push_back(m.name);
+    };
+    const std::string base = sanitize_mod_name(rq.mod_name);
+    auto taken = [&](const std::string& n) {
+        for (const auto& m : lib_.mods)
+            if (m.name == n) return true;
+        return false;
+    };
+    if (rq.main_file > 0) add(rq.main_file, taken(base) ? base + " - " + std::to_string(rq.main_file) : base, false);
+    for (size_t i = 0; i < rq.extra_files.size(); ++i)
+        add(rq.extra_files[i], sanitize_mod_name(base + " - " + (i < rq.extra_labels.size() ? rq.extra_labels[i] : std::to_string(rq.extra_files[i]))), true);
+    r.name = r.names.empty() ? base : r.names.front();
     r.enabled = true;
     return r;
 }

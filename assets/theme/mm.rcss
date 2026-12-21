@@ -136,6 +136,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic-undo { decorator: image(../icons/undo.png); }
 .ic-trash { decorator: image(../icons/trash.png); }
 .ic-folder { decorator: image(../icons/folder.png); }
+.ic-globe { decorator: image(../icons/globe.png); }
 .ic-flag { decorator: image(../icons/flag.png); }
 .ic-lock { decorator: image(../icons/lock.png); image-color: #a89d84; width: 14dp; height: 14dp; }
 .ic-tup { decorator: image(../icons/tri_up.png); width: 10dp; height: 10dp; }
@@ -468,6 +469,44 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .srcrow .jb { cursor: pointer; color: #857b66; min-width: 26dp; height: 26dp; line-height: 24dp; text-align: center; font-size: 18dp; border: 2dp transparent; }
 .srcrow .jb:hover { color: #efe3c4; }
 .srcrow .dot { margin-right: 0; }
+
+/* ---- Explore, variant A: small picture beside the title, files with their own buttons, facts in a 3 column grid ---- */
+.btn.sec { decorator: ninepatch(cell, cell-in); color: #d6c9ab; }
+.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cellred, cellred-in); }
+.btn.wide { display: block; width: 100%; padding: 10dp 16dp; }
+.more .btn.wide { margin-top: 4dp; }
+.chip.tgl { display: inline-block; }
+.chip .cbx { display: inline-block; width: 14dp; height: 14dp; border: 1dp #857b66; margin-right: 8dp; vertical-align: middle; text-align: center; }
+.chip .cbx .ic { width: 10dp; height: 10dp; margin: 1dp 0 0 0; vertical-align: top; }
+.srcline { margin: 0 0 8dp 2dp; letter-spacing: 0.3dp; }
+.phead { display: flex; flex-direction: row; align-items: flex-start; }
+.pthumb { width: 112dp; height: 70dp; flex: none; border: 1dp #0a0908; margin-right: 14dp; }
+.ptitle { flex: 1; min-width: 0; }
+.ptitle h2 { margin: 0 0 4dp 0; }
+.ptitle .by { margin-bottom: 0; font-size: 14dp; }
+.link.ext { text-decoration: none; color: #d6c9ab; }
+.link.ext .ic { width: 13dp; height: 13dp; margin: 0 0 0 3dp; image-color: #b0a58c; }
+.link .ic.ic-tdown, .link .ic.ic-tup { width: 9dp; height: 9dp; margin: 0 0 0 4dp; }
+.pdesc { margin: 10dp 0 2dp 0; font-size: 15dp; line-height: 1.35; color: #b0a58c; height: 40dp; overflow: hidden; }
+.pdesc.open { height: auto; }
+.frow { display: flex; flex-direction: row; align-items: flex-start; border: 1dp #3b372f; background-color: #0b0a09a0; padding: 7dp 12dp; margin: 5dp 0; }
+.frow .finfo { flex: 1; min-width: 0; padding-right: 10dp; }
+.frow .finfo b { font-size: 16dp; word-break: break-word; }
+.frow .fd { font-size: 13.5dp; color: #8d846e; margin-top: 2dp; word-break: break-word; }
+.frow .fact { flex: none; width: 150dp; text-align: right; }
+.frow .fact .btn { display: block; width: 100%; text-align: center; padding: 6dp 6dp; letter-spacing: 0.6dp; }
+.frow .fact .state { justify-content: flex-end; }
+.frow .fbar .pl { display: flex; flex-direction: row; justify-content: space-between; align-items: center; font-size: 13dp; color: #b0a58c; margin-bottom: 4dp; }
+.frow .icap { margin-top: 4dp; }
+.reqrow { border: 1dp #3b372f; background-color: #0b0a09a0; padding: 9dp 12dp; margin: 6dp 0; }
+.reqrow b { font-size: 16dp; }
+.pact { margin-top: 10dp; align-items: center; }
+.pact .freenote { margin-top: 6dp; flex: 1 1 100%; }
+.kvg { display: flex; flex-direction: row; flex-wrap: wrap; margin: 14dp 0 6dp 0; border-top: 1dp #2a2722; padding-top: 10dp; }
+.kcell { width: 33.3%; padding: 0 8dp 8dp 0; }
+.kcell .kl { display: block; font-size: 11.5dp; letter-spacing: 1.6dp; color: #6f6753; }
+.kcell .kvv { display: block; font-size: 14.5dp; color: #d6c9ab; margin-top: 1dp; }
+.side { width: 470dp; }
 
 /* keyboard / controller focus: ONE token for every focusable thing (a 2 dp ring in #e6d7b0), never only a text colour.
  * Last in the file so it wins over the state colours (selected, danger, primary). Rows and restore points use the red band

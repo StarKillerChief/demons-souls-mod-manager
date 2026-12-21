@@ -60,6 +60,13 @@ public:
     OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult make_report(const std::string&) override { return {}; }
     OpResult launch_game() override { return {}; }
+    std::vector<LocalFile> list_downloads(int) override {
+        return {{"C:\\Fixture\\Downloads\\Névoa suave de Boletaria v1.2.zip", "Névoa suave de Boletaria v1.2.zip", 4404019, 1766300000},
+                {"C:\\Fixture\\Downloads\\Menu em alta resolução.7z", "Menu em alta resolução.7z", 9437184, 1766200000},
+                {"C:\\Fixture\\Downloads\\Reflexo de lente (correção).rar", "Reflexo de lente (correção).rar", 1153433, 1765900000}};
+    }
+    std::string downloads_dir() override { return "C:\\Fixture\\Downloads"; }
+    void reveal_in_folder(const std::string& p) override { last_revealed = p; }
     void open_mods_folder() override {}
     void open_mod_folder(const std::string&) override {}
     NexusAccount nexus_account() override { return nx_; }
@@ -94,6 +101,7 @@ public:
     void set_thumb_dir(std::string d) { thumb_dir_ = std::move(d); }
     std::vector<std::string> pending_links;     // what take_nxm_links hands out (tests)
     std::string last_nexus_link;                // the last link install_nexus_link was given (tests)
+    std::string last_revealed;                  // the last file reveal_in_folder was asked to show
     std::string last_url;                       // what open_url was asked to open
 
 private:

@@ -130,7 +130,7 @@ TEST(ui_nexus_cards_show_the_picture_and_the_source) {
     CHECK(second != std::string::npos);
     CHECK(h.find("nxthumb-", second) == std::string::npos);          // no picture yet: only the flat colour
     CHECK(has(h, ">Nexus<"));
-    CHECK(has(h, "data-act=\"cinst|nexus-91\""));                     // a card installs from here (the key is asked for there)
+    CHECK(!has(h, "data-act=\"cinst|nexus-91\""));                    // a Nexus card opens the panel: files are installed one by one there
     // a name with odd characters never breaks the style attribute
     s.ex.nexus_rows[0].thumb = "x\"y.jpg";
     CHECK(!has(explore_grid_html(s, l), "image(nxthumb-x\"y"));
@@ -141,7 +141,7 @@ TEST(ui_the_grid_tells_what_nexus_is_doing) {
     AppState s = nx_state();
     s.ex.nexus_total = 40;
     CHECK(has(explore_grid_html(s, l), "data-act=\"nxmore\""));      // more pages exist
-    CHECK(has(explore_grid_html(s, l), "Carregar mais (1 de 40)"));
+    CHECK(has(explore_grid_html(s, l), "Mostrar mais 24 mods (1 de 40)"));
     s.ex.nexus_total = 1;
     CHECK(!has(explore_grid_html(s, l), "nxmore"));
     s.ex.nexus_loading = true;
@@ -165,11 +165,10 @@ TEST(ui_github_catalogs_are_marked_coming_soon_in_the_filter_and_the_catalog_lis
     AppState s = nx_state();
     const std::string h = explore_html(s, l);
     CHECK(!has(h, "csrc|github"));                                    // no way to pick it
-    CHECK(has(h, "segb disabled"));
-    CHECK(has(h, "GitHub · Em breve"));
-    CHECK(has(h, "csrc|nexus"));
+    CHECK(has(h, "GitHub (em breve)"));                               // one quiet line says so
     CHECK(!has(h, "data-act=\"csources\""));                          // the catalog list button does nothing yet
-    CHECK(has(h, "Catálogos · Em breve"));
+    CHECK(has(h, "data-act=\"fps3\""));                               // the two filters beside the categories
+    CHECK(has(h, "data-act=\"fprog\""));
     // typing in the search offers a search on Nexus itself
     s.ex.q = "nevoa";
     CHECK(has(explore_html(s, l), "data-act=\"nxsearch\""));
@@ -185,21 +184,16 @@ TEST(ui_the_nexus_side_panel_groups_the_files_and_installs_the_chosen_one) {
     std::string h = explore_html(s, l);
     CHECK(has(h, "ARQUIVOS PRINCIPAIS"));
     CHECK(has(h, "ARQUIVOS OPCIONAIS"));
-    CHECK(has(h, "cvar|nexus-91|f911"));
-    CHECK(has(h, "cvar|nexus-91|f912"));
-    CHECK(has(h, "cx|nexus-91|f913"));
-    CHECK(!has(h, "cx|nexus-91|f914"));                               // the .7z extra cannot be ticked ...
+    CHECK(has(h, "data-act=\"nxf|nexus-91|f911\""));                  // every file has its own Install button
+    CHECK(has(h, "data-act=\"nxf|nexus-91|f912\""));
+    CHECK(has(h, "data-act=\"nxf|nexus-91|f913\""));
+    CHECK(!has(h, "data-act=\"nxf|nexus-91|f914\""));                 // the .7z extra cannot be installed ...
     CHECK(has(h, "ainda não abre aqui"));                             // ... and says why
-    CHECK(has(h, "data-act=\"cinstgo|nexus-91\""));
+    CHECK(has(h, "data-act=\"nxrec|nexus-91\""));                     // "install the recommended"
     CHECK(has(h, "recomendada pelo autor"));
-    CHECK(has(h, "só o tamanho"));                                    // what is checked (no checksum from Nexus)
     CHECK(has(h, "nxpage|nexus-91"));
+    CHECK(has(h, "nxauthor|nexus-91"));
     CHECK(has(h, "nxthumb-ab12.jpg"));                                // the panel shows the picture too
-    // the install button names the version picked and the extras
-    s.ex.pick["nexus-91"] = "f912";
-    s.ex.extras["nexus-91"] = {"f913"};
-    h = explore_html(s, l);
-    CHECK(has(h, "Versão leve"));
     // a free account is told how the download works
     s.nexus.premium = false;
     CHECK(has(explore_html(s, l), "Conta gratuita"));
@@ -207,9 +201,8 @@ TEST(ui_the_nexus_side_panel_groups_the_files_and_installs_the_chosen_one) {
     s = nx_state();
     s.ex.nexus_rows[0].variants = {file(921, "Tudo", false, true, true)};
     h = explore_html(s, l);
-    CHECK(!has(h, "cinstgo|nexus-91"));
-    CHECK(has(h, "Baixe pela página, junte"));
-    CHECK(has(h, "data-act=\"instfile\""));
+    CHECK(!has(h, "nxrec|nexus-91"));
+    CHECK(!has(h, "data-act=\"nxf|nexus-91|f921\""));
     // files not fetched yet / not signed in / failed
     s = nx_state();
     s.ex.nexus_rows[0].variants.clear();
@@ -479,11 +472,11 @@ TEST(ui_fixture_nexus_searches_pages_and_gates_files_behind_the_key) {
     ErrorInfo err;
     CHECK(fb.nexus_search(q, p, err));
     CHECK_EQ(p.rows.size(), size_t(6));
-    CHECK_EQ(p.total, int64_t(8));
+    CHECK_EQ(p.total, int64_t(10));
     CHECK(p.rows[0].downloads >= p.rows[1].downloads);
     q.page = 2;
     CHECK(fb.nexus_search(q, p, err));
-    CHECK_EQ(p.rows.size(), size_t(2));
+    CHECK_EQ(p.rows.size(), size_t(4));
     q.page = 1;
     q.text = "NEVOA";                                                  // accent-blind, like the local search
     CHECK(fb.nexus_search(q, p, err));

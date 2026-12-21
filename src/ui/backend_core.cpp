@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <set>
@@ -216,6 +218,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.generated = v.meta.source.kind == "generated";
         r.options = v.meta.source.options;
         r.extra = v.meta.source.extra;
+        r.nexus_file_id = v.meta.source.nexus_file_id;
         r.color = v.meta.color;
         r.group = v.meta.group;
         r.files = v.info.files;
@@ -616,6 +619,38 @@ void CoreBackend::open_mods_folder() {
         open_folder(m->where().mods_dir);
     }
 }
+
+std::string CoreBackend::downloads_dir() { return path_to_utf8(downloads_folder()); }
+
+std::vector<LocalFile> CoreBackend::list_downloads(int days) {
+    std::vector<LocalFile> out;
+    const fs::path dir = downloads_folder();
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec)) return out;
+    const auto now = fs::file_time_type::clock::now();
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        std::string ext = path_to_utf8(it->path().extension());
+        for (char& c : ext) c = char(std::tolower((unsigned char)c));
+        if (ext != ".zip" && ext != ".7z" && ext != ".rar" && ext != ".bmod") continue;
+        const auto when = fs::last_write_time(it->path(), e2);
+        if (e2) continue;
+        const auto age = std::chrono::duration_cast<std::chrono::hours>(now - when).count();
+        if (age > int64_t(days) * 24) continue;
+        LocalFile f;
+        f.path = path_to_utf8(it->path());
+        f.name = path_to_utf8(it->path().filename());
+        f.size = it->file_size(e2);
+        f.modified_unix = int64_t(std::time(nullptr)) - age * 3600;
+        out.push_back(std::move(f));
+    }
+    std::sort(out.begin(), out.end(), [](const LocalFile& a, const LocalFile& b) { return a.modified_unix > b.modified_unix; });
+    if (out.size() > 60) out.resize(60);
+    return out;
+}
+
+void CoreBackend::reveal_in_folder(const std::string& path) { reveal_file(path_from_utf8(path)); }
 
 void CoreBackend::open_mod_folder(const std::string& name) {
     if (Manager* m = mgr(nullptr)) open_folder(m->where().mods_dir / path_from_utf8(name));

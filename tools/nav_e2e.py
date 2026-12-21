@@ -383,7 +383,7 @@ def t03(size):
     start = start_run[-1]["focus"]
     reach = bfs(ed, start)
     for nid, what in [("filters|input", "busca"), ("filters|csort|recent", "ordem"), ("filters|ccat|visual", "categorias"), ("cards|nxmore", "Carregar mais"),
-                      ("side|cinstgo|nexus-4821", "Instalar do painel"), ("side|nxpage|nexus-4821", "Abrir a página")]:
+                      ("side|nxrec|nexus-4821", "Instalar do painel"), ("side|nxpage|nexus-4821", "Abrir a página")]:
         check(T, size, "reach-" + what, "alcança %s pelo direcional" % what, nid in reach, "a partir de " + short(start, 30))
     p = path_to(ed, start, "card|nexus-4821")
     if p is None:
@@ -398,13 +398,13 @@ def t03(size):
     check(T, size, "down-files", "depois de abrir o card, Baixo desce pelos arquivos do painel", any(f.startswith("side|") for f in downs),
           "Baixo foi para: " + " > ".join(short(f, 18) for f in downs[:5]), xfail="NAV-04")
     # the fewest presses from where A left the focus to Install, in any direction, then walked for real
-    pi = path_to(ed, after_a["focus"], "side|cinstgo|nexus-4821")
+    pi = path_to(ed, after_a["focus"], "side|nxrec|nexus-4821")
     if pi is None:
         check(T, size, "install-8", "Instalar alcançado em até 8 apertos depois de abrir o card", False, "sem caminho")
     else:
-        wk = run(T, size, "pad-instalar", "explore-nexus", ["pad rb", "pad down"] + as_pad(p) + ["pad a"] + as_pad(pi) + as_pad(path_to(ed, "side|cinstgo|nexus-4821", "side|nxpage|nexus-4821") or []),
+        wk = run(T, size, "pad-instalar", "explore-nexus", ["pad rb", "pad down"] + as_pad(p) + ["pad a"] + as_pad(pi) + as_pad(path_to(ed, "side|nxrec|nexus-4821", "side|nxpage|nexus-4821") or []),
                  do=["go|lib"])
-        at = next((s for s in wk[ia + 1:] if s["focus"] == "side|cinstgo|nexus-4821"), None)
+        at = next((s for s in wk[ia + 1:] if s["focus"] == "side|nxrec|nexus-4821"), None)
         check(T, size, "install-8", "Instalar alcançado em até 8 apertos depois de abrir o card", at is not None and len(pi) <= 8,
               "mínimo %d apertos (%s)" % (len(pi), " ".join(pi)), xfail="UX-005" if len(pi) > 8 else None, shot=shot_of(at) if at else None)
         side_steps = [s for s in wk[ia + 1:] if s["focus"].startswith("side|")]

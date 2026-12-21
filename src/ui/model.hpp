@@ -39,6 +39,7 @@ struct ModRow {
     bool generated = false;           // built on this PC from the player's own game (the PT-BR translation)
     std::string catalog;              // the catalog entry it came from ("" = not from the catalog)
     std::string extra;                // set when this folder is an optional extra of `catalog`
+    int64_t nexus_file_id = 0;        // a Nexus install: the file this folder came from (0 = not from Nexus)
     int variant = -1;                 // the variant in use, -1 when the archive had only one
     std::vector<std::string> variants;   // labels of all variants (empty or one entry: nothing to choose)
     std::string problem;              // "" or a code: fix_it, two_versions, no_game_files, program, locked, empty, ...
@@ -312,6 +313,14 @@ struct NexusInstallUi {
     std::optional<int> archive_variant;
 };
 
+/// A file found in a folder (the Downloads list of "Install from this computer").
+struct LocalFile {
+    std::string path;
+    std::string name;
+    uint64_t size = 0;
+    int64_t modified_unix = 0;
+};
+
 struct Progress {
     std::string step;                 // resolve | download | verify | snapshot | extract | swap | restore | finish
     double percent = 0;
@@ -383,6 +392,10 @@ public:
     /// Builds the problem-report .zip at `out_path`. Nothing is sent anywhere.
     virtual OpResult make_report(const std::string& out_path) = 0;
     virtual OpResult launch_game() = 0;
+    /// The .zip / .7z / .rar / .bmod files in the user's Downloads folder changed in the last `days` days, newest first (names, sizes and dates only: nothing is opened).
+    virtual std::vector<LocalFile> list_downloads(int days) = 0;
+    virtual std::string downloads_dir() = 0;
+    virtual void reveal_in_folder(const std::string& path) = 0;
     virtual void open_mods_folder() = 0;
     virtual void open_mod_folder(const std::string& name) = 0;
 

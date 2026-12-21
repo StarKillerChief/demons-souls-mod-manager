@@ -91,6 +91,11 @@ struct ExploreState {
     std::map<std::string, std::string> pick;                 // entry id -> chosen main variation id
     std::map<std::string, std::set<std::string>> extras;     // entry id -> ticked optional extras
     std::map<std::string, std::map<std::string, std::string>> options;   // entry id -> {"fonts": "novas"}
+    bool ps3_only = true;               // "Only mods for PS3 / Soulbrandt": hides the 2020 PS5 remake's mods (on by default)
+    bool hide_programs = false;         // "Hide mods that need an external program"
+    std::set<std::string> desc_open;    // entry ids whose long description is unfolded ("Read more")
+    std::map<std::string, std::vector<std::string>> rec_queue;   // entry id -> file ids still to install after "Install the recommended"
+    std::map<std::string, std::string> file_failed;              // "entry|file" -> why that file's install failed (plain words)
     std::set<std::string> confirmed_requirements;            // entry ids whose "needs other mods" question was answered
     std::map<std::string, std::string> failed;               // entry id -> why the last install failed (plain words): the button becomes "Try again"
     bool loaded = false;

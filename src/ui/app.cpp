@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/app.hpp"
 #include "desmm/version.hpp"
+#include "ui/views_catalog.hpp"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
@@ -246,7 +247,8 @@ void App::rebuild_nav() {
         for (const std::string& id : nav_order_) {
             auto it = nav_elements_.find(id);
             if (it == nav_elements_.end()) continue;
-            const std::string chain = it->second->GetAttribute<Rml::String>("data-chain", "");
+            std::string chain = it->second->GetAttribute<Rml::String>("data-chain", "");
+            if (chain.empty() && state_.screen == Screen::Explore && state_.modal.kind == ModalKind::None && id.rfind("side|", 0) == 0) chain = "explore-side";   // the panel reads top to bottom
             if (chain.empty()) continue;
             auto prev = last_of.find(chain);
             if (prev != last_of.end()) {
@@ -261,6 +263,29 @@ void App::rebuild_nav() {
     if (state_.modal.kind == ModalKind::None && nav_.in_modal()) nav_.pop_modal();
     // re-apply the focus ring
     if (kb_mode_ && !nav_.focused().empty()) focus_node(nav_.focused());
+    if (panel_focus_pending_) focus_panel_when_ready();
+}
+
+// Explore, keyboard / controller: A on a card moves the focus into the side panel, onto the first thing to install, once the
+// panel has its files. B (handle_ui_action) brings it back to the card.
+void App::focus_panel_when_ready() {
+    if (state_.screen != Screen::Explore || state_.modal.kind != ModalKind::None) {
+        panel_focus_pending_ = false;
+        return;
+    }
+    const CatalogRow* r = find_catalog_row(state_.ex, state_.ex.sel);
+    if (!r) {
+        panel_focus_pending_ = false;
+        return;
+    }
+    if (r->kind == "nexus" && !r->detail_loaded && r->files_note.empty()) return;   // wait for the files
+    panel_focus_pending_ = false;
+    for (const char* prefix : {"side|nxf|", "side|nxrec|", "side|cinstgo|", "side|"})
+        for (const std::string& id : nav_order_)
+            if (id.rfind(prefix, 0) == 0 && nav_.focus(id)) {
+                focus_node(id);
+                return;
+            }
 }
 
 void App::focus_node(const std::string& id) {
@@ -1586,6 +1611,7 @@ void App::handle_ui_action(UiAction a) {
     (void)pad_or_key;
     const bool was_kb = kb_mode_;
     if (a != UiAction::None) kb_mode_ = true;
+    if (a != UiAction::Accept) panel_focus_pending_ = false;
     // After the mouse, the first direction press only brings the ring back where it was (it does not also move it).
     if (!was_kb && (a == UiAction::Up || a == UiAction::Down || a == UiAction::Left || a == UiAction::Right) && !nav_.focused().empty() && nav_elements_.count(nav_.focused())) {
         focus_node(nav_.focused());
@@ -1599,6 +1625,10 @@ void App::handle_ui_action(UiAction a) {
         case UiAction::Right: move_focus(Dir::Right); break;
         case UiAction::Accept: click_focused(); break;
         case UiAction::Back:
+            if (!in_modal && state_.screen == Screen::Explore && kb_focus_.rfind("side|", 0) == 0 && !panel_origin_.empty() && nav_.has_node(panel_origin_)) {
+                focus_node(panel_origin_);   // from the panel back to the card it was opened from
+                break;
+            }
             if (in_modal) close_modal();
             else if (state_.screen == Screen::Explore || state_.screen == Screen::Collections || state_.screen == Screen::Restore) go("lib");
             break;
@@ -1615,6 +1645,7 @@ void App::handle_ui_action(UiAction a) {
         }
         case UiAction::Context:
             if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
+            else if (!in_modal && state_.screen == Screen::Explore && kb_focus_.rfind("side|", 0) == 0 && !state_.ex.sel.empty()) do_action("nxpage|" + state_.ex.sel);   // Y: open on Nexus
             break;
         case UiAction::Primary:   // Start: the screen's main action
             if (in_modal) break;

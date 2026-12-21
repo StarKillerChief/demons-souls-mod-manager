@@ -23,6 +23,16 @@ const CatalogVariantRow* selected_variant(const ExploreState& ex, const CatalogR
 std::string share_code_preview(const std::string& code);
 /// The catalog entries that pass the search, category and source filters, in the chosen order.
 std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s);
+/// "ps3" | "maybe" | "ps5": a provisional guess from the page's words (the Nexus page has no platform field); non-Nexus rows are "ps3".
+std::string platform_of(const CatalogRow& r);
+/// The external program a mod needs ("DeSPatcher") or "": such a mod cannot be installed by this program.
+std::string external_program_of(const CatalogRow& r);
+/// "2026-12-12T10:00:00Z" -> "12/12/2026" (pt-BR) / "2026-12-12"; "" when the text is not a date.
+std::string format_date(const std::string& iso, const std::string& lang);
+/// The library folder a Nexus file was installed as, or null.
+const ModRow* installed_file_row(const AppState& s, const CatalogRow& row, const CatalogVariantRow& v);
+/// How many folders of this entry are installed (one per file).
+size_t installed_files(const AppState& s, const CatalogRow& row);
 /// The library row an entry is installed as (by catalog id, else by folder name), or null.
 const ModRow* installed_row_of(const AppState& s, const CatalogRow& row);
 

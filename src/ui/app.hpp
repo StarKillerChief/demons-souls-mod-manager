@@ -191,6 +191,9 @@ private:
     void refresh_nexus_account(bool validate);
     void open_nexus_login(const std::string& note = {});
     void start_nexus_install(const std::string& id, std::optional<int> archive_variant = std::nullopt);
+    /// Installs one file of a Nexus page (its own folder); `from_queue` = a step of "Install the recommended".
+    void start_nexus_file(const std::string& id, const std::string& variant_id);
+    void focus_panel_when_ready();
     void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name);
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
@@ -246,6 +249,8 @@ private:
     std::map<std::string, Rml::Element*> nav_elements_;
     std::vector<std::string> nav_order_;   // the navigation ids in document order (Tab order)
     std::string kb_focus_;            // the element with the keyboard focus ring
+    std::string panel_origin_;        // Explore: the card the focus was on when it moved into the side panel (B goes back to it)
+    bool panel_focus_pending_ = false;   // Explore: a card was chosen with the keyboard / controller; the focus moves to the panel once its files are there
     bool kb_mode_ = false;            // the last input was keyboard / controller
     uint32_t prompt_gen_ = 0;         // the device tracker's generation the prompt glyphs were built for
     std::vector<std::string> drop_batch_;   // files of the drop in progress

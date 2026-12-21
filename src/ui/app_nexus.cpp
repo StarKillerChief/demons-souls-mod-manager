@@ -6,6 +6,8 @@
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
 
 #include "desmm/catalog.hpp"   // fold_text
 #include "ui/app.hpp"
@@ -236,6 +238,71 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
         id, false);
 }
 
+void App::start_nexus_file(const std::string& id, const std::string& vid) {
+    const CatalogRow* r = find_catalog_row(state_.ex, id);
+    if (!r) return;
+    const CatalogVariantRow* v = nullptr;
+    for (const auto& x : r->variants)
+        if (x.id == vid) v = &x;
+    if (!v) return;
+    const std::string key = id + "|" + vid;
+    for (const auto& j : state_.jobs)
+        if (j.kind == "catalog" && j.key == key) return;   // already running
+    if (!state_.nexus.signed_in) return open_nexus_login(loc_.tr("nxa.need"));
+    if (!external_program_of(*r).empty()) {   // never hand the game a mod that cannot load (spec 08)
+        set_toast(loc_.tr("ex.prog.blocked", {external_program_of(*r)}));
+        return;
+    }
+    if (v->unsupported) {
+        set_toast(loc_.tr("nx.pick_file"));
+        return;
+    }
+    NexusInstallUi rq;
+    rq.mod_id = r->nexus_mod_id;
+    rq.mod_name = r->name;
+    if (v->optional) {
+        rq.extra_files.push_back(v->file_id);
+        rq.extra_labels.push_back(v->label);
+    } else {
+        rq.main_file = v->file_id;
+    }
+    state_.ex.file_failed.erase(key);
+    const std::string name = r->name + " · " + pick_text(v->label, state_.lang);
+    const std::string row_name = r->name;
+    start_job(
+        "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
+        [this, id, vid, key, name, row_name](const OpResult& res) {
+            if (res.cancelled) {
+                state_.ex.rec_queue.erase(id);
+                refresh_library();
+                return;
+            }
+            if (!res.ok) {
+                state_.ex.rec_queue.erase(id);
+                state_.ex.file_failed[key] = error_text(loc_, res.error);
+                nexus_failed(res, id, row_name);
+                refresh_library();
+                return;
+            }
+            const bool was_empty = state_.lib.mods.empty();
+            if (was_empty && res.problem.empty()) state_.first_done = true;
+            state_.ex.waiting.erase(id);
+            refresh_library(res.name);
+            set_toast(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}));
+            auto q = state_.ex.rec_queue.find(id);
+            if (q != state_.ex.rec_queue.end()) {
+                if (q->second.empty()) {
+                    state_.ex.rec_queue.erase(q);
+                } else {
+                    const std::string next = q->second.front();
+                    q->second.erase(q->second.begin());
+                    start_nexus_file(id, next);
+                }
+            }
+        },
+        key, false);
+}
+
 // What to tell the player when a Nexus call failed: sign in, use the website, wait, or the plain message.
 void App::nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name) {
     const CatalogRow* r = row_id.empty() ? nullptr : find_catalog_row(state_.ex, row_id);
@@ -302,6 +369,63 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
     }
     if (k == "nxmore") {
         nexus_search(false);
+        return true;
+    }
+    if (k == "fps3" || k == "fprog") {   // the two filters beside the categories
+        (k == "fps3" ? ex.ps3_only : ex.hide_programs) = !(k == "fps3" ? ex.ps3_only : ex.hide_programs);
+        const auto rows = visible_catalog_rows(state_);
+        if (!find_catalog_row(ex, ex.sel) || std::none_of(rows.begin(), rows.end(), [&](const CatalogRow* r) { return r->id == ex.sel; })) ex.sel = rows.empty() ? std::string() : rows.front()->id;
+        rebuild_regions();
+        return true;
+    }
+    if (k == "cclear") {
+        ex.ps3_only = false;
+        ex.hide_programs = false;
+        ex.category.clear();
+        ex.q.clear();
+        rebuild_regions();
+        return true;
+    }
+    if (k == "descmore") {
+        if (!ex.desc_open.erase(a1)) ex.desc_open.insert(a1);
+        rebuild_regions();
+        return true;
+    }
+    if (k == "nxauthor") {
+        if (const CatalogRow* r = find_catalog_row(ex, a1); r && !r->author.empty()) {
+            std::string enc;
+            for (unsigned char ch : r->author) {
+                if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.') enc += char(ch);
+                else {
+                    char b[4];
+                    std::snprintf(b, sizeof b, "%%%02X", ch);
+                    enc += b;
+                }
+            }
+            open_url_for("https://www.nexusmods.com/profile/" + enc + "/mods");
+        }
+        return true;
+    }
+    if (k == "nxf") {   // one file of a Nexus page
+        start_nexus_file(a1, a2);
+        return true;
+    }
+    if (k == "nxrec") {   // "Install the recommended": the author's recommended main files, one after the other
+        const CatalogRow* r = find_catalog_row(ex, a1);
+        if (!r) return true;
+        std::vector<std::string> todo;
+        bool any_rec = false;
+        for (const auto& v : r->variants)
+            if (!v.optional && !v.unsupported && v.recommended) any_rec = true;
+        for (const auto& v : r->variants) {
+            if (v.optional || v.unsupported || installed_file_row(state_, *r, v)) continue;
+            if (any_rec ? v.recommended : todo.empty()) todo.push_back(v.id);
+        }
+        if (todo.empty()) return true;
+        const std::string first = todo.front();
+        todo.erase(todo.begin());
+        ex.rec_queue[a1] = todo;
+        start_nexus_file(a1, first);
         return true;
     }
     if (k == "nxretry") {
