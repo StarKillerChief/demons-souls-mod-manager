@@ -338,15 +338,19 @@ def t02(size):
     downs = focus_seq(pad, "pad down")
     start = downs[0] if downs else ""
     check(T, size, "order", "Baixo: Escolher a pasta > Procurar de novo > idiomas", downs[:3] == ["setup|setup_pick", "setup|setup_retry", "setup|lang|pt-BR"],
-          "obtido: " + " > ".join(short(x, 22) for x in downs[:3]), xfail="NAV-03", shot=shot_of(pad[2]))
+          "obtido: " + " > ".join(short(x, 22) for x in downs[:3]), shot=shot_of(pad[2]))
     reach = bfs(ed, start)
     check(T, size, "reach", "Escolher, Procurar de novo e os idiomas alcançáveis", all(n in reach for n in ["setup|setup_pick", "setup|setup_retry", "setup|lang|pt-BR", "setup|lang|en"]), "")
     pick = run(T, size, "pick", "setup-notfound", ["pad down", "pad a"])
     ev = pick[-1]["events"]
-    check(T, size, "dialog", "A em 'Escolher a pasta' não abre diálogo do Windows", not ev, "pedido: " + ", ".join(ev), xfail="UX-022", shot=shot_of(pick[-1]))
-    retry = run(T, size, "retry", "setup-notfound", ["pad down"] + as_pad(path_to(ed, start, "setup|setup_retry") or []) + ["pad a"])
-    check(T, size, "nopath", "existe caminho sem mouse até a Biblioteca", pick[-1]["screen"] == "library" or retry[-1]["screen"] == "library",
-          "Escolher -> diálogo; Procurar de novo -> continua em '%s'" % retry[-1]["screen"], xfail="UX-001", shot=shot_of(retry[-1]))
+    check(T, size, "dialog", "A em 'Escolher a pasta' abre a lista de pastas do app, não o diálogo do Windows", not ev and pick[-1]["modal"] != 0, "pedido: %s; modal %s" % (", ".join(ev), pick[-1]["modal"]), shot=shot_of(pick[-1]))
+    pre = ["pad down", "pad a", "wait 0.5", "pad a", "wait 0.5", "pad down", "pad down", "pad a", "wait 0.5"]   # open the picker, C:\\Fixture, then Soulbrandt
+    st = run(T, size, "walk-edges", "setup-notfound", pre + ["edges"])
+    pu = path_to(edges_of(st), st[-1]["focus"], "modal|fpuse") or []
+    walk = run(T, size, "walk", "setup-notfound", pre + as_pad(pu) + ["pad a", "wait 0.5", "pad start"])
+    fnd = [(i, st["screen"], st["focus"]) for i, st in enumerate(walk)]
+    check(T, size, "nopath", "existe caminho sem mouse até a Biblioteca (pasta pelo app, depois Iniciar)", walk[-1]["screen"] == "library",
+          "tela final '%s', foco '%s'; passos: %s" % (walk[-1]["screen"], walk[-1]["focus"], " > ".join(short(f, 16) for _, _, f in fnd[-10:])), shot=shot_of(walk[-1]))
     # the test kit as the .bat starts it: the real core, no Soulbrandt anywhere (BUG-002), and with a fake one
     if size == SIZES[0]:
         empty = os.path.join(SCRATCH, "t02-nosb")
@@ -469,12 +473,13 @@ def t05(size):
     check(T, size, "rows", "Baixo percorre as 5 linhas em ordem", rows == ["row|" + n for n in mod_names(pad[0])], "obtido: " + " > ".join(short(r[4:], 14) for r in rows))
     target = "row|Correção de reflexo de lente (exemplo)"
     name = target[4:]
-    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "pad y", "pad rt", "pad lt"])
-    a, y = tog[3], tog[4]
-    check(T, size, "a-toggles", "A na linha liga/desliga o mod", mod_on(a, name) != mod_on(tog[2], name), "antes %s, depois de A %s" % (mod_on(tog[2], name), mod_on(a, name)),
-          xfail="NAV-07", shot=shot_of(a))
+    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "probe #foot .pv", "pad y", "pad rt", "pad lt"])
+    a, y = tog[3], tog[5]
+    pv = [b["label"] for b in tog[4].get("probe", [])]
+    check(T, size, "a-selects", "A na linha só seleciona (mostra os detalhes); a barra de baixo diz isso e mostra Y para ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Detalhes" in pv and "Ligar/desligar" in pv,
+          "barra: %s" % ", ".join(pv), shot=shot_of(a))
     check(T, size, "y-toggles", "Y (contexto) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de Y %s" % mod_on(y, name), shot=shot_of(y))
-    rt, lt = tog[5], tog[6]
+    rt, lt = tog[6], tog[7]
     check(T, size, "rt", "RT desce o mod na ordem", mod_names(rt).index(name) == mod_names(y).index(name) + 1, " > ".join(mod_names(rt)), shot=shot_of(rt))
     check(T, size, "lt", "LT sobe o mod de volta", mod_names(lt).index(name) == mod_names(y).index(name), "", shot=shot_of(lt))
     kbo = run(T, size, "kbd-order", "library", ["key Down", "key Down", "key End", "key Home"])
@@ -505,7 +510,7 @@ def t05(size):
         fin = run(T, size, "confirm", "library", seq + ["pad a"] + as_pad(pk or []) + ["pad a"])
         e = fin[-1]
         check(T, size, "confirm", "confirmar: o mod sai e o foco vai para uma linha vizinha", "Tradução PT-BR" not in mod_names(e) and e["focus"].startswith("row|") and e["ring"],
-              "foco '%s'; mods: %s" % (e["focus"], ", ".join(short(n, 10) for n in mod_names(e))), xfail="NAV-11", shot=shot_of(e))
+              "foco '%s'; mods: %s" % (e["focus"], ", ".join(short(n, 10) for n in mod_names(e))), shot=shot_of(e))
 
 
 def t06(size):

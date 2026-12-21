@@ -321,8 +321,8 @@ std::string glyph(const AppState& s, Pr p) {
         case Pr::Back: return kc("Esc");
         case Pr::TabPrev: return kc("PgUp");
         case Pr::TabNext: return kc("PgDn");
-        case Pr::Context: return kc("Space");
-        case Pr::Select: return kc("Ctrl O");
+        case Pr::Context: return kc("R");
+        case Pr::Select: return kc("Ctrl+O");
         case Pr::Start: return kc("Enter");
     }
     return {};
@@ -489,8 +489,8 @@ std::string setup_html(const AppState& s, const Localizer& loc) {
     if (!si.program_found) {
         h += "<h2>" + html_escape(loc.tr("setup.notfound.title")) + "</h2><p>" + html_escape(loc.tr("setup.notfound.body")) + "</p>";
         h += other_folder();
+        h += "<div class=\"sbtns\">" + btn("sec", "setup_retry", "setup\" data-chain=\"setup", ico("refresh") + html_escape(loc.tr("setup.retry"))) + "</div>";
         h += "<p class=\"small muted\">" + html_escape(loc.tr("setup.notfound.hint")) + "</p></div>";
-        bar += btn("sec", "setup_retry", "setup\" data-chain=\"setup", ico("refresh") + html_escape(loc.tr("setup.retry")));
         return h + bar + "</div></div></div>";
     }
     std::vector<SetupCopy> copies = si.copies;
@@ -935,6 +935,15 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
                 h += "</div>";
             }
             return h + foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
+        }
+        case ModalKind::FolderPick: {
+            std::string h = "<h3>" + html_escape(loc.tr("fp.title")) + "</h3><p class=\"small\">" + html_escape(loc.tr("fp.body")) + "</p><p class=\"small fp\"><b>" + html_escape(m.arg.empty() ? loc.tr("fp.drives") : m.arg) + "</b></p><div class=\"dlist\">";
+            if (!m.arg.empty()) h += "<div class=\"drow\" data-act=\"fpup\" data-nav=\"modal\"><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(loc.tr("fp.up")) + "</div></div></div>";
+            for (size_t i = 0; i < m.names.size(); ++i)
+                h += "<div class=\"drow\" data-act=\"fpopen|" + std::to_string(i) + "\" data-nav=\"modal\">" + ico("folder") + "<div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(m.names[i]) + "</div></div></div>";
+            if (m.names.empty()) h += "<p class=\"muted small\">" + html_escape(loc.tr("fp.empty")) + "</p>";
+            h += "</div><div class=\"sbtns\">" + btn("sec", "fpdialog", "modal", ico("folder") + html_escape(loc.tr("fp.dialog"))) + "</div>";
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn(m.arg.empty() ? "disabled" : "primary", "fpuse", "modal", html_escape(loc.tr("fp.use")), m.arg.empty()));
         }
         case ModalKind::PcPick: {
             size_t n = 0;

@@ -179,7 +179,7 @@ private:
 
 bool load_fonts(const fs::path& assets) {
     int n = 0;
-    for (const char* f : {"texgyreschola-regular.otf", "texgyreschola-bold.otf"})
+    for (const char* f : {"OldStandard-Regular.ttf", "OldStandard-Bold.ttf"})
         if (Rml::LoadFontFace((assets / "fonts" / f).generic_string(), n == 0)) ++n;
     return n == 2;
 }

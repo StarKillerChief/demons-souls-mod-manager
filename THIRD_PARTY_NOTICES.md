@@ -55,14 +55,15 @@ own test suite, under the same BSD-2-Clause licence (copyright the libarchive co
 
 The full texts of all the licences in this file are shipped as `assets/licenses/third-party.txt` (regenerated from the pinned trees by
 `tools/gen_licenses.py`) and shown in the About box, button "Licenças de terceiros" (libarchive, zlib, xz, bzip2, miniz, stb, RmlUi,
-FreeType, SDL3 and the Schola font). A release must carry that file (the `assets` folder is copied beside `desmm-ui.exe`); there is no
+FreeType, SDL3 and the Old Standard TT font). A release must carry that file (the `assets` folder is copied beside `desmm-ui.exe`); there is no
 release-notes template in this repository yet, so the release notes should link to it.
 
 ## Font
 
-**TeX Gyre Schola** (regular and bold, OTF): copyright B. Jackowski, J. M. Nowacki and the GUST e-foundry, under the
-**GUST Font License** (LPPL-based, redistribution allowed). Files and licence text: `assets/fonts/`
-(`GUST-FONT-LICENSE.txt`). No other font is shipped.
+**Old Standard TT** (regular and bold, TTF): copyright 2011 The Old Standard Project Authors, under the **SIL Open Font
+License 1.1** (redistribution and embedding allowed, no selling of the font alone). Downloaded over HTTPS from
+https://github.com/google/fonts/tree/main/ofl/oldstandardtt ; SHA-256 values are in `assets/fonts/SOURCE.txt`. Files and licence
+text: `assets/fonts/` (`OFL-OldStandardTT.txt`). No other font is shipped. It replaced TeX Gyre Schola in this release.
 
 ## Icons
 

@@ -97,3 +97,6 @@ is Soulbrandt's real one: `%LOCALAPPDATA%\Soulbrandt\mods` (0.2.1), or
 
 MIT (see `LICENSE`). Third party code and the code adapted from the BOLETARIA mod platform core are listed in
 `THIRD_PARTY_NOTICES.md`. Soulbrandt's source was read to confirm the folder contract; none of it is copied here.
+
+The window's font is **Old Standard TT** (SIL Open Font License 1.1), taken from the google/fonts repository; its source and
+checksums are in `assets/fonts/SOURCE.txt`, and the licence text sits next to the files in `assets/fonts/`.

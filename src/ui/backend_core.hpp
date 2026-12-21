@@ -70,6 +70,7 @@ public:
     void open_mods_folder() override;
     std::vector<LocalFile> list_downloads(int days) override;
     std::string downloads_dir() override;
+    FolderListing list_folder(const std::string& path) override;
     void reveal_in_folder(const std::string& path) override;
     void open_mod_folder(const std::string& name) override;
     NexusAccount nexus_account() override;

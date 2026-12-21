@@ -20,6 +20,13 @@ public:
 
     SetupInfo setup_info() override { return setup_; }
     SetupInfo choose_program(const std::string& dir) override {
+        if (dir == "C:\\Fixture\\Soulbrandt") {   // what the in-app picker finds in the test tree
+            setup_.program_found = true;
+            setup_.program_dir = dir;
+            setup_.version = "0.2.0";
+            setup_.mods_supported = true;
+            setup_.copies = {{dir, "0.2.0", true, true}};
+        }
         for (const SetupCopy& c : setup_.copies)
             if (!dir.empty() && c.dir == dir) {
                 setup_.program_dir = c.dir;
@@ -66,6 +73,17 @@ public:
                 {"C:\\Fixture\\Downloads\\Reflexo de lente (correção).rar", "Reflexo de lente (correção).rar", 1153433, 1765900000}};
     }
     std::string downloads_dir() override { return "C:\\Fixture\\Downloads"; }
+    FolderListing list_folder(const std::string& path_in) override {
+        std::string path = path_in;
+        FolderListing f;
+        while (path.size() > 3 && (path.back() == '\\' || path.back() == '/')) path.pop_back();
+        f.path = path;
+        if (path.empty()) f.names = {"C:\\Fixture"};
+        else if (path == "C:\\Fixture") f.names = {"Downloads", "Jogos", "Soulbrandt"};
+        else if (path.compare(0, 11, "C:\\Fixture\\") == 0) f.parent = "C:\\Fixture";
+        if (path == "C:\\Fixture") f.parent = "";
+        return f;
+    }
     void reveal_in_folder(const std::string& p) override { last_revealed = p; }
     void open_mods_folder() override {}
     void open_mod_folder(const std::string&) override {}

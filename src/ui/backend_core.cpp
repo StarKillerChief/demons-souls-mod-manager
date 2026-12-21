@@ -620,6 +620,40 @@ void CoreBackend::open_mods_folder() {
     }
 }
 
+FolderListing CoreBackend::list_folder(const std::string& path) {
+    FolderListing out;
+    out.path = path;
+    std::error_code ec;
+    if (path.empty()) {   // the drives
+#ifdef _WIN32
+        for (char d = 'A'; d <= 'Z'; ++d) {
+            const std::string root = std::string(1, d) + ":\\";
+            if (fs::exists(path_from_utf8(root), ec)) out.names.push_back(std::string(1, d) + ":");
+        }
+#else
+        out.names.push_back("/");
+#endif
+        return out;
+    }
+    fs::path p = path_from_utf8(path);
+    if (p.has_parent_path() && p.parent_path() != p) out.parent = path_to_utf8(p.parent_path());
+    for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_directory(e2)) continue;
+        const std::string n = path_to_utf8(it->path().filename());
+        if (n.empty() || n[0] == '.' || n[0] == '$') continue;
+        out.names.push_back(n);
+    }
+    std::sort(out.names.begin(), out.names.end(), [](const std::string& a, const std::string& b) {
+        std::string x = a, y = b;
+        for (char& c : x) c = char(std::tolower((unsigned char)c));
+        for (char& c : y) c = char(std::tolower((unsigned char)c));
+        return x < y;
+    });
+    if (out.names.size() > 400) out.names.resize(400);
+    return out;
+}
+
 std::string CoreBackend::downloads_dir() { return path_to_utf8(downloads_folder()); }
 
 std::vector<LocalFile> CoreBackend::list_downloads(int days) {

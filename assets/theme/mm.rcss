@@ -37,7 +37,7 @@
 }
 
 * { box-sizing: border-box; }
-body { font-family: "TeX Gyre Schola"; font-size: 15dp; color: #d6c9ab; width: 100%; height: 100%; background-color: transparent; }
+body { font-family: "Old Standard TT"; font-size: 16dp; color: #d6c9ab; width: 100%; height: 100%; background-color: transparent; }
 div, span, p, h2, h3, ul, li, b, i { display: block; }
 span, b, i { display: inline; }
 b { font-weight: bold; }
@@ -458,6 +458,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 #foot > span { white-space: nowrap; }
 #foot .artline { margin-left: 18dp; color: #efe3c4; }
 #foot .link { white-space: nowrap; }
+#foot .pr, #foot .pv, #foot .kc { white-space: nowrap; }
 #foot .artbar { width: 120dp; height: 6dp; background-color: #0a0908; border: 1dp #3b372f; margin: 0 8dp 0 10dp; }
 #foot .artbar i { display: block; height: 100%; background-color: #3d7f86; }
 

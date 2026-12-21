@@ -39,7 +39,7 @@ SECTIONS = [
     ("RmlUi 6.3", "MIT", "github.com/mikke89/RmlUi", lambda: read(UI / "RmlUi-6.3/LICENSE.txt")),
     ("FreeType 2.14.3", "FreeType License (FTL)", "freetype.org", lambda: read(UI / "freetype-VER-2-14-3/docs/FTL.TXT")),
     ("SDL3 3.4.18", "zlib licence", "libsdl.org", lambda: read(UI / "SDL3-3.4.18/LICENSE.txt")),
-    ("TeX Gyre Schola (the font)", "GUST Font License", "gust.org.pl", lambda: read(REPO / "assets/fonts/GUST-FONT-LICENSE.txt")),
+    ("Old Standard TT (the font)", "SIL Open Font License 1.1", "github.com/google/fonts (ofl/oldstandardtt)", lambda: read(REPO / "assets/fonts/OFL-OldStandardTT.txt")),
 ]
 
 out = [

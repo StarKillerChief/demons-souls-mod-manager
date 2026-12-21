@@ -268,6 +268,11 @@ void App::rebuild_nav() {
     // re-apply the focus ring
     if (kb_mode_ && !nav_.focused().empty()) focus_node(nav_.focused());
     if (panel_focus_pending_) focus_panel_when_ready();
+    if (!focus_after_refresh_.empty() && !state_.jobs.size()) {
+        const std::string id = focus_after_refresh_;
+        focus_after_refresh_.clear();
+        if (nav_.focus(id)) focus_node(id);
+    }
 }
 
 // Explore, keyboard / controller: A on a card moves the focus into the side panel, onto the first thing to install, once the
@@ -979,6 +984,14 @@ void App::do_action(const std::string& act) {
     if (k == "rmok") {
         close_modal();
         const std::string name = a1;
+        if (kb_mode_) {
+            const auto& ms = state_.lib.mods;
+            for (size_t i = 0; i < ms.size(); ++i)
+                if (ms[i].name == name) {
+                    if (i + 1 < ms.size()) focus_after_refresh_ = "row|" + ms[i + 1].name;
+                    else if (i > 0) focus_after_refresh_ = "row|" + ms[i - 1].name;
+                }
+        }
         start_job(
             "uninstall", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.uninstall(name, pr, c); },
             [this](const OpResult& r) {
@@ -1078,8 +1091,52 @@ void App::do_action(const std::string& act) {
         if (plat_.close) plat_.close();
         return;
     }
-    if (k == "setup_pick") {
-        if (plat_.pick_folder) plat_.pick_folder([this](const std::string& dir) {
+    if (k == "setup_pick" || k == "fpgo") {   // the folder picker lives in the app; the Windows dialog is only its last choice
+        ++busy_;
+        auto lf = std::make_shared<FolderListing>();
+        const std::string start = state_.setup.program_dir.empty() ? std::string() : state_.setup.program_dir;
+        worker_.submit([this, lf, start] {
+            *lf = be_.list_folder(start.empty() ? std::string() : start);
+            main_.push([this, lf] {
+                --busy_;
+                Modal m;
+                m.kind = ModalKind::FolderPick;
+                m.arg = lf->path;
+                m.parent = lf->parent;
+                m.names = lf->names;
+                open_modal(std::move(m));
+            });
+        });
+        return;
+    }
+    if (k == "fpopen" || k == "fpup") {
+        std::string target;
+        if (k == "fpup") target = state_.modal.parent;
+        else {
+            const size_t i = size_t(std::atoi(a1.c_str()));
+            if (i >= state_.modal.names.size()) return;
+            const std::string& cur = state_.modal.arg;
+            target = cur.empty() ? state_.modal.names[i] + "\\" : (cur.back() == '\\' || cur.back() == '/' ? cur : cur + "\\") + state_.modal.names[i];
+        }
+        ++busy_;
+        auto lf = std::make_shared<FolderListing>();
+        worker_.submit([this, lf, target] {
+            *lf = be_.list_folder(target);
+            main_.push([this, lf] {
+                --busy_;
+                if (state_.modal.kind != ModalKind::FolderPick) return;
+                state_.modal.arg = lf->path;
+                state_.modal.parent = lf->parent;
+                state_.modal.names = lf->names;
+                rebuild_regions();
+            });
+        });
+        return;
+    }
+    if (k == "fpdialog" || k == "fpuse") {
+        const std::string chosen = state_.modal.arg;
+        close_modal();
+        auto take = [this](const std::string& dir) {
             if (dir.empty()) return;
             main_.push([this, dir] {
                 ++busy_;
@@ -1097,7 +1154,9 @@ void App::do_action(const std::string& act) {
                     });
                 });
             });
-        });
+        };
+        if (k == "fpuse") take(chosen);
+        else if (plat_.pick_folder) plat_.pick_folder(take);
         return;
     }
     if (k == "setup_copy") {   // pick one of the copies the search found

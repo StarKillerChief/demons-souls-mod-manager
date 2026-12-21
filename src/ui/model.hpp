@@ -321,6 +321,13 @@ struct LocalFile {
     int64_t modified_unix = 0;
 };
 
+/// The sub-folders of one folder (the in-app folder picker). `path` "" = the drives / roots.
+struct FolderListing {
+    std::string path;
+    std::string parent;                 // "" when there is none (then "up" goes to the drives)
+    std::vector<std::string> names;     // sub-folder names, sorted
+};
+
 struct Progress {
     std::string step;                 // resolve | download | verify | snapshot | extract | swap | restore | finish
     double percent = 0;
@@ -395,6 +402,7 @@ public:
     /// The .zip / .7z / .rar / .bmod files in the user's Downloads folder changed in the last `days` days, newest first (names, sizes and dates only: nothing is opened).
     virtual std::vector<LocalFile> list_downloads(int days) = 0;
     virtual std::string downloads_dir() = 0;
+    virtual FolderListing list_folder(const std::string& path) = 0;
     virtual void reveal_in_folder(const std::string& path) = 0;
     virtual void open_mods_folder() = 0;
     virtual void open_mod_folder(const std::string& name) = 0;

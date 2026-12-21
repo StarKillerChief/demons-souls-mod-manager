@@ -38,4 +38,4 @@ Without `--kit-game` the look-alike is used. The game folder is only read. `tool
 
 ## Fonts
 
-Schola and the existing open fonts stay. The game's own fonts are bitmap images without the Portuguese accents and are not used.
+The UI font is Old Standard TT (OFL 1.1, see `assets/fonts/SOURCE.txt`). The game's own fonts are bitmap images without the Portuguese accents and are not used.

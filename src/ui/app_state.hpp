@@ -23,6 +23,7 @@ enum class ModalKind {
     RestoreNew,       // name the point
     RestoreApply,     // arg = id: what changes, then go
     Report,           // arg = the saved file once the report was written (to Downloads, without a dialog)
+    FolderPick,       // the in-app folder picker (arg = current folder, names = its sub-folders); "Use this folder" picks it
     PcPick,           // "Install from this computer": recent downloads (drops, arg = the folder shown) to tick, then the usual review
     Error,            // error + the buttons that fix it
     NewGroup,
@@ -79,6 +80,8 @@ struct Modal {
     std::vector<std::string> error_related;   // Error: links / names the core attached
     std::string input;                  // RestoreNew / NewGroup / CollectionOpen / CatalogSources: the typed text
     std::string note;                   // CollectionOpen: what went wrong with the last attempt
+    std::vector<std::string> names;     // FolderPick: the sub-folders
+    std::string parent;                 // FolderPick: the folder above ("" = the drives)
     std::vector<DropItem> drops;        // DropReview
 };
 

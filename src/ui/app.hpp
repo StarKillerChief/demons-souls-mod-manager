@@ -249,6 +249,7 @@ private:
     std::map<std::string, Rml::Element*> nav_elements_;
     std::vector<std::string> nav_order_;   // the navigation ids in document order (Tab order)
     std::string kb_focus_;            // the element with the keyboard focus ring
+    std::string focus_after_refresh_;   // after an uninstall: the neighbouring row takes the focus once the list is back (never another Desinstalar)
     std::string panel_origin_;        // Explore: the card the focus was on when it moved into the side panel (B goes back to it)
     bool panel_focus_pending_ = false;   // Explore: a card was chosen with the keyboard / controller; the focus moves to the panel once its files are there
     bool kb_mode_ = false;            // the last input was keyboard / controller
