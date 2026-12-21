@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -91,6 +92,10 @@ public:
     /// On failure or cancellation partial output is left in `dest`; the caller owns cleanup.
     Result<ExtractStats> extract(const std::filesystem::path& dest, const std::string& prefix, const OpContext& ctx = {},
                                  double lo = 0, double hi = 100);
+
+    /// Reads a few small files into memory (nothing is written to disk): the evidence the compatibility analysis looks at. Entries that are
+    /// not in the archive, are folders, or declare more than `max_each` bytes are left out of the answer. Same safety rules as extract().
+    Result<std::map<std::string, std::string>> read_files(const std::vector<std::string>& paths, uint64_t max_each);
 
 private:
     std::unique_ptr<Impl> impl_;

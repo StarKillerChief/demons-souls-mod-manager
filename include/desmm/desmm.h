@@ -116,8 +116,16 @@ DESMM_API int desmm_conflicts(desmm_manager* m, int only_enabled, char** out_jso
 
 /* Reads an archive's table of contents: its versions (variants), suggested folder name, kind. Extracts nothing. */
 DESMM_API int desmm_analyze(desmm_manager* m, const char* archive_path, char** out_json);
+/* Compatibility of an archive (file) or a mod folder: what Soulbrandt cannot load in it, why, the PT-BR message and the action
+ * ("info" | "warn" | "convert" | "block"). See docs/compatibility.md. The same object is in desmm_analyze's "compat" member. */
+DESMM_API int desmm_compat(desmm_manager* m, const char* archive_or_folder, char** out_json);
+/* Builds the versions of a DeSPatcher package from the player's own game files and installs them as ordinary mods.
+ * request_json: {"package":"C:\\x.zip","variant":"","name":"","enable":false,"replace":false,"game_usrdir":"","out_dir":""}
+ * with "out_dir" it only builds there (a dry run) and installs nothing. */
+DESMM_API int desmm_convert(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user,
+                            const desmm_cancel* cancel, char** out_json);
 /* request_json: {"archive":"C:\\x.zip","name":"","variant":0,"enable":false,"replace":false,
- *   "source":{"kind":"file"},"version":""}   ("variant" only when the archive has several) */
+ *   "source":{"kind":"file"},"version":"","allow_incompatible":false}   ("variant" only when the archive has several) */
 DESMM_API int desmm_install(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user,
                             const desmm_cancel* cancel, char** out_json);
 /* request_json: {"repo":"owner/name","tag":"","asset":"","name":"","variant":0,"enable":true,"replace":false,

@@ -109,6 +109,14 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
         a.variants.push_back(std::move(v));
     }
     a.needs_choice = a.variants.size() > 1;
+    // what Soulbrandt cannot load in this package (docs/compatibility.md): the names, plus a few small files read as evidence
+    {
+        CompatInput ci;
+        for (size_t i = 0; i < paths.size(); ++i) ci.files.push_back({paths[i], sizes[i]});
+        auto probes = zip.read_files(compat_probe_paths(ci.files), compat_probe_limit());
+        if (probes.ok()) ci.probes = std::move(probes.value());
+        a.compat = analyze_compat(ci);
+    }
     // an archive of only a patch file, a changed program or a plugin is a valid mod, not "loose files"
     if (a.loose && std::all_of(a.variants.begin(), a.variants.end(), [](const ArchiveVariant& v) { return v.files == 0 && v.extras > 0; })) a.loose = false;
     for (const ArchiveVariant& v : a.variants) {
@@ -122,6 +130,107 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
 Result<ArchiveAnalysis> Manager::analyze(const fs::path& archive) {
     std::lock_guard<std::mutex> lock(mu_);
     return analyze_unlocked(archive);
+}
+
+Result<CompatReport> Manager::compat(const fs::path& what) {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::error_code ec;
+    if (fs::is_directory(what, ec)) return analyze_compat_folder(what);
+    auto a = analyze_unlocked(what);
+    if (!a.ok()) return a.error();
+    return a->compat;
+}
+
+// ------------------------------------------------------------------------------------------------------- converting
+
+Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const bool build_only = !rq.out_dir.empty();
+    ProcessLock plock_;
+    if (!build_only)
+        if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    if (!build_only) ++proc_lock_depth_;
+    struct Depth_ { int& d; bool on; ~Depth_() { if (on) --d; } } depth_{proc_lock_depth_, !build_only};
+    if (!build_only) (void)apply_pending_unlocked();
+    std::error_code ec;
+    const fs::path usr = rq.game_usrdir.empty() ? loc_.game_usrdir : rq.game_usrdir;
+    if (usr.empty() || !fs::is_directory(usr, ec))
+        return make_error(ErrorCode::GameFilesMissing, path_to_utf8(usr), "This mod is built from your own copy of the game, and the manager does not know where it is yet.",
+                          "Open Soulbrandt once and finish its setup (it asks for the game folder), then try again.");
+
+    // the package as a folder: unpacked into the manager's staging area when it is an archive
+    fs::path folder = rq.package;
+    fs::path scratch;
+    auto cleanup = [&] {
+        if (!scratch.empty()) remove_all_quiet(scratch);
+    };
+    std::string base = rq.name;
+    if (fs::is_directory(rq.package, ec)) {
+        if (base.empty()) base = sanitize_mod_name(path_to_utf8(rq.package.filename()));
+    } else {
+        if (base.empty()) base = sanitize_mod_name(stem_of(rq.package));
+        auto zr = ZipArchive::open(rq.package, opt_.zip_limits);
+        if (!zr.ok()) return zr.error();
+        scratch = (build_only ? rq.out_dir : staging_dir()) / path_from_utf8("convert-src-" + std::to_string(now()));
+        remove_all_quiet(scratch);
+        auto ex = zr->extract(scratch, "", slice(ctx, 0, 20), 0, 100);
+        if (!ex.ok()) {
+            cleanup();
+            return ex.error();
+        }
+        folder = scratch;
+    }
+    auto pkg = read_despatcher_package(folder);
+    if (!pkg.ok()) {
+        cleanup();
+        return make_error(ErrorCode::Unsupported, base, "This package is not a DeSPatcher mod, so there is nothing the manager can build from it.", "Install it the way its author describes.");
+    }
+    std::vector<const DesPatcherVariant*> chosen;
+    for (const DesPatcherVariant& v : pkg->variants)
+        if (rq.variant.empty() || ascii_lower(v.name) == ascii_lower(rq.variant)) chosen.push_back(&v);
+    if (chosen.empty()) {
+        cleanup();
+        return make_error(ErrorCode::VariantInvalid, rq.variant, "The mod has no version called \"" + rq.variant + "\".", "Pick one from the list.");
+    }
+    ConvertOutcome out;
+    ConvertOptions co;
+    co.game_usrdir = usr;
+    co.mod_title = base;
+    co.source_label = path_to_utf8(rq.package.filename());
+    co.tool_version = std::string("desmm ") + "convert";
+    fs::create_directories(build_only ? rq.out_dir : staging_dir(), ec);
+    for (size_t i = 0; i < chosen.size(); ++i) {
+        const DesPatcherVariant& v = *chosen[i];
+        const double lo = 20 + 80.0 * double(i) / double(chosen.size()), hi = 20 + 80.0 * double(i + 1) / double(chosen.size());
+        const std::string mod_name = sanitize_mod_name(base + " - " + v.name);
+        const fs::path built = build_only ? rq.out_dir / path_from_utf8(mod_name) : staging_dir() / path_from_utf8("convert-" + std::to_string(now()) + "-" + std::to_string(i));
+        if (!build_only) remove_all_quiet(built);
+        auto cv = convert_despatcher_variant(folder, pkg.value(), v, built, co, slice(ctx, lo, lo + (hi - lo) * 0.6));
+        if (!cv.ok()) {
+            cleanup();
+            return cv.error();
+        }
+        if (build_only) {
+            out.built.push_back(std::move(cv.value()));
+            continue;
+        }
+        InstallRequest ir;
+        ir.staged_folder = built;
+        ir.name = mod_name;
+        ir.enable = rq.enable;
+        ir.replace = rq.replace;
+        ir.allow_incompatible = true;
+        auto r = install_unlocked(ir, ctx, lo + (hi - lo) * 0.6, hi);
+        if (!r.ok()) {
+            remove_all_quiet(built);
+            cleanup();
+            return r.error();
+        }
+        out.built.push_back(std::move(cv.value()));
+        out.installed.push_back(std::move(r.value()));
+    }
+    cleanup();
+    return out;
 }
 
 // ------------------------------------------------------------------------------------------------------- installing
@@ -160,6 +269,12 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (!an.ok()) return an.error();
     InstallOutcome out;
     out.analysis = an.value();
+    if (!staged && an->compat.blocks_install() && !rq.allow_incompatible) {
+        const CompatFinding& f = an->compat.findings.front();
+        return make_error(ErrorCode::ModIncompatible, rq.name.empty() ? an->suggested_name : rq.name,
+                          "Soulbrandt cannot load this package as it is: " + f.reason,
+                          f.action == CompatAction::Convert ? "The manager can build it from your own game files (convert)." : "Open the mod's page and follow the author's own instructions.");
+    }
     if (an->needs_choice && !rq.variant) {
         out.status = InstallOutcome::Status::NeedsVariant;
         out.name = rq.name.empty() ? an->suggested_name : rq.name;

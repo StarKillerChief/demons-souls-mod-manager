@@ -19,6 +19,8 @@ Json to_json(const OrderView& v);
 Json to_json(const Profile& p);
 Json to_json(const ConflictIndex& c);
 Json to_json(const ArchiveAnalysis& a);
+Json to_json(const CompatReport& r);
+Json to_json(const ConvertOutcome& o);
 Json to_json(const InstallOutcome& o);
 Json to_json(const RestorePoint& p);
 Json to_json(const std::vector<RestorePoint>& v);

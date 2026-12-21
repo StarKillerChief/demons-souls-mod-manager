@@ -65,6 +65,9 @@ enum class ErrorCode : int {
     // Mods built on this PC (the PT-BR translation).
     GeneratorFailed = 70,    // the build tool ran and failed
     GameFilesMissing = 71,   // the player's own game folder is not known yet
+    // Compatibility (docs/compatibility.md).
+    ModIncompatible = 80,    // the package is a kind Soulbrandt cannot load and the manager does not install (a Block finding)
+    ConvertMismatch = 81,    // building a mod from the player's own files failed: their file is not the one the mod was made for
 };
 
 /// Stable identifier such as "archive.unsafe_path"; never changes once published.
