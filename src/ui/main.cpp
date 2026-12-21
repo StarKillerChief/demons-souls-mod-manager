@@ -1066,6 +1066,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5") {
                 app.dispatch("go|explore");
                 settle();
+                if (screen == "explore-despatcher" || screen == "explore-ps5") app.dispatch("nxmore"), settle();   // the made-up mods past the first page
                 if (screen == "explore-despatcher") app.dispatch("bsel|nexus-5200");
                 if (screen == "explore-ps5") app.dispatch("bsel|nexus-5100");
                 if (screen == "explore-nexus") app.dispatch("bsel|nexus-4821");

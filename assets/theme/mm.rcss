@@ -511,7 +511,8 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .frow .fbar .pl { display: flex; flex-direction: row; justify-content: space-between; align-items: center; font-size: 13.5dp; color: #b0a58c; margin-bottom: 4dp; }
 .frow .icap { margin-top: 4dp; }
 .reqrow { border: 1dp #3b372f; background-color: #0b0a09a0; padding: 8dp 12dp; margin: 8dp 0; }
-.reqrow b { font-size: 16dp; }
+.reqrow b { font-size: 16dp; margin-right: 8dp; }
+.reqrow .fd { font-size: 13.5dp; color: #8d846e; margin-top: 4dp; }
 .pact { margin-top: 12dp; align-items: center; }
 .pact .freenote { margin-top: 8dp; flex: 1 1 100%; }
 .kvg { display: flex; flex-direction: row; flex-wrap: wrap; margin: 16dp 0 8dp 0; border-top: 1dp #2a2722; padding-top: 12dp; }
