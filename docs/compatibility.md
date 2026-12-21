@@ -215,10 +215,12 @@ CLI: `desmm compat <archive|folder>` (exit 1 when a plain install is refused), `
 
 ## 6. Open questions
 
-1. **Does Soulbrandt load the converted file?** Needs one test by Fábio (checklist to write when the UI wires the button): install
-   "Better Archstones - warpmod_a", open the game, check the Mods window says usable (gameplay), load a save, use a bonfire archstone
-   and see the changed warp list. If the game ignores a plain DCX under `.sdat`, fall back to writing `mNN.luabnd.dcx` (and, if needed,
-   `.sdat.unedat`) instead; the converter only changes `despatcher_target_rel`.
+1. **Does Soulbrandt load the converted file?** Answered in game (Soulbrandt 0.2.2, sandbox, 2026-12-21; evidence in `C:\BoletariaWork\desmm-compat\ingame\NOTES.txt`, local only):
+   **yes.** A plain DCX saved under the original name `script/mNN.luabnd.dcx.sdat` inside a mod is read and its bytes are used. With
+   `warpmod_b+_nocheat` on, the log shows `[mods] PS3_GAME/USRDIR/script/m01.luabnd.dcx.sdat: <mods>/Better Archstones - warpmod_b+_nocheat/...`, then
+   `SdataOpen ... (magic DCX?)`, and the Nexus loads; the Mods window lists the mod as usable (gameplay), not Locked or Needs attention. A control copy
+   truncated to 4096 bytes makes the load screen hang, which proves the game uses the mod's bytes and does not fall back to the disc file. Still open:
+   the visible change of the warp list at an archstone in a level needs a check by the owner. The converter's target name stays as it is.
 2. Block or Warn for a ReShade preset when it is the only content? Written as Block (matches the decision "bloquear mods que precisam de
    programa externo"), but the PC Remaster case shows the player wants to keep the preset file. A middle way: install the preset into
    `<mods>\<name>\` as a note-only mod and tell the player where to copy it for ReShade. The manager does not write next to the game's

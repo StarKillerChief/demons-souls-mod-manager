@@ -15,6 +15,35 @@
 
 namespace desmm::ui {
 
+// --- compatibility (docs/compatibility.md) ---------------------------------------------------------------------------
+
+/// One thing the analysis found that Soulbrandt cannot load as it is, or that the player should know.
+struct CompatNote {
+    std::string kind;                 // despatcher | external_program | reshade_preset | ps5_remake | ...
+    std::string action;               // info | warn | convert | block
+    std::string confidence;           // low | medium | high
+    std::string message_pt;           // plain PT-BR, from the analysis
+    std::string message_en;           // the analysis's English reason
+    std::string button_pt;            // the label of the analysis's fix button ("" = none)
+    bool needs_program = false;
+};
+
+/// The analysis in the shape the window needs: flags for the filters and badges, notes for the panels.
+struct CompatInfo {
+    bool analysed = false;
+    bool needs_program = false;       // "needs an external program" (filter, badge)
+    bool ps5 = false, ps5_maybe = false;
+    bool convertible = false;         // a DeSPatcher mod the manager will be able to build (no button yet)
+    bool blocks = false;              // a plain install is refused (Convert or Block)
+    bool pre_block = false;           // a text-only check that is sure enough to stop BEFORE the download
+    std::vector<CompatNote> notes;    // strongest first
+    const CompatNote* find(const char* kind) const {
+        for (const auto& n : notes)
+            if (n.kind == kind) return &n;
+        return nullptr;
+    }
+};
+
 // --- the library ----------------------------------------------------------------------------------------------------
 
 struct FileRow {
@@ -46,6 +75,7 @@ struct ModRow {
     std::string reason;               // plain-language reason (English, from the core) when there is a problem
     bool can_fix = false;             // "Fix it" is available (loose files). A changed program is fixed by the GAME, never here.
     std::string program_problem;      // program_failed: the game's reason, from soulbrandt_eboot_problem.txt
+    CompatInfo compat;                // filled for a mod under "Needs attention": why it does not load, from the analysis
     std::vector<std::string> features;   // program, patches, plugin, open_audio, open_movie, new_world, program_unread
     int merged = 0;                   // shared param / text files the game combines instead of picking one
     bool outside = false;             // a profile package whose folder is outside the mods folder
@@ -129,6 +159,7 @@ struct ErrorInfo {
     std::string subject;
     std::string message;              // the core's plain English message
     std::string hint;                 // the core's fix hint
+    std::string detail_pt;            // a plain PT-BR sentence the core attached (compatibility: code 80)
 };
 
 struct VariantChoice {
@@ -269,6 +300,7 @@ struct AnalysisResult {
     bool needs_choice = false;
     bool loose = false;
     bool already_installed = false;   // a mod with that folder name exists
+    CompatInfo compat;                // what Soulbrandt cannot load in this package
 };
 
 // --- Nexus Mods -----------------------------------------------------------------------------------------------------------

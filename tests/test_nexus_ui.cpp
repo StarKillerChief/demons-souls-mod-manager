@@ -10,6 +10,7 @@
 #include "helpers.hpp"
 #include "ui/backend_fixture.hpp"
 #include "ui/catalog_rows.hpp"
+#include "ui/compat_ui.hpp"
 #include "ui/image_decode.hpp"
 #include "ui/loc.hpp"
 #include "ui/views.hpp"
@@ -583,4 +584,74 @@ TEST(ui_download_errors_say_what_failed_and_not_always_no_internet) {
         e.code = 41;
         CHECK(has(error_text(l, e), en ? "reach the internet" : "falar com a internet"));
     }
+}
+
+// ------------------------------------------------------------------------------------------------------ compatibility
+
+TEST(ui_explore_filters_read_the_analysis_not_keywords) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    CatalogRow ps5 = nx_row(92, "HUD para PS5 (exemplo)");
+    ps5.description = "Um HUD para o remake de PS5.\tA HUD for the PS5 remake.";
+    CatalogRow desp = nx_row(93, "Archstones (exemplo)");
+    desp.detail_loaded = true;
+    desp.variants = {file(931, "Pacote", false, true)};
+    desp.variants[0].file_name = "Archstones (DeSPatcher).zip";
+    CatalogRow plain = nx_row(94, "Tradução revisada (exemplo)");
+    plain.description = "Texto revisado, parecido com o do remake.\tRevised text, similar to the remake's.";
+    s.ex.nexus_rows = {s.ex.nexus_rows[0], ps5, desp, plain};
+    s.ex.nexus_total = 4;
+    s.ex.ps3_only = false;
+    s.ex.hide_programs = false;
+    CHECK(visible_catalog_rows(s).size() == 4);
+    s.ex.ps3_only = true;
+    CHECK(visible_catalog_rows(s).size() == 3);     // the PS5 title is gone; the page that only compares itself to the remake stays (a Low hint)
+    for (const CatalogRow* r : visible_catalog_rows(s)) CHECK(r->nexus_mod_id != 92);
+    s.ex.hide_programs = true;
+    CHECK(visible_catalog_rows(s).size() == 2);     // the DeSPatcher file is gone
+    // the panel says it in the analysis's words and does not offer the install
+    s.ex.sel = "nexus-93";
+    s.ex.hide_programs = false;
+    const std::string h = explore_html(s, l);
+    CHECK(has(h, "DeSPatcher"));
+    CHECK(has(h, "Não instala aqui"));
+    CHECK(!has(h, "nxf|nexus-93|f931"));
+    CHECK(!has(h, "nxrec|nexus-93"));
+}
+
+TEST(ui_a_blocked_package_gets_a_plain_explanation_and_no_install_button) {
+    for (const char* lang : {"pt-BR", "en"}) {
+        Localizer l = loc_of(lang);
+        ErrorInfo e;
+        e.code = 80;
+        e.subject = "Pacote";
+        e.message = "Soulbrandt cannot load this package as it is: it holds an installer.";
+        e.detail_pt = "Este mod vem como programa (instalador ou ferramenta) que roda fora do jogo.";
+        const std::string t = error_text(l, e);
+        CHECK(has(t, std::string(lang) == "en" ? "installer" : "roda fora do jogo"));
+        CHECK(has(t, std::string(lang) == "en" ? "Nothing was installed" : "Nada foi instalado"));
+    }
+    // a convertible mod says support is coming and has no convert button
+    Localizer l = loc_of();
+    AppState s;
+    s.screen = Screen::Library;
+    ModRow m;
+    m.name = "Archstones (exemplo)";
+    m.problem = "no_game_files";
+    m.reason = "There are no files laid out like the game's folders.";
+    m.compat.analysed = m.compat.blocks = m.compat.convertible = true;
+    CompatNote n;
+    n.kind = "despatcher";
+    n.action = "convert";
+    n.message_pt = "Este mod foi feito para o programa DeSPatcher.";
+    n.button_pt = "Montar a partir do seu jogo";
+    m.compat.notes = {n};
+    s.lib.mods = {m};
+    s.sel = m.name;
+    s.stab = "det";
+    const std::string h = view_screen(s, l);
+    CHECK(has(h, "feito para o programa DeSPatcher"));
+    CHECK(!has(h, "Arrume as pastas") && !has(h, "arrume as pastas"));
+    CHECK(has(h, "Em breve o gerenciador vai montar"));
+    CHECK(!has(h, "Montar a partir do seu jogo"));
 }

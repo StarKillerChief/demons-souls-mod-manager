@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/app.hpp"
+#include "ui/compat_ui.hpp"
 #include "desmm/version.hpp"
 #include "ui/views_catalog.hpp"
 
@@ -646,6 +647,16 @@ void App::begin_install(const std::string& path, bool replace) {
             --busy_;
             if (!an->ok) {
                 show_error(an->error);
+                return;
+            }
+            if (an->compat.blocks) {   // made for another tool: say so before anything is extracted (BUG-006)
+                ErrorInfo e;
+                e.code = 80;
+                e.subject = an->suggested_name;
+                e.detail_pt = compat_headline(an->compat, "pt-BR");
+                e.message = compat_headline(an->compat, "en");
+                if (an->compat.convertible) e.hint = "convert";
+                show_error(e, an->suggested_name);
                 return;
             }
             if (an->already_installed && !replace) {
@@ -1608,6 +1619,11 @@ void App::review_drops() {
                 it.checked = false;
                 const size_t slash = path.find_last_of("/\\");
                 it.name = slash == std::string::npos ? path : path.substr(slash + 1);
+            } else if (an.compat.blocks) {
+                it.status = "invalid";
+                it.detail = compat_headline(an.compat, loc_.language());
+                it.checked = false;
+                it.name = an.suggested_name;
             } else {
                 it.name = an.suggested_name;
                 it.replace = an.already_installed;

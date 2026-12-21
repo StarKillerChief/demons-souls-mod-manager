@@ -649,5 +649,10 @@
  "fp.use": "Usar esta pasta",
  "err.title.mod": "{0} não foi instalado",
  "err.report": "Gerar relatório",
- "err.next": "Se não resolver, gere um relatório e mande para quem mantém o programa."
+ "err.next": "Se não resolver, gere um relatório e mande para quem mantém o programa.",
+ "compat.convert.soon": "Em breve o gerenciador vai montar este mod a partir do seu jogo, sem rodar o programa dele. Por enquanto ele não é instalado.",
+ "compat.tag.block": "Não instala aqui",
+ "compat.blocked": "Não dá para instalar este arquivo. {0}",
+ "err.incompatible": "O Soulbrandt não consegue carregar este mod do jeito que ele vem. {0} Nada foi instalado.",
+ "err.convert_mismatch": "O arquivo do seu jogo não é a versão para a qual este mod foi feito. Nada foi instalado."
 }

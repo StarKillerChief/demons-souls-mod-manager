@@ -11,6 +11,7 @@
 
 #include "desmm/catalog.hpp"   // fold_text
 #include "ui/app.hpp"
+#include "ui/compat_ui.hpp"
 #include "ui/views_catalog.hpp"
 
 namespace desmm::ui {
@@ -249,8 +250,8 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == key) return;   // already running
     if (!state_.nexus.signed_in) return open_nexus_login(loc_.tr("nxa.need"));
-    if (!external_program_of(*r).empty()) {   // never hand the game a mod that cannot load (spec 08)
-        set_toast(loc_.tr("ex.prog.blocked", {external_program_of(*r)}));
+    if (compat_of_row(*r).pre_block || compat_of_file(*r, *v).pre_block) {   // never hand the game a mod that cannot load (spec 08)
+        set_toast(loc_.tr("compat.blocked", {compat_headline(compat_of_row(*r).pre_block ? compat_of_row(*r) : compat_of_file(*r, *v), state_.lang)}));
         return;
     }
     if (v->unsupported) {

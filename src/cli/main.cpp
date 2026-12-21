@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <set>
@@ -442,6 +443,14 @@ int main(int argc, char** argv) {
         return finish(rc, print_convert);
     }
     if (cmd == "install") {
+        {
+            std::error_code fec;
+            if (std::filesystem::is_directory(std::filesystem::u8path(name_at(1)), fec)) {
+                std::fprintf(stderr, "Error: \"%s\" is a folder, and install takes an archive (.zip, .7z, .rar).\n  What to do: compress the folder into a .zip, or copy it into the mods folder yourself. "
+                                     "For a DeSPatcher package use: desmm convert <folder>.\n", name_at(1).c_str());
+                return 2;
+            }
+        }
         Json rq = Json::object_();
         rq.set("archive", name_at(1));
         if (a.opt.count("--name")) rq.set("name", a.get("--name"));

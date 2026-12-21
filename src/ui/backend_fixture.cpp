@@ -87,7 +87,22 @@ FixtureBackend::FixtureBackend(Fixture f) {
         params.merged = 1;
         ModRow params2 = mod("Armas extras (exemplo)", true, "Arquivo", "1.0", false, {"param/gameparam/gameparamna.parambnd.dcx"});
         params2.merged = 1;
-        lib_.mods = {music, world, patched, plug, params, params2, prog, failed};
+        ModRow desp = mod("Archstones melhores (exemplo)", false, "Arquivo", "1.2", false, {});
+        desp.problem = "no_game_files";
+        desp.reason = "There are no files laid out like the game's folders.";
+        desp.compat.analysed = desp.compat.needs_program = desp.compat.convertible = desp.compat.blocks = true;
+        {
+            CompatNote n;
+            n.kind = "despatcher";
+            n.action = "convert";
+            n.confidence = "high";
+            n.message_pt = "Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O gerenciador pode montar o mod a partir do seu jogo, sem rodar o programa.";
+            n.message_en = "This mod was made for the DeSPatcher program, which Soulbrandt does not use.";
+            n.button_pt = "Montar a partir do seu jogo";
+            n.needs_program = true;
+            desp.compat.notes.push_back(std::move(n));
+        }
+        lib_.mods = {music, world, patched, plug, params, params2, prog, failed, desp};
         for (auto& m : lib_.mods) {
             m.areas.clear();
             for (const auto& r : m.file_rows) {

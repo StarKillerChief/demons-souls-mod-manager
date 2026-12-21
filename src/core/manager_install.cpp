@@ -273,7 +273,8 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         const CompatFinding& f = an->compat.findings.front();
         return make_error(ErrorCode::ModIncompatible, rq.name.empty() ? an->suggested_name : rq.name,
                           "Soulbrandt cannot load this package as it is: " + f.reason,
-                          f.action == CompatAction::Convert ? "The manager can build it from your own game files (convert)." : "Open the mod's page and follow the author's own instructions.");
+                          f.action == CompatAction::Convert ? "The manager can build it from your own game files (convert)." : "Open the mod's page and follow the author's own instructions.",
+                          {f.message_pt});   // related[0]: the plain PT-BR sentence for the window
     }
     if (an->needs_choice && !rq.variant) {
         out.status = InstallOutcome::Status::NeedsVariant;

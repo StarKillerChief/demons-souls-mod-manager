@@ -171,6 +171,7 @@ bool FixtureBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& e
         v.unsupported = unsupported;
         v.version = version;
         v.file_name = std::string("arquivo-") + std::to_string(id) + (unsupported ? ".7z.001" : ".zip");
+        if (mod_id == 5200 && !unsupported) v.file_name = "Archstones melhores (DeSPatcher).zip";   // the name that gives such a package away
         out.row.variants.push_back(std::move(v));
     };
     file(mod_id * 10 + 1, "Pacote principal", "Tudo do mod, em qualidade alta.", 4404019, false, true, false, "1.2");

@@ -124,6 +124,7 @@ add_library(desmm_ui_support STATIC
     src/ui/views.cpp
     src/ui/views_catalog.cpp
     src/ui/catalog_rows.cpp
+    src/ui/compat_ui.cpp
     src/ui/backend_fixture.cpp
     src/ui/backend_fixture_nexus.cpp
     src/ui/image_decode.cpp

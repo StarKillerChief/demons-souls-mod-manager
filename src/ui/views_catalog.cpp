@@ -9,6 +9,7 @@
 #include <set>
 
 #include "desmm/catalog.hpp"   // fold_text only: the same accent-blind search as the core
+#include "ui/compat_ui.hpp"
 #include "ui/views.hpp"
 #include "ui/views_detail.hpp"
 
@@ -58,21 +59,8 @@ const ModRow* installed_row_of(const AppState& s, const CatalogRow& row) {
 }
 
 std::string platform_of(const CatalogRow& r) {
-    if (r.kind != "nexus") return "ps3";
-    // Layered, provisional (the Nexus page has no platform field): strong words mean the 2020 PS5 remake, weak ones only "maybe".
-    const std::string hay = " " + fold_text(r.name + " " + pick_text(r.description, "en") + " " + r.details) + " ";
-    for (const char* w : {" ps5 ", " ps5.", " ps5,", "playstation 5", "playstation5", "bluepoint"})
-        if (hay.find(w) != std::string::npos) return "ps5";
-    for (const char* w : {"remake", " 2020 ", "dualsense", "ps5)"})
-        if (hay.find(w) != std::string::npos) return "maybe";
-    return "ps3";
-}
-
-std::string external_program_of(const CatalogRow& r) {
-    std::string hay = fold_text(r.name + " " + pick_text(r.description, "en") + " " + r.details);
-    for (const auto& v : r.variants) hay += " " + fold_text(v.file_name + " " + v.label);
-    if (hay.find("despatcher") != std::string::npos) return "DeSPatcher";
-    return {};
+    const CompatInfo& c = compat_of_row(r);
+    return c.ps5 ? "ps5" : c.ps5_maybe ? "maybe" : "ps3";
 }
 
 std::string format_date(const std::string& iso, const std::string& lang) {
@@ -232,8 +220,8 @@ std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s) {
     for (const CatalogRow* rp : pool) {
         const CatalogRow& r = *rp;
         if (r.hidden) continue;
-        if (ex.ps3_only && platform_of(r) == "ps5") continue;
-        if (ex.hide_programs && !external_program_of(r).empty()) continue;
+        if (ex.ps3_only && compat_of_row(r).ps5) continue;
+        if (ex.hide_programs && compat_of_row(r).needs_program) continue;
         if (!ex.category.empty() && r.category != ex.category) continue;
         if (!ex.source.empty()) {
             const std::string kind = r.kind == "generated" ? "github" : r.kind;
@@ -285,7 +273,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const Job* job = catalog_job(s, c.id);
     const size_t n_inst = installed_files(s, c);
     const bool nexus = c.nexus_mod_id > 0;
-    const std::string prog = external_program_of(c);
+    const CompatInfo& cp = compat_of_row(c);
     const std::string plat = platform_of(c);
     std::string foot;
     if (job) {
@@ -296,8 +284,8 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
         const bool several = nexus && c.detail_loaded && main_variants(c) + extra_variants(c) > 1;
         foot = "<span class=\"state\">" + ico("check") + "<span>" + html_escape(several ? loc.tr("ex.n_installed", {std::to_string(n_inst)}) : loc.tr("ex.installed")) + "</span></span>";
         if (const ModRow* im = installed_row_of(s, c); im && !im->update.empty()) foot += btn("small", "upd|" + im->name, "cards", html_escape(loc.tr("ex.update")));
-    } else if (!prog.empty()) {
-        foot = "<span class=\"tag cf\">" + html_escape(loc.tr("ex.needs_program")) + "</span>";
+    } else if (cp.pre_block) {
+        foot = "<span class=\"tag cf\">" + html_escape(loc.tr(cp.needs_program ? "ex.needs_program" : "compat.tag.block")) + "</span>";
     } else {
         std::string meta = size_text(c.size);
         if (c.downloads) meta += std::string(meta.empty() ? "" : " · ") + format_count(c.downloads, s.lang) + "↓";
@@ -445,6 +433,7 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
     if (v.recommended) tags += " <span class=\"tag on\">" + html_escape(loc.tr("ex.rec")) + "</span>";
     if (v.unsupported) tags += " <span class=\"tag off\">" + html_escape(loc.tr("nx.unsupported")) + "</span>";
     std::string act;
+    const bool file_blocked = blocked || compat_of_file(c, v).pre_block;
     if (job) {
         act = "<div class=\"fbar\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + " " + std::to_string(job_percent(*job)) + "%</span><span class=\"jb\" data-act=\"cancel|" + std::to_string(job->id) +
               "\" data-nav=\"side\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span></div><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(*job)) + "%\"></i></div></div>";
@@ -453,6 +442,8 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
         if (!inst->update.empty()) act += btn("small primary", "upd|" + inst->name, "side", html_escape(loc.tr("upd.to", {inst->update})));
     } else if (v.unsupported) {
         act = btn("small sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.page.open")));
+    } else if (file_blocked) {
+        act = "<span class=\"tag off\">" + html_escape(loc.tr("compat.tag.block")) + "</span>" + btn("small sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.page.open")));
     } else if (blocked || !nx.signed_in) {
         act.clear();
     } else if (failed != s.ex.file_failed.end()) {
@@ -503,8 +494,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     const Job* job = catalog_job(s, c.id);
     const bool waiting = s.ex.waiting.count(c.id) > 0;
     const NexusAccount& nx = s.nexus;
-    const std::string prog = external_program_of(c);
-    const std::string plat = platform_of(c);
+    const CompatInfo& cp = compat_of_row(c);
     const bool open = s.ex.desc_open.count(c.id) > 0;
     const std::string desc = pick_text(c.description, s.lang);
     // 1 · small picture beside the title, "by Author ↗ · Page on Nexus ↗"
@@ -514,15 +504,12 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     // 2 · short description, 2 lines + Read more
     h += "<div class=\"pdesc" + std::string(open ? " open" : "") + "\">" + html_escape(desc) + "</div>";
     if (desc.size() > 130 || !c.details.empty()) h += "<span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>";
-    // 3 · notices: platform, external program
-    if (plat == "ps5") h += notice("warn", "!", "<span class=\"small\">" + html_escape(loc.tr("ex.ps5.note")) + "</span>");
-    else if (plat == "maybe") h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("ex.maybe_ps5.note")) + "</span>");
-    if (!prog.empty()) {
-        h += notice("warn", "!", "<span class=\"small\">" + loc.tr("ex.prog.note", {html_escape(prog)}) + "</span>");
-        h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.prog.needs")) + "</div><div class=\"reqrow\"><b>" + html_escape(prog) + " (" + html_escape(loc.tr("ex.prog.external")) + ")</b> <span class=\"tag off\">" + html_escape(loc.tr("ex.prog.unsupported")) +
-             "</span><div class=\"fd\">" + html_escape(loc.tr("ex.prog.detail")) + "</div></div>";
-    }
-    const bool blocked = !prog.empty();
+    // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
+    h += compat_notices_html(loc, s.lang, cp);
+    if (cp.pre_block && cp.find("despatcher"))
+        h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.prog.needs")) + "</div><div class=\"reqrow\"><b>DeSPatcher (" + html_escape(loc.tr("ex.prog.external")) + ")</b> <span class=\"tag off\">" +
+             html_escape(loc.tr("ex.prog.unsupported")) + "</span><div class=\"fd\">" + html_escape(loc.tr("ex.prog.detail")) + "</div></div>";
+    const bool blocked = cp.pre_block;
     // 4 · the files (a download started for the whole page, e.g. from an nxm link, shows its progress first)
     if (job && job->key == c.id) h += install_progress_html(s, loc, *job, false);
     if (c.files_note == "signin") {

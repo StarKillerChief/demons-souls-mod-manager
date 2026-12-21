@@ -2,6 +2,7 @@
 // RML builders. Every visible text goes through the Localizer (assets/lang/*.json); nothing is hard coded except mod
 // names, paths and versions, which are data.
 #include "ui/views.hpp"
+#include "ui/compat_ui.hpp"
 #include "ui/views_detail.hpp"
 #include "ui/views_catalog.hpp"
 #include "desmm/locator.hpp"
@@ -119,6 +120,21 @@ std::string btn(const std::string& cls, const std::string& act, const std::strin
     return s + ">" + inner + "</button>";
 }
 
+std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit) {
+    std::string h;
+    size_t shown = 0;
+    for (const CompatNote& n : c.notes) {
+        if (shown >= limit) break;
+        if (n.action == "info" && n.kind == "rpcs3_patch") continue;   // good news, not a warning
+        const bool strong = n.action == "block" || n.action == "convert" || (n.action == "warn" && n.confidence != "low");
+        std::string body = "<span class=\"small\">" + html_escape(compat_note_text(n, lang)) + "</span>";
+        if (n.action == "convert") body += "<div class=\"small muted\">" + html_escape(loc.tr("compat.convert.soon")) + "</div>";
+        h += notice(strong ? "warn" : "info", strong ? "!" : "i", body);
+        ++shown;
+    }
+    return h;
+}
+
 std::string ico(const std::string& name) { return "<span class=\"ic ic-" + name + "\"></span>"; }
 
 std::string notice(const std::string& kind, const std::string& bang, const std::string& body, const std::string& extra) {
@@ -150,6 +166,8 @@ const ModRow* find_mod(const AppState& s, const std::string& name) {
 bool has_feature(const ModRow& m, const char* f) { return std::find(m.features.begin(), m.features.end(), f) != m.features.end(); }
 
 std::string problem_text(const Localizer& loc, const ModRow& m) {
+    // a package made for another tool: the analysis knows why, and says it in plain words (docs/compatibility.md)
+    if (m.compat.blocks && !m.compat.notes.empty()) return compat_headline(m.compat, loc.language());
     const std::string key = "problem." + m.problem;
     if (m.problem == "program_failed" && loc.has(key)) return loc.tr(key, {m.program_problem});
     return loc.has(key) ? loc.tr(key) : m.reason;   // an unknown code shows the core's own text
@@ -252,6 +270,12 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         case 49: key = "err.nx_signin"; break;
         case 50: key = "err.nx_site"; break;
         case 52: key = "err.nx_expired"; break;
+        case 80: {   // a package Soulbrandt cannot load: the analysis's own sentence when there is one
+            const bool pt = loc.language().compare(0, 2, "pt") == 0;
+            if (pt && !e.detail_pt.empty()) return loc.tr("err.incompatible", {e.detail_pt});
+            return loc.tr("err.incompatible", {e.message});
+        }
+        case 81: key = "err.convert_mismatch"; break;
         case 70: key = "err.generated"; break;
         case 71: key = "err.game_files"; break;
         case 60: key = "err.rp_missing"; break;
@@ -609,6 +633,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             std::string extra;
             if (m.can_fix) extra = btn("small", "fix|" + m.name, "side", html_escape(loc.tr("fixit")));
             h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.title")) + "</b> " + html_escape(problem_text(loc, m)), extra);
+            if (m.compat.convertible) h += "<div class=\"small muted tight\">" + html_escape(loc.tr("compat.convert.soon")) + "</div>";
         }
         h += "<div class=\"kv\"><div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(m.version.empty() ? loc.tr("kv.noversion") : m.version);
         if (!m.update.empty()) h += " <span class=\"goldhi\">→ " + html_escape(m.update) + "</span>";
@@ -977,7 +1002,9 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
             std::string title = m.error_title_key.empty() ? loc.tr("err.title") : loc.tr(m.error_title_key);
             if (!m.error_mod.empty()) title = loc.tr("err.title.mod", {m.error_mod});   // which mod it is about
             std::string body;
-            body = "<p>" + html_escape(error_text(loc, m.error)) + "</p><p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
+            body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
+            if (m.error.code == 80 && m.error.hint.find("convert") != std::string::npos) body += "<p class=\"small muted\">" + html_escape(loc.tr("compat.convert.soon")) + "</p>";
+            body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
             if (m.error.code == 5) buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
             else if (m.error.code == 41 || m.error.code == 42) buttons += btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));

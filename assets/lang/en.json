@@ -649,5 +649,10 @@
  "fp.use": "Use this folder",
  "err.title.mod": "{0} was not installed",
  "err.report": "Make a report",
- "err.next": "If this does not help, make a report and send it to the people who keep this program."
+ "err.next": "If this does not help, make a report and send it to the people who keep this program.",
+ "compat.convert.soon": "Soon the manager will build this mod from your own game, without running its program. For now it is not installed.",
+ "compat.tag.block": "Does not install here",
+ "compat.blocked": "This file cannot be installed here. {0}",
+ "err.incompatible": "Soulbrandt cannot load this mod the way it comes. {0} Nothing was installed.",
+ "err.convert_mismatch": "Your game file is not the version this mod was made for. Nothing was installed."
 }

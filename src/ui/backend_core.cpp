@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/backend_core.hpp"
+#include "ui/compat_ui.hpp"
 
 #include <miniz.h>
 
@@ -66,6 +67,7 @@ ErrorInfo CoreBackend::to_error(const Diagnostic& d) {
     e.message = d.message;
     e.hint = d.hint;
     if (d.code == ErrorCode::NexusRateLimited && !d.related.empty()) e.subject = d.related.front();   // the seconds to wait
+    if (d.code == ErrorCode::ModIncompatible && !d.related.empty()) e.detail_pt = d.related.front();   // the analysis's PT-BR sentence
     return e;
 }
 
@@ -231,6 +233,8 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
             r.problem = problem_code(v.info.problem);
             r.reason = v.info.reason;
             r.can_fix = v.info.problem == Problem::FixIt;
+            // why it does not load, in the analysis's words (a package made for another tool); only for the few mods that need attention
+            if (auto cr = m->compat(v.info.folder); cr.ok()) r.compat = compat_info_of(cr.value());
         }
         if (v.meta.variants.size() > 1) {
             for (const auto& vr : v.meta.variants) r.variants.push_back(vr.label);
@@ -339,6 +343,7 @@ AnalysisResult CoreBackend::analyze(const std::string& archive_path) {
     out.loose = an->loose;
     for (const auto& v : an->variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
     std::error_code ec;
+    out.compat = compat_info_of(an->compat);
     out.already_installed = !out.suggested_name.empty() && fs::is_directory(m->where().mods_dir / path_from_utf8(out.suggested_name), ec);
     return out;
 }
