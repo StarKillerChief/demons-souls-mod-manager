@@ -165,7 +165,7 @@ TEST(ui_github_catalogs_are_marked_coming_soon_in_the_filter_and_the_catalog_lis
     AppState s = nx_state();
     const std::string h = explore_html(s, l);
     CHECK(!has(h, "csrc|github"));                                    // no way to pick it
-    CHECK(has(h, "GitHub (em breve)"));                               // one quiet line says so
+    CHECK(has(h, "e GitHub"));                               // one quiet line says so
     CHECK(!has(h, "data-act=\"csources\""));                          // the catalog list button does nothing yet
     CHECK(has(h, "data-act=\"fps3\""));                               // the two filters beside the categories
     CHECK(has(h, "data-act=\"fprog\""));

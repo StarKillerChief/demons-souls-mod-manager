@@ -303,7 +303,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
         if (c.downloads) meta += std::string(meta.empty() ? "" : " · ") + format_count(c.downloads, s.lang) + "↓";
         foot = "<span class=\"muted small\">" + html_escape(meta) + "</span>";
         if (!c.installable) foot += btn("small disabled", "", "cards", html_escape(loc.tr("soon")), true);
-        else if (!nexus) foot += btn("small primary", "cinst|" + c.id, "cards", html_escape(loc.tr("ex.install")));
+        else if (!nexus) foot += btn("small sec", "cinst|" + c.id, "cards", html_escape(loc.tr("ex.install")));
     }
     std::string badges = "<span class=\"src\">" + html_escape(c.source) + "</span>";
     const std::string badge = pick_text(c.badge, s.lang);

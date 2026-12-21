@@ -596,6 +596,8 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
 std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) {
     std::string h = "<div class=\"pic\" style=\"background-color:" + hex6(m.swatch ? m.swatch : swatch_for(m.name)) + "\"></div><h2>" + html_escape(m.name) + "</h2>";
     h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div>";
+    // decision 9: the actions that act on the whole mod sit at the top of the panel
+    h += "<div class=\"sbtns tight topact\">" + btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder"))) + btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall"))) + "</div>";
     h += "<div class=\"stabs\">";
     struct T { const char* k; const char* key; };
     for (const T t : {T{"det", "details"}, T{"files", "files"}, T{"img", "images"}, T{"notes", "notes"}})
@@ -669,11 +671,9 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             }
         }
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("more")) + "</div><div class=\"sbtns\">";
-        h += btn("small", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder")));
         // a mod that came from a file or a folder can be tied to its Nexus page, so it gets update notices
         if ((m.source == "Arquivo" || m.source == "Pasta") && !m.generated && m.catalog.empty()) h += btn("small", "nxlink|" + m.name, "side", ico("flag") + html_escape(loc.tr("nxl.title")));
         h += btn("small", "go|restore", "side", ico("undo") + html_escape(loc.tr("rp.see")));
-        h += btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall")));
         h += "</div>";
     } else if (s.stab == "files") {
         h += "<p class=\"small\">" + html_escape(plural(loc, "files.intro", m.file_rows.size())) + "</p><div class=\"files\">";
@@ -975,16 +975,18 @@ std::string view_modal(const AppState& s, const Localizer& loc) {
                    foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
         case ModalKind::Error: {
             std::string title = m.error_title_key.empty() ? loc.tr("err.title") : loc.tr(m.error_title_key);
+            if (!m.error_mod.empty()) title = loc.tr("err.title.mod", {m.error_mod});   // which mod it is about
             std::string body;
-            body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
+            body = "<p>" + html_escape(error_text(loc, m.error)) + "</p><p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
             if (m.error.code == 5) buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
             else if (m.error.code == 41 || m.error.code == 42) buttons += btn("primary", "retry", "modal", html_escape(loc.tr("tryagain")));
             for (const auto& link : m.error_related)
                 if (link.compare(0, 8, "https://") == 0) {
-                    buttons += btn("", "modalurl", "modal", ico("folder") + html_escape(loc.tr("err.open_page")));
+                    buttons += btn("sec", "modalurl", "modal", ico("globe") + html_escape(loc.tr("err.open_page")));
                     break;
                 }
+            buttons += btn("sec", "reportfromerr", "modal", html_escape(loc.tr("err.report")));
             return "<h3>" + html_escape(title) + "</h3>" + body + foot(buttons);
         }
     }

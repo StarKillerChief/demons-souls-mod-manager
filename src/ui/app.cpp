@@ -1264,6 +1264,10 @@ void App::do_action(const std::string& act) {
         rebuild_nav();
         return;
     }
+    if (k == "reportfromerr") {
+        close_modal();
+        return do_action("report");
+    }
     if (k == "report") {
         Modal m;
         m.kind = ModalKind::Report;
