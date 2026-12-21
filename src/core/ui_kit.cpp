@@ -624,7 +624,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         const Image* t = tex("Menu03");
         if (!t) return false;
         o = blank(80, 80);
-        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 214);   // a little see-through: the fog drifts under the panels
+        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 176);   // about 70 % opaque (the panes it frames were 67 %): the fog drifts under them; modals add an opaque colour of their own
         const int c = 30, X = 761, Y = 4, W = 258, H = 138;
         blit(o, 0, 0, *t, X, Y, c, c);
         blit(o, 80 - c, 0, *t, X + W - c, Y, c, c);

@@ -731,7 +731,7 @@ def t11(size):
         h = run(T, size, "header-" + screen, screen, ["probe #hero .nxchip", "probe #hero .tab"])
         chips = h[1].get("probe", [])
         tabs = h[2].get("probe", [])
-        tall = [("%s %s" % (c.get("label", "")[:24], c["rect"])) for c in chips + tabs if c["rect"][3] > 42]
+        tall = [("%s %s" % (c.get("label", "")[:24], c["rect"])) for c in chips + tabs if c["rect"][3] > 42 * parse_size(size)[2]]
         check(T, size, "header-" + screen, "cabeçalho em uma linha só (%s): botões e abas com altura de uma linha" % screen, bool(chips) and bool(tabs) and not tall,
               "altos demais: " + "; ".join(tall) if tall else "%d botões, %d abas" % (len(chips), len(tabs)), shot=shot_of(h[2]))
     ab = run(T, size, "about", "about", ["navdump", "pad down"])
