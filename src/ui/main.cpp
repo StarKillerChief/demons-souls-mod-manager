@@ -326,7 +326,7 @@ SDL_HitTestResult SDLCALL hit_test(SDL_Window* win, const SDL_Point* pt, void* d
     if (r) return SDL_HITTEST_RESIZE_RIGHT;
     if (t) return SDL_HITTEST_RESIZE_TOP;
     if (b) return SDL_HITTEST_RESIZE_BOTTOM;
-    if (pt->y < int(32 * d->scale) && pt->x < w - int(70 * d->scale)) return SDL_HITTEST_DRAGGABLE;
+    if (pt->y < int(32 * d->scale) && pt->x < w - int(100 * d->scale)) return SDL_HITTEST_DRAGGABLE;
     return SDL_HITTEST_NORMAL;
 }
 
@@ -1026,6 +1026,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             plat.pick_save_json = [ask](const std::string& name, const Cb& cb) { ask("pick_save_json:" + name, cb); };
             plat.set_clipboard = [&hooks](const std::string& t) { hooks.events.push_back("clipboard:" + t.substr(0, 40)); };
             plat.minimize = [&hooks] { hooks.events.push_back("minimize"); };
+            plat.maximize = [&hooks] { hooks.events.push_back("maximize"); };
             plat.close = [&hooks] { hooks.events.push_back("close"); };
             plat.raise = [&hooks] { hooks.events.push_back("raise"); };
         }
@@ -1409,6 +1410,7 @@ int main(int argc, char** argv) {
     SDL_SetWindowMinimumSize(window, int(kMinW * scale), int(kMinH * scale));
     HitData hit{window, scale};
     SDL_SetWindowHitTest(window, hit_test, &hit);
+    SDL_MaximizeWindow(window);   // opens maximized (the owner's decision); the title bar button restores it
 
     SDL_Renderer* renderer = nullptr;
     if (args.get("--renderer") != "software") renderer = SDL_CreateRenderer(window, nullptr);
@@ -1468,6 +1470,10 @@ int main(int argc, char** argv) {
 
     Platform plat;
     plat.minimize = [&] { SDL_MinimizeWindow(window); };
+    plat.maximize = [&] {
+        if (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(window);
+        else SDL_MaximizeWindow(window);
+    };
     plat.close = [&] {
         SDL_Event q{};
         q.type = SDL_EVENT_QUIT;

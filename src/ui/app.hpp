@@ -73,7 +73,7 @@ private:
 
 /// Hooks to the platform that the controller needs but does not implement.
 struct Platform {
-    std::function<void()> minimize, close, wake;
+    std::function<void()> minimize, maximize, close, wake;   // maximize toggles maximized / restored
     std::function<void(const std::function<void(const std::string&)>& chosen)> pick_folder;     // calls back with "" if cancelled
     std::function<void(const std::function<void(const std::string&)>& chosen)> pick_zip;        // open file
     std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_zip;

@@ -5,7 +5,7 @@
 </head>
 <body>
 <div id="win">
-	<div id="titlebar"><span id="wtitle"></span><span class="sp"></span><span id="bmin" data-act="winmin">–</span><span id="bclose" data-act="winclose">×</span></div>
+	<div id="titlebar"><span id="wtitle"></span><span class="sp"></span><span id="bmin" data-act="winmin">–</span><span id="bmax" data-act="winmax"><span class="mx"></span></span><span id="bclose" data-act="winclose">×</span></div>
 	<div id="hero"><div id="brand"></div><div id="navhost"></div><div id="play"></div></div>
 	<div id="ctxbar"><div id="ctxtext"></div><div id="gamepill"></div></div>
 	<div id="screen"></div>

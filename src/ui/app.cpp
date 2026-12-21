@@ -1018,6 +1018,10 @@ void App::do_action(const std::string& act) {
         if (plat_.minimize) plat_.minimize();
         return;
     }
+    if (k == "winmax") {
+        if (plat_.maximize) plat_.maximize();
+        return;
+    }
     if (k == "winclose") {
         if (plat_.close) plat_.close();
         return;
