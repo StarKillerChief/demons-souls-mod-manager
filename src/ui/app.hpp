@@ -100,7 +100,7 @@ public:
     void on_mouse_move(int x, int y);
     void on_mouse_button(int x, int y, bool down);
     /// True when the app used the key (navigation, Esc, Enter in a one-line field); false = hand it to RmlUi (typing).
-    bool on_key(Key k, bool down);
+    bool on_key(Key k, bool down, bool shift = false, bool ctrl = false);
     void on_pad_button(PadButton b, bool down, PadFamily family);
     void on_pad_axis(PadAxis a, float v, PadFamily family);
     void on_pad_connected(PadFamily family);
@@ -214,6 +214,7 @@ private:
     // input glue
     void handle_ui_action(UiAction a);
     void move_focus(Dir d);
+    void tab_focus(bool forward);   // Tab / Shift+Tab: the next / previous focusable thing in document order
     void click_focused();
     void focus_node(const std::string& id);
     void clear_kb_focus();
@@ -243,6 +244,7 @@ private:
     NavGraph nav_;
     InputRouter router_;
     std::map<std::string, Rml::Element*> nav_elements_;
+    std::vector<std::string> nav_order_;   // the navigation ids in document order (Tab order)
     std::string kb_focus_;            // the element with the keyboard focus ring
     bool kb_mode_ = false;            // the last input was keyboard / controller
     uint32_t prompt_gen_ = 0;         // the device tracker's generation the prompt glyphs were built for

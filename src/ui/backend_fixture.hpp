@@ -19,7 +19,16 @@ public:
     explicit FixtureBackend(Fixture f = Fixture::Library);
 
     SetupInfo setup_info() override { return setup_; }
-    SetupInfo choose_program(const std::string&) override { return setup_; }
+    SetupInfo choose_program(const std::string& dir) override {
+        for (const SetupCopy& c : setup_.copies)
+            if (!dir.empty() && c.dir == dir) {
+                setup_.program_dir = c.dir;
+                setup_.version = c.version;
+                setup_.mods_supported = c.supported;
+                setup_.portable = c.portable;
+            }
+        return setup_;
+    }
     bool game_running() override { return running_; }
     bool load_library(LibraryView& out, ErrorInfo& err) override;
     OpResult set_enabled(const std::string& name, bool on) override;

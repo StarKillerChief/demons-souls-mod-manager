@@ -272,14 +272,15 @@ def setup_cut_expected(size):
 def t01(size):
     T = "T-01"
     ed = edges_of(run(T, size, "edges", "setup", ["pad down", "edges"]))
-    pad = run(T, size, "pad", "setup", ["navdump"] + ["pad down"] * 6 + ["pad up"] * 2)
+    pad = run(T, size, "pad", "setup", ["navdump"] + ["pad down"] * 8 + ["pad up"] * 2)
     downs = focus_seq(pad, "pad down")
     start = downs[0] if downs else ""
-    exp = ["setup|setup_pick", "setup|lang|pt-BR", "setup|lang|en", "setup|setup_continue"]
-    check(T, size, "first", "1o Baixo foca 'Mudar'", start == exp[0], "obtido: " + start, shot=shot_of(pad[2]))
-    got4 = downs[:4]
-    check(T, size, "order", "Baixo percorre Mudar > Português > English > Continuar", got4 == exp, "obtido: " + " > ".join(short(x, 22) for x in got4),
-          xfail="NAV-01", shot=shot_of(pad[2]))
+    # the redesigned step 1 (spec 02): the copies found are options, "choose another folder" is the last one, then the bar
+    exp = ["setup|setup_copy|0", "setup|setup_copy|1", "setup|setup_pick", "setup|lang|pt-BR", "setup|lang|en", "setup|setup_retry", "setup|setup_continue"]
+    check(T, size, "first", "1o Baixo foca a cópia marcada", start == exp[0], "obtido: " + start, shot=shot_of(pad[2]))
+    got4 = downs[:len(exp)]
+    check(T, size, "order", "Baixo percorre cópias > outra pasta > Português > English > Procurar de novo > Continuar", got4 == exp, "obtido: " + " > ".join(short(x, 22) for x in got4),
+          shot=shot_of(pad[2]))
     before_cont = downs[:downs.index("setup|setup_continue")] if "setup|setup_continue" in downs else downs
     check(T, size, "about-last", "'Sobre' não aparece antes de Continuar na sequência de Baixo", "foot|about" not in before_cont,
           "sequência: " + " > ".join(short(x, 18) for x in downs))
@@ -292,21 +293,26 @@ def t01(size):
         cont = nd.get("setup|setup_continue", {})
         check(T, size, "visible", "Continuar inteiro na tela e não coberto quando focado", vis(at),
               "ret. %s, coberto por '%s'" % (at["focus_el"]["rect"], at["focus_el"]["covered_by"]) if at.get("focus_el") else "sem foco",
-              xfail="BUG-001" if setup_cut_expected(size) else None, shot=shot_of(at))
+              shot=shot_of(at))
         check(T, size, "accept", "A em Continuar leva à Biblioteca (passo 2)", go[-1]["screen"] == "library", "tela: " + go[-1]["screen"], shot=shot_of(go[-1]))
         check(T, size, "ring", "foco com anel (classe kb) em todo passo", all(s["ring"] for s in go[1:-1] if s["focus"]), "")
         check(T, size, "nodialog", "nenhum diálogo do Windows no caminho", not any(s["events"] for s in go), "")
         kb = run(T, size, "kbd", "setup", ["key Down"] + as_keys(p) + ["key Enter"])
         check(T, size, "kbd", "teclado: setas + Enter chegam à Biblioteca", kb[-1]["screen"] == "library", "tela: " + kb[-1]["screen"], shot=shot_of(kb[-1]))
     tab = run(T, size, "tab", "setup", ["key Tab"] * 6 + ["key Shift+Tab"])
-    tabs = [((s["rml_focus"] or {}).get("label") or "") for s in tab[1:]]
-    check(T, size, "tab", "Tab move um foco visível (anel) entre os controles", any(s["ring"] for s in tab[1:]) and len(set(tabs)) > 1,
-          "Tab focou (RmlUi): " + " > ".join(short(t, 16) or "-" for t in tabs), xfail="NAV-02")
+    tabs = [s["focus"] for s in tab[1:]]
+    check(T, size, "tab", "Tab move um foco visível (anel) entre os controles", all(s["ring"] for s in tab[1:]) and len(set(tabs)) > 1,
+          "Tab focou: " + " > ".join(short(t, 16) or "-" for t in tabs))
+    tf = run(T, size, "tab-order", "setup", ["key Tab"] * 8 + ["key Shift+Tab"])
+    check(T, size, "tab-order", "Tab segue a ordem da tela (JOGAR, depois a tela) e Shift+Tab volta", [s["focus"] for s in tf[1:9]] == ["top|play"] + exp and tf[-1]["focus"] == exp[-2],
+          "obtido: " + " > ".join(short(s["focus"], 22) for s in tf[1:]), shot=shot_of(tf[-1]))
+    st = run(T, size, "start", "setup", ["pad down", "pad start"])
+    check(T, size, "start", "Start = Continuar: Baixo, Start chega à Biblioteca", st[-1]["screen"] == "library", "tela: " + st[-1]["screen"], shot=shot_of(st[-1]))
     ms = run(T, size, "mouse", "setup", ["click-id setup|setup_continue"])
     check(T, size, "mouse", "clique no centro de Continuar leva à Biblioteca", ms[-1]["screen"] == "library",
           "tela: %s; %s" % (ms[-1]["screen"], "Continuar fora da janela, nada para clicar" if ms[-1].get("offscreen") else
                              "elemento sob o cursor: %s" % ((ms[-1]["hover"] or {}).get("id") or (ms[-1]["hover"] or {}).get("class"))),
-          xfail="BUG-001" if setup_cut_expected(size) else None, shot=shot_of(ms[-1]))
+          shot=shot_of(ms[-1]))
 
 
 def make_fake_soulbrandt(root):

@@ -204,6 +204,7 @@ Key to_key(SDL_Keycode k) {
         case SDLK_END: return Key::End;
         case SDLK_R: return Key::R;
         case SDLK_F: return Key::F;
+        case SDLK_O: return Key::O;
         default: return Key::Other;
     }
 }
@@ -236,7 +237,7 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
             const bool down = ev.type == SDL_EVENT_KEY_DOWN;
             const bool text = app.text_field_focused();
             if (ev.key.repeat && !text) return true;   // the router has its own repeat for held directions
-            if (app.on_key(to_key(ev.key.key), down)) return true;
+            if (app.on_key(to_key(ev.key.key), down, (ev.key.mod & SDL_KMOD_SHIFT) != 0, (ev.key.mod & SDL_KMOD_CTRL) != 0)) return true;
             RmlSDL::InputEventHandler(ctx, window, ev);
             return true;
         }
@@ -271,6 +272,8 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
                 case SDL_GAMEPAD_BUTTON_NORTH: app.on_pad_button(PadButton::North, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: app.on_pad_button(PadButton::LeftShoulder, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: app.on_pad_button(PadButton::RightShoulder, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_START: app.on_pad_button(PadButton::Start, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_BACK: app.on_pad_button(PadButton::Back, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: app.on_pad_button(PadButton::DpadUp, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_DOWN: app.on_pad_button(PadButton::DpadDown, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_LEFT: app.on_pad_button(PadButton::DpadLeft, down, fam); break;
@@ -749,7 +752,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_Keycode> kc = {
                 {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Enter", SDLK_RETURN}, {"Esc", SDLK_ESCAPE},
                 {"Space", SDLK_SPACE}, {"Backspace", SDLK_BACKSPACE}, {"Tab", SDLK_TAB}, {"PageUp", SDLK_PAGEUP}, {"PageDown", SDLK_PAGEDOWN},
-                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"Delete", SDLK_DELETE}};
+                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"Delete", SDLK_DELETE}};
             std::string k = arg;
             SDL_Keymod mod = SDL_KMOD_NONE;
             if (k.rfind("Shift+", 0) == 0) mod = SDL_KMOD_LSHIFT, k = k.substr(6);
@@ -999,6 +1002,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 si.version = "0.1.2";
                 si.mods_supported = false;
                 si.other_old_version.clear();
+                si.copies = {{si.program_dir, si.version, false, true}};
                 si.ptbr_standalone = false;
                 fb->set_setup_override(si);
             }

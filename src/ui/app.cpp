@@ -213,6 +213,7 @@ void App::rebuild_regions(bool keep_scroll) {
 void App::rebuild_nav() {
     if (!doc_) return;
     nav_elements_.clear();
+    nav_order_.clear();
     nav_.begin_rebuild();
     Rml::ElementList els;
     doc_->QuerySelectorAll(els, "[data-nav]");
@@ -236,6 +237,24 @@ void App::rebuild_nav() {
         // The modal (when open) is the only reachable group; the rest are left out of the graph.
         nav_.add_node(key, group, Rect{off.x, off.y, size.x, size.y}, size.x > 0 && size.y > 0);
         nav_elements_[key] = e;
+        nav_order_.push_back(key);
+    }
+    // data-chain: the elements sharing a chain name are linked Up / Down in document order, so a screen that stacks a list, a
+    // button row and a bar can be walked with Down alone (the setup screen).
+    {
+        std::map<std::string, std::string> last_of;
+        for (const std::string& id : nav_order_) {
+            auto it = nav_elements_.find(id);
+            if (it == nav_elements_.end()) continue;
+            const std::string chain = it->second->GetAttribute<Rml::String>("data-chain", "");
+            if (chain.empty()) continue;
+            auto prev = last_of.find(chain);
+            if (prev != last_of.end()) {
+                nav_.link(prev->second, Dir::Down, id);
+                nav_.link(id, Dir::Up, prev->second);
+            }
+            last_of[chain] = id;
+        }
     }
     nav_.end_rebuild();
     if (state_.modal.kind != ModalKind::None && !nav_.in_modal()) nav_.push_modal("modal");
@@ -1048,6 +1067,23 @@ void App::do_action(const std::string& act) {
         });
         return;
     }
+    if (k == "setup_copy") {   // pick one of the copies the search found
+        const size_t i = size_t(std::atoi(a1.c_str()));
+        if (i >= state_.setup.copies.size()) return;
+        const std::string dir = state_.setup.copies[i].dir;
+        if (dir == state_.setup.program_dir) return;
+        ++busy_;
+        auto si = std::make_shared<SetupInfo>();
+        worker_.submit([this, dir, si] {
+            *si = be_.choose_program(dir);
+            main_.push([this, si] {
+                --busy_;
+                after_setup_info(*si);
+                rebuild_regions(false);
+            });
+        });
+        return;
+    }
     if (k == "setup_retry") {
         ++busy_;
         auto si = std::make_shared<SetupInfo>();
@@ -1435,10 +1471,20 @@ bool App::text_field_focused() const {
     return tag == "input" || tag == "textarea";
 }
 
-bool App::on_key(Key k, bool down) {
+bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
+    if (ctrl && k == Key::O) {
+        if (down && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup) do_action("pcpick");
+        return true;
+    }
     if (text_field_focused()) {
         // A text field has the keyboard: typing belongs to RmlUi. Only Esc and (in a one-line field) Enter are ours.
         if (!down) return false;
+        if (k == Key::Tab) {   // leave the field and go on in the Tab order
+            ctx_->GetFocusElement()->Blur();
+            kb_mode_ = true;
+            tab_focus(!shift);
+            return true;
+        }
         if (k == Key::Escape) {
             if (state_.modal.kind != ModalKind::None) close_modal();
             else if (Rml::Element* f = ctx_->GetFocusElement()) f->Blur();
@@ -1455,6 +1501,14 @@ bool App::on_key(Key k, bool down) {
             return true;
         }
         return false;
+    }
+    if (k == Key::Tab) {
+        if (down) {
+            router_.tracker().note(InputEvent::key_down(k));
+            kb_mode_ = true;
+            tab_focus(!shift);
+        }
+        return true;
     }
     std::vector<UiAction> acts;
     if (down) router_.feed(InputEvent::key_down(k), acts);
@@ -1483,7 +1537,12 @@ void App::on_pad_connected(PadFamily f) {
 void App::move_focus(Dir d) {
     if (nav_.focused().empty()) {
         if (state_.modal.kind != ModalKind::None) nav_.focus_first("modal");
-        else if (state_.screen == Screen::Setup) nav_.focus_first("setup");
+        else if (state_.screen == Screen::Setup) {
+            // the marked copy first (spec 02), else the first thing
+            for (size_t i = 0; i < state_.setup.copies.size(); ++i)
+                if (state_.setup.copies[i].dir == state_.setup.program_dir && nav_.focus("setup|setup_copy|" + std::to_string(i))) break;
+            if (nav_.focused().empty()) nav_.focus_first("setup");
+        }
         else nav_.focus_first("list");
         if (nav_.focused().empty()) nav_.focus_first("cards");
         if (nav_.focused().empty()) nav_.focus_first("main");
@@ -1491,6 +1550,21 @@ void App::move_focus(Dir d) {
         return;
     }
     if (nav_.move(d)) focus_node(nav_.focused());
+}
+
+void App::tab_focus(bool forward) {
+    const int n = int(nav_order_.size());
+    if (n == 0) return;
+    int cur = -1;
+    for (int i = 0; i < n; ++i)
+        if (nav_order_[i] == nav_.focused()) cur = i;
+    for (int step = 1; step <= n; ++step) {
+        const int i = cur < 0 ? (forward ? step - 1 : n - step) : ((cur + (forward ? step : n - step)) % n);
+        if (nav_.focus(nav_order_[i])) {
+            focus_node(nav_order_[i]);
+            return;
+        }
+    }
 }
 
 void App::click_focused() {
@@ -1510,10 +1584,12 @@ void App::click_focused() {
 void App::handle_ui_action(UiAction a) {
     const bool pad_or_key = true;
     (void)pad_or_key;
-    if (a != UiAction::None) {
-        if (!kb_mode_) {
-            kb_mode_ = true;
-        }
+    const bool was_kb = kb_mode_;
+    if (a != UiAction::None) kb_mode_ = true;
+    // After the mouse, the first direction press only brings the ring back where it was (it does not also move it).
+    if (!was_kb && (a == UiAction::Up || a == UiAction::Down || a == UiAction::Left || a == UiAction::Right) && !nav_.focused().empty() && nav_elements_.count(nav_.focused())) {
+        focus_node(nav_.focused());
+        return;
     }
     const bool in_modal = state_.modal.kind != ModalKind::None;
     switch (a) {
@@ -1539,6 +1615,13 @@ void App::handle_ui_action(UiAction a) {
         }
         case UiAction::Context:
             if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
+            break;
+        case UiAction::Primary:   // Start: the screen's main action
+            if (in_modal) break;
+            if (state_.screen == Screen::Setup && state_.setup.mods_supported) do_action("setup_continue");
+            break;
+        case UiAction::Select:    // View / Share: install from the computer, from any tab
+            if (!in_modal && state_.screen != Screen::Setup) do_action("pcpick");
             break;
         case UiAction::PageUp:
         case UiAction::PageDown:

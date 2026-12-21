@@ -45,6 +45,7 @@ FixtureBackend::FixtureBackend(Fixture f) {
     setup_.portable = true;
     setup_.mods_dir = "E:\\Jogos\\Soulbrandt\\data\\mods";
     setup_.other_old_version = "0.1.2";
+    setup_.copies = {{"E:\\Jogos\\Soulbrandt", "0.2.0", true, true}, {"C:\\Soulbrandt\\Soulbrandt 0.1.2", "0.1.2", false, false}};
     setup_.ptbr_standalone = true;
     setup_.game_exe = "E:\\Jogos\\Soulbrandt\\Soulbrandt.exe";
 

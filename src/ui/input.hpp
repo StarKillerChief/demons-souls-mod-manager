@@ -10,14 +10,14 @@
 
 namespace desmm::ui {
 
-enum class UiAction { None, Up, Down, Left, Right, Accept, Back, TabPrev, TabNext, PageUp, PageDown, Context, Search };
+enum class UiAction { None, Up, Down, Left, Right, Accept, Back, TabPrev, TabNext, PageUp, PageDown, Context, Search, Primary, Select };   // Primary = Start / Menu (the screen's main action), Select = View / Back
 
 enum class Device { KeyboardMouse, Controller };
 enum class PadFamily { Generic, Xbox, PS3, PS4, PS5, Nintendo };
 /// The "Button icons" setting. Auto follows the last used device and the connected controller family.
 enum class GlyphStyle { Auto, Xbox, PlayStation, Nintendo, KeyboardMouse };
 
-enum class Key { Other, Up, Down, Left, Right, Enter, Space, Escape, Backspace, Tab, PageUp, PageDown, Home, End, R, F };
+enum class Key { Other, Up, Down, Left, Right, Enter, Space, Escape, Backspace, Tab, PageUp, PageDown, Home, End, R, F, O };
 enum class PadButton { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight };
 enum class PadAxis { LeftX, LeftY, TriggerLeft, TriggerRight };
 

@@ -157,6 +157,7 @@ SetupInfo CoreBackend::setup_info() {
     si.game_exe = L.exe_path.empty() ? std::string() : path_to_utf8(L.exe_path);
     si.mods_present = subfolder_names(L.mods_dir).size();
     si.game_dir = L.game_usrdir.empty() ? std::string() : path_to_utf8(L.game_usrdir);
+    if (L.program_found) si.copies.push_back({si.program_dir, si.version, si.mods_supported, si.portable});
     return si;
 }
 

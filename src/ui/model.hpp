@@ -97,6 +97,14 @@ struct DiffRow {
 
 // --- setup ---------------------------------------------------------------------------------------------------------
 
+/// One Soulbrandt copy the search came across (the setup screen lists them as options).
+struct SetupCopy {
+    std::string dir;
+    std::string version;
+    bool supported = false;           // 0.2.0 or newer: has mods
+    bool portable = false;
+};
+
 struct SetupInfo {
     bool program_found = false;
     std::string program_dir;
@@ -110,6 +118,7 @@ struct SetupInfo {
     std::string other_old_version;    // another, older Soulbrandt the search came across ("" = none); the real backend never sets it yet
     bool ptbr_standalone = false;     // the standalone PT-BR translation is installed; the real backend does not detect it yet
     std::string game_dir;             // the disc's USRDIR (from Soulbrandt's setup/ready.txt), "" when not known
+    std::vector<SetupCopy> copies;    // every copy found, the chosen one included
 };
 
 // --- results --------------------------------------------------------------------------------------------------------

@@ -299,9 +299,25 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .stepper > span { display: inline-block; margin-right: 18dp; }
 .stepper .cur { color: #efe3c4; border-bottom: 2dp #a8382f; padding-bottom: 3dp; }
 .stepper .d { color: #9bb77f; }
-.setup { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20dp; }
-.setup .box { width: 660dp; padding: 24dp 30dp; decorator: ninepatch(frame, frame-in); background-color: #0b0a09b8; }
-.logo { height: 128dp; width: 300dp; decorator: image(kit/logo.png); margin: 0 auto 6dp auto; }
+.setup { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12dp 20dp; min-height: 0; }
+.setup .box { width: 760dp; max-width: 100%; max-height: 100%; min-height: 0; display: flex; flex-direction: column; decorator: ninepatch(frame, frame-in); background-color: #0b0a09b8; }
+.setup .sbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16dp 30dp 6dp 30dp; }
+.setup h2 { font-size: 26dp; }
+.setup p { margin: 4dp 0 8dp 0; font-size: 15.5dp; }
+.setup .opt { margin: 6dp 0; padding: 8dp 14dp; }
+.setup .stepper { margin-bottom: 8dp; }
+.setup .sbar { flex: none; display: flex; flex-direction: row; align-items: center; padding: 10dp 30dp 16dp 30dp; border-top: 1dp #2a2722; }
+.setup .sbar .sblang { font-size: 13dp; color: #857b66; width: 64dp; flex: none; line-height: 1.15; margin-right: 8dp; }
+.setup .sbar .seg { display: flex; flex-direction: row; flex: none; }
+.setup .sbar .segb { white-space: nowrap; font-size: 13.5dp; }
+.setup .sbar .sp { flex: 1; display: block; min-width: 0; }
+.setup .sbar .btn { flex: none; margin-left: 10dp; white-space: nowrap; letter-spacing: 1dp; font-size: 13.5dp; padding: 7dp 12dp; }
+.setup .sbar .cantcont { margin-left: 10dp; }
+.setup .opt > div > b { font-size: 17dp; }
+.setup .opt > div > div { font-size: 13.5dp; word-break: break-all; }
+.setup .opt.other .ic { margin: 4dp 12dp 0 0; }
+.setup .modsin { margin: 6dp 0 8dp 0; word-break: break-all; }
+.logo { height: 60dp; width: 140dp; decorator: image(kit/logo.png contain center center); margin: 0 auto 4dp auto; }
 .titletext { font-size: 20dp; color: #b0a58c; letter-spacing: 3dp; text-transform: uppercase; text-align: center; }
 .setup h2, .empty h2 { font-size: 29dp; font-weight: bold; margin: 0 0 6dp 0; color: #efe3c4; }
 .setup p { font-size: 16.5dp; color: #b0a58c; line-height: 1.4; }

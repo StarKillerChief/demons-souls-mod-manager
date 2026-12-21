@@ -4,6 +4,7 @@
 #include "ui/views.hpp"
 #include "ui/views_detail.hpp"
 #include "ui/views_catalog.hpp"
+#include "desmm/locator.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -448,35 +449,59 @@ std::string stepper(const AppState& s, const Localizer& loc, int cur) {
 }
 
 std::string lang_switch(const AppState& s, const Localizer& loc) {
-    std::string h = "<p class=\"small muted\">" + html_escape(loc.tr("setup.language")) + " ";
-    h += "<span class=\"seg\">";
-    h += std::string("<span class=\"segb") + (s.lang == "pt-BR" ? " cur" : "") + "\" data-act=\"lang|pt-BR\" data-nav=\"setup\">Português (Brasil)</span>";
-    h += std::string("<span class=\"segb") + (s.lang == "en" ? " cur" : "") + "\" data-act=\"lang|en\" data-nav=\"setup\">English</span>";
-    return h + "</span></p>";
+    (void)loc;
+    std::string h = "<span class=\"seg\">";
+    h += std::string("<span class=\"segb") + (s.lang == "pt-BR" ? " cur" : "") + "\" data-act=\"lang|pt-BR\" data-nav=\"setup\" data-chain=\"setup\">Português (Brasil)</span>";
+    h += std::string("<span class=\"segb") + (s.lang == "en" ? " cur" : "") + "\" data-act=\"lang|en\" data-nav=\"setup\" data-chain=\"setup\">English</span>";
+    return h + "</span>";
 }
 
 std::string setup_html(const AppState& s, const Localizer& loc) {
     const SetupInfo& si = s.setup;
-    std::string h = "<div class=\"setup\"><div class=\"box\">" + std::string(s.art_present ? "<div class=\"logo\"></div>" : "<div class=\"titletext\">" + html_escape(loc.tr("brand.game")) + " · " + html_escape(loc.tr("brand.title")) + "</div>") + stepper(s, loc, 1);
+    std::string h = "<div class=\"setup\"><div class=\"box\"><div class=\"sbody\" id=\"setupscroll\">" +
+                    std::string(s.art_present ? "<div class=\"logo\"></div>" : "<div class=\"titletext\">" + html_escape(loc.tr("brand.game")) + " · " + html_escape(loc.tr("brand.title")) + "</div>") + stepper(s, loc, 1);
+    auto other_folder = [&] {
+        return "<div class=\"opt other\" data-act=\"setup_pick\" data-nav=\"setup\" data-chain=\"setup\">" + ico("folder") + "<div><b>" + html_escape(loc.tr("setup.other.title")) + "</b><div>" +
+               html_escape(loc.tr("setup.other.sub")) + "</div></div></div>";
+    };
+    std::string bar = "<div class=\"sbar\"><span class=\"sblang\">" + html_escape(loc.tr("setup.language")) + "</span>" + lang_switch(s, loc) + "<span class=\"sp\"></span>";
     if (!si.program_found) {
         h += "<h2>" + html_escape(loc.tr("setup.notfound.title")) + "</h2><p>" + html_escape(loc.tr("setup.notfound.body")) + "</p>";
-        h += "<div class=\"sbtns\">" + btn("primary", "setup_pick", "setup", ico("folder") + html_escape(loc.tr("setup.pick"))) + btn("", "setup_retry", "setup", ico("refresh") + html_escape(loc.tr("setup.retry"))) + "</div>";
-        h += "<p class=\"small muted\">" + html_escape(loc.tr("setup.notfound.hint")) + "</p>";
-        h += lang_switch(s, loc);
-        return h + "</div></div>";
+        h += other_folder();
+        h += "<p class=\"small muted\">" + html_escape(loc.tr("setup.notfound.hint")) + "</p></div>";
+        bar += btn("sec", "setup_retry", "setup\" data-chain=\"setup", ico("refresh") + html_escape(loc.tr("setup.retry")));
+        return h + bar + "</div></div></div>";
     }
-    h += "<h2>" + html_escape(loc.tr("setup.title")) + "</h2><p>" + loc.tr("setup.body") + "</p>";   // body carries <b>
+    std::vector<SetupCopy> copies = si.copies;
+    if (copies.empty()) copies.push_back({si.program_dir, si.version, si.mods_supported, si.portable});
+    int newest = -1;   // the newest supported copy gets the "recommended" badge when there is more than one
+    for (size_t i = 0; i < copies.size(); ++i)
+        if (copies[i].supported && (newest < 0 || desmm::compare_version_core(copies[i].version, copies[size_t(newest)].version) > 0)) newest = int(i);
     const std::string ver = si.version.empty() ? "?" : si.version;
-    h += "<div class=\"found\"><span class=\"dot" + std::string(si.mods_supported ? "" : " warn") + "\"></span><div class=\"rinfo\"><div class=\"fn\">Soulbrandt " + html_escape(ver) + "</div><div class=\"muted small\">" +
-         html_escape(si.program_dir) + " · " + html_escape(loc.tr("setup.modsin", {si.mods_dir})) + (si.portable ? " (" + html_escape(loc.tr("setup.portable")) + ")" : "") + "</div></div>" +
-         "<span class=\"link\" data-act=\"setup_pick\" data-nav=\"setup\">" + html_escape(loc.tr("setup.change")) + "</span></div>";
-    if (!si.mods_supported)
-        h += notice("err", "!", loc.tr("setup.old", {ver}));
-    if (!si.other_old_version.empty()) h += notice("info", "i", loc.tr("setup.other", {si.other_old_version}));
-    if (si.ptbr_standalone) h += notice("warn", "!", loc.tr("setup.ptbr"));
-    h += lang_switch(s, loc);
-    h += "<div class=\"sbtns\">" + btn("primary", "setup_continue", "setup", html_escape(loc.tr("setup.continue")), !si.mods_supported) + "</div>";
-    return h + "</div></div>";
+    h += "<h2>" + html_escape(loc.tr("setup.title")) + "</h2><p>" + loc.tr(copies.size() > 1 ? "setup.body.n" : "setup.body.1", {std::to_string(copies.size())}) + "</p>";
+    for (size_t i = 0; i < copies.size(); ++i) {
+        const SetupCopy& c = copies[i];
+        const bool cur = c.dir == si.program_dir;
+        std::string badge;
+        if (copies.size() > 1) {
+            if (!c.supported) badge = " <span class=\"tag off\">" + html_escape(loc.tr("setup.badge.nomods")) + "</span>";
+            else if (int(i) == newest) badge = " <span class=\"tag on\">" + html_escape(loc.tr("setup.badge.newest")) + "</span>";
+            else badge = " <span class=\"tag off\">" + html_escape(loc.tr("setup.badge.old")) + "</span>";
+        }
+        std::string sub = html_escape(c.dir) + (c.portable ? " · " + html_escape(loc.tr("setup.portable")) : "");
+        if (copies.size() > 1 && c.supported && int(i) != newest) sub += " · " + html_escape(loc.tr("setup.old.line"));
+        h += std::string("<div class=\"opt") + (cur ? " cur" : "") + "\" data-act=\"setup_copy|" + std::to_string(i) + "\" data-nav=\"setup\" data-chain=\"setup\"><span class=\"rad\"></span><div><b>Soulbrandt " +
+             html_escape(c.version.empty() ? "?" : c.version) + "</b>" + badge + "<div>" + sub + "</div></div></div>";
+    }
+    h += other_folder();
+    h += "<div class=\"modsin muted small\">" + html_escape(loc.tr("setup.modsin", {si.mods_dir})) + "</div>";
+    if (!si.mods_supported) h += notice("err", "!", loc.tr("setup.old", {ver}));
+    if (si.ptbr_standalone) h += notice("info", "i", loc.tr("setup.ptbr"));
+    h += "</div>";
+    bar += btn("sec", "setup_retry", "setup\" data-chain=\"setup", ico("refresh") + html_escape(loc.tr("setup.retry")));
+    if (si.mods_supported) bar += btn("primary", "setup_continue", "setup\" data-chain=\"setup", html_escape(loc.tr("setup.continue.with", {ver})));
+    else bar += "<span class=\"muted small cantcont\">" + html_escape(loc.tr("setup.cant")) + "</span>";
+    return h + bar + "</div></div></div>";
 }
 
 }  // namespace

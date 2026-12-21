@@ -69,18 +69,22 @@ Glyph glyph_for(UiAction a, GlyphStyle s) {
     static const Row xbox[] = {
         {UiAction::Accept, "xbox_a", "A"}, {UiAction::Back, "xbox_b", "B"}, {UiAction::Context, "xbox_y", "Y"}, {UiAction::Search, "xbox_x", "X"},
         {UiAction::TabPrev, "xbox_lb", "LB"}, {UiAction::TabNext, "xbox_rb", "RB"}, {UiAction::PageUp, "xbox_lt", "LT"}, {UiAction::PageDown, "xbox_rt", "RT"},
+        {UiAction::Primary, "xbox_menu", "Menu"}, {UiAction::Select, "xbox_view", "View"},
         {UiAction::Up, "xbox_dpad", "D-pad"}, {UiAction::Down, "xbox_dpad", "D-pad"}, {UiAction::Left, "xbox_dpad", "D-pad"}, {UiAction::Right, "xbox_dpad", "D-pad"}};
     static const Row ps[] = {
         {UiAction::Accept, "ps_cross", "Cross"}, {UiAction::Back, "ps_circle", "Circle"}, {UiAction::Context, "ps_triangle", "Triangle"}, {UiAction::Search, "ps_square", "Square"},
         {UiAction::TabPrev, "ps_l1", "L1"}, {UiAction::TabNext, "ps_r1", "R1"}, {UiAction::PageUp, "ps_l2", "L2"}, {UiAction::PageDown, "ps_r2", "R2"},
+        {UiAction::Primary, "ps_options", "Options"}, {UiAction::Select, "ps_share", "Share"},
         {UiAction::Up, "ps_dpad", "D-pad"}, {UiAction::Down, "ps_dpad", "D-pad"}, {UiAction::Left, "ps_dpad", "D-pad"}, {UiAction::Right, "ps_dpad", "D-pad"}};
     static const Row nin[] = {  // positional like the others: Accept = the south button, which Nintendo labels B
         {UiAction::Accept, "nin_b", "B"}, {UiAction::Back, "nin_a", "A"}, {UiAction::Context, "nin_x", "X"}, {UiAction::Search, "nin_y", "Y"},
         {UiAction::TabPrev, "nin_l", "L"}, {UiAction::TabNext, "nin_r", "R"}, {UiAction::PageUp, "nin_zl", "ZL"}, {UiAction::PageDown, "nin_zr", "ZR"},
+        {UiAction::Primary, "nin_plus", "+"}, {UiAction::Select, "nin_minus", "-"},
         {UiAction::Up, "nin_dpad", "D-pad"}, {UiAction::Down, "nin_dpad", "D-pad"}, {UiAction::Left, "nin_dpad", "D-pad"}, {UiAction::Right, "nin_dpad", "D-pad"}};
     static const Row kbm[] = {
         {UiAction::Accept, "kbm_enter", "Enter"}, {UiAction::Back, "kbm_esc", "Esc"}, {UiAction::Context, "kbm_r", "R"}, {UiAction::Search, "kbm_f", "F"},
         {UiAction::TabPrev, "kbm_pgup", "PgUp"}, {UiAction::TabNext, "kbm_pgdn", "PgDn"}, {UiAction::PageUp, "kbm_home", "Home"}, {UiAction::PageDown, "kbm_end", "End"},
+        {UiAction::Primary, "kbm_ctrl_enter", "Ctrl+Enter"}, {UiAction::Select, "kbm_ctrl_o", "Ctrl+O"},
         {UiAction::Up, "kbm_arrows", "Arrows"}, {UiAction::Down, "kbm_arrows", "Arrows"}, {UiAction::Left, "kbm_arrows", "Arrows"}, {UiAction::Right, "kbm_arrows", "Arrows"}};
     const Row* t = nullptr;
     size_t n = 0;
@@ -148,6 +152,8 @@ void InputRouter::feed(const InputEvent& e, std::vector<UiAction>& out) {
             case PadButton::West: return UiAction::Search;
             case PadButton::LeftShoulder: return UiAction::TabPrev;
             case PadButton::RightShoulder: return UiAction::TabNext;
+            case PadButton::Start: return UiAction::Primary;
+            case PadButton::Back: return UiAction::Select;
             case PadButton::DpadUp: return UiAction::Up;
             case PadButton::DpadDown: return UiAction::Down;
             case PadButton::DpadLeft: return UiAction::Left;
