@@ -1123,6 +1123,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         else if (screen == "open") fx = Fixture::Open;
         else if (screen == "program" || screen == "program-detail") fx = Fixture::Program;
         else if (screen == "profile") fx = Fixture::Profile;
+        else if (screen == "merged") fx = Fixture::Merged;
         // --real: the real core on test folders (--mods / --data / --program), for end-to-end checks; never the player's data
         // unless the caller points it there.
         std::unique_ptr<Backend> owned;
@@ -1410,6 +1411,8 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.modal.kind = ModalKind::Error;
                 st.modal.error.code = 21;
             }
+            if (screen == "toast-warn")
+                app.show_install_toast(loc.tr("toast.installed", {"Mapa HD"}), {"AVISO: 3 arquivos do pacote n\xC3\xA3o foram lidos pela ferramenta e ficaram de fora.", "ATEN\xC3\x87\xC3\x83O: o arquivo da fonte vem de outra vers\xC3\xA3o do jogo.", "AVISO: um terceiro aviso."});
             if (screen == "modal-uninstall") app.dispatch("rm|Correção de reflexo de lente (exemplo)");
             if (screen == "modal-restore-new") {
                 app.dispatch("go|restore");

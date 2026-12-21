@@ -73,6 +73,8 @@ OpResult CoreBackend::install_catalog(const CatalogRequest& rq, const ProgressFn
     }
     out.names = res->names;
     out.notes = res->notes;
+    for (const auto& i : res->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+    auto_merge(m);
     // the mod itself is the last one that is not an extra: the names come requirements first, extras last
     const CatalogData cat = m->catalog_loaded();
     if (const CatalogEntry* e = cat.find(rq.id)) out.name = e->folder_name();
@@ -189,6 +191,8 @@ OpResult CoreBackend::collection_install(const std::string& text, bool allow_unv
     OpResult out;
     out.names = r->names;
     out.notes = r->notes;
+    for (const auto& i : r->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+    auto_merge(m);
     if (!out.names.empty()) out.name = out.names.front();
     log("installed a collection: " + c->name);
     return out;

@@ -743,3 +743,57 @@ TEST(ui_download_errors_offer_the_next_step_as_a_button) {
     CHECK(has(h, "modalretry"));               // a bad download: try again
     CHECK(has(h, "Detalhes técnicos"));
 }
+
+// --- the combined texture pack and the check's remarks (wave 3) ----------------------------------------------------------
+
+TEST(ui_the_combined_texture_pack_is_a_fixed_row_with_the_why_and_no_handles) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    ModRow g;
+    g.name = "Merged textures (made by the manager)";
+    g.made_by_manager = true;
+    g.on = true;
+    ModRow a;
+    a.name = "Mod A";
+    a.on = true;
+    s.lib.mods = {g, a};
+    s.sel = a.name;
+    std::string h = view_screen(s, l);
+    CHECK(has(h, "Texturas combinadas (feito pelo gerenciador)"));                    // the name in plain PT-BR, not the folder name
+    CHECK(has(h, "feito pelo gerenciador"));
+    CHECK(has(h, "Junta as texturas de dois mods que mexem no mesmo arquivo."));     // the one-line why
+    CHECK(!has(h, "mv|Merged textures"));                                              // no order arrows
+    CHECK(!has(h, "tog|Merged textures"));                                             // no switch
+    CHECK(has(h, "mv|Mod A|-1"));                                                      // the others keep theirs
+    CHECK(has(h, "tog|Mod A"));
+    s.sel = g.name;
+    h = view_screen(s, l);
+    CHECK(has(h, "feita neste PC") || has(h, "Feito neste PC"));
+    CHECK(!has(h, "rm|Merged textures"));                                              // no Uninstall
+}
+
+TEST(ui_the_checks_remarks_show_in_the_details_with_their_plain_sentences) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    ModRow m;
+    m.name = "Mod com aviso";
+    m.on = true;
+    m.hints.push_back({"warning", "conflict.hidden_textures", "Parte do que este mod muda fica escondida por outro mod.", "x"});
+    m.hints.push_back({"info", "mod.unread_files", "2 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo.", "y"});
+    s.lib.mods = {m};
+    s.sel = m.name;
+    s.stab = "det";
+    std::string h = view_screen(s, l);
+    CHECK(has(h, "Parte do que este mod muda fica escondida por outro mod."));
+    CHECK(has(h, "2 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo."));
+    CHECK(has(h, "tag cf"));                                                           // a warning marks the row
+    ModRow quiet;
+    quiet.name = "Mod calmo";
+    quiet.hints.push_back({"info", "mod.unread_files", "so info", ""});
+    s.lib.mods = {quiet};
+    s.sel = quiet.name;
+    h = view_screen(s, l);
+    CHECK(!has(h, "tag cf\">Aviso"));                                                  // an info remark does not mark the row
+}

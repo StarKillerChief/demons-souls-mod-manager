@@ -573,7 +573,14 @@ def t06(size):
     squeezed = ["%s %d->%d px" % (l["label"], width_before.get(l["act"], 0), l["rect"][2]) for l in links if l["rect"][2] < 0.9 * width_before.get(l["act"], 0)]
     check(T, size, "toast", "o aviso depois de salvar não cobre nem espreme os links do rodapé", bool(toast) and not over and not squeezed,
           ("aviso '%s'; cobre: %s; espremidos: %s" % (short(toast[0]["label"], 30), ", ".join(over) or "-", ", ".join(squeezed) or "-")) if toast else "sem aviso", shot=shot_of(ot[-2]))
-    kb = run(T, size, "kbd", "library", ["key Down"] + as_keys(path_to(ed, start, "foot|about") or []) + ["key Enter", "key Esc"])
+    # the keyboard shows its own prompt bar and the panel scrolls while the keys walk, so the route is found by walking: follow the
+    # static route, then keep pressing Right (at most 3 times) until the focus is on 'Sobre'; only then press Enter
+    ked = edges_of(run(T, size, "kbd-edges", "library", ["key Down", "edges"]))
+    route = as_keys(path_to(ked, start, "foot|about") or [])
+    walk = run(T, size, "kbd-walk", "library", ["key Down"] + route + ["key Right"] * 3)
+    hit = next((i for i, st in enumerate(walk) if st.get("focus") == "foot|about"), None)
+    keys = ["key Down"] + (route + ["key Right"] * 3)[:max(0, hit - 1)] if hit is not None else ["key Down"] + route
+    kb = run(T, size, "kbd", "library", keys + ["key Enter", "key Esc"])
     check(T, size, "kbd-about", "teclado: setas + Enter abrem 'Sobre', Esc fecha", kb[-2]["modal"] != 0 and kb[-1]["modal"] == 0, "", shot=shot_of(kb[-2]))
 
 
@@ -801,7 +808,33 @@ def t12(size):
               "painel %s dentro de %s; detalhes %s dentro de %s" % (scr, pane, sin, side), shot=shot_of(pn[1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12)]
+def t13(size):
+    """Wave 3b: the combined texture pack row is fixed (no arrows, no switch, no Uninstall), sits inside the list, first in the order,
+    and the install message with the build tool's warnings stays inside the window."""
+    T = "T-13"
+    W, H, sc = parse_size(size)
+    r = run(T, size, "merged", "merged", ["probe .row.merged", "probe .row.merged .arr", "probe .row.merged .switch", "probe .row.merged .rname", "probe .row", "navdump", "pad down", "pad down"])
+    row = (r[1].get("probe") or [{}])[0].get("rect")
+    arrows = r[2].get("probe") or []
+    switches = r[3].get("probe") or []
+    name = (r[4].get("probe") or [{}])[0].get("label", "")
+    rows = r[5].get("probe") or []
+    check(T, size, "merged-fixed", "texturas combinadas: sem setas de ordem e sem chave de ligar/desligar", bool(row) and not arrows and not switches,
+          "setas %d, chaves %d" % (len(arrows), len(switches)), shot=shot_of(r[1]))
+    check(T, size, "merged-name", "texturas combinadas: nome em português", "Texturas combinadas" in name, name)
+    check(T, size, "merged-first", "texturas combinadas: é a primeira linha da lista, acima dos mods que ela junta", bool(rows) and rows[0]["rect"][1] == row[1] if row and rows else False,
+          "linha %s, primeira %s" % (row, rows[0]["rect"] if rows else None))
+    check(T, size, "merged-inside", "texturas combinadas: a linha cabe na janela", bool(row) and row[0] >= 0 and row[0] + row[2] <= W, "linha %s" % (row,))
+    nd = navdump_of(r)
+    check(T, size, "merged-focus", "texturas combinadas: dá para focar a linha com o controle", any(k == "row|Merged textures (made by the manager)" for k in nd), "alvos 'row|' %d" % sum(1 for k in nd if k.startswith("row|")))
+    t = run(T, size, "toast-warn", "toast-warn", ["probe .toastc", "probe .toastc .tmsg"])
+    box = (t[1].get("probe") or [{}])[0].get("rect")
+    msg = (t[2].get("probe") or [{}])[0].get("rect")
+    ok = bool(box and msg) and box[2] >= 300 * sc and msg[3] <= 170 * sc and box[0] >= 0 and box[0] + box[2] <= W and box[1] + box[3] <= H
+    check(T, size, "toast-warn", "aviso de instalação com as advertências da ferramenta: dentro da janela, largo e não uma faixa", ok, "caixa %s, texto %s" % (box, msg), shot=shot_of(t[1]))
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13)]
 
 
 def contact_sheet(test, size, shots):

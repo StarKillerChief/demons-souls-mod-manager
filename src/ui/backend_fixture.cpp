@@ -31,6 +31,7 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     return m;
 }
 
+const char* kMergedName = "Merged textures (made by the manager)";
 const char* kPtbr = "Tradução PT-BR";
 const char* kFlare = "Correção de reflexo de lente (exemplo)";
 const char* kFog = "Névoa e luz mais limpas (exemplo)";
@@ -119,6 +120,27 @@ FixtureBackend::FixtureBackend(Fixture f) {
             lib_.profile.missing = {"Pasta Antiga"};
             lib_.profile.plugins = {{"plugins\\framecounter.dll", "framecounter.dll", "not_allowed"}, {"plugins\\camera.dll", "camera.dll", "allowed"}};
         }
+        return;
+    }
+    if (f == Fixture::Merged) {
+        // two texture mods that change different pictures of menu/menu.tpf.dcx, and the pack the manager made from them
+        ModRow mg = mod(kMergedName, true, "Pasta", "", true, {"menu/menu.tpf.dcx"});
+        mg.made_by_manager = true;
+        mg.reinstall_how.clear();
+        mg.reinstall_why.clear();
+        ModRow hd = mod(kHdui, true, "Nexus", "1.3", true, {"menu/menu.tpf.dcx", "menu/icon.tpf.dcx"});
+        hd.group = "Visual";
+        hd.hints.push_back({"warning", "conflict.hidden_textures",
+                            "Parte do que este mod muda no arquivo menu/menu.tpf.dcx fica escondida por outro mod: 12 textura(s). O gerenciador junta as duas em um mod pr\xC3\xB3prio.",
+                            "Some of this mod's changes in menu/menu.tpf.dcx are hidden by another mod."});
+        ModRow ic = mod("Iconos de itens em alta (exemplo)", true, "Arquivo", "2.0", true, {"menu/menu.tpf.dcx", "menu/readme.txt"});
+        ic.group = "Visual";
+        ic.hints.push_back({"info", "mod.unread_files", "1 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo: 1 (n\xC3\xA3o \xC3\xA9 do jogo). Eles n\xC3\xA3o mudam nada.", ""});
+        ModRow old = mod(kFog, true, "Nexus", "1.0", true, {"menu/menu.tpf.dcx"});
+        old.group = "Visual";
+        old.hints.push_back({"warning", "conflict.hidden_files", "Este mod muda o arquivo menu/menu.tpf.dcx, mas outro mod acima dele tamb\xC3\xA9m muda e o jogo usa s\xC3\xB3 o de cima. Nada a combinar aqui.", ""});
+        lib_.mods = {mg, hd, ic, old};
+        setup_.mods_present = lib_.mods.size();
         return;
     }
     // the library of the mockup

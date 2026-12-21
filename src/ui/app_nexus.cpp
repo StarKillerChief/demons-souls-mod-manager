@@ -303,7 +303,7 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
             if (was_empty && res.problem.empty()) state_.first_done = true;
             state_.ex.waiting.erase(id);
             refresh_library(res.name);
-            set_toast(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}));
+            set_toast(with_warnings(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}), res.warnings));
         },
         id, false);
 }
@@ -358,7 +358,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
             if (was_empty && res.problem.empty()) state_.first_done = true;
             state_.ex.waiting.erase(id);
             refresh_library(res.name);
-            set_toast(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}));
+            set_toast(with_warnings(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}), res.warnings));
             auto q = state_.ex.rec_queue.find(id);
             if (q != state_.ex.rec_queue.end()) {
                 if (q->second.empty()) {
@@ -418,7 +418,7 @@ void App::on_nxm_link(const std::string& link) {
             }
             state_.ex.waiting.clear();
             refresh_library(res.name);
-            set_toast(loc_.tr("toast.installed", {res.name}));
+            set_toast(with_warnings(loc_.tr("toast.installed", {res.name}), res.warnings));
             check_updates_async(true);
         },
         "nxm", false);

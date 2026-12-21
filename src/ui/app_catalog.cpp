@@ -170,7 +170,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
             refresh_library(res.name);
             std::string msg = loc_.tr("toast.installed", {res.name.empty() ? name : res.name});
             if (!res.notes.empty()) msg += " " + res.notes.front();
-            set_toast(msg);
+            set_toast(with_warnings(msg, res.warnings));
         },
         id, generated);
 }

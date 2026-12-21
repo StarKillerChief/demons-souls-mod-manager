@@ -479,7 +479,28 @@ void App::select_mod(const std::string& name) {
     rebuild_regions();
 }
 
+bool App::is_manager_mod(const std::string& name) const {
+    for (const auto& m : state_.lib.mods)
+        if (m.name == name) return m.made_by_manager;
+    return false;
+}
+
+std::string App::with_warnings(std::string base, const std::vector<std::string>& w) const {
+    size_t shown = 0;
+    for (const auto& line : w) {
+        if (line.empty() || shown == 2) continue;
+        base += "\n" + line;
+        ++shown;
+    }
+    size_t rest = 0;
+    for (const auto& line : w)
+        if (!line.empty()) ++rest;
+    if (rest > shown) base += "\n" + loc_.tr("toast.more_warnings", {std::to_string(rest - shown)});
+    return base;
+}
+
 void App::toggle_mod(const std::string& name) {
+    if (is_manager_mod(name)) return set_toast(loc_.tr("merged.fixed"));
     if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));   // the game ignores load_order.txt: nothing would change
     bool now_on = false;
     for (auto& m : state_.lib.mods)
@@ -501,6 +522,7 @@ void App::toggle_mod(const std::string& name) {
 }
 
 void App::move_mod(const std::string& name, int how, unsigned amount) {
+    if (is_manager_mod(name)) return set_toast(loc_.tr("merged.fixed"));
     if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));
     // optimistic local move for up / down by one
     auto& v = state_.lib.mods;
@@ -754,7 +776,7 @@ void App::run_install(const std::string& path, const std::string& name, int vari
             // A changed program is read by the game's own Fix it, not here (docs/143 4g): say so instead of calling it an error.
             if (r.problem == "program") set_toast(loc_.tr("toast.program_fix", {r.name}));
             else if (r.profile_active) set_toast(loc_.tr("toast.installed_profile", {r.name}));
-            else set_toast(loc_.tr("toast.installed", {r.name}));
+            else set_toast(with_warnings(loc_.tr("toast.installed", {r.name}), r.warnings));
         });
 }
 
@@ -1054,6 +1076,7 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "rm") {
+        if (is_manager_mod(a1)) return set_toast(loc_.tr("merged.fixed"));
         Modal m;
         m.kind = ModalKind::Uninstall;
         m.arg = a1;

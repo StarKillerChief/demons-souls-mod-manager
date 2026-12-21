@@ -132,6 +132,7 @@ public:
     /// costs CPU time).
     /// Shows the floating message (snapshots and tests; the program itself calls this when something finishes).
     void show_toast(const std::string& text) { set_toast(text); }
+    void show_install_toast(const std::string& text, const std::vector<std::string>& warnings) { set_toast(with_warnings(text, warnings)); }
     void set_fog_interval_ms(int ms) { fog_interval_ms_ = ms > 0 ? ms : 100; }
     /// The background fog is moving now (not paused by the player, by Windows' setting, or by an inactive window).
     bool fog_running() const;
@@ -228,6 +229,9 @@ private:
     void apply_game_state(bool running);
     void poll_game();
     void set_toast(const std::string& t);
+    /// "Installed" plus what the build tool asked the player to know (the first two remarks, then "+N").
+    std::string with_warnings(std::string base, const std::vector<std::string>& warnings) const;
+    bool is_manager_mod(const std::string& name) const;   // the combined texture pack: no toggle, move or uninstall
     Job* find_job(int id);
     void change_language(const std::string& lang);
     void after_setup_info(const SetupInfo& si);

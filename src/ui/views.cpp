@@ -627,11 +627,25 @@ std::string row_hint(const AppState& s, const Localizer& loc, const ModRow& m) {
     return loc.tr(m.online ? "hint.row.online" : "hint.row.offline");
 }
 
+// The combined texture pack the manager makes: pinned above the mods it joins, so no order arrows, no switch, no number.
+std::string merged_row_html(const AppState& s, const Localizer& loc, const ModRow& m, bool sel) {
+    (void)s;
+    std::string h = std::string("<div class=\"row merged") + (sel ? " sel" : "") + "\" data-act=\"sel|" + html_escape(m.name) + "\" data-nav=\"list\" data-key=\"row|" + html_escape(m.name) + "\" data-mod=\"" + html_escape(m.name) + "\" data-hint=\"" + html_escape(loc.tr("merged.why")) + "\">";
+    h += "<div class=\"ord\"></div><div class=\"num\">" + ico("lock") + "</div>";
+    h += "<div class=\"thumb mgd\"><span class=\"ph\">+</span></div>";
+    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(loc.tr("merged.name")) + "</div><div class=\"rmeta\"><span class=\"tag\">" + html_escape(loc.tr("merged.tag")) + "</span>";
+    for (const auto& hn : m.hints)
+        if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
+    h += "<span class=\"muted\">" + html_escape(loc.tr("merged.why1")) + "</span></div></div><div class=\"swgap\"></div></div>";
+    return h;
+}
+
 std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, size_t number) {
     const bool sel = s.sel == m.name;
     std::string h = std::string("<div class=\"row") + (sel ? " sel" : "") + (m.on ? "" : " off") + "\" data-act=\"sel|" + html_escape(m.name) + "\" data-nav=\"list\" data-key=\"row|" + html_escape(m.name) + "\" data-mod=\"" + html_escape(m.name) + "\" data-hint=\"" + html_escape(row_hint(s, loc, m)) + "\">";
     if (!m.color.empty()) h += "<span class=\"colorbar\" style=\"background-color:" + html_escape(m.color) + "\"></span>";
     const bool locked = s.lib.profile.usable;   // a mod profile decides: the list is read only (docs/143 2c)
+    if (m.made_by_manager) return merged_row_html(s, loc, m, sel);
     if (locked) h += "<div class=\"ord\"></div>";
     else h += "<div class=\"ord\"><span class=\"arr up\" data-act=\"mv|" + html_escape(m.name) + "|-1\"></span><span class=\"arr down\" data-act=\"mv|" + html_escape(m.name) + "|1\"></span></div>";
     h += "<div class=\"num\">" + std::to_string(number) + "</div>";
@@ -651,6 +665,8 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (m.lose > 0) h += "<span class=\"tag cf\">" + html_escape(plural(loc, "tag.loses", size_t(m.lose))) + "</span>";
     if (m.win > 0) h += "<span class=\"tag\">" + html_escape(plural(loc, "tag.wins", size_t(m.win))) + "</span>";
     if (!m.note.empty()) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.note")) + "</span>";
+    for (const auto& hn : m.hints)
+        if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
     if (m.just_updated) h += "<span class=\"tag on\">" + html_escape(loc.tr("tag.updated")) + " " + ico("check") + "</span>";
     if (m.variants.size() > 1 && m.variant >= 0 && size_t(m.variant) < m.variants.size())
         h += "<span class=\"tag\">" + html_escape(loc.tr("tag.variant", {m.variants[size_t(m.variant)]})) + "</span>";
@@ -665,7 +681,23 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     return h;
 }
 
+std::string hints_html(const Localizer& loc, const ModRow& m) {
+    std::string h;
+    for (const auto& hn : m.hints)
+        h += notice(hn.severity == "warning" ? "warn" : "info", hn.severity == "warning" ? "!" : "i", html_escape(hn.text_pt.empty() ? hn.text_en : hn.text_pt), "");
+    (void)loc;
+    return h;
+}
+
 std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) {
+    if (m.made_by_manager) {
+        std::string g = "<div class=\"phead\"><div class=\"pthumb mgd\"><span class=\"ph\">+</span></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(loc.tr("merged.name")) +
+                        "</h2><div class=\"by\">" + html_escape(loc.tr("merged.tag")) + "</div></div></div>";
+        g += "<p>" + html_escape(loc.tr("merged.why")) + "</p><div class=\"muted small tight\">" + html_escape(loc.tr("merged.detail")) + "</div>";
+        g += hints_html(loc, m);
+        g += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder")));
+        return g;
+    }
     std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name)) + "\">" +
                     (picture_style(s, m.catalog, 0).find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(m.name) + "</h2>";
     h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div></div></div>";
@@ -696,6 +728,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.title")) + "</b> " + html_escape(problem_text(loc, m)), extra);
             if (m.compat.convertible) h += "<div class=\"small muted tight\">" + html_escape(loc.tr("compat.convert.soon")) + "</div>";
         }
+        h += hints_html(loc, m);
         h += "<div class=\"kv\"><div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(m.version.empty() ? loc.tr("kv.noversion") : m.version);
         if (!m.update.empty()) h += " <span class=\"goldhi\">→ " + html_escape(m.update) + "</span>";
         h += "</div>";

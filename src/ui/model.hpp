@@ -52,6 +52,14 @@ struct FileRow {
     std::string other;      // lost: the mod that wins it; won: the mod it replaces ("" = nobody else has it)
 };
 
+/// One remark the check made about a mod (hidden textures, a stale combined pack, files the game never reads).
+struct ModHint {
+    std::string severity;             // warning | info
+    std::string code;                 // conflict.hidden_textures | conflict.hidden_files | merge.stale | mod.unread_files
+    std::string text_pt;              // the check's own plain PT-BR sentence
+    std::string text_en;
+};
+
 struct ModRow {
     std::string name;                 // the folder name: the mod's identity everywhere
     std::string version;              // "" when unknown
@@ -86,6 +94,8 @@ struct ModRow {
     std::vector<FileRow> file_rows;   // the conflict view (conflicting files first, capped)
     size_t files_hidden = 0;          // files left out of file_rows
     uint32_t swatch = 0;              // a flat colour for the list thumbnail (0xRRGGBB)
+    bool made_by_manager = false;     // the "Merged textures" mod: built here from other mods, pinned above them, no handles
+    std::vector<ModHint> hints;       // check remarks about this mod
 };
 
 struct PluginRow {
@@ -188,6 +198,7 @@ struct OpResult {
     bool needs_variant = false;       // the downloaded file holds several versions: `variants` are the choices
     std::vector<VariantChoice> variants;
     std::vector<std::string> related; // error: names / links the core attached (e.g. the author's page)
+    std::vector<std::string> warnings;   // what a build tool asked the player to know, plain PT-BR as the tool printed it (shown with the "installed" message)
 };
 
 // --- the catalog ----------------------------------------------------------------------------------------------------

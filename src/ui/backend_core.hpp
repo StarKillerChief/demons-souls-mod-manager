@@ -99,6 +99,7 @@ private:
     ErrorInfo to_error(const Diagnostic& d);
     OpContext make_ctx(const ProgressFn& p, const std::atomic<bool>* cancel);
     void log(const std::string& line);
+    void auto_merge(Manager* m);   // after every change to the mods: build, refresh or remove the combined texture pack (no question asked)
     NexusAccount account_of(Manager* m);
     std::filesystem::path log_path();
 
