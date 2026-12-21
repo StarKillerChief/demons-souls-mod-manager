@@ -238,8 +238,8 @@ TEST(views_library_shows_conflict_tags_and_groups) {
     s.lib.mods = {a, b};
     s.sel = "B";
     const std::string html = view_screen(s, l);
-    CHECK(html.find("perde 1 arquivo<") != std::string::npos);
-    CHECK(html.find("vence em 2") != std::string::npos);
+    CHECK(html.find("1 arquivo coberto por outro mod<") != std::string::npos);
+    CHECK(html.find("passa à frente de 2 mods") != std::string::npos);
     CHECK_EQ(std::count(html.begin(), html.end(), '\n'), 0);   // one block, no stray layout
     size_t seps = 0;
     for (size_t p = 0; (p = html.find("class=\"sep\"", p)) != std::string::npos; ++p) ++seps;
@@ -543,8 +543,8 @@ TEST(collections_screen_and_the_plan_of_an_imported_collection) {
     s.coll.share_mods = 3;
     h = view_screen(s, l);
     CHECK(h.find("id=\"sharecode\"") != std::string::npos);
-    CHECK(h.find("DES-AAAA-BBBB") != std::string::npos);                         // about half of the code (its last characters fade out) ...
-    CHECK(h.find("IIII") == std::string::npos);                                       // ... never all of it
+    CHECK(h.find("DES-AAAA-BBBB") != std::string::npos);                         // the whole code is shown (approved: no half-and-fade) ...
+    CHECK(h.find("HHHH-IIII") != std::string::npos);                                  // ... down to its last group
     CHECK(h.find("ccopy") != std::string::npos && h.find("csave") != std::string::npos);
     s.coll.share_code.clear();                                                         // too long for a code: the file only
     h = view_screen(s, l);

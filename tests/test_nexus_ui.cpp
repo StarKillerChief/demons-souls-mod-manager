@@ -420,7 +420,7 @@ TEST(ui_the_plan_names_the_nexus_page_for_a_mod_that_cannot_be_downloaded) {
 
 // ------------------------------------------------------------------------------------------------------ share code
 
-TEST(ui_the_share_code_box_shows_about_half_and_a_copy_button_beside_it) {
+TEST(ui_the_share_code_box_shows_the_whole_code_and_a_copy_button_beside_it) {
     Localizer l = loc_of();
     AppState s;
     s.screen = Screen::Collections;
@@ -429,15 +429,11 @@ TEST(ui_the_share_code_box_shows_about_half_and_a_copy_button_beside_it) {
     s.coll.share_code = code;
     s.coll.share_text = "{}";
     s.coll.share_mods = 3;
-    const std::string preview = share_code_preview(code);
-    CHECK(preview.size() >= code.size() / 2 - 1);
-    CHECK(preview.size() <= code.size() / 2 + 7);
-    CHECK(code.compare(0, preview.size(), preview) == 0);
-    CHECK(preview.back() != '-');
+    CHECK_EQ(share_code_preview(code), code);
     const std::string h = collections_html(s, l);
     CHECK(has(h, "codewrap"));
-    CHECK(has(h, "…"));                                               // the ellipsis says there is more
-    CHECK(!has(h, code.substr(code.size() - 12)));                    // the end of the code is not on screen
+    CHECK(has(h, code.substr(code.size() - 7)));                     // the end of the code is on screen: shown in full
+    CHECK(has(h, "codebox full"));
     CHECK(has(h, "data-act=\"ccopy\""));
     CHECK(has(h, "btn copybig primary"));                             // the prominent primary button
     CHECK(has(h, ">Copiar<"));
@@ -458,11 +454,9 @@ TEST(ui_the_share_code_box_shows_about_half_and_a_copy_button_beside_it) {
     const std::string none = collections_html(s, l);
     CHECK(!has(none, "ccopy"));
     CHECK(has(none, "csave"));
-    // a short code is still cut and never shown whole
+    // a short code is shown whole too
     s.coll.share_code = "DES-ABCD-EFGH-JKMN-PQRS";
-    const std::string sh = share_code_preview(s.coll.share_code);
-    CHECK(sh.size() < s.coll.share_code.size());
-    CHECK(sh.size() >= 8);
+    CHECK(has(collections_html(s, l), "DES-ABCD-EFGH-JKMN-PQRS"));
 }
 
 // ------------------------------------------------------------------------------------------------------ the fixture Nexus

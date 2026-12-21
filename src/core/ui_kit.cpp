@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 2;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 3;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -746,8 +746,8 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
     if (auto w = save_png(kit_dir, "redband.png", red); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();
     // two drifting cloud layers (our own noise, in both modes): each holds the same cloud twice, so sliding it by half loops
-    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 120))); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 90))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 96))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 72))); !w.ok()) return w.error();
     {
         const std::string t = stamp_text(usrdir, force_fallback);
         std::ofstream f(kit_dir / "kit.txt", std::ios::binary | std::ios::trunc);

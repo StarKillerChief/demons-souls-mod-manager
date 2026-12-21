@@ -393,6 +393,23 @@ std::string view_play(const AppState& s, const Localizer& loc) {
     return "<button class=\"" + cls + "\"" + (can ? " data-act=\"play\" data-nav=\"top\" data-hint=\"" + html_escape(loc.tr("hint.play")) + "\"" : "") + ">" + html_escape(loc.tr("play")) + "</button>";
 }
 
+/// A long account name keeps the header on one line: the first characters and an ellipsis (the full name is in the sign-in box).
+static std::string short_name(const std::string& n, size_t max_chars) {
+    size_t chars = 0, i = 0;
+    while (i < n.size()) {
+        const unsigned char c = static_cast<unsigned char>(n[i]);
+        const size_t len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+        if (chars == max_chars) return n.substr(0, i) + "\xE2\x80\xA6";
+        i += len;
+        ++chars;
+    }
+    return n;
+}
+
+/// A dashed frame made of four strips of our own tiny dash pictures (RmlUi has no dashed border): the pattern keeps its
+/// proportions at every window scale. Put it first inside an element with class "dashed".
+static const char* const kDashFrame = "<i class=\"dz dt\"></i><i class=\"dz db\"></i><i class=\"dz dl\"></i><i class=\"dz dr\"></i>";
+
 std::string view_nav(const AppState& s, const Localizer& loc) {
     if (s.screen == Screen::Setup) return "";
     size_t upd = 0;
@@ -407,9 +424,9 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
         h += "</div>";
     }
     h += "<span class=\"navg\">" + glyph(s, Pr::TabNext) + "</span><span class=\"sp\"></span>";
-    h += "<div class=\"nxchip pcchip\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + ico("plus") + html_escape(loc.tr("pc.btn")) + "</div>";
+    h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + ico("plus") + html_escape(loc.tr("pc.btn")) + "</div>";
     const NexusAccount& a = s.nexus;
-    const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {a.name}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
+    const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {short_name(a.name, 12)}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
     h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\">" + html_escape(label) + "</div></div>";
     return h;
 }
@@ -479,8 +496,9 @@ std::string view_toast(const AppState& s, const Localizer& loc) {
 
 std::string view_drop(const AppState& s, const Localizer& loc) {
     if (!s.dragging) return "";
+    // the dashed frame is the one the header button has, thicker and in the focus colour (CSS: #drop .dz)
     // the order the owner asked for: title, what is accepted (bold), the promise, a larger gap
-    return "<div class=\"dropbig\">" + html_escape(loc.tr("drop.title")) + "</div><div class=\"dropsmall\"><b>" + html_escape(loc.tr("pc.accepts")) + "</b></div><div class=\"dropsmall dropnote\">" + html_escape(loc.tr("drop.review")) + "</div>";
+    return std::string(kDashFrame) + "<div class=\"dropbig\">" + html_escape(loc.tr("drop.title")) + "</div><div class=\"dropsmall\"><b>" + html_escape(loc.tr("pc.accepts")) + "</b></div><div class=\"dropsmall dropnote\">" + html_escape(loc.tr("drop.review")) + "</div>";
 }
 
 // --- setup ----------------------------------------------------------------------------------------------------------
@@ -603,7 +621,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (has_feature(m, "patches") || has_feature(m, "program")) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.program")) + "</span>";
     if (has_feature(m, "plugin")) h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.plugin")) + "</span>";
     if (m.lose > 0) h += "<span class=\"tag cf\">" + html_escape(plural(loc, "tag.loses", size_t(m.lose))) + "</span>";
-    if (m.win > 0) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.wins", {std::to_string(m.win)})) + "</span>";
+    if (m.win > 0) h += "<span class=\"tag\">" + html_escape(plural(loc, "tag.wins", size_t(m.win))) + "</span>";
     if (!m.note.empty()) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.note")) + "</span>";
     if (m.just_updated) h += "<span class=\"tag on\">" + html_escape(loc.tr("tag.updated")) + " " + ico("check") + "</span>";
     if (m.variants.size() > 1 && m.variant >= 0 && size_t(m.variant) < m.variants.size())
@@ -654,7 +672,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
         h += "</div>";
         h += "<div>" + html_escape(loc.tr("kv.changes")) + "</div><div>" + html_escape(m.areas.empty() ? std::string("-") : [&] {
             std::string a;
-            for (size_t i = 0; i < m.areas.size(); ++i) a += (i ? ", " : "") + m.areas[i];
+            for (size_t i = 0; i < m.areas.size(); ++i) a += (i ? ", " : "") + (loc.has("area." + m.areas[i]) ? loc.tr("area." + m.areas[i]) : m.areas[i]);
             return a;
         }()) + "</div>";
         h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + (m.online ? "<span class=\"okc\">" + html_escape(loc.tr("kv.online.yes")) + "</span>" : "<span class=\"warnc\">" + html_escape(loc.tr("kv.online.no")) + "</span>") + "</div>";

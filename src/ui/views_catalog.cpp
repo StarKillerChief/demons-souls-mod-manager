@@ -506,8 +506,9 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
                     " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") + "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) +
                     "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div></div></div>";
     // 2 · short description, 2 lines + Read more
-    h += "<div class=\"pdesc" + std::string(open ? " open" : "") + "\">" + html_escape(desc) + "</div>";
-    if (desc.size() > 130 || !c.details.empty()) h += "<span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>";
+    const bool long_desc = desc.size() > 130 || !c.details.empty();
+    h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
+    if (long_desc) h += "<div class=\"rmore\"><span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span></div>";
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
     h += compat_notices_html(loc, s.lang, cp);
     if (cp.pre_block && cp.find("despatcher"))
@@ -677,44 +678,21 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
 
 // --- collections ----------------------------------------------------------------------------------------------------
 
-// About half of the code, cut at a dash (the ellipsis and the fade are drawn by code_preview_html).
-std::string share_code_preview(const std::string& code) {
-    const size_t want = std::max<size_t>(8, code.size() / 2);
-    size_t cut = want;
-    if (const size_t dash = code.find('-', want); dash != std::string::npos && dash - want < 6) cut = dash;
-    std::string shown = code.substr(0, std::min(cut, code.size()));
-    while (!shown.empty() && shown.back() == '-') shown.pop_back();
-    return shown;
-}
+// The whole code, in lines of eight groups (so no line depends on the engine's wrapping); a long code scrolls inside its box.
+std::string share_code_preview(const std::string& code) { return code; }
 
-// The preview in lines of eight groups (so no line depends on the engine's wrapping); the last few characters fade out
-// (flat colours with falling alpha, since the renderer draws no gradients) and an ellipsis says the code goes on.
-std::string code_preview_html(const std::string& code) {
-    const std::string shown = share_code_preview(code);
-    std::vector<std::string> lines;
-    std::string line;
+std::string code_full_html(const std::string& code) {
+    std::string h, line;
     size_t groups = 0, start = 0;
-    for (size_t i = 0; i <= shown.size(); ++i)
-        if (i == shown.size() || shown[i] == '-') {
-            line += shown.substr(start, i - start) + (i == shown.size() ? "" : "-");
+    for (size_t i = 0; i <= code.size(); ++i)
+        if (i == code.size() || code[i] == '-') {
+            line += code.substr(start, i - start) + (i == code.size() ? "" : "-");
             start = i + 1;
-            if (++groups % 8 == 0 || i == shown.size()) {
-                lines.push_back(line);
+            if (++groups % 8 == 0 || i == code.size()) {
+                h += "<div>" + html_escape(line) + "</div>";
                 line.clear();
             }
         }
-    if (lines.empty()) lines.push_back(std::string());
-    std::string h;
-    for (size_t i = 0; i + 1 < lines.size(); ++i) h += "<div>" + html_escape(lines[i]) + "</div>";
-    const std::string& last = lines.back();
-    const size_t fade = std::min<size_t>(last.size(), 15);
-    static const char* alphas[] = {"d0", "a8", "80", "58", "36"};
-    h += "<div>" + html_escape(last.substr(0, last.size() - fade));
-    for (size_t k = 0; k < 5; ++k) {
-        const size_t from = fade * k / 5, to = fade * (k + 1) / 5;
-        if (to > from) h += std::string("<span style=\"color:#e8c987") + alphas[k] + "\">" + html_escape(last.substr(last.size() - fade + from, to - from)) + "</span>";
-    }
-    h += "<span style=\"color:#e8c98730\">…</span></div>";
     return h;
 }
 std::string collections_html(const AppState& s, const Localizer& loc) {
@@ -725,7 +703,7 @@ std::string collections_html(const AppState& s, const Localizer& loc) {
     h += "<p class=\"cp\">" + html_escape(loc.tr("coll.what")) + "</p><p class=\"cp\">" + html_escape(loc.tr("coll.how")) + "</p>";
     if (!cs.share_text.empty()) {
         if (!cs.share_code.empty()) {
-            h += "<div class=\"codewrap\"><div class=\"codebox\" id=\"sharecode\" data-act=\"ccopy|box\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("hint.ccopy")) + "\">" + code_preview_html(cs.share_code) + "</div>" +
+            h += "<div class=\"codewrap\"><div class=\"codebox full\" id=\"sharecode\" data-act=\"ccopy|box\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("hint.ccopy")) + "\">" + code_full_html(cs.share_code) + "</div>" +
                  btn(cs.copied_left > 0 ? "copybig done" : "copybig primary", "ccopy", "main", html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + "</div>";
             h += "<div class=\"muted small codehint\">" + html_escape(loc.tr("coll.code.hint", {std::to_string(cs.share_code.size())})) + "</div>";
         }

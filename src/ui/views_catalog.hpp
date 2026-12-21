@@ -19,7 +19,7 @@ const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id
 CatalogRow* find_nexus_row(ExploreState& ex, const std::string& id);
 /// The file the player has picked for a Nexus mod (else the author's main file; never one that cannot be opened when another can).
 const CatalogVariantRow* selected_variant(const ExploreState& ex, const CatalogRow& r);
-/// The share code as the Collections tab shows it: about half of it and an ellipsis.
+/// The share code as the Collections tab shows it: the whole code (wrapped into lines inside its box).
 std::string share_code_preview(const std::string& code);
 /// The catalog entries that pass the search, category and source filters, in the chosen order.
 std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s);
