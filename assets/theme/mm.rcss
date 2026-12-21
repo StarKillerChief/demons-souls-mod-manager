@@ -239,11 +239,11 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 #tray.show { display: flex; flex-direction: row; align-items: center; }
 #tray .tt { color: #d6c9ab; letter-spacing: 2dp; font-size: 12dp; text-transform: uppercase; margin-right: 16dp; }
 #tray .muted { margin-right: 16dp; }
-.job { display: flex; flex-direction: row; align-items: center; min-width: 280dp; flex: 1; margin-right: 16dp; }
-.job .jn { white-space: nowrap; max-width: 200dp; overflow: hidden; margin-right: 12dp; }
+.job { display: flex; flex-direction: row; align-items: center; min-width: 0; flex: 1 1 0; margin-right: 16dp; overflow: hidden; }
+.job .jn { white-space: nowrap; max-width: 200dp; flex: 0 1 auto; min-width: 0; overflow: hidden; margin-right: 12dp; }
 .job .bar { min-width: 90dp; }
-.job .jp { color: #857b66; white-space: nowrap; margin-left: 12dp; }
-.job .jb { cursor: pointer; color: #857b66; min-width: 26dp; height: 26dp; line-height: 24dp; text-align: center; font-size: 20dp; border: 2dp transparent; }
+.job .jp { color: #857b66; white-space: nowrap; margin-left: 12dp; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.job .jb { flex: none; cursor: pointer; color: #857b66; min-width: 26dp; height: 26dp; line-height: 24dp; text-align: center; font-size: 20dp; border: 2dp transparent; }
 .job .jb:hover { color: #efe3c4; }
 
 /* ---- the prompt bar: glyph + verb ---- */
