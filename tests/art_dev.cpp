@@ -19,6 +19,7 @@
 
 #include "archive_fixtures.hpp"
 #include "desmm/art.hpp"
+#include "desmm/ui_kit.hpp"
 #include "desmm/zip_reader.hpp"
 
 #ifdef _WIN32
@@ -108,6 +109,11 @@ int main(int argc, char** argv) {
         auto r = dxt1_decode(in.data(), in.size(), std::atoi(argv[3]), std::atoi(argv[4]));
         if (!r.ok()) return 3;
         spit(argv[5], r->px);
+    } else if (cmd == "kit" && (argc == 4 || argc == 5)) {   // kit <USRDIR|-> <out dir> [fallback]: build the interface kit by hand
+        auto r = desmm::art::build_ui_kit(std::string(argv[2]) == "-" ? std::filesystem::path() : path_from_utf8(argv[2]), path_from_utf8(argv[3]), argc == 5);
+        if (!r.ok()) return std::fprintf(stderr, "kit failed: %s\n", r.error().message.c_str()), 1;
+        std::printf("kit: game %d, from game %d, drawn %d\n", int(r->game_found), r->from_game, r->fallback);
+        for (const auto& n : r->fell_back) std::printf("  drawn: %s\n", n.c_str());
     } else if (cmd == "extract" && argc == 4) {
         OpContext ctx;
         ctx.on_progress = [](const Progress& p) { std::printf("  %3.0f%%  %s\n", p.percent, p.item.c_str()); };

@@ -64,6 +64,7 @@ add_library(desmm_core STATIC
     src/core/collection.cpp
     src/core/runner.cpp
     src/core/art.cpp
+    src/core/ui_kit.cpp
 )
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
@@ -195,6 +196,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_main.cpp
         tests/helpers.cpp
         tests/test_load_order.cpp
+        tests/test_ui_kit.cpp
         tests/test_classify.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp

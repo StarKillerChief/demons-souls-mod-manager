@@ -1,0 +1,699 @@
+// SPDX-License-Identifier: MIT
+// See ui_kit.hpp. The cuts from the game's menu texture pack are listed in docs/ui-kit.md.
+#include "desmm/ui_kit.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <sstream>
+
+#include "desmm/util.hpp"
+
+namespace fs = std::filesystem;
+
+namespace desmm::art {
+
+namespace {
+
+constexpr int kKitVersion = 1;   // bumped when the layout or a cut changes: older kits are rebuilt
+
+// --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
+
+Image blank(int w, int h) {
+    Image i;
+    i.w = w;
+    i.h = h;
+    i.ch = 4;
+    i.px.assign(size_t(w) * size_t(h) * 4, 0);
+    return i;
+}
+
+Image to_rgba(const Image& in) {
+    if (in.ch == 4) return in;
+    Image o = blank(in.w, in.h);
+    for (int y = 0; y < in.h; ++y)
+        for (int x = 0; x < in.w; ++x) {
+            const uint8_t* s = in.at(x, y);
+            uint8_t* d = o.at(x, y);
+            d[0] = s[0];
+            d[1] = in.ch >= 3 ? s[1] : s[0];
+            d[2] = in.ch >= 3 ? s[2] : s[0];
+            d[3] = 255;
+        }
+    return o;
+}
+
+/// Copies a rectangle (replaces the destination pixels, alpha included). Anything outside either image is skipped.
+void blit(Image& dst, int dx, int dy, const Image& src, int sx, int sy, int w, int h) {
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int X = dx + x, Y = dy + y, SX = sx + x, SY = sy + y;
+            if (X < 0 || Y < 0 || X >= dst.w || Y >= dst.h || SX < 0 || SY < 0 || SX >= src.w || SY >= src.h) continue;
+            std::memcpy(dst.at(X, Y), src.at(SX, SY), 4);
+        }
+}
+
+/// Source-over blend of one straight-alpha pixel.
+void plot(Image& im, int x, int y, int r, int g, int b, int a) {
+    if (x < 0 || y < 0 || x >= im.w || y >= im.h || a <= 0) return;
+    uint8_t* d = im.at(x, y);
+    const int da = d[3];
+    const int oa = a + da * (255 - a) / 255;
+    if (oa <= 0) return;
+    d[0] = uint8_t((r * a + d[0] * da * (255 - a) / 255) / oa);
+    d[1] = uint8_t((g * a + d[1] * da * (255 - a) / 255) / oa);
+    d[2] = uint8_t((b * a + d[2] * da * (255 - a) / 255) / oa);
+    d[3] = uint8_t(oa);
+}
+
+void fill_rect(Image& im, int x0, int y0, int w, int h, int r, int g, int b, int a = 255) {
+    for (int y = y0; y < y0 + h; ++y)
+        for (int x = x0; x < x0 + w; ++x) plot(im, x, y, r, g, b, a);
+}
+
+/// Fraction of pixels with some alpha: a cut from the wrong place is empty and must not pass for a piece.
+double coverage(const Image& im) {
+    size_t n = 0;
+    for (size_t i = 3; i < im.px.size(); i += 4) n += im.px[i] > 24;
+    return im.w * im.h ? double(n) / double(im.w * im.h) : 0;
+}
+
+/// Deterministic noise in [0,1).
+float hash01(uint32_t x, uint32_t y, uint32_t seed) {
+    uint32_t h = x * 374761393u + y * 668265263u + seed * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    h ^= h >> 16;
+    return float(h & 0xffffff) / float(0x1000000);
+}
+
+float value_noise(float x, float y, uint32_t seed) {
+    const int xi = int(std::floor(x)), yi = int(std::floor(y));
+    const float fx = x - float(xi), fy = y - float(yi);
+    const float sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const float a = hash01(uint32_t(xi), uint32_t(yi), seed), b = hash01(uint32_t(xi + 1), uint32_t(yi), seed);
+    const float c = hash01(uint32_t(xi), uint32_t(yi + 1), seed), d = hash01(uint32_t(xi + 1), uint32_t(yi + 1), seed);
+    return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+}
+
+float fbm(float x, float y, uint32_t seed, int octaves = 5) {
+    float v = 0, amp = 0.5f, sum = 0;
+    for (int o = 0; o < octaves; ++o) {
+        v += amp * value_noise(x, y, seed + uint32_t(o) * 31u);
+        sum += amp;
+        x *= 2.03f;
+        y *= 2.03f;
+        amp *= 0.5f;
+    }
+    return v / sum;
+}
+
+int clamp8(float v) { return int(std::min(255.f, std::max(0.f, v))); }
+
+// --- look-alike pieces (ours, no game data) ------------------------------------------------------------------------------
+
+/// A 20 x 20 corner flourish drawn into `im` at (ox, oy), mirrored by (fx, fy). Thin gold-brown, like a small leaf cluster.
+void corner_flourish(Image& im, int ox, int oy, bool fx, bool fy, int size) {
+    auto P = [&](int x, int y, int r, int g, int b, int a) { plot(im, ox + (fx ? size - 1 - x : x), oy + (fy ? size - 1 - y : y), r, g, b, a); };
+    for (int i = 0; i < size; ++i) {   // the two arms of the bracket
+        P(i, 1, 125, 98, 52, 230);
+        P(1, i, 125, 98, 52, 230);
+        if (i < size - 4) {
+            P(i, 2, 70, 55, 30, 200);
+            P(2, i, 70, 55, 30, 200);
+        }
+    }
+    for (int k = 0; k < 7; ++k) {   // a leaf diamond just inside the corner
+        for (int d = -k; d <= k; ++d) {
+            if (std::abs(d) + k > 6) continue;
+            P(6 + d, 6 + (6 - k) - 3 + k, 150, 118, 60, 210 - k * 14);
+        }
+    }
+    P(4, 4, 190, 150, 80, 255);
+    P(5, 5, 190, 150, 80, 255);
+}
+
+Image fallback_frame() {   // 64 x 64, corners 20, thin line, transparent middle
+    Image im = blank(64, 64);
+    const int c = 20;
+    for (int x = c - 2; x < 64 - c + 2; ++x) {
+        plot(im, x, 1, 110, 88, 50, 220);
+        plot(im, x, 62, 110, 88, 50, 220);
+    }
+    for (int y = c - 2; y < 64 - c + 2; ++y) {
+        plot(im, 1, y, 110, 88, 50, 220);
+        plot(im, 62, y, 110, 88, 50, 220);
+    }
+    corner_flourish(im, 0, 0, false, false, c);
+    corner_flourish(im, 64 - c, 0, true, false, c);
+    corner_flourish(im, 0, 64 - c, false, true, c);
+    corner_flourish(im, 64 - c, 64 - c, true, true, c);
+    return im;
+}
+
+Image fallback_dlg() {   // 80 x 80, heavier ring with knobbed corners, dark opaque middle
+    Image im = blank(80, 80);
+    fill_rect(im, 0, 0, 80, 80, 12, 11, 14, 236);
+    auto ring = [&](int t, int r, int g, int b) {
+        for (int i = 0; i < t; ++i) {
+            for (int x = 8; x < 72; ++x) {
+                plot(im, x, 3 + i, r, g, b, 255);
+                plot(im, x, 76 - i, r, g, b, 255);
+            }
+            for (int y = 8; y < 72; ++y) {
+                plot(im, 3 + i, y, r, g, b, 255);
+                plot(im, 76 - i, y, r, g, b, 255);
+            }
+        }
+    };
+    ring(5, 70, 62, 54);
+    for (int i = 0; i < 2; ++i) {
+        for (int x = 8; x < 72; ++x) plot(im, x, 3 + i, 112, 100, 86, 255);
+        for (int y = 8; y < 72; ++y) plot(im, 3 + i, y, 112, 100, 86, 255);
+    }
+    const int cx[2] = {1, 80 - 17}, cy[2] = {1, 80 - 17};
+    for (int a = 0; a < 2; ++a)
+        for (int b = 0; b < 2; ++b) {
+            fill_rect(im, cx[a], cy[b], 16, 16, 62, 55, 47, 255);
+            fill_rect(im, cx[a] + 2, cy[b] + 2, 12, 12, 88, 78, 66, 255);
+            fill_rect(im, cx[a] + 6, cy[b] + 6, 4, 4, 128, 114, 94, 255);
+        }
+    return im;
+}
+
+Image fallback_cell() {   // 64 x 40, stone bevel with a dark inset
+    Image im = blank(64, 40);
+    for (int y = 0; y < 40; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const float n = (hash01(uint32_t(x), uint32_t(y), 3) - 0.5f) * 10.f;
+            const bool inset = x >= 7 && x < 57 && y >= 7 && y < 33;
+            float v = inset ? 22.f : 50.f;
+            if (!inset) {
+                if (y < 2 || x < 2) v += 14;
+                if (y >= 38 || x >= 62) v -= 12;
+            } else if (y == 32 || x == 56) {
+                v += 14;
+            } else if (y == 7 || x == 7) {
+                v -= 8;
+            }
+            const int g = clamp8(v + n);
+            plot(im, x, y, g + 2, g, g - 2, 255);
+        }
+    return im;
+}
+
+void disc(Image& im, float cx, float cy, float r, int cr, int cg, int cb, bool shade) {
+    for (int y = int(cy - r - 1); y <= int(cy + r + 1); ++y)
+        for (int x = int(cx - r - 1); x <= int(cx + r + 1); ++x) {
+            const float d = std::hypot(float(x) + 0.5f - cx, float(y) + 0.5f - cy);
+            const float cov = std::min(1.f, std::max(0.f, r - d + 0.5f));
+            if (cov <= 0) continue;
+            float k = 1.f;
+            if (shade) {   // a bright spot up and left, darker rim
+                const float hx = (float(x) + 0.5f - cx + r * 0.35f) / r, hy = (float(y) + 0.5f - cy + r * 0.4f) / r;
+                k = 0.55f + 0.6f * std::max(0.f, 1.f - (hx * hx + hy * hy));
+            }
+            plot(im, x, y, clamp8(float(cr) * k), clamp8(float(cg) * k), clamp8(float(cb) * k), int(255 * cov));
+        }
+}
+
+void thick_line(Image& im, float x0, float y0, float x1, float y1, float w, int r, int g, int b) {
+    const float len = std::hypot(x1 - x0, y1 - y0);
+    const int n = int(len * 3) + 1;
+    for (int i = 0; i <= n; ++i) {
+        const float t = float(i) / float(n);
+        disc(im, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, w * 0.5f, r, g, b, false);
+    }
+}
+
+Image fallback_orb(int r, int g, int b) {
+    Image im = blank(34, 35);
+    disc(im, 17, 17.5f, 15.5f, r, g, b, true);
+    return im;
+}
+
+// 5 x 7 bitmaps for the two letters and the digit the shoulder-button glyphs need
+const char* kLetterL[7] = {"X....", "X....", "X....", "X....", "X....", "X....", "XXXXX"};
+const char* kLetterR[7] = {"XXXX.", "X...X", "X...X", "XXXX.", "X.X..", "X..X.", "X...X"};
+const char* kDigit1[7] = {"..X..", ".XX..", "..X..", "..X..", "..X..", "..X..", ".XXX."};
+
+void draw_bitmap(Image& im, const char* const* rows, int ox, int oy, int scale, int r, int g, int b) {
+    for (int y = 0; y < 7; ++y)
+        for (int x = 0; x < 5; ++x)
+            if (rows[y][x] == 'X') fill_rect(im, ox + x * scale, oy + y * scale, scale, scale, r, g, b);
+}
+
+enum class Glyph { Square, Triangle, LeftRight, L1, Circle, Cross, UpDown, R1 };
+
+Image fallback_glyph(Glyph g) {
+    Image im = blank(30, 30);
+    if (g == Glyph::L1 || g == Glyph::R1) {
+        fill_rect(im, 1, 1, 28, 28, 18, 17, 15);
+        draw_bitmap(im, g == Glyph::L1 ? kLetterL : kLetterR, 5, 8, 2, 205, 190, 154);
+        draw_bitmap(im, kDigit1, 16, 8, 2, 205, 190, 154);
+        return im;
+    }
+    if (g == Glyph::LeftRight || g == Glyph::UpDown) {
+        const bool lr = g == Glyph::LeftRight;
+        for (int k = 0; k < 2; ++k)
+            for (int a = 0; a < 14; ++a) {            // a: distance from the tip towards the centre
+                const int half = a / 2 + 1;           // the triangle widens towards the centre
+                for (int d = -half; d <= half; ++d) {
+                    const int along = k ? 28 - a : 1 + a, across = 15 + d;
+                    const int shade = 200 + (13 - a) * 4;
+                    if (lr) plot(im, along, across, shade, shade * 3 / 4, 40, 255);
+                    else plot(im, across, along, shade, shade * 3 / 4, 40, 255);
+                }
+            }
+        return im;
+    }
+    disc(im, 15, 15, 14.5f, 16, 16, 20, false);
+    switch (g) {
+        case Glyph::Circle:
+            for (int y = 0; y < 30; ++y)
+                for (int x = 0; x < 30; ++x) {
+                    const float d = std::hypot(float(x) + 0.5f - 15.f, float(y) + 0.5f - 15.f);
+                    const float cov = std::min(1.f, std::max(0.f, 1.5f - std::abs(d - 8.f)));
+                    plot(im, x, y, 235, 82, 88, int(255 * cov));
+                }
+            break;
+        case Glyph::Cross:
+            thick_line(im, 8.5f, 8.5f, 21.5f, 21.5f, 2.6f, 92, 124, 196);
+            thick_line(im, 21.5f, 8.5f, 8.5f, 21.5f, 2.6f, 92, 124, 196);
+            break;
+        case Glyph::Square:
+            for (int i = 8; i < 22; ++i) {
+                for (int t = 0; t < 2; ++t) {
+                    plot(im, i, 8 + t, 232, 118, 164, 255);
+                    plot(im, i, 21 - t, 232, 118, 164, 255);
+                    plot(im, 8 + t, i, 232, 118, 164, 255);
+                    plot(im, 21 - t, i, 232, 118, 164, 255);
+                }
+            }
+            break;
+        default:
+            thick_line(im, 15, 7.5f, 22.5f, 21, 2.2f, 82, 178, 170);
+            thick_line(im, 22.5f, 21, 7.5f, 21, 2.2f, 82, 178, 170);
+            thick_line(im, 7.5f, 21, 15, 7.5f, 2.2f, 82, 178, 170);
+            break;
+    }
+    return im;
+}
+
+Image fallback_rule() {   // 256 x 31: a fine line with a small arrow head at each end
+    Image im = blank(256, 31);
+    for (int x = 20; x < 236; ++x) {
+        plot(im, x, 15, 120, 104, 78, 230);
+        plot(im, x, 16, 60, 52, 40, 200);
+    }
+    for (int i = 0; i < 12; ++i)
+        for (int s = -i / 2; s <= i / 2; ++s) {
+            plot(im, 20 - 12 + i, 15 + s, 140, 122, 92, 235);
+            plot(im, 236 + 12 - i, 15 + s, 140, 122, 92, 235);
+        }
+    return im;
+}
+
+Image fallback_band(int w, int h) {   // dark stone with a lighter lower edge, like a header slab
+    Image im = blank(w, h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float t = float(y) / float(h - 1);
+            const float grain = fbm(float(x) * 0.09f, float(y) * 0.09f, 11) * 26.f + hash01(uint32_t(x), uint32_t(y), 5) * 8.f;
+            const float v = 14.f + 30.f * t * t + grain * (0.45f + 0.55f * t);
+            plot(im, x, y, clamp8(v + 1), clamp8(v), clamp8(v - 2), 255);
+        }
+    return im;
+}
+
+// --- cuts from the game --------------------------------------------------------------------------------------------------
+
+using Pack = std::map<std::string, Image>;
+
+Result<Bytes> read_all(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return make_error(ErrorCode::NotFound, path_to_utf8(p), "A game file is not there.", "");
+    f.seekg(0, std::ios::end);
+    const std::streamoff n = f.tellg();
+    if (n <= 0 || n > (64ll << 20)) return make_error(ErrorCode::InvalidArgument, path_to_utf8(p), "A game file has an unexpected size.", "");
+    f.seekg(0);
+    Bytes b;
+    b.resize(size_t(n));
+    f.read(reinterpret_cast<char*>(b.data()), n);
+    if (!f) return make_error(ErrorCode::IoError, path_to_utf8(p), "A game file could not be read.", "");
+    return b;
+}
+
+/// The textures of menu/menu.tpf.dcx (or the plain menu.tpf) that the kit uses, decoded to RGBA.
+bool load_pack(const fs::path& usrdir, Pack& out, uint64_t* stamp) {
+    std::error_code ec;
+    const fs::path dcx = usrdir / "menu" / "menu.tpf.dcx", plain = usrdir / "menu" / "menu.tpf";
+    Bytes tpf;
+    if (fs::is_regular_file(dcx, ec)) {
+        auto raw = read_all(dcx);
+        if (!raw.ok()) return false;
+        if (stamp) *stamp = raw->size();
+        auto d = dcx_decode(raw.value());
+        if (!d.ok()) return false;
+        tpf = std::move(d.value());
+    } else if (fs::is_regular_file(plain, ec)) {
+        auto raw = read_all(plain);
+        if (!raw.ok()) return false;
+        if (stamp) *stamp = raw->size();
+        tpf = std::move(raw.value());
+    } else {
+        return false;
+    }
+    auto entries = tpf_entries(tpf);
+    if (!entries.ok()) return false;
+    for (const auto& e : entries.value()) {
+        if (e.name != "Menu00" && e.name != "Menu03" && e.name != "Menu04" && e.name != "Menu19" && e.name != "Title") continue;
+        const bool dxt5 = e.format == 5, dxt1 = e.format == 0;
+        if (!dxt5 && !dxt1) continue;
+        auto im = dxt_decode_rgba(tpf.data() + e.offset, e.size, e.w, e.h, dxt5);
+        if (im.ok()) out[e.name] = std::move(im.value());
+    }
+    return !out.empty();
+}
+
+Image gain(Image im, float k) {
+    for (size_t i = 0; i + 3 < im.px.size(); i += 4)
+        for (int c = 0; c < 3; ++c) im.px[i + size_t(c)] = uint8_t(clamp8(float(im.px[i + size_t(c)]) * k));
+    return im;
+}
+
+}  // namespace
+
+Image tint_red(const Image& src) {
+    Image o = to_rgba(src);
+    for (size_t i = 0; i + 3 < o.px.size(); i += 4) {
+        const float L = 0.30f * o.px[i] + 0.59f * o.px[i + 1] + 0.11f * o.px[i + 2];
+        o.px[i] = uint8_t(clamp8(L * 1.1f + 26.f));
+        o.px[i + 1] = uint8_t(clamp8(L * 0.26f + 8.f));
+        o.px[i + 2] = uint8_t(clamp8(L * 0.26f + 9.f));
+    }
+    return o;
+}
+
+Image make_smoke(int w, int h, unsigned seed) {
+    Image im;
+    im.w = w;
+    im.h = h;
+    im.ch = 3;
+    im.px.assign(size_t(w) * size_t(h) * 3, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float fx = float(x) / float(h) * 3.2f, fy = float(y) / float(h) * 3.2f;
+            const float wx = fbm(fx + 1.7f, fy + 9.2f, seed, 4), wy = fbm(fx + 8.3f, fy + 2.8f, seed + 5, 4);
+            const float n = fbm(fx + 2.4f * wx, fy + 2.4f * wy, seed + 9, 5);
+            const float cloud = std::pow(std::max(0.f, n - 0.28f) * 1.8f, 1.5f);
+            const float ex = (float(x) / float(w) - 0.5f) * 2.f, ey = (float(y) / float(h) - 0.5f) * 2.f;
+            const float vig = std::max(0.25f, 1.f - 0.45f * (ex * ex * 0.7f + ey * ey));
+            const float v = (9.f + cloud * 78.f) * vig;
+            uint8_t* o = im.at(x, y);
+            o[0] = uint8_t(clamp8(v * 1.02f));
+            o[1] = uint8_t(clamp8(v));
+            o[2] = uint8_t(clamp8(v * 0.97f));
+        }
+    return im;
+}
+
+const std::vector<KitSprite>& kit_sprites() {
+    static const std::vector<KitSprite> k = {
+        {"frame", 0, 0, 64, 64},     {"dlg", 64, 0, 80, 80},      {"cell", 144, 0, 64, 40},   {"cellred", 208, 0, 64, 40},
+        {"orb_blue", 272, 0, 34, 35}, {"orb_red", 306, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 30, 96, 30, 30},
+        {"g_lr", 60, 96, 30, 30},    {"g_l1", 90, 96, 30, 30},    {"g_circ", 120, 96, 30, 30}, {"g_cross", 150, 96, 30, 30},
+        {"g_ud", 180, 96, 30, 30},   {"g_r1", 210, 96, 30, 30},   {"rule", 0, 136, 256, 31},
+    };
+    return k;
+}
+
+namespace {
+
+std::string stamp_text(const fs::path& usrdir, bool force_fallback) {
+    uint64_t size = 0;
+    bool game = false;
+    if (!force_fallback && !usrdir.empty()) {
+        std::error_code ec;
+        for (const char* n : {"menu.tpf.dcx", "menu.tpf"}) {
+            const fs::path p = usrdir / "menu" / n;
+            if (fs::is_regular_file(p, ec)) {
+                size = fs::file_size(p, ec);
+                game = true;
+                break;
+            }
+        }
+    }
+    std::ostringstream s;
+    s << "kit " << kKitVersion << "\n" << (game ? "game " + std::to_string(size) : std::string("fallback")) << "\n";
+    return s.str();
+}
+
+bool all_files_present(const fs::path& dir) {
+    std::error_code ec;
+    for (const char* n : {"sheet.png", "band.png", "redband.png", "smoke.png", "kit.txt"})
+        if (!fs::is_regular_file(dir / n, ec)) return false;
+    return true;
+}
+
+Status save_png(const fs::path& dir, const std::string& name, const Image& im) {
+    const Bytes png = png_encode(im);
+    if (png.empty()) return make_error(ErrorCode::Internal, name, "A picture of the interface could not be saved.", "");
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path tmp = dir / (name + ".tmp"), dst = dir / name;
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
+        if (!f) return make_error(ErrorCode::IoError, name, "A picture of the interface could not be saved.", "Check free disk space.");
+    }
+    return rename_retry(tmp, dst);
+}
+
+}  // namespace
+
+bool ui_kit_current(const fs::path& kit_dir, const fs::path& usrdir, bool force_fallback) {
+    if (!all_files_present(kit_dir)) return false;
+    auto t = read_text_file(kit_dir / "kit.txt", 4096);
+    return t.ok() && t.value() == stamp_text(usrdir, force_fallback);
+}
+
+Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, bool force_fallback) {
+    KitStats st;
+    Pack pack;
+    uint64_t stamp = 0;
+    if (!force_fallback && !usrdir.empty()) st.game_found = load_pack(usrdir, pack, &stamp);
+
+    Image sheet = blank(kKitSheetW, kKitSheetH);
+    auto place = [&](const char* name, const Image& piece) {
+        for (const auto& s : kit_sprites())
+            if (std::strcmp(s.name, name) == 0) blit(sheet, s.x, s.y, piece, 0, 0, s.w, s.h);
+    };
+    // each piece: try the game cut, else draw ours; either way it lands in the same rectangle
+    auto piece = [&](const char* name, const std::function<bool(Image&)>& from_game, const std::function<Image()>& ours) {
+        Image img;
+        bool ok = false;
+        if (st.game_found) {
+            try {
+                ok = from_game(img) && coverage(img) > 0.03;
+            } catch (...) {
+                ok = false;
+            }
+        }
+        if (ok) ++st.from_game;
+        else {
+            img = ours();
+            ++st.fallback;
+            st.fell_back.push_back(name);
+        }
+        place(name, img);
+        return img;
+    };
+    auto tex = [&](const char* n) -> const Image* {
+        auto it = pack.find(n);
+        return it == pack.end() ? nullptr : &it->second;
+    };
+
+    // frame: Menu00's thin dialog frame (0,257 64x96): corner flourishes kept, the long sides cut to 64 x 64
+    piece("frame", [&](Image& o) {
+        const Image* t = tex("Menu00");
+        if (!t) return false;
+        o = blank(64, 64);
+        const int c = 20, sy = 257;
+        blit(o, 0, 0, *t, 0, sy, c, c);
+        blit(o, 64 - c, 0, *t, 64 - c, sy, c, c);
+        blit(o, 0, 64 - c, *t, 0, sy + 96 - c, c, c);
+        blit(o, 64 - c, 64 - c, *t, 64 - c, sy + 96 - c, c, c);
+        blit(o, c, 0, *t, c, sy, 64 - 2 * c, c);
+        blit(o, c, 64 - c, *t, c, sy + 96 - c, 64 - 2 * c, c);
+        blit(o, 0, c, *t, 0, sy + c + 20, c, 64 - 2 * c);
+        blit(o, 64 - c, c, *t, 64 - c, sy + c + 20, c, 64 - 2 * c);
+        return true;
+    }, fallback_frame);
+
+    // dlg: Menu03's ornate black-centred frame (761,4 258x138), corners 30, plain stretches of the sides
+    piece("dlg", [&](Image& o) {
+        const Image* t = tex("Menu03");
+        if (!t) return false;
+        o = blank(80, 80);
+        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 238);
+        const int c = 30, X = 761, Y = 4, W = 258, H = 138;
+        blit(o, 0, 0, *t, X, Y, c, c);
+        blit(o, 80 - c, 0, *t, X + W - c, Y, c, c);
+        blit(o, 0, 80 - c, *t, X, Y + H - c, c, c);
+        blit(o, 80 - c, 80 - c, *t, X + W - c, Y + H - c, c, c);
+        blit(o, c, 0, *t, X + 120, Y, 20, c);
+        blit(o, c, 80 - c, *t, X + 120, Y + H - c, 20, c);
+        blit(o, 0, c, *t, X, Y + 62, c, 20);
+        blit(o, 80 - c, c, *t, X + W - c, Y + 62, c, 20);
+        return true;
+    }, fallback_dlg);
+
+    // cell: Menu19's stone bar with its dark inset (0,0 256x74), corners 14
+    const int before_cell = st.from_game;
+    const Image cell = piece("cell", [&](Image& o) {
+        const Image* t = tex("Menu19");
+        if (!t) return false;
+        o = blank(64, 40);
+        const int c = 14, W = 256, H = 74;
+        blit(o, 0, 0, *t, 0, 0, c, c);
+        blit(o, 64 - c, 0, *t, W - c, 0, c, c);
+        blit(o, 0, 40 - c, *t, 0, H - c, c, c);
+        blit(o, 64 - c, 40 - c, *t, W - c, H - c, c, c);
+        blit(o, c, 0, *t, 110, 0, 64 - 2 * c, c);
+        blit(o, c, 40 - c, *t, 110, H - c, 64 - 2 * c, c);
+        blit(o, 0, c, *t, 0, 30, c, 40 - 2 * c);
+        blit(o, 64 - c, c, *t, W - c, 30, c, 40 - 2 * c);
+        blit(o, c, c, *t, 110, 30, 64 - 2 * c, 40 - 2 * c);
+        o = gain(o, 1.5f);
+        return true;
+    }, fallback_cell);
+    place("cellred", tint_red(cell));   // the focused button: the same cell, tinted red (counts with its source)
+    if (st.from_game > before_cell) ++st.from_game;
+    else {
+        ++st.fallback;
+        st.fell_back.push_back("cellred");
+    }
+
+    // orbs: Menu03 (570,226 34x35 red) and (570,265 34x35 blue)
+    piece("orb_red", [&](Image& o) {
+        const Image* t = tex("Menu03");
+        if (!t) return false;
+        o = blank(34, 35);
+        blit(o, 0, 0, *t, 570, 226, 34, 35);
+        return true;
+    }, [] { return fallback_orb(190, 40, 36); });
+    piece("orb_blue", [&](Image& o) {
+        const Image* t = tex("Menu03");
+        if (!t) return false;
+        o = blank(34, 35);
+        blit(o, 0, 0, *t, 570, 265, 34, 35);
+        return true;
+    }, [] { return fallback_orb(50, 90, 190); });
+
+    // button glyphs: Menu00, 30 x 30 cells
+    struct G { const char* name; int x, y; Glyph g; };
+    for (const G& g : {G{"g_sq", 161, 1, Glyph::Square}, G{"g_tri", 193, 1, Glyph::Triangle}, G{"g_lr", 225, 1, Glyph::LeftRight}, G{"g_l1", 257, 1, Glyph::L1},
+                       G{"g_circ", 161, 33, Glyph::Circle}, G{"g_cross", 193, 33, Glyph::Cross}, G{"g_ud", 225, 33, Glyph::UpDown}, G{"g_r1", 257, 33, Glyph::R1}}) {
+        piece(g.name, [&](Image& o) {
+            const Image* t = tex("Menu00");
+            if (!t) return false;
+            o = blank(30, 30);
+            blit(o, 0, 0, *t, g.x, g.y, 30, 30);
+            return true;
+        }, [&] { return fallback_glyph(g.g); });
+    }
+
+    // rule: Menu03's arrow-ended divider (532,478 326x31): both ends kept, 200 px of the line between
+    piece("rule", [&](Image& o) {
+        const Image* t = tex("Menu03");
+        if (!t) return false;
+        o = blank(256, 31);
+        const int X = 532, Y = 478, W = 326, e = 28;
+        blit(o, 0, 0, *t, X, Y, e, 31);
+        blit(o, 256 - e, 0, *t, X + W - e, Y, e, 31);
+        blit(o, e, 0, *t, X + 100, Y, 256 - 2 * e, 31);
+        return true;
+    }, fallback_rule);
+
+    // header stone: Menu04 (1024 x 108), brightened 2x (the game draws it dark under its own lighting)
+    Image band;
+    {
+        bool ok = false;
+        if (const Image* t = tex("Menu04")) {
+            band = blank(1024, 66);   // the upper part: the stone without the game's own title plate (ours sits on top)
+            blit(band, 0, 0, *t, 0, 0, 1024, 66);
+            band = gain(band, 3.0f);
+            ok = coverage(band) > 0.5;
+        }
+        if (ok) ++st.from_game;
+        else {
+            band = fallback_band(1024, 66);
+            ++st.fallback;
+            st.fell_back.push_back("band");
+        }
+    }
+    // the focus band: the same stone, tinted red (a plain strip of it, no plate)
+    Image red = blank(512, 64);
+    {
+        bool ok = false;
+        if (const Image* t = tex("Menu04")) {
+            blit(red, 0, 0, *t, 300, 40, 512, 64);
+            red = tint_red(gain(red, 1.6f));
+            ok = true;
+        }
+        if (ok) ++st.from_game;
+        else {
+            red = tint_red(gain(fallback_band(512, 64), 2.0f));
+            ++st.fallback;
+            st.fell_back.push_back("redband");
+        }
+    }
+
+    // the game's logo (Title texture), joined as in the header art, as white lettering whose opacity is the picture's brightness:
+    // it sits on the smoke without a black box. No game logo, no file (the window then shows a text title).
+    {
+        std::error_code ec;
+        bool made = false;
+        if (const Image* t = tex("Title"); t && t->w == 1024 && t->h == 1024) {
+            Image rgb;
+            rgb.w = t->w;
+            rgb.h = t->h;
+            rgb.ch = 3;
+            rgb.px.resize(size_t(rgb.w) * size_t(rgb.h) * 3);
+            for (int y = 0; y < t->h; ++y)
+                for (int x = 0; x < t->w; ++x) std::memcpy(rgb.at(x, y), t->at(x, y), 3);
+            const Image grey = make_logo(rgb);
+            Image logo = blank(grey.w, grey.h);
+            for (int y = 0; y < grey.h; ++y)
+                for (int x = 0; x < grey.w; ++x) {
+                    const uint8_t v = *grey.at(x, y);
+                    uint8_t* o = logo.at(x, y);
+                    o[0] = o[1] = o[2] = 255;
+                    o[3] = uint8_t(std::min(255, int(v) * 5 / 4));
+                }
+            if (coverage(logo) > 0.01) {
+                if (auto w = save_png(kit_dir, "logo.png", logo); !w.ok()) return w.error();
+                made = true;
+                st.logo = true;
+            }
+        }
+        if (!made) fs::remove(kit_dir / "logo.png", ec);
+    }
+    if (auto w = save_png(kit_dir, "sheet.png", sheet); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "band.png", band); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "redband.png", red); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();
+    {
+        const std::string t = stamp_text(usrdir, force_fallback);
+        std::ofstream f(kit_dir / "kit.txt", std::ios::binary | std::ios::trunc);
+        f << t;
+        if (!f) return make_error(ErrorCode::IoError, "kit.txt", "A picture of the interface could not be saved.", "");
+    }
+    return st;
+}
+
+}  // namespace desmm::art

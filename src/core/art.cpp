@@ -164,6 +164,68 @@ Result<Image> dxt1_decode(const uint8_t* data, size_t size, int w, int h) {
     return im;
 }
 
+Result<Image> dxt_decode_rgba(const uint8_t* data, size_t size, int w, int h, bool dxt5) {
+    const size_t bs = dxt5 ? 16 : 8;
+    if (w <= 0 || h <= 0 || w % 4 || h % 4 || size < size_t(w / 4) * size_t(h / 4) * bs) return bad_file("dxt");
+    Image im = make_image(w, h, 4);
+    auto expand = [](uint16_t c, uint8_t* rgb) {
+        int r = (c & 0xF800) >> 8, g = (c & 0x07E0) >> 3, b = (c & 0x001F) << 3;
+        rgb[0] = uint8_t(r | (r >> 5));
+        rgb[1] = uint8_t(g | (g >> 6));
+        rgb[2] = uint8_t(b | (b >> 5));
+    };
+    for (int by = 0; by < h / 4; ++by)
+        for (int bx = 0; bx < w / 4; ++bx) {
+            const uint8_t* blk = data + (size_t(by) * size_t(w / 4) + size_t(bx)) * bs;
+            uint8_t alpha[16];
+            std::memset(alpha, 255, sizeof alpha);
+            const uint8_t* cb = blk;
+            if (dxt5) {
+                cb = blk + 8;
+                uint8_t pal[8];
+                pal[0] = blk[0];
+                pal[1] = blk[1];
+                if (pal[0] > pal[1]) for (int k = 1; k < 7; ++k) pal[k + 1] = uint8_t(((7 - k) * pal[0] + k * pal[1]) / 7);
+                else {
+                    for (int k = 1; k < 5; ++k) pal[k + 1] = uint8_t(((5 - k) * pal[0] + k * pal[1]) / 5);
+                    pal[6] = 0;
+                    pal[7] = 255;
+                }
+                uint64_t bits = 0;
+                for (int k = 0; k < 6; ++k) bits |= uint64_t(blk[2 + k]) << (8 * k);
+                for (int k = 0; k < 16; ++k) alpha[k] = pal[(bits >> (3 * k)) & 7];
+            }
+            const uint16_t c0 = uint16_t(cb[0] | (cb[1] << 8)), c1 = uint16_t(cb[2] | (cb[3] << 8));
+            uint8_t p[4][4];
+            expand(c0, p[0]);
+            expand(c1, p[1]);
+            const bool four = dxt5 || c0 > c1;
+            for (int k = 0; k < 3; ++k) {
+                if (four) {
+                    p[2][k] = uint8_t((2 * p[0][k] + p[1][k]) / 3);
+                    p[3][k] = uint8_t((2 * p[1][k] + p[0][k]) / 3);
+                } else {
+                    p[2][k] = uint8_t((p[0][k] + p[1][k]) / 2);
+                    p[3][k] = 0;
+                }
+            }
+            for (int i = 0; i < 4; ++i) p[i][3] = 255;
+            // DXT1 here is always opaque: the game's DXT1 menu textures (stone, title) have no punch-through holes
+            uint32_t lut = uint32_t(cb[4]) | (uint32_t(cb[5]) << 8) | (uint32_t(cb[6]) << 16) | (uint32_t(cb[7]) << 24);
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    uint8_t* o = im.at(bx * 4 + i, by * 4 + j);
+                    const uint8_t* c = p[lut & 3];
+                    lut >>= 2;
+                    o[0] = c[0];
+                    o[1] = c[1];
+                    o[2] = c[2];
+                    o[3] = dxt5 ? alpha[j * 4 + i] : c[3];
+                }
+        }
+    return im;
+}
+
 Bytes png_encode(const Image& im) {
     size_t len = 0;
     void* mem = tdefl_write_image_to_png_file_in_memory_ex(im.px.data(), im.w, im.h, im.ch, &len, 6, MZ_FALSE);

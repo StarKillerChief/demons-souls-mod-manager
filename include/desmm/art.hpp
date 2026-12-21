@@ -45,7 +45,10 @@ Result<std::vector<TpfEntry>> tpf_entries(const Bytes& tpf);
 /// The first level of a DXT1 (BC1) texture to RGB, the way Pillow's DDS reader decodes it.
 Result<Image> dxt1_decode(const uint8_t* data, size_t size, int w, int h);
 
-Bytes png_encode(const Image& image);
+/// DXT1 (BC1, 1 bit alpha as the PS3 textures use it) or DXT5 (BC3, smooth alpha) to RGBA (4 channels).
+Result<Image> dxt_decode_rgba(const uint8_t* data, size_t size, int w, int h, bool dxt5);
+
+Bytes png_encode(const Image& image);   // 1, 3 or 4 channels
 
 // --- the image operations (ports of the Pillow calls the launcher uses; exposed for the comparison harness) ----------
 
