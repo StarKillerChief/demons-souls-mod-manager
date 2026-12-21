@@ -125,7 +125,7 @@ TEST(ui_nexus_cards_show_the_picture_and_the_source) {
     AppState s = nx_state();
     s.ex.nexus_rows.push_back(nx_row(92, "Sem foto (exemplo)"));
     const std::string h = explore_grid_html(s, l);
-    CHECK(has(h, "decorator:image(nxthumb-ab12.jpg cover)"));        // the downloaded picture over the colour
+    CHECK(has(h, "decorator:image(nxthumb-ab12.jpg cover center center)"));        // the downloaded picture over the colour
     CHECK(has(h, "background-color:#303030"));
     const size_t second = h.find("Sem foto");
     CHECK(second != std::string::npos);

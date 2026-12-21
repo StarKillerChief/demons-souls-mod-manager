@@ -92,3 +92,10 @@ the direct and the layered path, plus the software renderer direct and layered) 
 
 - On the software renderer the moving fog still costs about 5 % (720p) to 11 % (1080p) of one core. Holding the fog still by default there
   (a machine with no GPU) would bring it to under 1 %; that is a product decision (the About switch would say why).
+
+## Why the owner did not see the fog (2026-12-21, wave 3)
+
+Checked on his PC (read only): Windows "Show animations" is on (`SPI_GETCLIENTAREAANIMATION` = 1) and the display scale is 150 %, so the fog was running and the kit
+held `fog_a.png` / `fog_b.png`. Three things made it hard to notice: the panes were 93 % opaque and covered almost the whole window, the clouds were faint (opacity
+at most 38 % and 28 %), and they crossed the window in 150 s and 240 s (about 8 px a second at 1080p). Now: the pane frames are about 84 % opaque so the fog shows
+through, the clouds are stronger (55 % and 41 %) and cross in 70 s and 110 s. The About switch and the "Windows animations off" rule are unchanged.

@@ -124,7 +124,7 @@ void App::nexus_search(bool reset) {
 void App::load_thumb_index() {
     const std::string dir = be_.thumb_dir();
     if (dir.empty()) return;
-    std::ifstream f(std::filesystem::u8path(dir) / "index.txt", std::ios::binary);
+    std::ifstream f(std::filesystem::u8path(dir) / "thumb-index", std::ios::binary);
     for (std::string line; std::getline(f, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const size_t tab = line.find('\t');
@@ -142,13 +142,13 @@ void App::note_thumb(const std::string& id, const std::string& file) {
     std::error_code ec;
     const std::filesystem::path d = std::filesystem::u8path(dir);
     std::filesystem::create_directories(d, ec);
-    const std::filesystem::path tmp = d / "index.txt.tmp";
+    const std::filesystem::path tmp = d / "thumb-index.tmp";
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         for (const auto& [k, v] : state_.thumb_index) f << k << '\t' << v << '\n';
         if (!f) return;
     }
-    std::filesystem::rename(tmp, d / "index.txt", ec);
+    std::filesystem::rename(tmp, d / "thumb-index", ec);
 }
 
 void App::nexus_fetch_thumbs() {

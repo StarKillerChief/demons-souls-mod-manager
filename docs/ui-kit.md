@@ -12,14 +12,14 @@ Test: `tests/test_ui_kit.cpp` (synthetic archive, no game data). CLI: `desmm_art
 
 | Kit piece | Texture (format) | Region | Use |
 |---|---|---|---|
-| `frame` | Menu00 (DXT5 512x512) | 0,257 64x96 | thin frame with floral corners (panes) |
+| `frame` | Menu00 (DXT5 512x512) | 0,257 64x96 | thin frame with floral corners (kept in the kit, no longer used by the stylesheet) |
 | glyphs `g_*` (30x30) | Menu00 | square 161,1 · triangle 193,1 · left/right 225,1 · L1 257,1 · circle 161,33 · cross 193,33 · up/down 225,33 · R1 257,33 | controller prompts |
-| `dlg` | Menu03 (DXT5 1024x1024) | 761,4 258x138 | dialog frame (modals) |
+| `dlg` | Menu03 (DXT5 1024x1024) | 761,4 258x138 | the game's message frame (black panel, thin silver border, cross corners): modals, both list and detail panes, the setup box, the Explore error box |
 | `orb_red`, `orb_blue` | Menu03 | 570,226 34x35 · 570,265 34x35 | offline / online badge |
 | `rule` | Menu03 | 532,478 326x31 | divider |
 | `band.png` | Menu04 (DXT1 1024x128) | rows 0..66, brightened x3 | header and prompt bar stone |
-| `redband.png`, `cellred` | Menu04 / Menu19, tinted red by us | 300,40 512x64 | focus band (the game paints its own red band by code, there is no texture for it) |
-| `cell` | Menu19 (DXT1 256x256) | 0,0 256x74 | button 9-patch |
+| `redband.png`, `cellred` | Menu04 / `cell`, tinted red by us | 300,40 512x64 | focus band and the red primary button (the game paints its red by code over a grey gradient, Menu00 1,33 2x30 named `bar`; there is no red texture) |
+| `cell` | Menu03_2 (DXT5 1024x512) | 311,458 304x40 (cut one pixel inside) | button 9-patch: the game's own button plate, a plain stone bar, so the stretched middle shows no inner rectangle (the former cut, Menu19 0,0 256x74, had a recessed rectangle in its middle) |
 | `logo.png` | Title (DXT1 1024x1024) | the logo, via `make_logo` | title on the first-run screen (game only) |
 
 A piece is used only when the cut has enough coverage; otherwise that piece alone falls back. `kit.txt` holds the stamp
@@ -39,3 +39,27 @@ Without `--kit-game` the look-alike is used. The game folder is only read. `tool
 ## Fonts
 
 The UI font is Old Standard TT (OFL 1.1, see `assets/fonts/SOURCE.txt`). The game's own fonts are bitmap images without the Portuguese accents and are not used.
+
+## How the pieces were identified (wave 3, evidence)
+
+`tools/drb_dump.py <USRDIR>/menu/menu.drb` lists every screen of the game's menu layout file with the texture rectangle of each sprite
+(it reads the file only and prints names and numbers). What it shows:
+
+* **System message** (the autosave notice): screens `R03-10` (message + two buttons) and `R03-11` (message + one button), both 824x430 in the
+  game's 1280x720 layout. Their element `R03_frame` is a nine-sprite frame: all nine are rectangles of **Menu03** inside 761,4 -> 1019,142
+  (corners 80x60 in the game, mid strips 14 px). That is our `dlg`. Their buttons `plate_button0_*` are **Menu03_2 311,458 -> 615,498**
+  (our `cell`), selected by `cursor*` elements and an `edge_gradation` sprite (**Menu00 65,257 -> 129,353**, a soft white gradient).
+* **First-start options** (brightness, subtitles on/off): `R01-00` (1280x720, 94 elements; it holds `text_brightness`, `text_subtitles`, `text_apply`,
+  `text_reset`) and the brightness test screen `T07-00` (`luminosity` texture with the two test pictures). Rows are `plate*` sprites =
+  **Menu03_2 2,458 -> 306,488** (a 304x30 stone row), buttons are the 304x40 plate above, rules are **Menu13** strips (0,1 -> 740,8 and 0,30 -> 740,39),
+  and the selection bar `bar*` is **Menu00 1,33 -> 3,63**, a 2x30 grey gradient that the game tints by code (the red).
+* **List style** (profile list `T01-00`, the stone "pleat" rows `F04_pleat*` / `I06_pleat`): **Menu19** 0,0 -> 256,75 (left cap), 0,78 -> 256,153 (middle),
+  0,156 -> 164,231 (right cap); header slab **Menu04**; the game's text colour in these screens is `#CAB99C` (bytes `ca b9 9c ff` in every `Text` record).
+* What is not proven: that the player's autosave message is `R03-10` rather than `R03-11` (same frame, same plate, one button fewer). Both use the same pieces, so the kit does not depend on it.
+
+## Quality: the kit is saved at 2x
+
+The textures are small (PlayStation 3 menu art). The kit is therefore cut, smoothed (a light blur on the stone before it is brightened, so the DXT blocks do not turn
+into squares) and enlarged to 2x with a Catmull-Rom filter before it is written: `sheet.png`, `band.png` and `redband.png` are twice the size of the numbers in the tables and
+the stylesheet says `resolution: 2x` (RmlUi draws them at half size, so a 100 % window shows the same size as before and a 125-200 % window has real pixels to show).
+Fallback kit: the same sizes, drawn by us.
