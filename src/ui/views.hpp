@@ -15,6 +15,8 @@ std::string html_escape(const std::string& s);
 std::string human_size(uint64_t bytes);
 /// A flat, muted colour for a mod's list thumbnail, from its name.
 uint32_t swatch_for(const std::string& name);
+/// The style of a mod picture box: its flat colour (shown while the picture loads or when there is none) and the cached picture over it, cropped to fill the box and centred.
+std::string picture_style(const AppState& s, const std::string& catalog_id, uint32_t swatch);
 /// "today, 21:40" / "15/11, 02:11" from a unix time (local time), `now` for "today".
 std::string when_text(const Localizer& loc, int64_t created, int64_t now);
 /// The restore point's label in the UI language (automatic points are stored in English by the core).

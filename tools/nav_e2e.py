@@ -26,7 +26,9 @@ from collections import deque
 
 BUILD = r"C:\BoletariaWork\build\desmm"
 DEFAULT_OUT = r"C:\BoletariaWork\desmm-ux\nav-tests"
-DEFAULT_SIZES = ["1180x780", "1280x720", "1920x1080"]
+# "WxH" is a window of W x H pixels at 100 % Windows scale; "WxH@1.5" the same at 150 % (the interface then has W/1.5 x H/1.5 layout pixels).
+# 1825x1080@1.5 is the owner's real window (a 1920x1080 screen at 150 %), 1920x1080@1.25 and 2560x1440 the other common cases.
+DEFAULT_SIZES = ["1060x680", "1180x780", "1280x720", "1920x1080", "1920x1080@1.25", "1920x1080@1.5", "1825x1080@1.5", "2560x1440"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--exe", default=os.path.join(BUILD, "Release", "desmm-ui.exe"))
@@ -57,6 +59,21 @@ runs_done = {}        # (test, size) -> [shot paths in order] for the contact sh
 # --------------------------------------------------------------------------------------------------------------------
 # running the program
 # --------------------------------------------------------------------------------------------------------------------
+def parse_size(size):
+    """'1920x1080@1.5-fallback' -> (1920, 1080, 1.5)"""
+    base = size.split("-")[0]
+    scale = 1.0
+    if "@" in base:
+        base, sc = base.split("@")
+        scale = float(sc)
+    w, h = base.split("x")
+    return int(w), int(h), scale
+
+
+def dp_height(size):
+    return parse_size(size)[1] / parse_size(size)[2]
+
+
 def run(test, size, name, screen, script, pad="xbox", do=None, extra=(), kit=True):
     """Runs one script; returns the list of step records."""
     d = os.path.join(OUT, test, size)
@@ -67,8 +84,8 @@ def run(test, size, name, screen, script, pad="xbox", do=None, extra=(), kit=Tru
     sp = os.path.join(d, name + ".txt")
     with open(sp, "w", encoding="utf-8") as f:
         f.write("\n".join(script) + "\n")
-    w, h = size.split("-")[0].split("x")
-    cmd = [EXE, "--snapshot", os.path.join(d, "_unused.png"), "--screen", screen, "--size", "%sx%s" % (w, h), "--input-script", sp, "--shots", d,
+    w, h, scale = parse_size(size)
+    cmd = [EXE, "--snapshot", os.path.join(d, "_unused.png"), "--screen", screen, "--size", "%dx%d" % (w, h), "--scale", repr(scale), "--input-script", sp, "--shots", d,
            "--shot-prefix", name, "--pad", pad]
     if kit and KIT_GAME and not size.endswith("-fallback"):
         cmd += ["--kit-game", KIT_GAME, "--kit-dir", KIT_DIR]
@@ -264,13 +281,13 @@ def ring_survey(test, size, screen, do=None, groups=None):
 # the tests
 # --------------------------------------------------------------------------------------------------------------------
 def big(size):
-    return int(size.split("-")[0].split("x")[1]) >= 1000
+    return dp_height(size) >= 1000
 
 
 def setup_cut_expected(size):
     """BUG-001: the setup box is taller than a short window. With the game's logo it no longer fits at 780 px; without the
     logo it still fits at 780 px (not at 720 px)."""
-    h = int(size.split("-")[0].split("x")[1])
+    h = dp_height(size)
     with_logo = bool(KIT_GAME) and not size.endswith("-fallback")
     return h < 780 or (with_logo and h < 1000)
 
@@ -730,7 +747,61 @@ def t11(size):
           ", ".join(sorted(n for n in navdump_of(pg) if n.startswith("side|")))[:200], shot=shot_of(pg[-1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11)]
+def t12(size):
+    """Wave 3: the floating message keeps its width, the header never overlaps at any size / Windows scale, the detail panel
+    scrolls to its very top and bottom with the controller, the framed panes keep their scrollbars inside the frame."""
+    T = "T-12"
+    W, H, sc = parse_size(size)
+    for screen in ("toast", "toast-long"):
+        t = run(T, size, "toast-" + screen, screen, ["probe .toastc", "probe .toastc .tmsg"])
+        box = (t[1].get("probe") or [{}])[0].get("rect")
+        msg = (t[2].get("probe") or [{}])[0].get("rect")
+        ok = bool(box and msg) and box[2] >= 300 * sc and msg[2] >= 150 * sc and box[3] <= 170 * sc and box[0] >= 0 and box[0] + box[2] <= W and box[1] + box[3] <= H
+        check(T, size, "toast-" + screen, "mensagem flutuante (%s) larga e baixa, não uma faixa vertical, dentro da janela" % screen, ok,
+              "caixa %s, texto %s" % (box, msg), shot=shot_of(t[1]))
+    for screen in ("library", "explore-nexus", "restore"):
+        h = run(T, size, "hdr-" + screen, screen, ["probe #hero .tab, #hero .navg, #hero .nxchip, #hero .play, #hero .plate"])
+        items = [(i.get("label", i.get("class", ""))[:18], i["rect"]) for i in (h[1].get("probe") or []) if i["rect"][2] > 0 and i["rect"][3] > 0]
+        pairs = [(a[0], b[0]) for k, a in enumerate(items) for b in items[k + 1:] if rects_overlap(a[1], b[1])]
+        outside = [n for n, r in items if r[0] < 0 or r[0] + r[2] > W]
+        tall = [n for n, r in items if r[3] > 48 * sc]
+        check(T, size, "header-" + screen, "cabeçalho (%s): nada se sobrepõe, nada fora da janela, tudo em uma linha" % screen, len(items) >= 6 and not pairs and not outside and not tall,
+              "%d itens; sobrepostos: %s; fora: %s; altos: %s" % (len(items), pairs[:3], outside, tall), shot=shot_of(h[1]))
+    for screen in ("explore-nexus", "library"):
+        nd = navdump_of(run(T, size, "sd-" + screen, screen, ["navdump"]))
+        side = sorted((i for i in nd if i.startswith("side|")), key=lambda i: (nd[i]["rect"][1], nd[i]["rect"][0]))
+        if not side:
+            check(T, size, "scroll-top-" + screen, "painel de detalhes (%s): tem alvos de foco" % screen, False, "nenhum alvo 'side|'")
+            continue
+        ups = run(T, size, "up-" + screen, screen, ["pad down", "focus-id " + side[-1], "probe #sidescroll", "probe #sidescroll .phead"] + ["pad up"] * (len(side) - 1) +
+                  ["probe #sidescroll", "probe #sidescroll .phead"])
+        pan0 = (ups[3].get("probe") or [{}])[0].get("rect")
+        head0 = (ups[4].get("probe") or [{}])[0].get("rect")
+        pan = (ups[-2].get("probe") or [{}])[0].get("rect")
+        head = (ups[-1].get("probe") or [{}])[0].get("rect")
+        scrolled = bool(pan0 and head0) and head0[1] < pan0[1] - 1   # the title was cut off before going up: the check is not vacuous
+        in_panel = ups[-3]["focus"].startswith("side|")
+        ok = bool(pan and head) and head[1] >= pan[1] - 1
+        check(T, size, "scroll-top-" + screen, "painel (%s): subindo com o controle o título aparece inteiro (rolagem até o topo)" % screen, ok,
+              "antes: título %s em painel %s (%s); depois: título %s, painel %s, foco final %s" % (head0, pan0, "cortado" if scrolled else "já visível, nada a rolar", head, pan, short(ups[-3]["focus"], 28) + ("" if in_panel else " (saiu do painel)")),
+              shot=shot_of(ups[-1]))
+        dn = run(T, size, "dn-" + screen, screen, ["pad down", "focus-id " + side[0]] + ["pad down"] * (len(side) + 2))
+        fe = dn[-1].get("focus_el")
+        check(T, size, "scroll-bottom-" + screen, "painel (%s): descendo com o controle o último item fica inteiro na tela" % screen, bool(fe and fe.get("fully_visible")) or not dn[-1]["focus"].startswith("side|"),
+              "foco final %s, %s" % (short(dn[-1]["focus"], 28), fe and fe["rect"]), shot=shot_of(dn[-1]))
+    for screen in ("library", "explore-nexus"):
+        pn = run(T, size, "pane-" + screen, screen, ["probe .pane", "probe .pane > .scroll", "probe .side", "probe .sidein"])
+        pane = (pn[1].get("probe") or [{}])[0].get("rect")
+        scr = (pn[2].get("probe") or [{}])[0].get("rect")
+        side = (pn[3].get("probe") or [{}])[0].get("rect")
+        sin = (pn[4].get("probe") or [{}])[0].get("rect")
+        inside = bool(pane and scr and side and sin) and scr[0] >= pane[0] + 8 * sc and scr[1] >= pane[1] + 8 * sc and scr[0] + scr[2] <= pane[0] + pane[2] - 8 * sc and scr[1] + scr[3] <= pane[1] + pane[3] - 8 * sc \
+            and sin[0] >= side[0] + 8 * sc and sin[1] >= side[1] + 8 * sc and sin[0] + sin[2] <= side[0] + side[2] - 8 * sc and sin[1] + sin[3] <= side[1] + side[3] - 8 * sc
+        check(T, size, "pane-" + screen, "molduras (%s): o conteúdo rolável fica dentro da moldura, sem encostar na borda ornamentada" % screen, inside,
+              "painel %s dentro de %s; detalhes %s dentro de %s" % (scr, pane, sin, side), shot=shot_of(pn[1]))
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12)]
 
 
 def contact_sheet(test, size, shots):

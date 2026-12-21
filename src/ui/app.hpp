@@ -130,6 +130,8 @@ public:
     void set_live_motion(bool live);
     /// How often the moving fog is redrawn (100 ms; the window asks for 200 ms on the software renderer, where a frame
     /// costs CPU time).
+    /// Shows the floating message (snapshots and tests; the program itself calls this when something finishes).
+    void show_toast(const std::string& text) { set_toast(text); }
     void set_fog_interval_ms(int ms) { fog_interval_ms_ = ms > 0 ? ms : 100; }
     /// The background fog is moving now (not paused by the player, by Windows' setting, or by an inactive window).
     bool fog_running() const;
@@ -236,6 +238,9 @@ private:
     void tab_focus(bool forward);   // Tab / Shift+Tab: the next / previous focusable thing in document order
     void click_focused();
     void focus_node(const std::string& id);
+    void scroll_to_edges(Rml::Element* el);
+    void load_thumb_index();
+    void note_thumb(const std::string& id, const std::string& file);
     void clear_kb_focus();
     /// The line under the header band: what the focused (or hovered) thing does, or the screen's own sentence.
     void refresh_ctx(Rml::Element* hover = nullptr);

@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 
 #include "desmm/catalog.hpp"   // fold_text
 #include "ui/app.hpp"
@@ -117,6 +119,38 @@ void App::nexus_search(bool reset) {
     rebuild_regions();
 }
 
+// The pictures are cached on disk by the backend (<manager>\cache\nexus\thumbs); this small index next to them remembers which picture
+// belongs to which catalog entry, so the Library shows an installed mod's picture without visiting Explore first.
+void App::load_thumb_index() {
+    const std::string dir = be_.thumb_dir();
+    if (dir.empty()) return;
+    std::ifstream f(std::filesystem::u8path(dir) / "index.txt", std::ios::binary);
+    for (std::string line; std::getline(f, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0 || tab + 1 >= line.size()) continue;
+        const std::string name = line.substr(tab + 1);
+        if (name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos) continue;
+        state_.thumb_index[line.substr(0, tab)] = name;
+    }
+}
+
+void App::note_thumb(const std::string& id, const std::string& file) {
+    state_.thumb_index[id] = file;
+    const std::string dir = be_.thumb_dir();
+    if (dir.empty()) return;
+    std::error_code ec;
+    const std::filesystem::path d = std::filesystem::u8path(dir);
+    std::filesystem::create_directories(d, ec);
+    const std::filesystem::path tmp = d / "index.txt.tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        for (const auto& [k, v] : state_.thumb_index) f << k << '\t' << v << '\n';
+        if (!f) return;
+    }
+    std::filesystem::rename(tmp, d / "index.txt", ec);
+}
+
 void App::nexus_fetch_thumbs() {
     auto todo = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
     for (const auto* rows : {&state_.ex.nexus_rows, &state_.ex.page_rows})
@@ -135,6 +169,7 @@ void App::nexus_fetch_thumbs() {
                 CatalogRow* r = find_nexus_row(state_.ex, id);
                 if (!r) return;
                 r->thumb = name;
+                note_thumb(id, name);
                 if (state_.screen == Screen::Library && state_.stab == "page") rebuild_regions();
                 if (state_.screen == Screen::Explore && doc_) {
                     set_inner(element("catgrid"), explore_grid_html(state_, loc_));

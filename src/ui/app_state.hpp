@@ -142,6 +142,7 @@ struct AppState {
     bool dragging = false;              // a file is being dragged over the window
     std::string sel;                    // selected mod
     std::string stab = "det";           // det | page | files | img | notes
+    std::map<std::string, std::string> thumb_index;   // catalog id -> the cached picture of that mod (kept in the picture cache, so the Library shows it too)
     bool fog_paused = false;            // the player paused the moving fog (saved)
     bool reduce_motion = false;         // Windows "Show animations" is off: the fog is paused and cannot be started
     int rsel = 0;                       // selected restore point

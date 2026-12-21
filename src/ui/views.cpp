@@ -187,6 +187,30 @@ const Job* job_for(const AppState& s, const std::string& mod, const char* kind =
 
 }  // namespace detail
 
+/// The first letter (UTF-8 aware) of a name, in capitals when it is an ASCII letter.
+std::string initial_of(const std::string& n) {
+    size_t i = 0;
+    while (i < n.size() && (n[i] == ' ' || n[i] == '"' || n[i] == '(')) ++i;
+    if (i >= n.size()) return "?";
+    const unsigned char c = static_cast<unsigned char>(n[i]);
+    const size_t len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    std::string o = n.substr(i, len);
+    if (len == 1 && o[0] >= 'a' && o[0] <= 'z') o[0] = char(o[0] - 32);
+    return o;
+}
+
+std::string picture_style(const AppState& s, const std::string& catalog_id, uint32_t swatch) {
+    std::string st = "background-color:" + detail::hex6(swatch);
+    std::string name;
+    if (!catalog_id.empty()) {
+        auto it = s.thumb_index.find(catalog_id);
+        if (it != s.thumb_index.end()) name = it->second;
+    }
+    if (!name.empty() && name.find_first_of("\"<>&' ") == std::string::npos) st += ";decorator:image(nxthumb-" + name + " cover center center)";
+    return st;
+}
+
+
 namespace {
 using namespace detail;
 
@@ -424,7 +448,7 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
         h += "</div>";
     }
     h += "<span class=\"navg\">" + glyph(s, Pr::TabNext) + "</span><span class=\"sp\"></span>";
-    h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + ico("plus") + html_escape(loc.tr("pc.btn")) + "</div>";
+    h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + ico("plus") + "<span class=\"lbl\">" + html_escape(loc.tr("pc.btn")) + "</span></div>";
     const NexusAccount& a = s.nexus;
     const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {short_name(a.name, 12)}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
     h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\">" + html_escape(label) + "</div></div>";
@@ -611,7 +635,11 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (locked) h += "<div class=\"ord\"></div>";
     else h += "<div class=\"ord\"><span class=\"arr up\" data-act=\"mv|" + html_escape(m.name) + "|-1\"></span><span class=\"arr down\" data-act=\"mv|" + html_escape(m.name) + "|1\"></span></div>";
     h += "<div class=\"num\">" + std::to_string(number) + "</div>";
-    h += "<div class=\"thumb\" style=\"background-color:" + hex6(m.swatch ? m.swatch : swatch_for(m.name)) + "\"></div>";
+    {
+        const std::string ps = picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name));
+        // no picture (yet): the flat colour carries the mod's first letter, so it reads as a placeholder and not as a broken image
+        h += "<div class=\"thumb\" style=\"" + ps + "\">" + (ps.find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div>";
+    }
     h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(m.name) + "</div><div class=\"rmeta\">";
     if (!m.version.empty()) h += "<span>" + html_escape(version_text(m.version)) + "</span>";
     h += "<span class=\"tag\">" + html_escape(source_label(loc, m.source)) + "</span>";
@@ -638,8 +666,9 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
 }
 
 std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) {
-    std::string h = "<div class=\"pic\" style=\"background-color:" + hex6(m.swatch ? m.swatch : swatch_for(m.name)) + "\"></div><h2>" + html_escape(m.name) + "</h2>";
-    h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div>";
+    std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name)) + "\">" +
+                    (picture_style(s, m.catalog, 0).find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(m.name) + "</h2>";
+    h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div></div></div>";
     // decision 9: the actions that act on the whole mod sit at the top of the panel
     // Reinstall puts the same version back (from the kept archive, else the same release); hidden, with the reason, when neither exists
     const bool busy_now = job_for(s, m.name) != nullptr;
@@ -829,7 +858,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         for (size_t i = 0; i < offline_names.size(); ++i) names += (i ? ", " : "") + offline_names[i];
         h += notice("warn", "!", "<b>" + html_escape(names) + "</b> " + loc.tr("offline.body"));
     }
-    h += "<div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
+    h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
     std::string last_group = "\x01";
     size_t n = 0;
     for (const auto& m : s.lib.mods) {
@@ -839,18 +868,18 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         }
         h += row_html(s, loc, m, ++n);
     }
-    h += "</div></div><div class=\"side\" id=\"sidescroll\">";
+    h += "</div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const ModRow* sel = find_mod(s, s.sel);
     if (!sel) sel = &s.lib.mods.front();
     h += side_html(s, loc, *sel);
-    return h + "</div></div>";
+    return h + "</div></div></div>";
 }
 
 // --- restore --------------------------------------------------------------------------------------------------------
 
 std::string restore_html(const AppState& s, const Localizer& loc) {
     const int64_t now = int64_t(std::time(nullptr));
-    std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + btn("primary", "rpnew", "main", ico("flag") + html_escape(loc.tr("rp.create"))) + "<span class=\"muted small grow\">" + html_escape(loc.tr("rp.intro")) + "</span></div><div class=\"scroll\" id=\"listscroll\">";
+    std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + btn("primary", "rpnew", "main", ico("flag") + html_escape(loc.tr("rp.create"))) + "<span class=\"muted small grow\">" + html_escape(loc.tr("rp.intro")) + "</span></div><div class=\"pane\"><div class=\"scroll\" id=\"listscroll\">";
     if (s.restore.empty()) h += "<p class=\"muted\">" + html_escape(loc.tr("rp.none")) + "</p>";
     for (size_t i = 0; i < s.restore.size(); ++i) {
         const auto& r = s.restore[i];
@@ -859,7 +888,7 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
              (r.automatic ? "<span class=\"tag\">" + html_escape(loc.tr("rp.auto")) + "</span>" : "<span class=\"tag upd\">" + html_escape(loc.tr("rp.byyou")) + "</span>") + "</div></div>" +
              btn("small", "rpgo|" + std::to_string(i), "list", ico("undo") + html_escape(loc.tr("rp.go"))) + "</div>";
     }
-    h += "</div></div><div class=\"side\" id=\"sidescroll\">";
+    h += "</div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     if (!s.restore.empty() && size_t(s.rsel) < s.restore.size()) {
         const auto& r = s.restore[size_t(s.rsel)];
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("rp.changes")) + "</div><h2 class=\"h20\">" + html_escape(restore_label(loc, r)) + "</h2><div class=\"by\">" + html_escape(when_text(loc, r.created_unix, now)) + "</div><div class=\"files\">";
@@ -870,7 +899,7 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
         }
         h += "</div>";
     }
-    h += "<p class=\"small\">" + html_escape(loc.tr("rp.undoable")) + "</p><div class=\"sect\">" + html_escape_up(loc.tr("rp.autos")) + "</div><p class=\"small muted\">" + html_escape(loc.tr("rp.autos.body")) + "</p></div></div>";
+    h += "<p class=\"small\">" + html_escape(loc.tr("rp.undoable")) + "</p><div class=\"sect\">" + html_escape_up(loc.tr("rp.autos")) + "</div><p class=\"small muted\">" + html_escape(loc.tr("rp.autos.body")) + "</p></div></div></div>";
     return h;
 }
 

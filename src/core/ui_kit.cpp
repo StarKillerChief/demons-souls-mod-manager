@@ -644,7 +644,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         const Image* t = tex("Menu03_2");
         if (!t) return false;
         o = blank(64, 40);
-        const int c = 12, X = 311, Y = 458, W = 304, H = 40;
+        const int c = 12, X = 312, Y = 459, W = 302, H = 38;   // one pixel inside the plate: its outer row and column are the texture's padding (blue)
         blit(o, 0, 0, *t, X, Y, c, c);
         blit(o, 64 - c, 0, *t, X + W - c, Y, c, c);
         blit(o, 0, 40 - c, *t, X, Y + H - c, c, c);
@@ -654,7 +654,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         blit(o, 0, c, *t, X, Y + c, c, 40 - 2 * c);
         blit(o, 64 - c, c, *t, X + W - c, Y + c, c, 40 - 2 * c);
         blit(o, c, c, *t, X + 120, Y + c, 64 - 2 * c, 40 - 2 * c);
-        o = gain(o, 2.2f);
+        o = gain(o, 1.7f);
         return true;
     }, fallback_cell);
     place("cellred", tint_red(cell));   // the focused button: the same cell, tinted red (counts with its source)

@@ -333,8 +333,27 @@ void App::focus_node(const std::string& id) {
     kb_focus_ = id;
     it->second->SetClass("kb", true);
     it->second->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
+    scroll_to_edges(it->second);
     refresh_ctx(it->second);
     dirty_ = true;
+}
+
+// "Nearest" only brings the focused element into view, so the title above the first button of a panel stays cut off. The first
+// focusable thing of a scrolling box shows the very top of it, the last one the very bottom (the mouse wheel reaches both).
+void App::scroll_to_edges(Rml::Element* el) {
+    Rml::Element* sc = el ? el->GetParentNode() : nullptr;
+    while (sc && !(sc->GetScrollHeight() > sc->GetClientHeight() + 1 && sc->GetClientHeight() > 0 && sc->GetTagName() != "body" && sc->GetId() != "win")) sc = sc->GetParentNode();
+    if (!sc) return;
+    const float y = el->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    bool first = true, last = true;
+    for (const auto& [id, e] : nav_elements_) {
+        if (e == el || !sc->Contains(e)) continue;
+        const float ey = e->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+        if (ey < y - 0.5f) first = false;
+        if (ey > y + 0.5f) last = false;
+    }
+    if (first) sc->SetScrollTop(0);
+    else if (last) sc->SetScrollTop(sc->GetScrollHeight() - sc->GetClientHeight());
 }
 
 // --- the context line and the prompt glyphs ------------------------------------------------------------------------------
@@ -410,6 +429,7 @@ void App::after_setup_info(const SetupInfo& si) {
 void App::start() {
     if (!loc_.set_language(settings_.lang)) loc_.set_language("pt-BR");
     state_.lang = loc_.language();
+    load_thumb_index();
     after_setup_info(be_.setup_info());
     if (!state_.setup.program_found || !state_.setup.mods_supported || !settings_.setup_done) {
         state_.screen = Screen::Setup;
@@ -1821,7 +1841,20 @@ void App::move_focus(Dir d) {
         if (!nav_.focused().empty()) focus_node(nav_.focused());
         return;
     }
-    if (nav_.move(d)) focus_node(nav_.focused());
+    if (nav_.move(d)) {
+        focus_node(nav_.focused());
+        return;
+    }
+    // nothing further in that direction: a scrolling box still shows what is above / below the focused thing
+    if ((d == Dir::Up || d == Dir::Down) && nav_elements_.count(nav_.focused())) {
+        Rml::Element* sc = nav_elements_[nav_.focused()]->GetParentNode();
+        while (sc && !(sc->GetScrollHeight() > sc->GetClientHeight() + 1 && sc->GetClientHeight() > 0 && sc->GetId() != "win")) sc = sc->GetParentNode();
+        if (sc) {
+            const float max_top = sc->GetScrollHeight() - sc->GetClientHeight();
+            sc->SetScrollTop(d == Dir::Up ? 0.f : max_top);
+            dirty_ = true;
+        }
+    }
 }
 
 void App::tab_focus(bool forward) {

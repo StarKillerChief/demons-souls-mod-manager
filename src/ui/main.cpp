@@ -1234,6 +1234,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 for (int i = 0; i < 6; ++i) app.update(0);
             };
             const bool fx_mode = !real;
+            if (fx_mode)   // made-up cached pictures for some of the sample mods (the others keep the placeholder), as when their Nexus pictures were fetched before
+                for (const auto& [cid, n] : {std::pair<const char*, int>{"flare", 21}, {"fog", 22}, {"hdui", 23}}) {
+                    const std::string f = backend.nexus_thumb("https://staticdelivery.nexusmods.com/fixture/" + std::to_string(n) + (n % 2 ? ".jpeg" : ".png"));
+                    if (!f.empty()) st.thumb_index[cid] = f;
+                }
             if (fx_mode && screen == "empty") st.show_stepper = true;
             if (screen == "found") st.found_notice = true;
             if (screen == "firstdone") st.first_done = true;
@@ -1457,6 +1462,8 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.updates_checked = true;
                 st.modal.kind = ModalKind::UpdateCentre;
             }
+            if (screen == "toast") app.show_toast(loc.tr("toast.installed", {"Tradução PT-BR"}));   // the message the owner saw as a tall strip
+            if (screen == "toast-long") app.show_toast(loc.tr("toast.report", {"C:\\Users\\Jogador\\Documents\\Demon's Souls Mod Manager\\Relatórios\\relatorio-2026-12-21-1432.zip"}));
             if (screen == "modal-newgroup") app.dispatch("newgroup");
             if (a.has("--do")) {
                 std::stringstream ss(a.get("--do"));

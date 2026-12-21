@@ -267,9 +267,10 @@ std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s) {
 namespace {
 
 // the flat colour, and the mod's picture over it when one was downloaded (the window loads it by its cached name)
-std::string pic_style(const CatalogRow& c) {
+std::string pic_style(const AppState& s, const CatalogRow& c) {
     std::string st = "background-color:" + hex6(c.swatch);
-    if (!c.thumb.empty()) st += ";decorator:image(nxthumb-" + html_escape(c.thumb) + " cover)";
+    const std::string& name = !c.thumb.empty() ? c.thumb : (s.thumb_index.count(c.id) ? s.thumb_index.at(c.id) : std::string());
+    if (!name.empty()) st += ";decorator:image(nxthumb-" + html_escape(name) + " cover center center)";
     return st;
 }
 
@@ -310,7 +311,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     if (c.online == "look") ca += " · <span class=\"okc\">" + html_escape(loc.tr("ex.online.short")) + "</span>";
     else if (c.online == "gameplay") ca += " · <span class=\"warnc\">" + html_escape(loc.tr("ex.offline.short")) + "</span>";
     return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
-           "<div class=\"img\" style=\"" + pic_style(c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(c.name) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
+           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(c.name) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
            html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
 }
 
@@ -502,7 +503,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     const bool open = s.ex.desc_open.count(c.id) > 0;
     const std::string desc = pick_text(c.description, s.lang);
     // 1 · small picture beside the title, "by Author ↗ · Page on Nexus ↗"
-    std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2><div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) +
+    std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2><div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) +
                     " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") + "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) +
                     "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div></div></div>";
     // 2 · short description, 2 lines + Read more
@@ -559,8 +560,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     if (c.nexus_mod_id > 0) return nexus_side_html(s, loc, c);   // a mod found on Nexus; a catalog entry that points at Nexus uses the generic panel
     const ModRow* inst = installed_row_of(s, c);
     const Job* job = catalog_job(s, c.id);
-    std::string h = "<div class=\"pic\" style=\"background-color:" + hex6(c.swatch) + "\"></div><h2>" + html_escape(c.name) + "</h2>";
-    h += "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(c.source) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
+    std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2>";
+    h += "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(c.source) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div></div></div>";
     h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
     h += "<div class=\"kv\">";
     if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
@@ -666,14 +667,14 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
     for (const auto& c : cats)
         h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + html_escape(category_label(loc, c)) + "</span>";
     h += "</div><div class=\"srcline muted small\">" + html_escape(loc.tr("ex.source_line")) + "</div>";
-    h += "<div class=\"scroll\" id=\"listscroll\"><div class=\"grid\" id=\"catgrid\">" + explore_grid_html(s, loc) + "</div></div></div><div class=\"side\" id=\"sidescroll\">";
+    h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"grid\" id=\"catgrid\">" + explore_grid_html(s, loc) + "</div></div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const CatalogRow* sel = find_catalog_row(ex, ex.sel);
     if (!sel) {
         const auto rows = visible_catalog_rows(s);
         if (!rows.empty()) sel = rows.front();
     }
     if (sel) h += side_html(s, loc, *sel);
-    return h + "</div></div>";
+    return h + "</div></div></div>";
 }
 
 // --- collections ----------------------------------------------------------------------------------------------------
@@ -714,7 +715,7 @@ std::string collections_html(const AppState& s, const Localizer& loc) {
         h += "<div class=\"codebox empty\">" + html_escape(loc.tr("coll.code.empty")) + "</div>";
     }
     h += "<p class=\"small muted\">" + html_escape(loc.tr("coll.note1")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("coll.note2")) + "</p>";
-    h += "</div><div class=\"side\" id=\"sidescroll\"><div class=\"sect tight\">" + html_escape(loc.tr("coll.list")) + "</div>";
+    h += "</div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\"><div class=\"sect tight\">" + html_escape(loc.tr("coll.list")) + "</div>";
     if (!s.ex.loaded) h += "<p class=\"muted small\">" + html_escape(loc.tr(s.ex.loading ? "ex.loading" : "ex.failed")) + "</p>";
     else if (s.ex.view.collections.empty()) h += "<p class=\"muted small\">" + html_escape(loc.tr("coll.none")) + "</p>";
     for (size_t i = 0; i < s.ex.view.collections.size(); ++i) {
@@ -728,7 +729,7 @@ std::string collections_html(const AppState& s, const Localizer& loc) {
         }
         h += "</div></div><div>" + btn("small primary", "cinstcoll|" + std::to_string(i), "side", ico("down") + html_escape(loc.tr("coll.install"))) + "</div></div>";
     }
-    return h + "</div></div>";
+    return h + "</div></div></div>";
 }
 
 // --- modals ---------------------------------------------------------------------------------------------------------
