@@ -113,7 +113,8 @@ public:
     /// True when a text field has the keyboard: key events then belong to RmlUi, apart from Esc / Enter / Tab.
     bool text_field_focused() const;
 
-    /// Advances timers and queued main-thread work. Returns true if the document changed and a repaint is due.
+    /// Advances timers and queued main-thread work. Returns true if the document changed and must be drawn again (the
+    /// moving fog does not count: the window repaints the backdrop on its own while fog_running()).
     bool update(double dt);
     /// Milliseconds until the next timed thing (poll, animation) wants attention; -1 = nothing pending (sleep).
     int next_wake_ms() const;
@@ -125,6 +126,13 @@ public:
     void set_window_active(bool active);
     /// The player's Windows setting "Show animations" is off: the fog never moves, whatever the player chose here.
     void set_reduce_motion(bool reduce);
+    /// Test tooling (--bench): lets a fixture run animate like the real window (snapshots hold the fog still).
+    void set_live_motion(bool live);
+    /// How often the moving fog is redrawn (100 ms; the window asks for 200 ms on the software renderer, where a frame
+    /// costs CPU time).
+    void set_fog_interval_ms(int ms) { fog_interval_ms_ = ms > 0 ? ms : 100; }
+    /// The background fog is moving now (not paused by the player, by Windows' setting, or by an inactive window).
+    bool fog_running() const;
     bool art_present() const { return state_.art_present; }
     const AppState& state() const { return state_; }
     Localizer& loc() { return loc_; }
@@ -202,7 +210,6 @@ private:
     /// The Library's "Mod page" tab: makes sure the entry of the selected mod is loaded (a Nexus page is fetched on its own).
     void open_mod_page(const std::string& mod_name);
     void apply_fog();
-    bool fog_running() const;
     void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name, const std::string& retry = {});
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
@@ -272,6 +279,7 @@ private:
     bool poll_inflight_ = false;
     bool dirty_ = false;
     bool window_active_ = true;
+    int fog_interval_ms_ = 100;
     bool snapshot_mode_ = false;
     double toast_left_ = 0;
     std::string assets_dir_;              // the folder holding ui/, lang/, licenses/ (the parent of the ui folder)

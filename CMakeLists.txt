@@ -160,6 +160,7 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/app_nexus.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
+        src/ui/backdrop_painter.cpp
         src/ui/backend_core.cpp
         src/ui/backend_core_catalog.cpp
         src/ui/backend_core_nexus.cpp
@@ -234,6 +235,15 @@ if(DESMM_BUILD_TESTS)
             add_test(NAME desmm_nav_e2e COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/nav_e2e.py" --exe "$<TARGET_FILE:desmm_ui>"
                      --out "${CMAKE_BINARY_DIR}/nav-e2e" --sizes 1180x780 --no-sheets --no-kit-game)
             set_tests_properties(desmm_nav_e2e PROPERTIES TIMEOUT 900)
+            # the idle cost of the window with the moving fog (tools/bench_idle.py, docs/performance.md): fog on vs off on 4
+            # CPUs, a hidden window, made-up data. About a minute and it wants a quiet PC, so it is opt-in: configure with
+            # -DDESMM_PERF_TESTS=ON, then  ctest --preset release -L perf  (otherwise it is listed as disabled and skipped)
+            add_test(NAME desmm_bench_idle COMMAND ${Python3_EXECUTABLE} "${CMAKE_SOURCE_DIR}/tools/bench_idle.py" --exe "$<TARGET_FILE:desmm_ui>"
+                     --quick --seconds 20 --max-fog-pct 2.0 --out "${CMAKE_BINARY_DIR}/bench-idle")
+            set_tests_properties(desmm_bench_idle PROPERTIES TIMEOUT 300 LABELS perf RUN_SERIAL TRUE)
+            if(NOT DESMM_PERF_TESTS)
+                set_tests_properties(desmm_bench_idle PROPERTIES DISABLED TRUE)
+            endif()
         endif()
     endif()
     # a stand-in program for tools/ui_e2e.py (checks the Play button starts the right file from the right folder)

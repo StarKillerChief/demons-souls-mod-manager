@@ -7,7 +7,8 @@
 //   desmm-ui.exe --snapshot out.png --screen <name> [--lang en] [--art DIR] [--size WxH] [--hero N] [--do act,act]
 //
 // The snapshot mode renders one screen of fixture data (nothing real is read or written) to a PNG and exits; it is how
-// the screens are compared with the approved mockup.
+// the screens are compared with the approved mockup. Adding --bench <seconds> runs the real loop on that screen in a hidden
+// window instead and prints its idle cost as JSON (docs/performance.md, tools/bench_idle.py).
 #include <RmlUi/Core.h>
 #include <SDL3/SDL.h>
 
@@ -29,6 +30,7 @@
 #include "desmm/ui_kit.hpp"
 #include "desmm/util.hpp"
 #include "ui/app.hpp"
+#include "ui/backdrop_painter.hpp"
 #include "ui/backend_core.hpp"
 #include "ui/backend_fixture.hpp"
 #include "ui/fake_net.hpp"
@@ -338,6 +340,85 @@ double now_seconds() {
     static const Uint64 t0 = SDL_GetPerformanceCounter();
     return double(SDL_GetPerformanceCounter() - t0) / double(SDL_GetPerformanceFrequency());
 }
+
+// --- one frame of the window (shared by the real loop and --bench, so the bench measures the code the player runs) ----
+
+bool is_software(SDL_Renderer* r) {
+    const char* name = SDL_GetRendererName(r);
+    return name && std::strcmp(name, "software") == 0;
+}
+
+/// How long the loop may sleep: until an event, the next timed thing of the app or of the header art, or forever (-1).
+int loop_wait_ms(const App& app, const HeroPainter& hero, double now) {
+    int wait = app.next_wake_ms();
+    const int hw = hero.next_wake_ms(now);
+    if (hw >= 0) wait = wait < 0 ? hw : std::min(wait, hw);
+    return wait;
+}
+
+/// Draws one frame onto the current target: the header art, the backdrop (window colour, smoke, drifting fog), then the
+/// interface. The interface is drawn into its own texture only when it changed; a frame that only moves the fog or the
+/// header art draws that texture as one quad instead of re-rendering every widget (the software renderer too: SDL's
+/// surfaces blend premultiplied pixels; if the layer cannot be made, everything is drawn directly).
+struct FramePainter {
+    SDL_Renderer* r = nullptr;
+    SdlRenderInterface* render = nullptr;
+    Rml::Context* ctx = nullptr;
+    HeroPainter* hero = nullptr;
+    BackdropPainter* backdrop = nullptr;
+    bool use_layer = false;
+    SDL_Texture* ui_tex = nullptr;
+    int ui_w = 0, ui_h = 0;
+    long ui_renders = 0;   // how many times every widget was drawn (the costly part of a frame)
+
+    FramePainter(SDL_Renderer* renderer, SdlRenderInterface& ri, Rml::Context* c, HeroPainter& h, BackdropPainter& b)
+        : r(renderer), render(&ri), ctx(c), hero(&h), backdrop(&b), use_layer(true) {}
+    void paint(int pw, int ph, float scale, bool& ui_dirty) {
+        SDL_Texture* out = SDL_GetRenderTarget(r);
+        if (use_layer && (!ui_tex || ui_w != pw || ui_h != ph)) {
+            if (ui_tex) SDL_DestroyTexture(ui_tex);
+            ui_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, pw, ph);
+            if (ui_tex && !SDL_SetTextureBlendMode(ui_tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED)) {
+                SDL_DestroyTexture(ui_tex);
+                ui_tex = nullptr;
+            }
+            if (!ui_tex) use_layer = false;   // draw directly from now on
+            ui_w = pw;
+            ui_h = ph;
+            ui_dirty = true;
+        }
+        if (ui_tex) {
+            if (ui_dirty) {
+                SDL_SetRenderTarget(r, ui_tex);
+                SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
+                SDL_RenderClear(r);
+                render->begin_frame();
+                ctx->Render();
+                ++ui_renders;
+                SDL_SetRenderTarget(r, out);
+                ui_dirty = false;
+            }
+            SDL_SetRenderDrawColor(r, 11, 10, 8, 255);
+            SDL_RenderClear(r);
+            hero->draw(pw, scale, 32.f * scale);
+            backdrop->draw(pw, ph);
+            SDL_RenderTexture(r, ui_tex, nullptr, nullptr);
+        } else {
+            SDL_SetRenderDrawColor(r, 11, 10, 8, 255);
+            SDL_RenderClear(r);
+            hero->draw(pw, scale, 32.f * scale);
+            backdrop->draw(pw, ph);
+            render->begin_frame();
+            ctx->Render();
+            ++ui_renders;
+            ui_dirty = false;
+        }
+    }
+    void release() {
+        if (ui_tex) SDL_DestroyTexture(ui_tex);
+        ui_tex = nullptr;
+    }
+};
 
 // =============================================================================================================================
 // Snapshot mode
@@ -877,6 +958,99 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
     return 0;
 }
 
+// =============================================================================================================================
+// Bench mode (test tooling): the idle cost of the window
+// =============================================================================================================================
+//
+//   desmm-ui.exe --snapshot <dir>\bench.png --bench <seconds> [--size WxH] [--fog on|off] [--screen library|explore]
+//                [--renderer software] [--kit fallback]
+//
+// The screen is set up from fixture data exactly as for a snapshot, then the real loop runs for <seconds>: the same sleep
+// (loop_wait_ms), the same update and the same FramePainter, presented to a hidden window that is never shown. Nothing
+// is written except the kit pictures next to the given PNG path (no PNG is saved). Prints one JSON line.
+
+double process_cpu_seconds() {
+#ifdef _WIN32
+    FILETIME c, e, k, u;
+    if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) return 0;
+    auto sec = [](const FILETIME& f) { return double((uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1e7; };
+    return sec(k) + sec(u);
+#else
+    return 0;
+#endif
+}
+
+int run_bench(App& app, FramePainter& painter, SDL_Renderer* renderer, int W, int H, double seconds, const std::string& screen, const std::string& renderer_name) {
+    app.set_live_motion(true);
+    if (is_software(renderer)) app.set_fog_interval_ms(200);   // as the window
+    SDL_SetRenderVSync(renderer, 1);   // as the window
+    const double cpu0 = process_cpu_seconds();
+    const double t0 = now_seconds();
+    double last = t0, paint_s = 0, paint_max = 0;
+    long frames = 0, wakes = 0, events = 0;
+    bool repaint = true, ui_dirty = true;
+    const long renders0 = painter.ui_renders;
+    for (;;) {
+        const double now0 = now_seconds();
+        const double left = t0 + seconds - now0;
+        if (left <= 0) break;
+        int wait = loop_wait_ms(app, *painter.hero, now0);
+        const int cap = int(left * 1000.0) + 1;
+        wait = wait < 0 ? cap : std::min(wait, cap);
+        SDL_Event ev;
+        bool got = SDL_WaitEventTimeout(&ev, wait);
+        ++wakes;
+        while (got) {   // the hidden window gets almost nothing; whatever comes repaints, as in the real loop
+            ++events;
+            repaint = true;
+            ui_dirty = true;
+            got = SDL_PollEvent(&ev);
+        }
+        const double now = now_seconds();
+        const double dt = std::min(0.25, now - last);
+        last = now;
+        const bool ui_changed = app.update(dt);
+        repaint = ui_changed || repaint;
+        ui_dirty = ui_dirty || ui_changed;
+        repaint = painter.hero->update(now) || repaint;
+        if (app.fog_running()) {   // the fog moves under the interface: a repaint, not a new interface picture
+            painter.backdrop->advance(dt, true);
+            repaint = true;
+        }
+        if (repaint) {
+            const double p0 = now_seconds();
+            painter.paint(W, H, 1.f, ui_dirty);
+            SDL_RenderPresent(renderer);
+            const double p = now_seconds() - p0;
+            paint_s += p;
+            paint_max = std::max(paint_max, p);
+            ++frames;
+            repaint = false;
+        }
+    }
+    const double wall = now_seconds() - t0;
+    const double cpu = process_cpu_seconds() - cpu0;
+    size_t ws = 0, peak = 0;
+    process_memory(&ws, &peak);
+    int cpus = SDL_GetNumLogicalCPUCores();
+    unsigned long long mask = 0;
+#ifdef _WIN32
+    DWORD_PTR pm = 0, sm = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &pm, &sm)) mask = pm;
+#endif
+    int allowed = 0;   // the CPUs this process may use (4 when started with affinity 0xF: the weak-PC case)
+    for (unsigned long long m = mask; m; m &= m - 1) ++allowed;
+    const double core_pct = wall > 0 ? cpu / wall * 100.0 : 0;
+    std::printf("{\"screen\":\"%s\",\"size\":\"%dx%d\",\"renderer\":\"%s\",\"fog_running\":%s,\"windows_animations\":%s,\"wall_s\":%.3f,\"cpu_s\":%.4f,"
+                "\"cpu_pct_one_core\":%.3f,\"cpu_pct_machine\":%.3f,\"cpu_pct_allowed_cpus\":%.3f,\"logical_cpus\":%d,\"affinity_mask\":\"0x%llx\",\"frames\":%ld,\"fps\":%.2f,"
+                "\"ui_renders\":%ld,\"wakeups\":%ld,\"events\":%ld,\"paint_ms_avg\":%.3f,\"paint_ms_max\":%.3f,\"working_set_mb\":%.1f,\"peak_working_set_mb\":%.1f}\n",
+                screen.c_str(), W, H, renderer_name.c_str(), app.fog_running() ? "true" : "false", system_animations_enabled() ? "true" : "false", wall, cpu,
+                core_pct, cpus > 0 ? core_pct / cpus : 0.0, allowed > 0 ? core_pct / allowed : 0.0, cpus, mask, frames, wall > 0 ? frames / wall : 0.0, painter.ui_renders - renders0, wakes, events,
+                frames ? paint_s / frames * 1000.0 : 0.0, paint_max * 1000.0, double(ws) / 1048576.0, double(peak) / 1048576.0);
+    std::fflush(stdout);
+    return 0;
+}
+
 int run_snapshot(const Args& a, const fs::path& assets) {
     const std::string screen = a.get("--screen", "library");
     const std::string out = a.get("--snapshot");
@@ -892,7 +1066,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
     SDL_Texture* target = nullptr;
     if (env_get("DESMM_SNAPSHOT_RENDERER") != "software" && SDL_Init(SDL_INIT_VIDEO)) {
         hidden = SDL_CreateWindow("snapshot", W, H, SDL_WINDOW_HIDDEN);
-        if (hidden) renderer = SDL_CreateRenderer(hidden, nullptr);
+        if (hidden) renderer = SDL_CreateRenderer(hidden, a.get("--renderer") == "software" ? "software" : nullptr);
         if (renderer) target = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, W, H);
         if (!target && renderer) {
             SDL_DestroyRenderer(renderer);
@@ -1015,6 +1189,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         AppSettings settings;
         settings.lang = lang;
         settings.setup_done = setup_done;
+        settings.fog_paused = a.get("--fog", "on") == "off";   // --bench: the About switch turned off
         Platform plat;
         // --input-script: the dialogs, the clipboard and window requests are only written down (and answered by the script)
         const bool scripted = a.has("--input-script");
@@ -1043,6 +1218,9 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         } else {
             HeroPainter hero(renderer, a.get("--art"));
             hero.load(true, std::atoi(a.get("--hero", "0").c_str()));
+            BackdropPainter backdrop(renderer);
+            backdrop.set_cached(is_software(renderer));
+            backdrop.load(kit);
             std::error_code kec;
             app.set_art_present(fs::exists(kit / "logo.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
@@ -1301,7 +1479,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             // draws the frame off screen and returns a copy of it (the caller frees it)
             auto grab = [&]() -> SDL_Surface* {
                 SDL_Texture* layer = nullptr;
-                if (target && env_get("DESMM_SNAPSHOT_LAYER") == "1") {
+                if (env_get("DESMM_SNAPSHOT_LAYER") == "1") {
                     // the window's layered path (UI in its own texture, composited over the header), to compare with the direct one
                     layer = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, W, H);
                     SDL_SetTextureBlendMode(layer, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
@@ -1314,11 +1492,13 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
                     SDL_RenderClear(renderer);
                     hero.draw(W, 1.f, 32.f);
+                    backdrop.draw(W, H);
                     SDL_RenderTexture(renderer, layer, nullptr, nullptr);
                 } else {
                     SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
                     SDL_RenderClear(renderer);
                     hero.draw(W, 1.f, 32.f);
+                    backdrop.draw(W, H);
                     render.begin_frame();
                     ctx->Render();
                 }
@@ -1336,7 +1516,12 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 if (layer) SDL_DestroyTexture(layer);
                 return frame;
             };
-            if (scripted) {
+            if (a.has("--bench")) {
+                if (target) SDL_SetRenderTarget(renderer, nullptr);   // the hidden window's own back buffer, presented like the window's
+                FramePainter painter(renderer, render, ctx, hero, backdrop);
+                rc = run_bench(app, painter, renderer, W, H, std::max(1.0, std::atof(a.get("--bench", "10").c_str())), screen, renderer_name);
+                painter.release();
+            } else if (scripted) {
                 // test tooling: drive the screen with scripted keyboard / mouse / controller input, one picture per step
                 SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");   // the hidden window never has the focus
                 if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -1550,6 +1735,10 @@ int main(int argc, char** argv) {
     app.set_reduce_motion(!system_animations_enabled());
     HeroPainter hero(renderer, backend.art_dir());
     hero.load(false);
+    BackdropPainter backdrop(renderer);
+    backdrop.set_cached(is_software(renderer));   // no GPU: the window-sized pictures are stretched once, not every frame
+    backdrop.load(kit_dir);
+    if (is_software(renderer)) app.set_fog_interval_ms(200);   // and the fog moves at 5 frames a second there
     std::error_code kec;
     app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
     app.start();
@@ -1569,19 +1758,12 @@ int main(int argc, char** argv) {
         if (SDL_Gamepad* g = SDL_OpenGamepad(ids[i])) pads.push_back(g);
     SDL_free(ids);
 
-    // The UI layer is drawn into its own texture only when it changes; a frame that only moves the header art (the
-    // cross-fade) draws that texture as one quad instead of re-rendering every widget. The software renderer draws directly.
-    const bool use_layer = std::string(SDL_GetRendererName(renderer) ? SDL_GetRendererName(renderer) : "") != "software";
-    SDL_Texture* ui_tex = nullptr;
-    int ui_w = 0, ui_h = 0;
+    FramePainter painter(renderer, render, ctx, hero, backdrop);
     bool running = true, repaint = true, ui_dirty = true;
     double last = now_seconds();
     while (running) {
         // sleep until something needs us: an event, the next timed thing, or forever
-        const double now0 = now_seconds();
-        int wait = app.next_wake_ms();
-        const int hw = hero.next_wake_ms(now0);
-        if (hw >= 0) wait = wait < 0 ? hw : std::min(wait, hw);
+        const int wait = loop_wait_ms(app, hero, now_seconds());
         SDL_Event ev;
         bool got = wait < 0 ? SDL_WaitEvent(&ev) : SDL_WaitEventTimeout(&ev, wait);
         while (got) {
@@ -1642,6 +1824,7 @@ int main(int argc, char** argv) {
             // the game's files may be known now: cut the interface kit from them and let RmlUi read the pictures again
             ensure_kit(game_usrdir(), kit_dir, args.get("--kit") == "fallback");
             Rml::ReleaseTextures();
+            backdrop.load(kit_dir);
             app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
             repaint = true;
             ui_dirty = true;
@@ -1649,37 +1832,12 @@ int main(int argc, char** argv) {
         repaint = ui_changed || repaint;
         ui_dirty = ui_dirty || ui_changed;
         repaint = hero.update(now) || repaint;
+        if (app.fog_running()) {   // the fog moves under the interface: a repaint, not a new interface picture
+            backdrop.advance(dt, true);
+            repaint = true;
+        }
         if (repaint) {
-            if (use_layer && (!ui_tex || ui_w != pw || ui_h != ph)) {
-                if (ui_tex) SDL_DestroyTexture(ui_tex);
-                ui_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, pw, ph);
-                if (ui_tex) SDL_SetTextureBlendMode(ui_tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
-                ui_w = pw;
-                ui_h = ph;
-                ui_dirty = true;
-            }
-            if (ui_tex) {
-                if (ui_dirty) {
-                    SDL_SetRenderTarget(renderer, ui_tex);
-                    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
-                    SDL_RenderClear(renderer);
-                    render.begin_frame();
-                    ctx->Render();
-                    SDL_SetRenderTarget(renderer, nullptr);
-                    ui_dirty = false;
-                }
-                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
-                SDL_RenderClear(renderer);
-                hero.draw(pw, scale, 32.f * scale);
-                SDL_RenderTexture(renderer, ui_tex, nullptr, nullptr);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
-                SDL_RenderClear(renderer);
-                hero.draw(pw, scale, 32.f * scale);
-                render.begin_frame();
-                ctx->Render();
-                ui_dirty = false;
-            }
+            painter.paint(pw, ph, scale, ui_dirty);
             SDL_RenderPresent(renderer);
             repaint = false;
         }
@@ -1688,7 +1846,8 @@ int main(int argc, char** argv) {
     app.cancel_all_jobs();
     app.detach();
     Rml::Shutdown();
-    if (ui_tex) SDL_DestroyTexture(ui_tex);
+    painter.release();
+    backdrop.reset();
     for (SDL_Gamepad* g : pads) SDL_CloseGamepad(g);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

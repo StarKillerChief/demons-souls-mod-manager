@@ -53,7 +53,9 @@ i { font-style: normal; }
 p { margin: 8dp 0; line-height: 1.36; }
 ul { margin: 4dp 0; padding-left: 16dp; }
 
-#win { display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; background-color: #0a0908; decorator: image(kit/smoke.png); }
+/* the window's colour, the smoke and the drifting fog are drawn under this layer by the program (BackdropPainter): a fog frame
+   then never redraws the widgets */
+#win { display: flex; flex-direction: column; width: 100%; height: 100%; position: relative; }
 
 /* ---- title bar (the window's own: minimise / close) ---- */
 #titlebar { display: flex; flex-direction: row; align-items: center; height: 28dp; padding: 0 16dp; color: #7d745f; font-size: 13.5dp; flex: none; background-color: #0a0908d0; }
@@ -560,16 +562,6 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .stab:hover.disabled { color: #8d846e; }
 .whynote { margin: 0 0 4dp 0; }
 
-/* ---- the drifting fog behind everything (our own cloud pictures; paused by a switch in About, by Windows' "no animations", and when the window is not in use) ---- */
-#fog { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; z-index: -1; pointer-events: none; }
-.fogl { pointer-events: none; }
-.fogl { position: absolute; top: 0; height: 100%; width: 200%; }
-#fog1 { left: 0%; decorator: image(kit/fog_a.png fill); animation: 150s linear infinite fogleft; }
-#fog2 { left: -100%; decorator: image(kit/fog_b.png fill); animation: 240s linear infinite fogright; }
-@keyframes fogleft { 0% { left: 0%; } 100% { left: -100%; } }
-@keyframes fogright { 0% { left: -100%; } 100% { left: 0%; } }
-#fog.fogoff #fog1 { animation: none; left: -20%; }
-#fog.fogoff #fog2 { animation: none; left: -60%; }
 .optrow { display: flex; flex-direction: row; align-items: flex-start; margin: 12dp 0 4dp 0; }
 .optrow .switch { margin: 2dp 16dp 0 0; }
 .optrow .grow { flex: 1; }

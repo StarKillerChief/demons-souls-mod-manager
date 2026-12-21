@@ -175,7 +175,7 @@ void App::set_art_present(bool p) {
 }
 
 void App::apply_fog() {
-    if (auto* f = element("fog")) f->SetClass("fogoff", !fog_running());
+    // the fog itself is drawn by the window under the interface (BackdropPainter); this only repaints the About switch
     dirty_ = true;
 }
 
@@ -184,6 +184,11 @@ bool App::fog_running() const { return !state_.fog_paused && !state_.reduce_moti
 void App::set_window_active(bool active) {
     if (window_active_ == active) return;
     window_active_ = active;
+    apply_fog();
+}
+
+void App::set_live_motion(bool live) {
+    snapshot_mode_ = !live;
     apply_fog();
 }
 
@@ -1506,13 +1511,15 @@ int App::next_wake_ms() const {
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
     if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
     // the fog drifts a few pixels a second: ten frames a second look smooth and keep an idle window cheap on a weak PC
-    if (fog_running()) ms = ms < 0 ? 100 : std::min(ms, 100);
+    // (five on the software renderer; see docs/performance.md)
+    if (fog_running()) ms = ms < 0 ? fog_interval_ms_ : std::min(ms, fog_interval_ms_);
     return ms;
 }
 
 bool App::animating() const {
-    // The Play button pulses after the first install; nothing else animates on its own (progress arrives as events).
-    return fog_running() || (state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running);
+    // The Play button pulses after the first install; nothing else in the document animates on its own (progress arrives
+    // as events). The fog is not here: it moves under the document and never makes it draw again (see fog_running()).
+    return state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
 }
 
 // --- mouse / drag ---------------------------------------------------------------------------------------------------
