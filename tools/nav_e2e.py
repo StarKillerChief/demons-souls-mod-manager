@@ -28,7 +28,7 @@ BUILD = r"C:\BoletariaWork\build\desmm"
 DEFAULT_OUT = r"C:\BoletariaWork\desmm-ux\nav-tests"
 # "WxH" is a window of W x H pixels at 100 % Windows scale; "WxH@1.5" the same at 150 % (the interface then has W/1.5 x H/1.5 layout pixels).
 # 1825x1080@1.5 is the owner's real window (a 1920x1080 screen at 150 %), 1920x1080@1.25 and 2560x1440 the other common cases.
-DEFAULT_SIZES = ["1060x680", "1180x780", "1280x720", "1920x1080", "1920x1080@1.25", "1920x1080@1.5", "1825x1080@1.5", "2560x1440"]
+DEFAULT_SIZES = ["1060x680", "1180x780", "1280x720", "1920x1080", "1920x1080@1.25", "1920x1080@1.5", "1825x1080@1.5", "1808x1017@1.5", "2560x1440"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--exe", default=os.path.join(BUILD, "Release", "desmm-ui.exe"))

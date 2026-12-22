@@ -242,8 +242,66 @@ void App::rebuild_regions(bool keep_scroll) {
     dirty_ = true;
 }
 
+// --- the header always fits ---------------------------------------------------------------------------------------------
+//
+// The header (tabs, the key hints, "install from this computer", the Nexus account, Play) used to be squeezed by media queries on the window
+// width. Its real width also depends on the text (a long Nexus name, a longer translation), so it is now measured: after every layout the
+// pieces' real boxes are checked and the header goes one step tighter until nothing overflows, overlaps or spills its text out of its own box.
+// Steps (classes hl1..hl5 on #win, cumulative; see the end of mm.rcss): 1 key hints go (the prompt bar shows them), the title plate gets narrower;
+// 2 the plate goes; 3 "install from this computer" keeps its icon; 4 tabs and chips tighten; 5 the Nexus chip shows only its name.
+
+/// Laid out now: neither it nor an ancestor is display:none (a hidden element keeps its last box, which would fool the measurements).
+static bool laid_out(Rml::Element* e) {
+    for (; e; e = e->GetParentNode())
+        if (e->GetComputedValues().display() == Rml::Style::Display::None) return false;
+    return true;
+}
+
+bool App::header_fits() const {
+    Rml::Element* host = element("navhost");
+    if (!host) return true;
+    Rml::Element* nav = host->GetFirstChild();
+    if (!nav) return true;
+    const float host_left = host->GetAbsoluteLeft(), host_right = host_left + host->GetClientWidth();
+    float prev_right = -1e9f;
+    for (int i = 0; i < nav->GetNumChildren(); ++i) {
+        Rml::Element* c = nav->GetChild(i);
+        if (!laid_out(c) || c->GetOffsetWidth() <= 0.5f || c->IsClassSet("sp")) continue;
+        const float l = c->GetAbsoluteLeft(), r = l + c->GetOffsetWidth();
+        if (l < host_left - 0.5f || r > host_right + 0.5f) return false;   // runs out of the host (the host clips it)
+        if (l < prev_right - 0.5f) return false;                           // sits on its neighbour
+        prev_right = r;
+    }
+    // text that is wider than its own box (a key hint); the tabs and chips have children that stick out on purpose (badge, dashed frame), and a
+    // text that spilled out of a tab would sit on its neighbour, which the check above already catches
+    Rml::ElementList boxes;
+    host->QuerySelectorAll(boxes, ".kc");
+    for (Rml::Element* b : boxes) {
+        if (!laid_out(b) || b->GetOffsetWidth() <= 0.5f) continue;
+        if (b->GetScrollWidth() > b->GetClientWidth() + 1.5f) return false;
+    }
+    Rml::Element* play = element("play");
+    Rml::Element* hero = element("hero");
+    if (play && hero && play->GetOffsetWidth() > 0.5f && play->GetAbsoluteLeft() + play->GetOffsetWidth() > hero->GetAbsoluteLeft() + hero->GetOffsetWidth() + 0.5f) return false;
+    return true;
+}
+
+void App::fit_header() {
+    Rml::Element* win = element("win");
+    if (!win || !ctx_) return;
+    static const char* const kLevels[] = {"hl1", "hl2", "hl3", "hl4", "hl5"};
+    int level = 0;
+    for (;; ++level) {
+        for (int i = 0; i < 5; ++i) win->SetClass(kLevels[i], i < level);
+        ctx_->Update();
+        if (header_fits() || level >= 5) break;
+    }
+    header_level_ = level;
+}
+
 void App::rebuild_nav() {
     if (!doc_) return;
+    fit_header();
     nav_elements_.clear();
     nav_order_.clear();
     nav_.begin_rebuild();
@@ -465,6 +523,7 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
                 for (const auto& m : state_.lib.mods) have = have || m.name == state_.sel;
                 if (!have) state_.sel = state_.lib.mods.empty() ? std::string() : state_.lib.mods.front().name;
                 rebuild_regions();
+                library_fetch_thumbs();
             } else {
                 show_error(*err);
             }
@@ -1789,6 +1848,7 @@ bool App::text_field_focused() const {
 bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
     if (ctrl && k == Key::O) {
         if (down && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup) do_action("pcpick");
+        else if (down && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // the same shortcut inside the dialog: look in another folder
         return true;
     }
     if (text_field_focused()) {
@@ -1947,7 +2007,8 @@ void App::handle_ui_action(UiAction a) {
             break;
         }
         case UiAction::Context:
-            if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
+            if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // Triangle / Y: look in another folder
+            else if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
             else if (!in_modal && state_.screen == Screen::Explore && kb_focus_.rfind("side|", 0) == 0 && !state_.ex.sel.empty()) do_action("nxpage|" + state_.ex.sel);   // Y: open on Nexus
             break;
         case UiAction::Primary:   // Start: the screen's main action

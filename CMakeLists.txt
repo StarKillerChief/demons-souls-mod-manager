@@ -131,7 +131,15 @@ add_library(desmm_ui_support STATIC
     src/ui/backend_fixture_nexus.cpp
     src/ui/image_decode.cpp
 )
+# libwebp (BSD-3-Clause), decoder only: Nexus serves every picture as WebP
+file(GLOB DESMM_WEBP_SRC CONFIGURE_DEPENDS third_party/libwebp/src/dec/*.c third_party/libwebp/src/dsp/*.c third_party/libwebp/src/utils/*.c)
+add_library(desmm_webp STATIC ${DESMM_WEBP_SRC})
+target_include_directories(desmm_webp PUBLIC third_party/libwebp)
+if(MSVC)
+    target_compile_options(desmm_webp PRIVATE /w)
+endif()
 target_include_directories(desmm_ui_support PRIVATE third_party/stb)
+target_link_libraries(desmm_ui_support PUBLIC desmm_webp)
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
 target_compile_features(desmm_ui_support PUBLIC cxx_std_20)

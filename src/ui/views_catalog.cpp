@@ -51,6 +51,8 @@ CatalogRow* find_nexus_row(ExploreState& ex, const std::string& id) {
         if (r.id == id) return &r;
     for (auto& r : ex.page_rows)
         if (r.id == id) return &r;
+    for (auto& r : ex.view.rows)   // a catalog entry with a picture of its own
+        if (r.id == id) return &r;
     return nullptr;
 }
 
@@ -495,7 +497,7 @@ std::vector<const CatalogVariantRow*> recommended_files(const AppState& s, const
 
 std::string kv_cell(const std::string& label, const std::string& value) { return "<div class=\"kcell\"><span class=\"kl\">" + html_escape_up(label) + "</span><span class=\"kvv\">" + value + "</span></div>"; }
 
-std::string nexus_side_html(const AppState& s, const Localizer& loc, const CatalogRow& c) {
+std::string nexus_side_html(const AppState& s, const Localizer& loc, const CatalogRow& c, bool head) {
     const Job* job = catalog_job(s, c.id);
     const bool waiting = s.ex.waiting.count(c.id) > 0;
     const NexusAccount& nx = s.nexus;
@@ -503,9 +505,10 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     const bool open = s.ex.desc_open.count(c.id) > 0;
     const std::string desc = pick_text(c.description, s.lang);
     // 1 · small picture beside the title, "by Author ↗ · Page on Nexus ↗"
-    std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2><div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) +
-                    " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") + "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) +
-                    "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div></div></div>";
+    // (`head` false: the Library's panel already shows the picture and the name above its tabs, so its "Mod page" tab does not repeat them)
+    const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") +
+                           "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div>";
+    std::string h = head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2>" + by + "</div></div>" : by;
     // 2 · short description, 2 lines + Read more
     const bool long_desc = desc.size() > 130 || !c.details.empty();
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
@@ -556,12 +559,14 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     return h;
 }
 
-std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow& c) {
-    if (c.nexus_mod_id > 0) return nexus_side_html(s, loc, c);   // a mod found on Nexus; a catalog entry that points at Nexus uses the generic panel
+std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow& c, bool head = true) {
+    if (c.nexus_mod_id > 0) return nexus_side_html(s, loc, c, head);   // a mod found on Nexus; a catalog entry that points at Nexus uses the generic panel
     const ModRow* inst = installed_row_of(s, c);
     const Job* job = catalog_job(s, c.id);
-    std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2>";
-    h += "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(c.source) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div></div></div>";
+    std::string h;
+    const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(c.source) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
+    if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2>" + by + "</div></div>";
+    else h = by;
     h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
     h += "<div class=\"kv\">";
     if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
@@ -621,7 +626,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
 std::string catalog_page_html(const AppState& s, const Localizer& loc, const std::string& catalog_id) {
     const CatalogRow* r = find_catalog_row(s.ex, catalog_id);
     if (!r) return "<p class=\"muted small\">" + html_escape(loc.tr(s.ex.loading || s.ex.nexus_loading ? "page.loading" : "page.missing")) + "</p>";
-    return side_html(s, loc, *r);
+    return side_html(s, loc, *r, false);
 }
 
 std::string explore_html(const AppState& s, const Localizer& loc) {

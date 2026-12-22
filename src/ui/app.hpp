@@ -146,6 +146,8 @@ public:
     /// Snapshot helpers: set what a screen needs without going through the backend.
     AppState& mutable_state() { return state_; }
     void rebuild_nav();
+    /// Test hook: the header's current squeeze level (0 = everything shown; see fit_header).
+    int header_level() const { return header_level_; }
     /// Test hook (scripted input runs, desmm-ui --input-script): the navigation graph, the id that has the focus ring and the
     /// element behind a navigation id. Read only; nothing a player can reach.
     const NavGraph& nav() const { return nav_; }
@@ -203,6 +205,8 @@ private:
     void ensure_nexus();
     void nexus_search(bool reset);
     void nexus_fetch_thumbs();
+    void library_fetch_thumbs();
+    void ensure_nexus_stub(const ModRow& m);
     void nexus_fetch_detail(const std::string& id);
     void refresh_nexus_account(bool validate);
     void open_nexus_login(const std::string& note = {});
@@ -287,12 +291,16 @@ private:
     double poll_in_ = 2.5;            // seconds until the next "is the game running" check
     bool poll_inflight_ = false;
     bool dirty_ = false;
+    void fit_header();
+    bool header_fits() const;
+    int header_level_ = 0;
     bool window_active_ = true;
     int fog_interval_ms_ = 100;
     bool snapshot_mode_ = false;
     double toast_left_ = 0;
     std::string assets_dir_;              // the folder holding ui/, lang/, licenses/ (the parent of the ui folder)
     std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256
+    std::set<std::string> library_thumbs_tried_;   // installed Nexus mods whose picture was asked for
     std::set<std::string> thumbs_tried_;  // Nexus rows whose picture was asked for (one try each)
     std::set<std::string> detail_pending_;   // Nexus rows whose page is being fetched
     std::string pending_nxm_;                // a download link that arrived before the player was signed in (kept in memory only, used once)

@@ -24,6 +24,7 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     m.source = src;
     m.version = ver;
     m.online = online;
+    if (!online) m.why_offline = {"params"};
     m.files = files.size();
     if (std::string(src) == "Pasta") m.reinstall_why = "no_copy";   // a folder somebody placed by hand: the manager kept no copy
     else m.reinstall_how = "cache";

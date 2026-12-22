@@ -87,6 +87,22 @@ AppState nx_state() {
 
 // ------------------------------------------------------------------------------------------------------ pictures
 
+TEST(ui_pictures_of_nexus_mods_decode_from_webp_the_format_its_servers_send) {
+    th::TempDir tmp;
+    static const unsigned char kWebp[] = {0x52,0x49,0x46,0x46,0x1e,0x00,0x00,0x00,0x57,0x45,0x42,0x50,0x56,0x50,0x38,0x4c,0x11,0x00,0x00,0x00,0x2f,0x07,0xc0,0x01,0x00,0x07,0x50,0x8f,0x22,0xd7,0xa3,0xff,0x81,0x88,0xe8,0x7f,0x00,0x00};   // an 8x8 lossless picture, all (200,30,30)
+    th::write_file(tmp / "w.webp", std::string(reinterpret_cast<const char*>(kWebp), sizeof kWebp));
+    DecodedImage w;
+    CHECK(decode_image_file(tmp / "w.webp", w));
+    CHECK_EQ(w.w, 8);
+    CHECK_EQ(w.h, 8);
+    CHECK_EQ(int(w.rgba[0]), 200);
+    CHECK_EQ(int(w.rgba[1]), 30);
+    std::string cut(reinterpret_cast<const char*>(kWebp), sizeof kWebp / 2);
+    th::write_file(tmp / "cut.webp", cut);
+    DecodedImage c;
+    CHECK(!decode_image_file(tmp / "cut.webp", c));
+}
+
 TEST(ui_pictures_of_nexus_mods_decode_from_jpeg_and_png_and_nothing_else) {
     th::TempDir tmp;
     const auto px = synthetic_picture(64, 36, 0x203050, 0xc0a060);

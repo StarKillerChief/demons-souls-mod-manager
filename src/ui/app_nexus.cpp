@@ -48,6 +48,7 @@ void App::refresh_nexus_account(bool validate) {
             state_.nexus = *acc;
             if (did_check) state_.nexus_checked = true;
             rebuild_regions();
+            library_fetch_thumbs();
         });
     });
 }
@@ -153,7 +154,7 @@ void App::note_thumb(const std::string& id, const std::string& file) {
 
 void App::nexus_fetch_thumbs() {
     auto todo = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
-    for (const auto* rows : {&state_.ex.nexus_rows, &state_.ex.page_rows})
+    for (const auto* rows : {&state_.ex.nexus_rows, &state_.ex.page_rows, &state_.ex.view.rows})
         for (const auto& r : *rows)
             if (r.thumb.empty() && !r.thumb_url.empty() && !thumbs_tried_.count(r.id)) {
                 todo->emplace_back(r.id, r.thumb_url);
@@ -170,7 +171,7 @@ void App::nexus_fetch_thumbs() {
                 if (!r) return;
                 r->thumb = name;
                 note_thumb(id, name);
-                if (state_.screen == Screen::Library && state_.stab == "page") rebuild_regions();
+                if (state_.screen == Screen::Library) rebuild_regions();   // the row and the panel show the mod's own picture
                 if (state_.screen == Screen::Explore && doc_) {
                     set_inner(element("catgrid"), explore_grid_html(state_, loc_));
                     if (state_.ex.sel == id) rebuild_regions();   // the side panel shows the same picture
@@ -184,6 +185,35 @@ void App::nexus_fetch_thumbs() {
     });
 }
 
+/// A Library row that came from Nexus has no card in the Explore grid: a bare stub carries its page, its details and its picture.
+void App::ensure_nexus_stub(const ModRow& m) {
+    ExploreState& ex = state_.ex;
+    if (m.catalog.compare(0, 6, "nexus-") != 0 || find_catalog_row(ex, m.catalog)) return;
+    CatalogRow r;
+    r.id = m.catalog;
+    r.kind = "nexus";
+    r.source = "Nexus";
+    r.name = m.name;
+    r.nexus_mod_id = std::atoll(m.catalog.c_str() + 6);
+    r.page_url = "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(r.nexus_mod_id);
+    r.swatch = m.swatch;
+    r.installable = true;
+    r.online = m.online ? "look" : "gameplay";
+    ex.page_rows.push_back(std::move(r));
+}
+
+/// Every installed Nexus mod gets its own Nexus picture in the Library (rows and panel), not only the ones the player looked at in Explore:
+/// one background request per mod without a cached picture (the picture and the page's details come together), made once per run.
+void App::library_fetch_thumbs() {
+    if (!state_.nexus.signed_in) return;
+    for (const auto& m : state_.lib.mods) {
+        if (m.catalog.compare(0, 6, "nexus-") != 0 || state_.thumb_index.count(m.catalog) || library_thumbs_tried_.count(m.catalog)) continue;
+        library_thumbs_tried_.insert(m.catalog);
+        ensure_nexus_stub(m);
+        nexus_fetch_detail(m.catalog);
+    }
+}
+
 void App::open_mod_page(const std::string& mod_name) {
     const ModRow* m = nullptr;
     for (const auto& x : state_.lib.mods)
@@ -192,17 +222,7 @@ void App::open_mod_page(const std::string& mod_name) {
     ExploreState& ex = state_.ex;
     if (!find_catalog_row(ex, m->catalog)) {
         if (m->catalog.compare(0, 6, "nexus-") == 0) {   // a stub the page fills in; it stays out of the Explore grid
-            CatalogRow r;
-            r.id = m->catalog;
-            r.kind = "nexus";
-            r.source = "Nexus";
-            r.name = m->name;
-            r.nexus_mod_id = std::atoll(m->catalog.c_str() + 6);
-            r.page_url = "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(r.nexus_mod_id);
-            r.swatch = m->swatch;
-            r.installable = true;
-            r.online = m->online ? "look" : "gameplay";
-            ex.page_rows.push_back(std::move(r));
+            ensure_nexus_stub(*m);
         } else {
             ensure_catalog();   // the catalog's own entries come with its list
             return;

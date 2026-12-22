@@ -46,6 +46,7 @@ void App::catalog_load(bool network) {
             if (*ok) {
                 state_.ex.view = std::move(*view);
                 state_.ex.loaded = true;
+                nexus_fetch_thumbs();   // the pictures of entries that name one
                 if (!find_catalog_row(state_.ex, state_.ex.sel)) {
                     const auto rows = visible_catalog_rows(state_);
                     state_.ex.sel = rows.empty() ? std::string() : rows.front()->id;

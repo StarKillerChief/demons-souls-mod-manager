@@ -886,7 +886,14 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             Rml::ElementList found;
             if (app.document()) app.document()->QuerySelectorAll(found, arg);
             std::string list;
-            for (size_t i = 0; i < found.size(); ++i) list += std::string(i ? "," : "") + describe_element(found[i], env.W, env.H);
+            size_t shown = 0;
+            for (size_t i = 0; i < found.size(); ++i) {
+                bool hidden = false;   // display:none (itself or an ancestor) keeps a stale box: it is not on screen, so it is not described
+                for (Rml::Element* e = found[i]; e; e = e->GetParentNode())
+                    if (e->GetComputedValues().display() == Rml::Style::Display::None) hidden = true;
+                if (hidden) continue;
+                list += std::string(shown++ ? "," : "") + describe_element(found[i], env.W, env.H);
+            }
             extra += ",\"probe\":[" + list + "]";
         } else if (verb == "edges") {
             // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
@@ -1413,6 +1420,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             }
             if (screen == "toast-warn")
                 app.show_install_toast(loc.tr("toast.installed", {"Mapa HD"}), {"AVISO: 3 arquivos do pacote n\xC3\xA3o foram lidos pela ferramenta e ficaram de fora.", "ATEN\xC3\x87\xC3\x83O: o arquivo da fonte vem de outra vers\xC3\xA3o do jogo.", "AVISO: um terceiro aviso."});
+            if (screen == "modal-pcpick") {
+                app.dispatch("pcpick");
+                settle();
+            }
             if (screen == "modal-uninstall") app.dispatch("rm|Correção de reflexo de lente (exemplo)");
             if (screen == "modal-restore-new") {
                 app.dispatch("go|restore");

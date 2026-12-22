@@ -87,6 +87,7 @@ struct ModRow {
     std::string reinstall_why;        // when empty: generated | no_copy | "" (unknown)
     CompatInfo compat;                // filled for a mod under "Needs attention": why it does not load, from the analysis
     std::vector<std::string> features;   // program, patches, plugin, open_audio, open_movie, new_world, program_unread
+    std::vector<std::string> why_offline;   // when the mod keeps the game offline, which kinds of files did it: maps, params, chars, objects, scripts, program, other
     int merged = 0;                   // shared param / text files the game combines instead of picking one
     bool outside = false;             // a profile package whose folder is outside the mods folder
     size_t files = 0;

@@ -236,6 +236,24 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.files = v.info.files;
         r.areas = v.info.areas;
         r.features = v.info.features;
+        if (!r.online) {   // which of the files made it a gameplay mod (the first few the classifier kept), in words the window can use
+            auto add = [&](const char* code) {
+                if (std::find(r.why_offline.begin(), r.why_offline.end(), code) == r.why_offline.end()) r.why_offline.push_back(code);
+            };
+            for (const std::string& f : v.info.gameplay_samples) {
+                std::string low;
+                for (char c : f) low += (c >= 'A' && c <= 'Z') ? char(c + 32) : (c == '\\' ? '/' : c);
+                if (low.rfind("map/", 0) == 0) add("maps");
+                else if (low.rfind("param/", 0) == 0) add("params");
+                else if (low.rfind("chr/", 0) == 0) add("chars");
+                else if (low.rfind("obj/", 0) == 0) add("objects");
+                else if (low.rfind("script/", 0) == 0) add("scripts");
+                else add("other");
+            }
+            for (const std::string& f : v.info.features)
+                if (f == "program" || f == "patches" || f == "plugin") add("program");
+            if (r.why_offline.empty()) add("other");
+        }
         r.program_problem = v.info.program_problem;
         r.outside = v.outside_mods;
         r.swatch = swatch_of(r.name);

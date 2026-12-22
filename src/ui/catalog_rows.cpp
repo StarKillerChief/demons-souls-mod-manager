@@ -37,6 +37,7 @@ CatalogRow catalog_row_of(const CatalogEntry& e, const CatalogData& d) {
     r.badge = both(e.badge);
     r.category = e.category;
     r.homepage = e.homepage;
+    r.thumb_url = e.thumbnail;   // a catalog may point at a picture on Nexus's servers
     r.version = e.version;
     r.updated = e.updated;
     r.created = e.created;

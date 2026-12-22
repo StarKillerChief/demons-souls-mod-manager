@@ -25,14 +25,14 @@
 	resolution: 2x;
 	frame: 0px 0px 128px 128px;
 	frame-in: 40px 40px 48px 48px;
-	dlg: 128px 0px 160px 160px;
-	dlg-in: 188px 60px 40px 40px;
-	cell: 288px 0px 128px 80px;
-	cell-in: 312px 24px 80px 32px;
-	cellred: 416px 0px 128px 80px;
-	cellred-in: 440px 24px 80px 32px;
-	orb_blue: 544px 0px 68px 70px;
-	orb_red: 612px 0px 68px 70px;
+	dlg: 144px 0px 160px 160px;
+	dlg-in: 204px 60px 40px 40px;
+	cell: 320px 0px 128px 80px;
+	cell-in: 344px 24px 80px 32px;
+	cellred: 464px 0px 128px 80px;
+	cellred-in: 488px 24px 80px 32px;
+	orb_blue: 608px 0px 68px 70px;
+	orb_red: 692px 0px 68px 70px;
 	g_sq: 0px 192px 60px 60px;
 	g_tri: 60px 192px 60px 60px;
 	g_lr: 120px 192px 60px 60px;
@@ -85,7 +85,7 @@ ul { margin: 4dp 0; padding-left: 16dp; }
 .nxchip:hover { border-color: #b0a58c; }
 .nxchip.on { color: #9bb77f; border-color: #55663f; }
 
-.play { display: inline-block; font-size: 16dp; padding: 8dp 24dp; cursor: pointer; decorator: ninepatch(cellred, cellred-in); color: #efe3c4; letter-spacing: 3dp; text-transform: uppercase; border: 2dp transparent; }
+.play { display: inline-block; font-size: 16dp; padding: 8dp 24dp; cursor: pointer; decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); color: #efe3c4; letter-spacing: 3dp; text-transform: uppercase; border: 2dp transparent; }
 .play:hover { border-color: #e6d7b0; }
 .play.disabled { opacity: 0.45; cursor: default; }
 .play.pulse { animation: 1.6s cubic-in-out infinite pulse; }
@@ -131,14 +131,14 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .hint b { color: #b0a58c; }
 
 /* ---- buttons: stone cells in spaced capitals; the red cell is the focus ---- */
-.btn { display: inline-block; font-size: 13.5dp; padding: 8dp 16dp; cursor: pointer; decorator: ninepatch(cell, cell-in); color: #d6c9ab; letter-spacing: 1.6dp; border: 2dp transparent; text-align: center; }
-.btn:hover, .btn.kb { decorator: ninepatch(cellred, cellred-in); color: #efe3c4; }
+.btn { display: inline-block; font-size: 13.5dp; padding: 8dp 16dp; cursor: pointer; decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #d6c9ab; letter-spacing: 1.6dp; border: 2dp transparent; text-align: center; }
+.btn:hover, .btn.kb { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); color: #efe3c4; }
 .btn .ic { margin-right: 8dp; }
-.btn.primary { decorator: ninepatch(cellred, cellred-in); color: #f4e8c8; }
-.btn.sec { decorator: ninepatch(cell, cell-in); }
+.btn.primary { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); color: #f4e8c8; }
+.btn.sec { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); }
 .btn.small { font-size: 12dp; padding: 4dp 12dp; letter-spacing: 1.2dp; }
 .btn.ghost { opacity: 0.85; }
-.btn.danger { decorator: ninepatch(cell, cell-in); color: #e7a79c; border-color: #8a3a32; }
+.btn.danger { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #e7a79c; border-color: #8a3a32; }
 .btn.disabled { opacity: 0.4; cursor: default; }
 .link { display: inline-block; padding: 4dp 4dp; border: 2dp transparent; color: #c9bd9f; cursor: pointer; text-decoration: underline; }
 .link:hover { color: #efe3c4; }
@@ -260,11 +260,14 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .g-ud { decorator: image(g_ud); }
 .g-cross { decorator: image(g_cross); }
 .g-circ { decorator: image(g_circ); }
+.g-tri { decorator: image(g_tri); }
 .g-l1 { decorator: image(g_l1); }
 .g-r1 { decorator: image(g_r1); }
+.ksel { display: inline-block; height: 22dp; padding: 0 10dp; margin-right: 4dp; border: 1dp #6a634f; border-radius: 8dp; background-color: #0b0a09; color: #d6c9ab; font-size: 11dp; line-height: 20dp; letter-spacing: 1.2dp; text-transform: uppercase; text-align: center; }
 .xb { display: inline-block; width: 24dp; height: 24dp; border-radius: 12dp; margin-right: 4dp; text-align: center; line-height: 22dp; font-weight: bold; font-size: 13.5dp; background-color: #1d1b17; border: 1dp #6a634f; }
 .xb.xa { color: #8fc27a; }
 .xb.xbb { color: #e0705f; }
+.xb.xy { color: #e6c35a; }
 
 /* ---- side panel: the detail card ---- */
 .side .pic { height: 128dp; border: 1dp #0a0908; }
@@ -300,7 +303,7 @@ textarea { width: 100%; height: 86dp; }
 input { width: 100%; }
 textarea:focus, input:focus { border-color: #b0a58c; }
 .chips { display: flex; flex-direction: row; flex-wrap: wrap; }
-.chip { font-size: 13.5dp; border: 2dp #4a463c; padding: 4dp 12dp; color: #b0a58c; cursor: pointer; margin: 0 8dp 8dp 0; letter-spacing: 0.3dp; }
+.chip { background-color: #0b0a09c8; font-size: 13.5dp; border: 2dp #4a463c; padding: 4dp 12dp; color: #b0a58c; cursor: pointer; margin: 0 8dp 8dp 0; letter-spacing: 0.3dp; }
 .chip:hover { color: #efe3c4; }
 .chip.cur { border-color: #8d8878; color: #efe3c4; background-color: #5a5750c8; }
 .opt { display: flex; flex-direction: row; align-items: flex-start; border: 2dp #3b372f; background-color: #0b0a09a0; padding: 12dp 16dp; margin: 8dp 0; cursor: pointer; }
@@ -429,7 +432,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 
 /* ---- the install button as a state machine (Dusklight's flow): label + bar, the steps under it, Installed, Try again ---- */
 .inst { margin-top: 12dp; }
-.ibtn { position: relative; height: 40dp; overflow: hidden; display: flex; flex-direction: row; align-items: center; justify-content: center; decorator: ninepatch(cell, cell-in); border: 1dp transparent; }
+.ibtn { position: relative; height: 40dp; overflow: hidden; display: flex; flex-direction: row; align-items: center; justify-content: center; decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); border: 1dp transparent; }
 .ibtn .fill { position: absolute; left: 0; top: 0; bottom: 0; background-color: #3d7f8688; }
 .ibtn .il { position: relative; font-size: 13.5dp; letter-spacing: 2dp; color: #efe3c4; }
 .ibtn .ip { position: relative; margin-left: 12dp; font-size: 13.5dp; color: #d6c9ab; }
@@ -491,8 +494,8 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .srcrow .dot { margin-right: 0; }
 
 /* ---- Explore, variant A: small picture beside the title, files with their own buttons, facts in a 3 column grid ---- */
-.btn.sec { decorator: ninepatch(cell, cell-in); color: #d6c9ab; }
-.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cellred, cellred-in); }
+.btn.sec { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #d6c9ab; }
+.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); }
 .btn.wide { display: block; width: 100%; padding: 12dp 16dp; }
 .more .btn.wide { margin-top: 4dp; }
 .chip.tgl { display: inline-block; }
@@ -537,7 +540,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .tab.kb, .nxchip.kb, .play.kb, .btn.kb, .btn.danger.kb, .btn.primary.kb, .link.kb, .jb.kb, .chip.kb, .chip.cur.kb, .opt.kb, .opt.cur.kb, .sw.kb, .sw.cur.kb,
 .segb.kb, .segb.cur.kb, .stab.kb, .stab.cur.kb, .switch.kb, .card.kb, .card.sel.kb, .arr.kb, .drow.kb, .rinfo.kb, .codebox.kb { border-color: #e6d7b0; }
 .link.kb, .jb.kb, .stab.kb, .tab.kb { color: #efe3c4; }
-.row.kb, .rp.kb, .rp.sel.kb { border-left: 3dp #e6d7b0; }
+.row.kb, .rp.kb, .rp.sel.kb { border-left: 3dp #e6d7b0; border-bottom-color: #e6d7b0; }
 .arr.kb { background-color: #ffffff20; }
 textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 
@@ -593,9 +596,19 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #drop .dz.dt, #drop .dz.db { height: 2dp; }
 #drop .dz.dl, #drop .dz.dr { width: 2dp; }
 
-/* the header keeps one line at every window width: below 1480 dp the PgUp/PgDn keycaps go (the prompt bar still shows them) and the title
-   plate gets narrower; below 1240 dp the plate goes too (the current tab says the same) and "Install from this computer" keeps its icon only;
-   below 1120 dp the tabs and chips tighten. Widths are density independent, so Windows display scaling is already counted. */
-@media (max-width: 1479dp) { .navg { display: none; } .plate { width: 190dp; } #navhost { margin-left: 16dp; } }
-@media (max-width: 1239dp) { .plate { display: none; } #brand { display: none; } #navhost { margin-left: 0; } .pcchip .lbl { display: none; } .pcchip .ic { margin: 0; } .nxchip { margin-left: 8dp; } }
-@media (max-width: 1119dp) { .tab { padding: 4dp 8dp; font-size: 15dp; letter-spacing: 0; } .nxchip { padding: 4dp 8dp; font-size: 12dp; } #hero { padding: 0 12dp; } .play { padding: 8dp 16dp; letter-spacing: 2dp; } #play { margin-left: 8dp; } }
+/* the header keeps one line at every window width and for every text: the program measures it after each layout (App::fit_header) and adds the
+   classes hl1..hl5 to #win until nothing overflows, overlaps or spills out of its box. Each step also applies the ones before it.
+   hl1: the PgUp/PgDn keycaps go (the prompt bar still shows them) and the title plate gets narrower; hl2: the plate goes (the current tab says the
+   same); hl3: "Install from this computer" keeps its icon only; hl4: tabs and chips tighten; hl5: the Nexus chip shows only "Nexus". */
+.nxs { display: none; }
+#win.hl1 .navg { display: none; } #win.hl1 .plate { width: 190dp; } #win.hl1 #navhost { margin-left: 16dp; }
+#win.hl2 .plate, #win.hl2 #brand { display: none; } #win.hl2 #navhost { margin-left: 0; }
+#win.hl3 .pcchip .lbl { display: none; } #win.hl3 .pcchip .ic { margin: 0; } #win.hl3 .nxchip { margin-left: 8dp; }
+#win.hl4 .tab { padding: 4dp 8dp; font-size: 15dp; letter-spacing: 0; } #win.hl4 .nxchip { padding: 4dp 8dp; font-size: 12dp; } #win.hl4 #hero { padding: 0 12dp; } #win.hl4 .play { padding: 8dp 16dp; letter-spacing: 2dp; } #win.hl4 #play { margin-left: 8dp; }
+#win.hl5 .nxl { display: none; } #win.hl5 .nxs { display: inline; }
+
+/* loose lines that sit straight on the fog (the Explore filters' hint line, the Library's drag hint and the count) get the same dark translucent
+   backing as the kit's panels, so they stay readable over any fog frame */
+.draghint, .libcount, .srcline { background-color: #0b0a09c8; border: 1dp #2a2722; padding: 4dp 12dp; }
+.actions > * { margin-bottom: 4dp; }
+.srcline { display: inline-block; align-self: flex-start; margin: 0 0 8dp 0; }

@@ -453,7 +453,7 @@ TEST(nexus_download_links_premium_free_and_expired) {
     CHECK_ERR(t.c->resolve(r), ErrorCode::NexusBadAnswer);   // not a connection problem: the window must not say "no internet"
 }
 
-TEST(nexus_pictures_only_come_from_nexus_servers_and_only_as_jpeg_or_png) {
+TEST(nexus_pictures_only_come_from_nexus_servers_and_only_as_jpeg_png_or_webp) {
     Client t;
     const std::string jpg = std::string("\xFF\xD8\xFF\xE0", 4) + "data", png = std::string("\x89PNG\r\n\x1a\n", 8) + "data";
     t.http.routes["https://staticdelivery.nexusmods.com/a.jpeg"] = {Route{200, jpg}};
@@ -471,7 +471,11 @@ TEST(nexus_pictures_only_come_from_nexus_servers_and_only_as_jpeg_or_png) {
     auto b = t.c->thumbnail("https://images.nexusmods.com/b.png");
     CHECK_OK(b);
     CHECK_EQ(b->extension().string(), std::string(".png"));
-    CHECK_ERR(t.c->thumbnail("https://staticdelivery.nexusmods.com/c.webp"), ErrorCode::Unsupported);
+    auto w = t.c->thumbnail("https://staticdelivery.nexusmods.com/c.webp");   // Nexus's servers send WebP
+    CHECK_OK(w);
+    CHECK_EQ(w->extension().string(), std::string(".webp"));
+    t.http.routes["https://staticdelivery.nexusmods.com/g.gif"] = {Route{200, "GIF89a..."}};
+    CHECK_ERR(t.c->thumbnail("https://staticdelivery.nexusmods.com/g.gif"), ErrorCode::Unsupported);
     CHECK_ERR(t.c->thumbnail("https://evil.invalid/d.jpeg"), ErrorCode::InsecureUrl);
     CHECK_ERR(t.c->thumbnail("https://nexusmods.com.evil.invalid/e.jpeg"), ErrorCode::InsecureUrl);
     CHECK_ERR(t.c->thumbnail("http://staticdelivery.nexusmods.com/a.jpeg"), ErrorCode::InsecureUrl);

@@ -683,3 +683,48 @@ TEST(drop_review_and_update_centre_are_drawn_with_a_status_for_each_item) {
     s.updates_checked = true;
     CHECK(view_modal(s, l).find("Tudo em dia") != std::string::npos);
 }
+
+// --- wave 4: prompts, fog switch, co-op wording -------------------------------------------------------------------------
+
+TEST(ui_the_pc_dialog_footer_names_the_other_folder_shortcut_for_pad_and_keyboard) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    s.modal.kind = ModalKind::PcPick;
+    s.prompt = "ps";
+    const std::string pad = view_foot(s, l);
+    CHECK(pad.find("Outra pasta") != std::string::npos);
+    CHECK(pad.find("g-tri") != std::string::npos);        // the Triangle glyph, not a text box
+    s.prompt = "kb";
+    const std::string kb = view_foot(s, l);
+    CHECK(kb.find("Outra pasta") != std::string::npos);
+    CHECK(kb.find("Ctrl+O") != std::string::npos);
+}
+
+TEST(ui_the_footer_carries_the_fog_switch_and_the_windows_setting_locks_it) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    CHECK(view_foot(s, l).find("Névoa: ligada") != std::string::npos);
+    CHECK(view_foot(s, l).find("data-act=\"fogtog\"") != std::string::npos);
+    s.fog_paused = true;
+    CHECK(view_foot(s, l).find("Névoa: pausada") != std::string::npos);
+    s.reduce_motion = true;
+    const std::string f = view_foot(s, l);
+    CHECK(f.find("parada pelo Windows") != std::string::npos);
+    CHECK(f.find("data-act=\"fogtog\"") == std::string::npos);
+}
+
+TEST(ui_select_and_start_are_drawn_as_plates_and_the_coop_wording_is_true_to_the_rules) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    s.prompt = "ps";
+    s.lib.mods.clear();
+    CHECK(view_foot(s, l).find(">Y<") == std::string::npos);
+    const std::string body = l.tr("offline.body", {"", "X"});
+    CHECK(body.find("todos precisam ter os mesmos mods") != std::string::npos);
+    CHECK(body.find("funciona com qualquer mod") == std::string::npos);
+    CHECK(l.tr("offline.why.maps").find("objetos novos") != std::string::npos);
+    CHECK(l.tr("offline.body", {"", "X"}).find("muda a jogabilidade") == std::string::npos);
+}

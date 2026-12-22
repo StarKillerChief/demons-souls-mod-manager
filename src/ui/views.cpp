@@ -347,9 +347,9 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::Back: return "<span class=\"pg g-circ\"></span>";
             case Pr::TabPrev: return "<span class=\"pg g-l1\"></span>";
             case Pr::TabNext: return "<span class=\"pg g-r1\"></span>";
-            case Pr::Context: return kc("Y");
-            case Pr::Select: return kc("Select");
-            case Pr::Start: return kc("Start");
+            case Pr::Context: return "<span class=\"pg g-tri\"></span>";   // the game's own triangle (Y on an Xbox pad)
+            case Pr::Select: return "<span class=\"ksel\">Select</span>";   // the console's small SELECT plate, drawn in the game's colours
+            case Pr::Start: return "<span class=\"ksel\">Start</span>";
         }
     }
     if (st == "xbox") {
@@ -451,14 +451,19 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
     h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + ico("plus") + "<span class=\"lbl\">" + html_escape(loc.tr("pc.btn")) + "</span></div>";
     const NexusAccount& a = s.nexus;
     const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {short_name(a.name, 12)}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
-    h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\">" + html_escape(label) + "</div></div>";
+    h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\"><span class=\"nxl\">" + html_escape(label) + "</span><span class=\"nxs\">Nexus</span></div></div>";
     return h;
 }
 
 std::string view_foot(const AppState& s, const Localizer& loc) {
     std::string h = "<div class=\"prompts\">";
     if (s.modal.kind != ModalKind::None) {
-        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.confirm")) + prompt_item(glyph(s, Pr::Back), loc.tr("prompt.close"));
+        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.confirm"));
+        if (s.modal.kind == ModalKind::PcPick) {   // "Look in another folder" has its own button, so it is reachable without scrolling the whole list
+            const bool pad = s.prompt == "ps" || s.prompt == "xbox";
+            h += prompt_item(pad ? glyph(s, Pr::Context) : kc("Ctrl+O"), loc.tr("prompt.otherfolder"));
+        }
+        h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.close"));
     } else if (s.screen == Screen::Setup) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.choose"));
         if (s.setup.program_found && s.setup.mods_supported) h += prompt_item(glyph(s, Pr::Start), loc.tr("prompt.continue"));
@@ -476,6 +481,9 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         h += "<span class=\"artline\">" + html_escape(loc.tr("art.making")) + "</span><div class=\"artbar\"><i style=\"width:" + std::to_string(std::clamp(s.art_pct, 0, 100)) + "%\"></i></div><span class=\"muted\">" +
              std::to_string(std::clamp(s.art_pct, 0, 100)) + "%</span>";
     h += "<span class=\"sp\"></span>";
+    // the fog switch where it can be found (it used to live only in About): on / paused by the player / held still by Windows' own "no animations"
+    if (s.reduce_motion) h += "<span class=\"link fogsw locked\" data-hint=\"" + html_escape(loc.tr("fog.os")) + "\">" + html_escape(loc.tr("fog.foot.os")) + "</span>";
+    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
         h += "<span class=\"link\" data-act=\"report\" data-nav=\"foot\">" + html_escape(loc.tr("report")) + "</span>";
         h += "<span class=\"link\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
@@ -738,7 +746,13 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             return a;
         }()) + "</div>";
         h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + (m.online ? "<span class=\"okc\">" + html_escape(loc.tr("kv.online.yes")) + "</span>" : "<span class=\"warnc\">" + html_escape(loc.tr("kv.online.no")) + "</span>") + "</div>";
-        if (!m.online) h += "<div></div><div class=\"muted small\">" + html_escape(loc.tr("kv.online.coop")) + "</div>";
+        if (!m.online) {
+            std::string why;
+            for (const auto& w : m.why_offline)
+                if (loc.has("offline.why." + w)) why += (why.empty() ? "" : " ") + loc.tr("offline.why." + w);
+            if (!why.empty()) h += "<div></div><div class=\"muted small\">" + html_escape(why) + "</div>";
+            h += "<div></div><div class=\"muted small\">" + html_escape(loc.tr("kv.online.coop")) + "</div>";
+        }
         if (!m.features.empty()) {
             std::string f;
             for (const auto& code : m.features)
@@ -833,10 +847,14 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
 std::string library_html(const AppState& s, const Localizer& loc) {
     if (s.lib.mods.empty()) return empty_html(s, loc);
     size_t on = 0, offline = 0;
-    std::vector<std::string> offline_names;
+    std::vector<std::string> offline_names, offline_why;
     for (const auto& m : s.lib.mods) {
         if (m.on) ++on;
-        if (m.on && !m.online && m.problem.empty()) offline_names.push_back(m.name);
+        if (m.on && !m.online && m.problem.empty()) {
+            offline_names.push_back(m.name);
+            for (const auto& w : m.why_offline)
+                if (std::find(offline_why.begin(), offline_why.end(), w) == offline_why.end()) offline_why.push_back(w);
+        }
     }
     offline = offline_names.size();
 
@@ -884,12 +902,16 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         if (!m.update.empty()) ++nupd;
     h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
     h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
-    h += "<span class=\"sp\"></span><span class=\"muted small\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(s.lib.mods.size())})) + " · " +
+    h += "<span class=\"sp\"></span><span class=\"muted small libcount\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(s.lib.mods.size())})) + " · " +
          (offline ? "<span class=\"warnc\">offline</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     if (offline) {
         std::string names;
         for (size_t i = 0; i < offline_names.size(); ++i) names += (i ? ", " : "") + offline_names[i];
-        h += notice("warn", "!", "<b>" + html_escape(names) + "</b> " + loc.tr("offline.body"));
+        // what made it gameplay, in the words of the files (docs/143 section 3); then what stays online and the co-op rule
+        std::string why;
+        for (const auto& w : offline_why)
+            if (loc.has("offline.why." + w)) why += " " + loc.tr("offline.why." + w);
+        h += notice("warn", "!", loc.tr("offline.body", {why, html_escape(names)}));
     }
     h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
     std::string last_group = "\x01";

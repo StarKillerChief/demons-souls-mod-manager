@@ -830,7 +830,7 @@ Result<fs::path> NexusClient::thumbnail(const std::string& url) {
         return make_error(ErrorCode::InsecureUrl, host, "That picture is not on Nexus's servers.", "");
     const std::string base = sha256_hex(url).substr(0, 40);
     std::error_code ec;
-    for (const char* ext : {".jpg", ".png"}) {
+    for (const char* ext : {".webp", ".jpg", ".png"}) {
         const fs::path f = o_.cache_dir / "thumbs" / path_from_utf8(base + ext);
         if (fs::is_regular_file(f, ec)) {
             const auto age = std::chrono::system_clock::now() - std::chrono::clock_cast<std::chrono::system_clock>(fs::last_write_time(f, ec));
@@ -860,8 +860,9 @@ Result<fs::path> NexusClient::thumbnail(const std::string& url) {
     const unsigned char* b = reinterpret_cast<const unsigned char*>(body.data());
     const bool jpg = body.size() > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
     const bool png = body.size() > 8 && b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
-    if (!jpg && !png) return make_error(ErrorCode::Unsupported, "nexus", "The picture is in a format the window cannot show.", "");
-    const fs::path out = o_.cache_dir / "thumbs" / path_from_utf8(base + (png ? ".png" : ".jpg"));
+    const bool webp = body.size() > 12 && std::memcmp(b, "RIFF", 4) == 0 && std::memcmp(b + 8, "WEBP", 4) == 0;   // Nexus's servers send WebP
+    if (!jpg && !png && !webp) return make_error(ErrorCode::Unsupported, "nexus", "The picture is in a format the window cannot show.", "");
+    const fs::path out = o_.cache_dir / "thumbs" / path_from_utf8(base + (webp ? ".webp" : png ? ".png" : ".jpg"));
     fs::create_directories(out.parent_path(), ec);
     if (auto w = write_file_atomic(out, body); !w.ok()) return w.error();
     return out;
