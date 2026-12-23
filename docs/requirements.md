@@ -109,19 +109,69 @@ State (`to_json(QueueState)`): `step`, `total` (= `files`), `mods`, `done`, `man
 `file_name`, `size_bytes`, `page_url`, `page_opened`, `offered_path`, `mismatch_path`, `percent`, `step`, `message`,
 `hint`, `variants`.
 
+## The Nexus download window
+
+For files the API refuses (free accounts). Premium accounts, and files Nexus serves directly, install with no window.
+Approved mockup: `mockup-navegador.png` (owner's folder `desmm-ux/navegador`).
+
+**When it opens.** A single mod's install (the Install button, or one file of a page) that gets `NexusNeedsWebsite`, and
+the refused files of a collection (`CatalogInstallOutcome::needs_website`), go into the queue above: requirements first,
+the chosen mods last. An unfinished queue is merged into the new one (`queue_manual_downloads`), so clicking Install
+again is how "Continue later" is resumed. When a collection's files are all in, the collection is applied once more to
+put its order and on/off in place.
+
+**What it does.** Header (what to do, the items and their states), Back / Reload, the address line with the real host,
+Nexus's page, "Open in my browser" and "Continue later". It goes to each waiting file's page, receives the file into
+`<manager>/nexus-downloads` under the server's name (Content-Disposition, else the address; folders and forbidden
+characters removed), checks name and size against `files.json`, hands it to the queue's normal install, deletes its
+copy and opens the next. It closes itself after the last file. Closing it keeps the queue and what is installed. A file
+with another name or size is not installed and the header says which file came and which was expected.
+
+**What it never does.** No click, script, scroll, hiding, restyling, highlighting, ad blocking, timer handling or request
+interception on the page. Only native events: navigation, source change, content loading, new window, download, process
+failure, permission request (always denied), leaving focus, external scheme. Host objects, web messages and developer
+tools are off. Cookies, passwords and page contents are never read. The log gets scheme, host, path and file id only.
+
+**Addresses.** The page may only be `https` on `nexusmods.com` or a subdomain (sign-in is `users.nexusmods.com`, email or
+username, password and authenticator code; there is no third-party sign-in). `nexus-cdn.com` may be navigated to only to
+become a download; if it renders a page instead, it is stopped and the file's page is shown again. Other addresses and
+pop-ups go to the default browser on a click and are otherwise dropped. A "Mod Manager Download" (`nxm:`) link clicked
+inside the window is used for the file being waited for and never starts another program; the `nxm` registry handler is
+not touched. Downloads from other sites are cancelled.
+
+**Sign-in state** is read from the address only. If signing in leaves the player on another Nexus page, the window goes
+back to the file's page once.
+
+**Profile and sign-out.** The browser profile is `<manager>/nexus-browser`, separate from Edge.
+`clear_nexus_profile(dir)` forgets the sign-in (only with the window closed). No button was added; the natural place is
+the Nexus account panel, beside the existing "Sign out" (or done by that button).
+
+**Fallback.** No WebView2 SDK at build time, no runtime, a browser that does not start or stops, or a page that cannot
+be reached (network level; an HTTP error page is left as the page): the window is not used, the file's page opens in the
+default browser, the existing "download it on the website" message is shown, and the queue watches Downloads. The
+runtime is never bundled or installed.
+
+**Code.** `ui/nexus_window_logic` (rules), `ui/nexus_window.hpp` (interface), `ui/nexus_flow` (flow),
+`ui/nexus_chrome` and `ui/nexus_window_win32` (window), `ui/app_nexus_window.cpp` (the program's side). Snapshots:
+`desmm-ui --snapshot x.png --screen nexus-window-signin|waiting|downloading|next [--lang en] [--size WxH] [--scale N]`.
+SDK: `cmake/WebView2Pins.cmake`. Strings: `nxw.*` in `assets/lang`.
+
+**Departures from the mockup.** The title bar is the Windows one (dark), not drawn. Extra states the mockup does not
+show: "Installing", a wrong or interrupted file (second line in amber), a failed row. More than five items show four rows
+and "and N more". The last-file sentence also appears when only one file is queued.
+
 ## Connecting the screens
 
-1. The backend keeps one `RequirementQueue` with `open_page = desmm::ui::open_url` and
-   `downloads_dir = desmm::ui::downloads_folder()`. Run `run`, `poll`, `retry`... on the install worker, never on the UI
-   thread; `state()`, `pause()` and `cancel()` are safe from any thread. Call `poll` about once a second while
-   `needs_website`. At start-up, `state().active` means an unfinished queue: offer to continue (`resume`).
+(The requirement screens themselves are not built yet. The window above does not need them.)
+
+1. The backend keeps one `RequirementQueue` (`CoreBackend::manual_queue`) with no `open_page`: the window, or its
+   fallback, opens the pages. Run `run`, `poll`, `retry`... on the install worker, never on the UI thread; `state()`,
+   `pause()` and `cancel()` are safe from any thread.
 2. Opening a mod in Explore: `plan_requirements({id})` on a worker; show "Precisa de" from `steps` and `others`, and the
    "Soulbrandt já tem" badge from `soulbrandt_covers(RequirementData::builtin(), id, version)`.
 3. Install with a plan of more than one file or requirement: `preview(plan, {only_main, request})` for the modal, then
    `start` with the same `NexusInstallRequest` the button builds today, then `run`.
-4. **A single mod uses the same waiting state.** Hook: in `CoreBackend::install_nexus`, when the result is
-   `NexusNeedsWebsite`, start a queue with the mod's plan and `QueueStart::main = r`, and run it, instead of the present
-   "open the page" panel. (Not done here.)
+4. A single mod uses the same waiting state: done, see "The Nexus download window".
 5. An nxm link: try `queue.accept_link(link)` first; `false` means it is not for the queue (or the queue is busy
    installing: keep the link and try again), otherwise the present `install_nexus_link`.
 6. Library: a warning from `check_requirements()`, with "Instalar o que falta" = plan and queue for that mod id.
@@ -190,3 +240,14 @@ by item.
   `file_name`). If the names differ, "Choose the file" still works.
 * How a given browser writes a partial download (the `.part` / `.crdownload` and open-for-writing checks come from
   knowledge of Firefox, Chrome and Edge, tested only with stand-ins).
+* **The window with a free account has not been tried.** The prototype was used with a Premium account only (page load,
+  sign-in with the authenticator, two downloads in a row). What a free account is shown, and whether its "Slow download"
+  download arrives in WebView2 the same way, is unknown.
+* The host Nexus serves a free download from (assumed `nexusmods.com` or `nexus-cdn.com`; another host would be
+  dropped or cancelled and logged, and "Open in my browser" still works), and that the served name is `files.json`'s
+  `file_name`.
+* The window was run for real only off screen against a page on 127.0.0.1. Its look on screen, keyboard order between
+  the buttons and the page, moving it between monitors with different scaling, and a screen reader were not tried.
+* Mod updates that need the website still use the old "open the page" message, not the window.
+* A collection item fetched through the window: order and on/off are re-applied at the end by installing the collection
+  again; if the program is closed before the queue ends, that last step is not repeated.
