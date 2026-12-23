@@ -359,6 +359,7 @@ void App::rebuild_nav() {
         if (!groups.count(group)) {
             GroupOptions o;
             o.remember = group == "list";
+            o.own_first = group == "list";
             nav_.add_group(group, o);
             groups.insert(group);
         }

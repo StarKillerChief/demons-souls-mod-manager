@@ -119,6 +119,24 @@ TEST(ui_nav_moves_spatially_and_remembers) {
     CHECK_EQ(g.focused(), std::string("b1"));
 }
 
+TEST(ui_nav_list_keeps_down_until_its_last_row) {
+    NavGraph g;
+    g.begin_rebuild();
+    g.add_group("list", {true, false, true});
+    g.add_group("main");
+    g.add_node("r1", "list", {0, 0, 400, 100});
+    g.add_node("r2", "list", {0, 100, 400, 100});
+    g.add_node("r3", "list", {0, 200, 400, 100});   // scrolled under the fixed foot
+    g.add_node("share", "main", {250, 180, 120, 30});
+    g.end_rebuild();
+    CHECK(g.focus("r2"));
+    CHECK(g.move(Dir::Down));
+    CHECK_EQ(g.focused(), std::string("r3"));
+    CHECK(g.focus("share"));
+    CHECK(g.move(Dir::Up));
+    CHECK(g.focused() != std::string("share"));
+}
+
 TEST(ui_nav_modal_traps_focus_and_restores) {
     NavGraph g;
     g.begin_rebuild();

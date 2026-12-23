@@ -140,7 +140,10 @@ bool NavGraph::move(Dir d) {
         if (lk->second.empty()) return false;  // explicitly blocked
         return lk->second != focused_ && focus(lk->second);
     }
-    std::string target = best_in(focused_, d, false);
+    std::string target;
+    const auto own = groups_.find(cur.group);
+    if ((d == Dir::Up || d == Dir::Down) && own != groups_.end() && own->second.own_first) target = best_in(focused_, d, true);
+    if (target.empty()) target = best_in(focused_, d, false);
     if (target.empty()) {
         auto g = groups_.find(cur.group);
         if ((d == Dir::Up || d == Dir::Down) && g != groups_.end() && g->second.wrap_vertical) target = wrap_target(focused_, d);
