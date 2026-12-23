@@ -11,6 +11,7 @@
 #include "desmm/json.hpp"
 #include "desmm/manager.hpp"
 #include "desmm/manager_json.hpp"
+#include "desmm/recipes.hpp"
 #include "desmm/util.hpp"
 
 struct desmm_manager {
@@ -223,6 +224,37 @@ DESMM_API int desmm_convert(desmm_manager* h, const char* request_json, desmm_pr
         if (!j->str("out_dir").empty()) rq.out_dir = desmm::path_from_utf8(j->str("out_dir"));
         if (!j->str("game_usrdir").empty()) rq.game_usrdir = desmm::path_from_utf8(j->str("game_usrdir"));
         return emit_result(out, m.convert_mod(rq, make_ctx(cb, user, cancel)));
+    });
+}
+
+DESMM_API int desmm_recipes(desmm_manager* h, char** out) {
+    return with_manager(h, out, [&](desmm::Manager&) {
+        Json list = Json::array_();
+        for (const desmm::Recipe& r : desmm::recipes()) {
+            Json j = Json::object_();
+            j.set("id", r.id);
+            j.set("name", r.name);
+            j.set("name_pt", r.name_pt);
+            j.set("summary", r.summary);
+            j.set("summary_pt", r.summary_pt);
+            j.set("credit", r.credit);
+            j.set("credit_mod", int64_t(r.credit_mod));
+            list.array.push_back(std::move(j));
+        }
+        return emit(out, list);
+    });
+}
+
+DESMM_API int desmm_make_recipe(desmm_manager* h, const char* request_json, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        auto j = Json::parse(s_or_empty(request_json));
+        if (!j.ok() || !j->is_object()) return fail_msg(out, desmm::ErrorCode::InvalidArgument, "The request is not a JSON object.");
+        desmm::RecipeRequest rq;
+        rq.id = j->str("id");
+        rq.enable = j->bool_or("enable");
+        rq.replace = j->bool_or("replace");
+        if (!j->str("out_dir").empty()) rq.out_dir = desmm::path_from_utf8(j->str("out_dir"));
+        return emit_result(out, m.make_recipe(rq, make_ctx(cb, user, cancel)));
     });
 }
 

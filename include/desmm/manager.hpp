@@ -170,6 +170,15 @@ struct ConvertOutcome {
     std::vector<std::string> notes;
 };
 
+/// Makes one of the manager's own mods (recipes.hpp) from the player's game files and installs it.
+struct RecipeRequest {
+    std::string id;
+    bool enable = false;
+    bool replace = false;
+    std::filesystem::path game_usrdir;   // empty = the one Soulbrandt's setup found
+    std::filesystem::path out_dir;       // when set: only build, into <out_dir>/<the recipe's name>, and install nothing
+};
+
 struct GithubInstallRequest {
     std::string repo;                // owner/name
     std::string tag;                 // empty = the latest release
@@ -343,6 +352,7 @@ public:
     /// Builds the variants of a DeSPatcher package from the player's own game files and installs them as ordinary mods.
     Result<ConvertOutcome> convert_mod(const ConvertRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> install_archive(const InstallRequest& request, const OpContext& ctx = {});
+    Result<InstallOutcome> make_recipe(const RecipeRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> install_github(const GithubInstallRequest& request, const OpContext& ctx = {});
     Result<InstallOutcome> switch_variant(const std::string& name, int variant, const OpContext& ctx = {});
     /// Where "Reinstall" would get the files from, without doing anything.

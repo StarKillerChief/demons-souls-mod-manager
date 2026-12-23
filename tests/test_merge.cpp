@@ -338,3 +338,17 @@ TEST(classify_files_the_game_does_not_use_get_a_reason) {
         }
     CHECK(seen);
 }
+
+TEST(classify_a_european_language_folder_on_a_disc_without_it_gets_a_reason) {
+    Rig r;
+    put(r.env.mods(), "Frances/msg/french/item.msgbnd.dcx", "f");
+    auto list = r.mgr->list();
+    CHECK_OK(list);
+    const ModInfo* mod = nullptr;
+    for (const auto& v : list.value())
+        if (v.info.name == "Frances") mod = &v.info;
+    CHECK(mod != nullptr);
+    if (!mod) return;
+    CHECK_EQ(mod->unread.size(), size_t(1));
+    if (!mod->unread.empty()) CHECK_EQ(mod->unread.front().code, std::string("other_language"));
+}

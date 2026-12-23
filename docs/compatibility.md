@@ -43,7 +43,7 @@ confidence is capped at Medium and the doc says what would confirm it.
 | `save_data` | `PARAM.SFO` whose `CATEGORY` is `SD` (the SFO is parsed), or `PARAM.PFD` | SFO header and keys read from the first 128 KB | High (SFO) / Medium (PFD only) | Block | no |
 | `ps3_package` | `.pkg`, `.rap`, `.rif` | by extension | Medium | Block | yes (console or emulator) |
 | `rpcs3_config` | `config.yml`, `config_*.yml`, `games.yml`, `gui_settings.ini`, `custom_configs/`, `input_configs/`, `rpcs3.exe` | by name; from the page: the description names RPCS3 and never Soulbrandt (Low, Info) | Medium | Warn | no |
-| `rpcs3_patch` | `patch.yml`, `*_patch.yml` | by name (the same rule the classifier uses) | High | **Info**: Soulbrandt 0.2.2 reads it (docs/143 4c) and applies it when the player presses Fix it | no |
+| `rpcs3_patch` | `patch.yml`, `*_patch.yml` | by name (the same rule the classifier uses) | High | **Info**: Soulbrandt 0.2.2 reads it at start and applies it (docs/143 4c); **Warn** when the file shows a code cave, which Soulbrandt leaves out (section 16) | no |
 | `other_region` | `PARAM.SFO` with another `TITLE_ID`; a `patch.yml` naming only other serials; a folder named with another title id; a `msg/<xx>_<lang>/` folder whose prefix is not `na` | title ids matched as `B[LC]xx#####` and compared with the player's (`BLUS30443`) | High (SFO) / Medium (patch, `msg` folder) / Low (folder name, page text) | Warn | no |
 | `ps5_remake` | page text only: "PS5", "PlayStation 5", "Bluepoint" (High in the title, file names or category; Low in the description), "remake" as a word (Medium in the title) | no file in a package can show it (section 4) | High/Medium: Block; Low: Warn | see left | no |
 | (handled by the classifier) | loose files, extra wrapper folder, two versions, `Locked` `.sdat/.edat` with an NPD header, `EBOOT`/xdelta that the game must read, empty | `classify_mod` (`Problem`) | n/a | Fix it / choose / etc. | no |
@@ -72,7 +72,7 @@ Rules that keep the list honest:
 | `save_data` | Isto é um save de PS3, não um mod. O gerenciador não instala saves. | Abrir página do mod |
 | `ps3_package` | Este arquivo é um pacote de PS3 (.pkg/.rap), instalado pelo console ou pelo emulador. Não serve para o Soulbrandt. | Abrir página do mod |
 | `rpcs3_config` | Há arquivos de configuração do emulador RPCS3. Eles não fazem nada no Soulbrandt. | |
-| `rpcs3_patch` | Traz um patch de programa (patch.yml). O Soulbrandt aplica quando você aperta Fix it na janela Mods do jogo; o mod fica só para jogo offline. | |
+| `rpcs3_patch` | Traz um patch de programa (patch.yml). O Soulbrandt aplica sozinho ao abrir o jogo; o mod fica só para jogo offline. | |
 | `other_region` | Este mod parece ser para outra versão do jogo (BLES00932). Pode não funcionar na sua (BLUS30443). | |
 | `ps5_remake` | Este mod é para o remake de PS5, não para o jogo de PS3 que o Soulbrandt roda. (Low: A página fala do remake de PS5. Confira se o mod é para o jogo de PS3.) | Abrir página do mod |
 
@@ -428,3 +428,147 @@ run `merge` (and `check` says so).
 Tested with the real downloads of both releases and of Storm Ruler Anywhere in a sandbox (game folder read only): all 9
 versions, 5 combined and 4 left as conflicts.
 **Not yet seen in game.**
+
+## 13. xdelta / VCDIFF patches of game files
+
+`src/core/vcdiff.cpp` (own decoder of RFC 3284, plus xdelta3's application header, window Adler-32 and LZMA secondary
+compression through liblzma) and `src/core/adapt.cpp`. A patch is applied to **the player's own file**; every window must
+carry xdelta's checksum, so a wrong source file is refused, never silently mixed. DJW/FGK compression, custom code tables and
+patches without checksums are refused.
+
+* Patches of the program (`EBOOT*`, `.elf`, `.self`, `.sprx`) are left to Soulbrandt (docs/143 4g, **Fix it**).
+* The target is found by the source name the patch records; a patch with no name is tried on `param/gameparam/*.parambnd.dcx`.
+* Identical results are one mod; different results for the same file are versions (the existing variant window).
+* Patches that fit nothing are reported: "only part applies", or a Warn when nothing fits.
+
+**What the player reads:** "Este mod traz um patch (xdelta) para um arquivo do jogo. O gerenciador aplica na sua cópia do
+jogo e instala o resultado."
+
+Checked on a real file: `NortherRealms_EBoot.xdelta` (mod 122's page) applied to the disc's `EBOOT.BIN` gives a result that
+passes the patch's checksums (28,224,712 bytes, SHA-256 `9a466bb4...`). The same patch against `EBOOT.elf` is refused. Mod
+200's parameter patch is **not on this PC**, so it has not been run; if it uses DJW compression it will be refused with a clear
+message.
+
+## 14. Files locked for the PS3 (`.sdat` with an NPD header)
+
+Nothing is decrypted or unlocked. A locked file is only compared and left out.
+
+* A locked file identical to the disc's own file is left out: nothing is lost.
+* A file of a **known release** (matched by SHA-256, together with the file that has to change) is left out and the change that
+  asks for it is taken back. Anything else locked: nothing is built, the mod stays as it was.
+
+### Rusted Embers (122), release 0.6.8
+
+| Locked file | What it is | What is done |
+|---|---|---|
+| `chr/c0000/c0000.esd.dcx.sdat` (33,568 bytes) | byte-identical to the disc's file | left out, nothing lost |
+| `chr/m07.chresdbnd.dcx.sdat` (3,264 bytes) | new; the disc has no `m07.chresdbnd` | left out |
+
+The mod's own `script/m01.luabnd.dcx.sdat` (a plain DCX despite the name) is what opens the sixth archstone: it un-comments the
+`OnDistanceAction( 5, 10000, 1005, ...)` line that the disc has commented out, and sends the player to world 7. No EBOOT patch
+is needed for that. The manager comments the line out again (two bytes, same length), so the archstone behaves as on the disc.
+
+**Lost:** the new area behind the sixth archstone and whatever can only be found there. Everything else of the mod is kept
+(2,854 files built in a dry run from the real download). **Not proven:** that world 7 would fail to load without the locked
+file (it is closed to be safe); that no other part of the mod needs something from that area; anything in game.
+
+**About its separate "Northern Realm EBOOT patch":** it changes six instructions, all `lis` with larger constants
+(`0x20` to `0x80`, `0xc4` to `0xe4`). They look like memory sizes (inference). Soulbrandt already gives mods more memory
+(docs/143), so the patch is probably not needed; with the area closed there is no reason to use it.
+
+**In game:** start a new or existing save with only this mod on; the title and the Nexus load; the sixth archstone shows no
+prompt; 1-1 and one other world load and play.
+
+## 15. The manager's own small mods (recipes)
+
+`desmm recipes`, `desmm make <id> [--on] [--replace] [--out DIR]`; C ABI `desmm_recipes`, `desmm_make_recipe`. Built from the
+player's own `gameparam*.parambnd.dcx` with the game's own definitions (`src/core/param.cpp`, `recipes.cpp`). Only the listed
+values change. A recipe whose preconditions do not hold (another game version) builds nothing. **No screen yet** (needs a
+mockup approved by the owner); the texts below are unconnected apart from the CLI and ABI.
+
+| id | Exact change | Idea (credit) | In game |
+|---|---|---|---|
+| `old_monk_drop` | `NpcParam` 99 `dropType` 0 to 1, `itemLotId_1` -1 to 16581 (the game's own lot: protector 180000, Monk's Head Wrappings) | mod 200, RaptorMelonMods (also 15, 134) | offline, fight the Old Monk (3-3) with the black phantom: it drops the head armour |
+| `primeval_demon_soul` | `ItemLotParam` 10950 `lotItemBasePoint01` 100 to 0 (nothing 100 against soul 1000) | mod 134, SkullFire58 | every Primeval Demon killed drops a Colorless Demon's Soul |
+| `weightless_consumables` | `EquipParamGoods` `weight` 0 where `goodsType` 0 (24 rows) | mod 137, MarkusOfLondor | herbs and other consumables show weight 0.0 |
+| `weightless_materials` | `EquipParamGoods` `weight` 0 where `goodsType` 2 (45 rows) | mod 153, Scholeric | upgrade materials show weight 0.0 |
+| `weightless_ammo` | `EquipParamWeapon` `weight` 0 where `weaponCategory` 13 or 14 (14 rows) | none | arrows and bolts show weight 0.0 |
+
+Every recipe was built from the real US disc in a dry run. Soulbrandt merges parameter files by rows (docs/143 4d), so two
+recipes can be on together. All are gameplay mods (offline). **Not yet seen in game.**
+
+Not shipped: "luck" and drop-rate fixes (mod 197). Their bug fixes are changes to the program, and a formula for how luck
+affects loot is not grounded in the game's tables. Crystal lizard respawn (mod 110): Soulbrandt has "Escaped crystal lizards
+come back" (Settings > Game, off by default).
+
+PT-BR texts, for a future screen (also returned by the ABI):
+
+| EN | PT-BR |
+|---|---|
+| Made for you from your own game | Feito para você a partir do seu jogo |
+| Old Monk drop offline | Item do Velho Monge offline |
+| Primeval Demon always drops its soul | Demônio Primordial sempre solta a alma |
+| Weightless consumables / upgrade materials / arrows and bolts | Consumíveis / materiais de melhoria / flechas e virotes sem peso |
+| Changes jogabilidade: online play is off while it is on | Muda a jogabilidade: o jogo online fica desligado enquanto estiver ativo |
+
+## 16. RPCS3 patch files, and Omni-Directional Rolling (192)
+
+Soulbrandt reads `patch.yml` and `*_patch.yml` itself at start: data rows apply at once, code rows rebuild the game, a patch
+needing a **code cave** is left out whole (docs/143 4c). `src/core/rpcs3_patch.cpp` reads the text and marks a patch as left out
+when it uses `alloc`, `calloc`, `jump`, `jumpl`, `jumpf`, or a branch of more than 64 KB into its own writes. Branches to a
+non-function start nearer than that, and writes where the port hooks the program, cannot be seen from the file, so "not marked"
+is not a promise; the game's log is the answer.
+
+**Omni-Directional Rolling: Soulbrandt already does this.** Setting: **Settings > Controls > "Roll toward the stick"**
+(`DES_ROLLDIR`, on by default, applies live).
+
+| The mod says | Soulbrandt 0.2.2 |
+|---|---|
+| Locked-on rolls follow the stick at any angle | the same; its doc (docs/47 section 3.7) reports diagonals within 7.3 degrees of the stick at 30 and 138 fps |
+| Unlocked rolls, backstep, stamina, i-frames, timing as vanilla | unlocked rolls and backstep unchanged |
+| (also normalises unlocked diagonal keyboard input) | `DES_ROLLTIE`, on by default (docs/47 section 3.8) |
+
+Differences not tested by either side: heavy and overweight move sets, rolls inside input windows, how a remote player sees it.
+The mod's own patch is a code cave, and its files are not named `patch.yml` / `_patch.yml`, so Soulbrandt would not apply it.
+Data alone cannot add it, and there is no need to.
+
+**In game:** lock on to an enemy, roll with the stick at about 30 and 60 degrees; the character rolls that way, not only in the
+four directions.
+
+## 17. Mods made for the European disc (BLES00932)
+
+From Soulbrandt's full file lists of both discs (`tools/setup/des_setup/disc/BLUS30443.txt.gz`, `BLES00932.txt.gz`, names and
+sizes) and docs/132: the European disc has every US path but the US trophy folder, and adds 210 paths: `msg/` and `menu/` for
+French, German, Italian, Spanish, more `font/` folders, Korean, Chinese, Asian and UK English, and trophies. Of the shared
+paths, ten differ in size: `EBOOT.BIN`, two ending movies, `menu/menu.drb`, `menu/menu.tpf(.dcx)`, `msg/menu.msgbnd(.dcx)`,
+`msg/na_english/menu.msgbnd(.dcx)`. (docs/132 reports the rest identical byte for byte; only sizes were compared here.)
+
+* A mod that changes **shared files** (params, maps, most textures) applies to the US disc unchanged.
+* A mod that replaces one of the ten differing files applies, but brings the European disc's version of that file.
+* A **language folder** the US disc lacks is never read. The manager now says so on the mod ("pasta de um idioma que o seu
+  disco não tem"). Moving such text onto `na_english` is **not** done: no proof that the text ids match or that the US fonts
+  have the accents, and no such mod on this PC to check.
+
+## 18. The mods of the public list that did not work, one by one
+
+"Page" = only the saved Nexus page text was seen; the files are not on this PC.
+
+| Mod | Outcome | Evidence | Check in game / what is missing |
+|---|---|---|---|
+| 122 Rusted Embers | converted, sixth archstone area left closed | real download, dry run | section 14 |
+| 192 Omni-Directional Rolling | Soulbrandt already does it | real download; docs/47 | section 16 |
+| 142 Demastered | installs as it is; the PSX filter should take effect | it replaces `DS_Fil_Dof.fpo` and `DS_Fil_Bloom.fpo` in `shader/ds_filter.shaderbnd.dcx`; Soulbrandt translates any shader the game uploads (docs/93). Not proven in game | compare dithering in the Nexus with the `shader` folder present and removed; a short stall on first use is possible |
+| 200 Monk's Head Wrappings offline | xdelta patches are now applied; also our own recipe | page; section 13 and 15 | the mod's file is needed to confirm its compression |
+| 184 Multiplayer Overhaul (Adjusted) | existing support should be enough | page: loose USRDIR files under another title id's path; needs the file | install and check it goes under `mods` with its game folders |
+| 187 (FreeCam teleport patch) | cannot be done with data; Soulbrandt has a Free camera (without teleport) | page: RPCS3 code cave | Settings > Controls > Camera |
+| 197 Luck / drop fixes | not done: needs program changes | page | nothing shipped |
+| 157 (shader value) | existing support likely | page | needs the file |
+| 161 Kuwahara filter | existing support likely (same case as 142); conflicts with 142 (same file, the higher wins) | page | needs the file |
+| 70 (lighting) | needs the file | page | |
+| 140 Italian | needs the file (to know its folders; a `msg/italian` folder is not read on the US disc) | page; section 17 | |
+| 35, 37 (EU menu textures) | existing support should be enough: `menu.tpf.dcx` / `mapshot.tpf.dcx` are shared paths (menu.tpf differs between discs) | page; section 17 | needs the file; check menus and the loading pictures |
+| 188 (EU overhaul) | existing support should be enough for shared paths | page; section 17 | needs the file |
+| 46 Spanish HD fonts, 52 French, 182 PT-BR (EU), 186 Spanish | files in European language folders are not read on the US disc; on a European disc existing support applies | page; section 17 | needs the file; a US player needs an `na_english` version from the author |
+| 54 Russian buttons | needs the file (to know the folders) | page | |
+
+Item Randomiser (22) is handled on another branch.

@@ -52,14 +52,20 @@ struct ConversionVariant {
     std::string dir;       // that folder inside the archive ("" for the archive's root)
     size_t files = 0;      // files it will make
     uint64_t bytes = 0;    // a rough size
+    // data_patch: the patches this version applies: (patch file in the archive, game file it patches, below USRDIR)
+    std::vector<std::pair<std::string, std::string>> deltas;
 };
 
 struct Conversion {
-    std::string kind;      // "" (none) | "despatcher" | "copy_list" | "menu_textures" | "difference"
+    std::string kind;      // "" (none) | "despatcher" | "copy_list" | "menu_textures" | "difference" | "data_patch" | "locked_files" (adapt.hpp)
     std::string list_path; // copy_list: the list inside the archive; menu_textures: the MENU BACKUP folder
     std::vector<ConversionVariant> variants;
     std::vector<std::string> outputs;   // the game files it will make, when the package says (menu_textures, difference)
     std::string title;                  // difference: the mod's name
+    std::string root;                 // data_patch, locked_files: the folder of the archive with the mod's own game files ("" = its top)
+    bool has_root = false;            // the archive has game files of its own to keep beside what is built
+    std::vector<std::string> drop;    // locked_files: files below the root that are left out
+    std::vector<std::string> notes;   // what is left out or lost, one line each, for BUILT-LOCALLY.txt
 };
 
 Conversion find_conversion(const std::vector<std::string>& paths, const std::vector<uint64_t>& sizes, const std::map<std::string, std::string>& probes);

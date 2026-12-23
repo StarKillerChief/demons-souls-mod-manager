@@ -128,6 +128,12 @@ DESMM_API int desmm_compat(desmm_manager* m, const char* archive_or_folder, char
  * with "out_dir" it only builds there (a dry run) and installs nothing. */
 DESMM_API int desmm_convert(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user,
                             const desmm_cancel* cancel, char** out_json);
+
+/* The manager's own small mods, made from the player's game files (docs/compatibility.md section 15).
+ * desmm_recipes: [{"id","name","name_pt","summary","summary_pt","credit","credit_mod"}].
+ * desmm_make_recipe request: {"id","enable","replace","out_dir"}; the result is an install outcome. */
+DESMM_API int desmm_recipes(desmm_manager* m, char** out);
+DESMM_API int desmm_make_recipe(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user, const desmm_cancel* cancel, char** out);
 /* request_json: {"archive":"C:\\x.zip","name":"","variant":0,"enable":false,"replace":false,
  *   "source":{"kind":"file"},"version":"","allow_incompatible":false}   ("variant" only when the archive has several) */
 DESMM_API int desmm_install(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user,

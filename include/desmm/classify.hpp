@@ -75,7 +75,7 @@ struct ModFile {
 /// Files of a mod that the game would not use although the game could open that name: shown as "not used by the game"
 /// with a short reason. Informational: they still count as the mod's files for its kind.
 struct UnreadGroup {
-    std::string code;       // "backup_copy" | "uncompressed_copy" | "loose_param"
+    std::string code;       // "backup_copy" | "uncompressed_copy" | "loose_param" | "other_language"
     std::string reason;     // English, one clause
     std::string reason_pt;  // PT-BR
     size_t count = 0;

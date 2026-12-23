@@ -46,6 +46,11 @@ add_library(desmm_core STATIC
     src/core/compat.cpp
     src/core/despatcher.cpp
     src/core/convert.cpp
+    src/core/vcdiff.cpp
+    src/core/rpcs3_patch.cpp
+    src/core/adapt.cpp
+    src/core/param.cpp
+    src/core/recipes.cpp
     src/core/pair.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
@@ -80,6 +85,9 @@ target_include_directories(desmm_core PRIVATE src/core)
 if(DESMM_ARCHIVE_DEPS_OK)
     target_link_libraries(desmm_core PRIVATE desmm_archive)
     target_compile_definitions(desmm_core PUBLIC DESMM_HAVE_LIBARCHIVE)
+    target_link_libraries(desmm_core PRIVATE liblzma)   # xdelta3's secondary compression (vcdiff.cpp)
+    target_compile_definitions(desmm_core PRIVATE DESMM_HAVE_LZMA LZMA_API_STATIC)
+    target_include_directories(desmm_core PRIVATE ${_xz_src}/src/liblzma/api)
 endif()
 if(WIN32)
     target_link_libraries(desmm_core PUBLIC winhttp version crypt32 advapi32)
@@ -227,6 +235,10 @@ if(DESMM_BUILD_TESTS)
         tests/test_convert.cpp
         tests/test_fuzz.cpp
         tests/test_safety.cpp
+        tests/test_vcdiff.cpp
+        tests/test_adapt.cpp
+        tests/test_recipes.cpp
+        tests/test_rpcs3_patch.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
         tests/test_merge.cpp
@@ -248,6 +260,9 @@ if(DESMM_BUILD_TESTS)
     endif()
     if(DESMM_ARCHIVE_DEPS_OK)
         target_link_libraries(desmm_tests PRIVATE desmm_archive_writer)   # the 7-Zip writer: the tests build .7z files themselves
+        target_link_libraries(desmm_tests PRIVATE liblzma)
+        target_compile_definitions(desmm_tests PRIVATE DESMM_HAVE_LZMA LZMA_API_STATIC)
+        target_include_directories(desmm_tests PRIVATE ${_xz_src}/src/liblzma/api)
     endif()
     if(MSVC)
         target_compile_options(desmm_tests PRIVATE /W4 /permissive- /utf-8)

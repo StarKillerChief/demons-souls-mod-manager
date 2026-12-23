@@ -300,6 +300,13 @@ void print_merge(const Json& j) {
         for (const Json& n : notes->array) std::printf("  note: %s\n", n.string.c_str());
 }
 
+void print_recipes(const Json& j) {
+    for (const Json& r : j.array) {
+        std::printf("%-24s %s\n    %s\n", r.str("id").c_str(), r.str("name").c_str(), r.str("summary").c_str());
+        if (!r.str("credit").empty()) std::printf("    idea: %s, Nexus mod %lld\n", r.str("credit").c_str(), static_cast<long long>(r.int_or("credit_mod")));
+    }
+}
+
 void print_install(const Json& j) {
     if (j.str("status") == "needs_variant") {
         std::printf("This archive holds several versions of the mod; nothing was installed.\n");
@@ -367,6 +374,9 @@ void usage() {
         "  install <archive> [--name N] [--variant N] [--on] [--replace]\n"
         "  make-difference <mod folder> <out.zip> --game DIR --name N [--author A] [--version V] [--link URL] [--credit T]\n"
         "                               a package with only the mod's changes, and how much of its data is also the game's\n"
+        "  recipes                      the manager's own small mods\n"
+        "  make <id> [--on] [--replace] [--out DIR]\n"
+        "                               make one of them from your own game files\n"
         "  install-github <owner/repo> [--tag T] [--asset A] [--name N] [--variant N] [--off] [--replace]\n"
         "                               [--allow-unverified]   (HTTPS, SHA-256 verified)\n"
         "  switch <name> <variant>      change the version of an installed mod\n"
@@ -511,6 +521,21 @@ int main(int argc, char** argv) {
         rq.set("out_dir", a.get("--out"));
         rc = desmm_convert(m, rq.dump(0).c_str(), on_progress, &prog, cancel, &out);
         return finish(rc, print_convert);
+    }
+    if (cmd == "recipes") {
+        rc = desmm_recipes(m, &out);
+        return finish(rc, print_recipes);
+    }
+    if (cmd == "make") {
+        Json rq = Json::object_();
+        rq.set("id", name_at(1));
+        rq.set("enable", a.has("--on"));
+        rq.set("replace", a.has("--replace"));
+        rq.set("out_dir", a.get("--out"));
+        rc = desmm_make_recipe(m, rq.dump(0).c_str(), on_progress, &prog, cancel, &out);
+        const std::string dir = a.get("--out");
+        if (!dir.empty()) return finish(rc, [&](const Json& j) { std::printf("Built \"%s\" in %s (nothing installed).\n", j.str("name").c_str(), dir.c_str()); });
+        return finish(rc, print_install);
     }
     if (cmd == "install") {
         {

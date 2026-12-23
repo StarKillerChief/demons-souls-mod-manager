@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <set>
 
+#include "desmm/adapt.hpp"
+#include "desmm/recipes.hpp"
 #include "desmm/manager.hpp"
 #include "desmm/roots.hpp"
 #include "desmm/util.hpp"
@@ -79,6 +81,35 @@ ArchiveVariant describe(const std::vector<std::string>& paths, const std::vector
     return v;
 }
 
+// What is told about an adaptation that needed the player's game to be recognised (adapt.hpp).
+CompatFinding adaptation_finding(const Conversion& c, const std::vector<std::string>& unresolved) {
+    CompatFinding f;
+    const bool locked = c.kind == "locked_files";
+    f.kind = locked ? CompatKind::LockedFiles : CompatKind::DataPatch;
+    f.code = compat_kind_code(f.kind);
+    f.confidence = Confidence::High;
+    f.action = c.kind.empty() ? CompatAction::Warn : CompatAction::Convert;
+    if (locked) {
+        f.reason = "Files locked for the PS3 (NPD), which Soulbrandt does not read. The manager installs the mod without them (docs/compatibility.md section 14).";
+        f.message_pt = "Este mod traz arquivos travados para PS3, que o Soulbrandt n\xC3\xA3o l\xC3\xAA. O gerenciador instala sem eles.";
+        for (const std::string& n : c.notes)
+            if (n.rfind("lost: ", 0) == 0) f.message_pt += " Fica de fora a \xC3\xA1rea nova atr\xC3\xA1s da sexta Archstone, que continua fechada como no jogo original.";
+        f.evidence.assign(c.drop.begin(), c.drop.begin() + std::min<size_t>(c.drop.size(), 6));
+    } else if (!c.kind.empty()) {
+        f.reason = "xdelta patches of game files. The manager applies them to your own copy, checked by the patch's own checksums (docs/compatibility.md section 13).";
+        f.message_pt = "Este mod traz um patch (xdelta) para um arquivo do jogo. O gerenciador aplica na sua c\xC3\xB3pia e instala o resultado.";
+        if (!unresolved.empty()) f.message_pt += " S\xC3\xB3 parte se aplica: h\xC3\xA1 patches feitos para arquivos diferentes dos seus.";
+        for (const ConversionVariant& v : c.variants)
+            for (const auto& [patch, target] : v.deltas)
+                if (f.evidence.size() < 6) f.evidence.push_back(patch + " -> " + target);
+    } else {
+        f.reason = "xdelta patches that do not fit your copy of the game (made for another version or another file).";
+        f.message_pt = "O patch deste mod foi feito para um arquivo diferente do seu (outra vers\xC3\xA3o do jogo). Ele n\xC3\xA3o ser\xC3\xA1 aplicado.";
+        f.evidence.assign(unresolved.begin(), unresolved.begin() + std::min<size_t>(unresolved.size(), 6));
+    }
+    return f;
+}
+
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------------ analyzing
@@ -142,36 +173,62 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
             }()), compat_probe_limit()); p.ok())
             probes = std::move(p.value());
         a.conversion = find_conversion(paths, sizes, probes);
-        if (!a.conversion.kind.empty()) {
-            a.variants.clear();
-            for (size_t i = 0; i < a.conversion.variants.size(); ++i) {
-                const ConversionVariant& cv = a.conversion.variants[i];
-                ArchiveVariant v;
-                v.index = int(i);
-                v.path = cv.dir;
-                v.label = cv.name.empty() ? a.suggested_name : cv.name;
-                v.files = cv.files;
-                v.bytes = cv.bytes;
-                v.kind = Kind::Gameplay;
-                if (!a.conversion.outputs.empty()) {   // what it makes is known: the classifier's word on those names
-                    v.kind = Kind::Look;
-                    for (const std::string& rel : a.conversion.outputs)
-                        if (is_gameplay_file(rel)) v.kind = Kind::Gameplay;
-                    if (a.conversion.kind == "menu_textures") {
-                        v.bytes = 0;
-                        for (const std::string& rel : a.conversion.outputs) {
-                            std::error_code none;
-                            const auto size = fs::file_size(loc_.game_usrdir / path_from_utf8(rel), none);
-                            if (!none && !loc_.game_usrdir.empty()) v.bytes += size;
-                        }
+    } else if (auto found = find_game_adaptation(zip, paths, loc_.game_usrdir); found.ok()) {
+        // recognised only with the player's game at hand: patches of game files, files locked for the PS3
+        a.conversion = std::move(found->conversion);
+        CompatReport more;
+        if (!a.conversion.kind.empty() || !found->unresolved.empty()) more.findings.push_back(adaptation_finding(a.conversion, found->unresolved));
+        if (!more.findings.empty()) merge_compat(a.compat, more);
+    }
+    if (a.conversion.kind == "locked_files") {   // the package's own files, minus what is left out
+        for (ArchiveVariant& v : a.variants)
+            if (v.path == a.conversion.root) {
+                ArchiveVariant only = v;
+                only.index = 0;
+                only.files = a.conversion.variants.front().files;
+                a.variants = {only};
+                break;
+            }
+        a.loose = false;
+        a.needs_choice = false;
+    } else if (!a.conversion.kind.empty()) {
+        a.variants.clear();
+        for (size_t i = 0; i < a.conversion.variants.size(); ++i) {
+            const ConversionVariant& cv = a.conversion.variants[i];
+            ArchiveVariant v;
+            v.index = int(i);
+            v.path = cv.dir;
+            v.label = cv.name.empty() ? a.suggested_name : cv.name;
+            v.files = cv.files;
+            v.bytes = cv.bytes;
+            v.kind = Kind::Gameplay;
+            if (a.conversion.kind == "data_patch") {
+                v.kind = Kind::Look;
+                for (const auto& [patch, target] : cv.deltas) {
+                    if (is_gameplay_file(target)) v.kind = Kind::Gameplay;
+                    std::error_code none;
+                    const auto size = fs::file_size(loc_.game_usrdir / path_from_utf8(target), none);
+                    if (!none) v.bytes += size;
+                }
+            }
+            if (!a.conversion.outputs.empty()) {   // what it makes is known: the classifier's word on those names
+                v.kind = Kind::Look;
+                for (const std::string& rel : a.conversion.outputs)
+                    if (is_gameplay_file(rel)) v.kind = Kind::Gameplay;
+                if (a.conversion.kind == "menu_textures") {
+                    v.bytes = 0;
+                    for (const std::string& rel : a.conversion.outputs) {
+                        std::error_code none;
+                        const auto size = fs::file_size(loc_.game_usrdir / path_from_utf8(rel), none);
+                        if (!none && !loc_.game_usrdir.empty()) v.bytes += size;
                     }
                 }
-                a.variants.push_back(std::move(v));
             }
-            a.loose = false;
-            a.needs_choice = a.variants.size() > 1;
-            if (!a.conversion.title.empty()) a.suggested_name = sanitize_mod_name(a.conversion.title);
+            a.variants.push_back(std::move(v));
         }
+        a.loose = false;
+        a.needs_choice = a.variants.size() > 1;
+        if (!a.conversion.title.empty()) a.suggested_name = sanitize_mod_name(a.conversion.title);
     }
     // an archive of only a patch file, a changed program or a plugin is a valid mod, not "loose files"
     if (a.loose && std::all_of(a.variants.begin(), a.variants.end(), [](const ArchiveVariant& v) { return v.files == 0 && v.extras > 0; })) a.loose = false;
@@ -288,6 +345,43 @@ Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpCo
     }
     cleanup();
     return out;
+}
+
+Result<InstallOutcome> Manager::make_recipe(const RecipeRequest& rq, const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const Recipe* recipe = find_recipe(rq.id);
+    if (!recipe) return make_error(ErrorCode::InvalidArgument, rq.id, "There is no recipe with that name.", "See: desmm recipes.");
+    const fs::path usr = rq.game_usrdir.empty() ? loc_.game_usrdir : rq.game_usrdir;
+    if (!rq.out_dir.empty()) {
+        const fs::path out = rq.out_dir / path_from_utf8(recipe->name);
+        auto built = build_recipe(rq.id, usr, out, ctx);
+        if (!built.ok()) return built.error();
+        InstallOutcome o;
+        o.name = recipe->name;
+        return o;
+    }
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
+    std::error_code ec;
+    fs::create_directories(staging_dir(), ec);
+    const fs::path built = staging_dir() / path_from_utf8("recipe-" + std::to_string(now()));
+    remove_all_quiet(built);
+    if (auto b = build_recipe(rq.id, usr, built, slice(ctx, 0, 60)); !b.ok()) {
+        remove_all_quiet(built);
+        return b.error();
+    }
+    InstallRequest ir;
+    ir.staged_folder = built;
+    ir.name = recipe->name;
+    ir.enable = rq.enable;
+    ir.replace = rq.replace;
+    ir.allow_incompatible = true;
+    ir.adapted = true;
+    auto r = install_unlocked(ir, ctx, 60, 100);
+    if (!r.ok()) remove_all_quiet(built);
+    return r;
 }
 
 // ------------------------------------------------------------------------------------------------------- installing

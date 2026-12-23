@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "desmm/convert.hpp"
+#include "desmm/adapt.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -443,7 +444,9 @@ Status build_conversion(ZipArchive& zip, const Conversion& conv, size_t variant,
     remove_all_quiet(scratch);
     remove_all_quiet(out);
     fs::create_directories(out, ec);
-    Status st = conv.kind == "copy_list"       ? build_copy_list(zip, conv, usr, out, title, ctx)
+    Status st = conv.kind == "data_patch"      ? build_data_patch(zip, conv, variant, usr, out, title, ctx)
+                : conv.kind == "locked_files"  ? build_without_locked(zip, conv, usr, out, title, ctx)
+                : conv.kind == "copy_list"     ? build_copy_list(zip, conv, usr, out, title, ctx)
                 : conv.kind == "difference"    ? build_difference(zip, usr, out, title, ctx)
                 : conv.kind == "menu_textures" ? build_menu_textures(zip, conv, variant, usr, out, title, ctx)
                                                : build_despatcher(zip, conv, variant, usr, out, scratch, title, ctx);
