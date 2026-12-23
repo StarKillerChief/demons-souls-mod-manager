@@ -400,7 +400,7 @@ The package is a `.bat` with ImageMagick, texconv and WitchyBND. It is never run
 * `Logo_03` (another size than the disc's) and `Logo_04` (not on the US disc) stay the game's.
 * Mod 8 (gray outline removal), which the page asks for, is **not needed on Soulbrandt 0.2.2**: the package carries its
   textures, the reticle worked alone in game, and mod 8 by itself showed no visible difference (it is not blocked). The
-  requirement rule is in [requirements.md](requirements.md), "The rules".
+  requirement rule is in [requirements.md](requirements.md), "Soulbrandt already has it".
 * Look only (the classifier's answer for these file names).
 * Combining: with Soul Value Icons no texture is shared. With Royal HUD the grey fix textures and `Menu00` are
   shared and load order decides. Royal HUD draws its own reticle: above this mod, its reticle is the one seen. Below it, the
