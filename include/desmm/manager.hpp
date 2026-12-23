@@ -32,6 +32,7 @@
 #include "desmm/nexus.hpp"
 #include "desmm/process_lock.hpp"
 #include "desmm/profile.hpp"
+#include "desmm/randomizer.hpp"
 #include "desmm/progress.hpp"
 #include "desmm/restore.hpp"
 #include "desmm/runner.hpp"
@@ -303,6 +304,25 @@ struct PendingReport {
     size_t entries = 0;
 };
 
+/// An enabled mod that changes the same item tables as the randomizer. Soulbrandt merges them row by row; where both
+/// change the same value, the mod higher in the order wins.
+struct RandoOtherMod {
+    std::string name;
+    size_t clashing_rows = 0;
+};
+struct RandoState {
+    bool installed = false;   // mods/Item Randomizer is there and the manager built it
+    bool enabled = false;
+    bool foreign = false;     // a folder with that name is there, but it is not ours: nothing may replace it
+    RandoCode code;
+    std::string code_text;
+};
+struct RandoOutcome {
+    InstallOutcome install;
+    std::string code_text;
+    std::vector<RandoOtherMod> others;
+};
+
 class Manager {
 public:
     static Result<std::unique_ptr<Manager>> open(ManagerOptions options);
@@ -410,6 +430,13 @@ public:
     /// Installs what is missing (one progress bar), then applies on/off and the order of the collection's mods.
     Result<CatalogInstallOutcome> install_collection(const Collection& collection, bool allow_unverified = false, const OpContext& ctx = {});
 
+    // --- the item randomizer (docs/item-randomizer.md) ---
+    Result<RandoState> randomizer_state();
+    /// Builds "Item Randomizer" from the player's own game with this code, replacing an earlier one (with a restore point).
+    Result<RandoOutcome> randomizer_apply(const RandoCode& code, bool enable = true, const OpContext& ctx = {});
+    /// Where each moved item is, for the randomizer that is installed.
+    Result<std::vector<RandoSpoiler>> randomizer_spoiler();
+
     // --- restore points ---
     Result<std::vector<RestorePoint>> restore_points();
     Result<RestorePoint> create_restore_point(const std::string& label, const OpContext& ctx = {});
@@ -463,6 +490,8 @@ private:
     Result<InstallOutcome> install_generated_unlocked(const EntryInstall& what, const OpContext& ctx, double lo, double hi);
     Result<CatalogInstallOutcome> install_catalog_unlocked(const CatalogInstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
+    RandoState randomizer_state_unlocked();
+    Result<RandoOutcome> randomizer_apply_unlocked(const RandoCode& code, bool enable, const OpContext& ctx, double lo, double hi);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
     void plan_pair_unlocked(const std::vector<ModView>& views, MergeReport& report, std::string* signature);

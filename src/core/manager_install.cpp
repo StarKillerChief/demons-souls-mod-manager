@@ -581,7 +581,7 @@ Result<ReinstallPlan> Manager::reinstall_plan(const std::string& name) {
     }
     const ModMeta& m = it->second;
     std::error_code ec;
-    if (m.source.kind == "generated") {
+    if (m.source.kind == "generated" || m.source.kind == "randomizer") {   // built from the player's game
         p.why = "generated";
         return p;
     }

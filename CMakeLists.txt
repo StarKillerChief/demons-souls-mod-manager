@@ -44,6 +44,9 @@ add_library(desmm_core STATIC
     src/core/compat.cpp
     src/core/despatcher.cpp
     src/core/convert.cpp
+    src/core/randomizer.cpp
+    src/core/randomizer_game.cpp
+    src/core/manager_randomizer.cpp
     src/core/pair.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
@@ -230,6 +233,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_catalog.cpp
         tests/test_nexus.cpp
         tests/test_nexus_ui.cpp
+        tests/test_randomizer.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(TARGET desmm_ui_lib)
