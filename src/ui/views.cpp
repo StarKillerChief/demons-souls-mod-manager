@@ -323,6 +323,8 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
         default: break;
     }
     if (e.code == 1 && e.subject == "collection") key = "err.collection";
+    if (e.code == 1 && e.subject == "nxm") key = "err.nxm_link";
+    if (e.code == 1 && e.message.rfind("That Nexus link is for another game", 0) == 0) key = "err.nxm_game";
     if (e.code == 51) {   // Nexus asked for a pause: the core put the seconds in `subject`
         const long secs = std::max(1L, std::atol(e.subject.c_str()));
         const std::string when = secs >= 90 ? loc.tr("time.minutes", {std::to_string((secs + 59) / 60)}) : loc.tr("time.seconds", {std::to_string(secs)});

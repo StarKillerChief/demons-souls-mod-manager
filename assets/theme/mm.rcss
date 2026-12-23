@@ -336,7 +336,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .setup .opt { margin: 8dp 0; padding: 8dp 16dp; }
 .setup .stepper { margin-bottom: 8dp; }
 .setup .sbar { flex: none; display: flex; flex-direction: row; align-items: center; padding: 12dp 32dp 16dp 32dp; border-top: 1dp #2a2722; }
-.setup .sbar .sblang { font-size: 13.5dp; color: #a8a088; width: 64dp; flex: none; line-height: 1.15; margin-right: 8dp; }
+.setup .sbar .sblang { font-size: 13.5dp; color: #a8a088; width: 112dp; flex: none; line-height: 1.15; margin-right: 8dp; }
 .setup .sbar .seg { display: flex; flex-direction: row; flex: none; }
 .setup .sbar .segb { white-space: nowrap; font-size: 13.5dp; }
 .setup .sbar .sp { flex: 1; display: block; min-width: 0; }

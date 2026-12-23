@@ -365,6 +365,8 @@
  "err.bad_name": "O nome desse mod não funciona como nome de pasta no Windows.",
  "err.state_corrupt": "O arquivo de registros do Mod Manager está danificado e não foi alterado. Faça um relatório de problema e mande a quem ajuda.",
  "err.no_program": "Não achei o Soulbrandt. Escolha a pasta dele de novo.",
+ "err.nxm_game": "Esse link do Nexus é de outro jogo ({0}), não do Demon's Souls. Use o botão de download em um mod do Demon's Souls.",
+ "err.nxm_link": "O Mod Manager não consegue usar esse link do Nexus. Clique em \"Mod Manager Download\" no arquivo do mod de novo.",
  "err.not_zip": "Este arquivo não é um .zip de verdade. Baixe o mod de novo.",
  "err.archive_bad": "Não consegui ler este arquivo: ele parece incompleto ou danificado. Baixe de novo.",
  "err.archive_big": "Este arquivo é grande demais para ser um mod seguro. Nada foi instalado.",

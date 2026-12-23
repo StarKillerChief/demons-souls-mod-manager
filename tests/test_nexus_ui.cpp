@@ -834,3 +834,18 @@ TEST(ui_failed_requirement_offers_retry_in_the_window_language) {
     q.failed_main = true;   // the chosen mod itself failed: "install it anyway" would mean nothing
     CHECK(desmm::ui::requirement_modal_html(s, loc).find("reqanyway") == std::string::npos);
 }
+
+TEST(ui_nxm_link_refusals_are_in_the_window_language) {
+    desmm::ui::Localizer loc;
+    loc.set_fallback("en");
+    loc.load_dir(std::filesystem::path(DESMM_SOURCE_DIR) / "assets" / "lang");
+    loc.set_language("pt-BR");
+    desmm::ui::ErrorInfo e;
+    e.code = 1;
+    e.subject = "skyrim";
+    e.message = "That Nexus link is for another game (skyrim), not Demon's Souls.";
+    CHECK(desmm::ui::error_text(loc, e).find("outro jogo (skyrim)") != std::string::npos);
+    e.subject = "nxm";
+    e.message = "That Nexus link is not one this program can use (too long).";
+    CHECK(desmm::ui::error_text(loc, e).find("That Nexus") == std::string::npos);
+}
