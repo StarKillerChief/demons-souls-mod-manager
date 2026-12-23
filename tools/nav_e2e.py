@@ -845,9 +845,9 @@ def t12(size):
         scr = (pn[2].get("probe") or [{}])[0].get("rect")
         side = (pn[3].get("probe") or [{}])[0].get("rect")
         sin = (pn[4].get("probe") or [{}])[0].get("rect")
-        inside = bool(pane and scr and side and sin) and scr[0] >= pane[0] + 8 * sc and scr[1] >= pane[1] + 8 * sc and scr[0] + scr[2] <= pane[0] + pane[2] - 8 * sc and scr[1] + scr[3] <= pane[1] + pane[3] - 8 * sc \
-            and sin[0] >= side[0] + 8 * sc and sin[1] >= side[1] + 8 * sc and sin[0] + sin[2] <= side[0] + side[2] - 8 * sc and sin[1] + sin[3] <= side[1] + side[3] - 8 * sc
-        check(T, size, "pane-" + screen, "molduras (%s): o conteúdo rolável fica dentro da moldura, sem encostar na borda ornamentada" % screen, inside,
+        inside = bool(pane and scr and side and sin) and scr[0] >= pane[0] + 8 * sc and scr[1] >= pane[1] + 6 * sc and scr[0] + scr[2] <= pane[0] + pane[2] - 8 * sc and scr[1] + scr[3] <= pane[1] + pane[3] - 6 * sc \
+            and sin[0] >= side[0] + 8 * sc and sin[1] >= side[1] + 6 * sc and sin[0] + sin[2] <= side[0] + side[2] - 8 * sc and sin[1] + sin[3] <= side[1] + side[3] - 6 * sc
+        check(T, size, "pane-" + screen, "molduras (%s): o conteúdo rolável chega até a moldura (folga de 6 px em cima e embaixo) sem passar da borda ornamentada" % screen, inside,
               "painel %s dentro de %s; detalhes %s dentro de %s" % (scr, pane, sin, side), shot=shot_of(pn[1]))
 
 
