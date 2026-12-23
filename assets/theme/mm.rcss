@@ -255,9 +255,9 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 #foot .link { margin-left: 16dp; font-size: 13.5dp; }
 #foot .toast { margin-left: 16dp; color: #9bb77f; }
 .prompts { display: flex; flex-direction: row; align-items: center; }
-.pr { display: flex; flex-direction: row; align-items: center; margin-right: 24dp; }
-.pv { font-size: 15dp; color: #c9bd9f; margin-left: 8dp; }
-.kc { display: inline-block; min-width: 24dp; height: 22dp; padding: 0 8dp; margin-right: 4dp; border: 1dp #6a634f; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 20dp; text-align: center; }
+.pr { display: flex; flex-direction: row; align-items: center; flex: none; margin-right: 24dp; }
+.pv { flex: none; white-space: nowrap; font-size: 15dp; color: #c9bd9f; margin-left: 8dp; }
+.kc { display: inline-block; flex: none; white-space: nowrap; min-width: 24dp; height: 22dp; padding: 0 8dp; margin-right: 4dp; border: 1dp #6a634f; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 20dp; text-align: center; }
 .kc .ic { width: 10dp; height: 10dp; margin: 0; }
 .pg { display: inline-block; width: 26dp; height: 26dp; margin-right: 4dp; }
 .g-ud { decorator: image(g_ud); }
@@ -267,7 +267,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .g-l1 { decorator: image(g_l1); }
 .g-r1 { decorator: image(g_r1); }
 .ksel { display: inline-block; height: 22dp; padding: 0 10dp; margin-right: 4dp; border: 1dp #6a634f; border-radius: 8dp; background-color: #0b0a09; color: #d6c9ab; font-size: 11dp; line-height: 20dp; letter-spacing: 1.2dp; text-transform: uppercase; text-align: center; }
-.xb { display: inline-block; width: 24dp; height: 24dp; border-radius: 12dp; margin-right: 4dp; text-align: center; line-height: 22dp; font-weight: bold; font-size: 13.5dp; background-color: #1d1b17; border: 1dp #6a634f; }
+.xb { display: inline-block; width: 24dp; height: 24dp; border-radius: 12dp; margin-right: 4dp; text-align: center; line-height: 25dp; font-weight: bold; font-size: 13.5dp; background-color: #1d1b17; border: 1dp #6a634f; }
 .xb.xa { color: #8fc27a; }
 .xb.xbb { color: #e0705f; }
 .xb.xy { color: #e6c35a; }
@@ -652,3 +652,16 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .crow.rc { cursor: pointer; padding: 10dp 8dp; margin: 0 0 6dp 0; }
 .crow.rc:hover { background-color: #ffffff0c; }
 .crow.rc.kb { background-color: #ffffff16; border: 1dp #e6d7b0; }
+
+/* ---- wave 6: scrolling content reaches the moulding. The clip box is the padding box of the scroll element, so it is pulled out over the
+   frame's empty inner margin (negative margin) and the same amount is given back as padding: the first item still starts where it did,
+   the last one keeps room below it, and anything scrolled away disappears exactly at the inner edge of the moulding, top and bottom. ---- */
+.pane > .scroll:first-child, .side > .sidein:first-child { margin-top: -22dp; padding-top: 22dp; margin-bottom: -19dp; padding-bottom: 31dp; }
+.pane > .scroll.clist { margin-bottom: -19dp; padding-bottom: 27dp; }
+
+/* ---- wave 6: the prompt bar's own density levels (see App::fit_footer): fl1 closer spacing, fl2 the "from this computer" hint goes,
+   fl3 smaller type, fl4 the "open the mods folder" link goes. Each step also applies the ones before it. ---- */
+#win.fl1 .pr { margin-right: 14dp; } #win.fl1 .pv { margin-left: 6dp; } #win.fl1 #foot .link { margin-left: 10dp; } #win.fl1 #foot { padding: 0 16dp; }
+#win.fl2 .pr.low { display: none; }
+#win.fl3 .pv { font-size: 13.5dp; } #win.fl3 #foot .link { font-size: 12.5dp; margin-left: 8dp; } #win.fl3 .pr { margin-right: 10dp; }
+#win.fl4 #foot .lkopen { display: none; }

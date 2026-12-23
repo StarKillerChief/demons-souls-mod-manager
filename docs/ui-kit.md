@@ -96,3 +96,8 @@ Disabled and locked controls are exempt and listed. Exit code 1 when anything is
 - The merged texture pack is never part of an exported collection.
 - Explore: search + sort on the first filter row, toggles + category chips on the second; the sources line sits at the end of the scroll. Cards are `flex 1 1 170dp` (min 170, max 260), three per row while the list is at least about 590 dp wide (about 1146 dp layout width).
 - `tools/contrast_check.py` covers every Collections state (`collections-code|paste|review|bad|installing|installed|empty|import`).
+
+## Wave 6 additions
+- Scrolling panes reach the moulding: `.pane > .scroll:first-child`, `.side > .sidein:first-child` and `.pane > .scroll.clist` pull their clip box out over the frame's empty inner margin (negative margin) and give it back as padding, so content disappears exactly at the inner edge of the moulding, top and bottom, while the first item starts where it did and the last keeps room. Fixed content above a list (the Library hint) lives inside the scroll, so it scrolls away with the list. Dialogs keep their fixed header and button row around the scroll, so they are unchanged.
+- Key caps (`.kc`, `.ksel`, `.xb`) and prompt items no longer shrink (`flex: none`, `nowrap`); a shrunk cap pushed its letters against the right edge. The prompt bar has its own density levels `fl1..fl4` (App::fit_footer). `nav_e2e.py` T-14 measures every cap with the `keycaps` script verb.
+- Explore shows one card per Nexus mod id when a catalogue entry and the Nexus search both list it (`visible_catalog_rows`).

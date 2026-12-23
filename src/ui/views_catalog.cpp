@@ -223,7 +223,17 @@ std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s) {
     }
     std::vector<const CatalogRow*> out, pool;
     for (const auto& r : ex.view.rows) pool.push_back(&r);
-    for (const auto& r : ex.nexus_rows) pool.push_back(&r);
+    // One card per Nexus mod: a catalog entry that points at a Nexus mod and the Nexus search both list it. Matched by the Nexus mod id
+    // (never by title); the catalog entry wins because it carries the catalog's own data and installs through the same Nexus route.
+    auto nexus_id_of = [](const CatalogRow& r) -> int64_t {
+        if (r.nexus_mod_id > 0) return r.nexus_mod_id;
+        return r.id.compare(0, 6, "nexus-") == 0 ? std::atoll(r.id.c_str() + 6) : 0;
+    };
+    std::set<int64_t> listed;
+    for (const auto& r : ex.view.rows)
+        if (int64_t n = nexus_id_of(r)) listed.insert(n);
+    for (const auto& r : ex.nexus_rows)
+        if (!listed.count(nexus_id_of(r))) pool.push_back(&r);
     for (const CatalogRow* rp : pool) {
         const CatalogRow& r = *rp;
         if (r.hidden) continue;

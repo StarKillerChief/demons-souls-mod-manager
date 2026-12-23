@@ -773,3 +773,21 @@ TEST(ui_the_checks_remarks_show_in_the_details_with_their_plain_sentences) {
     h = view_screen(s, l);
     CHECK(!has(h, "tag cf\">Aviso"));                                                  // an info remark does not mark the row
 }
+
+TEST(ui_one_card_per_nexus_mod_even_when_the_catalogue_and_the_nexus_search_both_list_it) {
+    AppState s;
+    s.ex.loaded = true;
+    s.ex.ps3_only = false;
+    CatalogRow a;                      // a catalogue entry that points at Nexus mod 11
+    a.id = "nexus-11"; a.kind = "nexus"; a.name = "Boletaria Reborn Graphics Pack"; a.author = "vahellis"; a.nexus_mod_id = 11; a.category = "visual";
+    CatalogRow b = a;                  // the same mod from the Nexus search: other spelling, other download count, other id route
+    b.author = "Vahellis"; b.id = "nexus-11"; b.downloads = 32384;
+    CatalogRow c = a;                  // a different mod with the very same title is NOT the same mod (matched by id, never by title)
+    c.id = "nexus-12"; c.nexus_mod_id = 12;
+    s.ex.view.rows = {a};
+    s.ex.nexus_rows = {b, c};
+    auto rows = visible_catalog_rows(s);
+    CHECK_EQ(rows.size(), size_t(2));
+    CHECK_EQ(rows[0]->author, std::string("vahellis"));   // the catalogue entry wins
+    CHECK_EQ(rows[1]->nexus_mod_id, int64_t(12));
+}

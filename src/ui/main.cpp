@@ -938,6 +938,31 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             send(ev);
         } else if (verb == "textdump") {
             extra += ",\"texts\":" + text_dump(env.ctx, env.app.document(), env.W, env.H);
+        } else if (verb == "keycaps") {   // every key cap: its box, the box of its letters and the gaps (the automatic centring check)
+            std::string list;
+            std::function<void(Rml::Element*)> walk = [&](Rml::Element* e) {
+                if ((e->IsClassSet("kc") || e->IsClassSet("ksel") || e->IsClassSet("xb")) && e->IsVisible(true)) {
+                    const Rml::Vector2f bo = e->GetAbsoluteOffset(Rml::BoxArea::Border), bz = e->GetBox().GetSize(Rml::BoxArea::Border);
+                    for (int i = 0; i < e->GetNumChildren(true); ++i)
+                        if (auto* t = dynamic_cast<Rml::ElementText*>(e->GetChild(i))) {
+                            BoxF full{0, 0, 0, 0};
+                            if (!t->GetLines().empty()) {   // the first line: where the letters really are
+                                const auto& ln = t->GetLines().front();
+                                const Rml::Vector2f to = t->GetAbsoluteOffset(Rml::BoxArea::Border);
+                                const float lh = t->GetComputedValues().font_size() * 0.7f;   // cap height: what the eye centres
+                                full = {to.x + ln.position.x, to.y + ln.position.y - lh, to.x + ln.position.x + ln.width, to.y + ln.position.y};
+                            }
+                            char buf[256];
+                            std::snprintf(buf, sizeof buf, "%s{\"text\":\"%s\",\"box\":[%.1f,%.1f,%.1f,%.1f],\"letters\":[%.1f,%.1f,%.1f,%.1f]}", list.empty() ? "" : ",", jesc(t->GetText()).c_str(),
+                                          bo.x, bo.y, bz.x, bz.y, full.x0, full.y0, full.x1 - full.x0, full.y1 - full.y0);
+                            list += buf;
+                            break;
+                        }
+                }
+                for (int i = 0; i < e->GetNumChildren(); ++i) walk(e->GetChild(i));
+            };
+            if (env.app.document()) walk(env.app.document());
+            extra += ",\"keycaps\":[" + list + "]";
         } else if (verb == "hidetext") {   // the same screen without any glyph: what the text is drawn on
             std::function<void(Rml::Element*)> hide = [&](Rml::Element* e) {
                 e->SetProperty("color", "#00000000");

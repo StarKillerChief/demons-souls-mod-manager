@@ -149,6 +149,7 @@ public:
     void rebuild_nav();
     /// Test hook: the header's current squeeze level (0 = everything shown; see fit_header).
     int header_level() const { return header_level_; }
+    int footer_level() const { return footer_level_; }
     /// Test hook (scripted input runs, desmm-ui --input-script): the navigation graph, the id that has the focus ring and the
     /// element behind a navigation id. Read only; nothing a player can reach.
     const NavGraph& nav() const { return nav_; }
@@ -294,6 +295,9 @@ private:
     bool dirty_ = false;
     void fit_header();
     bool header_fits() const;
+    void fit_footer();
+    bool footer_fits() const;
+    int footer_level_ = 0;
     int header_level_ = 0;
     bool window_active_ = true;
     int fog_interval_ms_ = 100;

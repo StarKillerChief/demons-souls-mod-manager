@@ -377,7 +377,7 @@ std::string glyph(const AppState& s, Pr p) {
     return {};
 }
 
-std::string prompt_item(const std::string& glyphs, const std::string& verb) { return "<span class=\"pr\">" + glyphs + "<span class=\"pv\">" + html_escape(verb) + "</span></span>"; }
+std::string prompt_item(const std::string& glyphs, const std::string& verb, bool low = false) { return std::string("<span class=\"pr") + (low ? " low" : "") + "\">" + glyphs + "<span class=\"pv\">" + html_escape(verb) + "</span></span>"; }
 
 const char* plate_key(Screen sc) {
     switch (sc) {
@@ -473,7 +473,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.toggle"));
         if (s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.opennexus"));
         h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
-        h += prompt_item(glyph(s, Pr::Select), loc.tr("prompt.pcpick"));
+        h += prompt_item(glyph(s, Pr::Select), loc.tr("prompt.pcpick"), true);
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
     }
     h += "</div>";
@@ -486,7 +486,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
     else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
         h += "<span class=\"link\" data-act=\"report\" data-nav=\"foot\">" + html_escape(loc.tr("report")) + "</span>";
-        h += "<span class=\"link\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
+        h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
     }
     h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + html_escape(loc.tr("about")) + "</span>";
     return h;

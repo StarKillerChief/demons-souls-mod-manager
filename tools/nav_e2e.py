@@ -877,7 +877,28 @@ def t13(size):
     check(T, size, "toast-warn", "aviso de instalação com as advertências da ferramenta: dentro da janela, largo e não uma faixa", ok, "caixa %s, texto %s" % (box, msg), shot=shot_of(t[1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13)]
+def t14(size):
+    """Wave 6: the letters of every key cap, console-letter badge and Select pill sit in the middle of their box (left and right gap within 2 px,
+    top and bottom within 3 px) and never outside it, on the keyboard prompts and on the controller prompts, on every main screen and dialog."""
+    T = "T-14"
+    for screen in ["library", "explore", "collections", "restore", "modal-pcpick", "about", "setup"]:
+        for mode, pre in (("teclado", []), ("controle", ["pad down"])):
+            r = run(T, size, "caps-%s-%s" % (screen, mode), screen, pre + ["keycaps"])
+            caps = r[-1].get("keycaps") or []
+            bad = []
+            for k in caps:
+                b, t = k["box"], k["letters"]
+                if t[2] <= 0:
+                    continue   # an icon, not letters
+                gl, gr = t[0] - b[0], b[0] + b[2] - t[0] - t[2]
+                gt, gb = t[1] - b[1], b[1] + b[3] - t[1] - t[3]
+                if gl < 0 or gr < 0 or abs(gl - gr) > 2.01 or abs(gt - gb) > 3.01:
+                    bad.append("%s L%.1f R%.1f T%.1f B%.1f" % (k["text"], gl, gr, gt, gb))
+            check(T, size, "caps-%s-%s" % (screen, mode), "%s (%s): letras no meio de cada tecla, nada fora da caixa" % (screen, mode), not bad and (bool(caps) or screen in ("setup",)),
+                  "%d teclas; fora do centro: %s" % (len(caps), "; ".join(bad[:4])), shot=shot_of(r[-1]))
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14)]
 
 
 def contact_sheet(test, size, shots):

@@ -299,9 +299,52 @@ void App::fit_header() {
     header_level_ = level;
 }
 
+// The prompt bar always fits too: key hints, verbs and links no longer shrink (a shrunk key cap pushed its letters against the right edge and
+// glued the verbs to the next cap), so when the bar is too wide it goes one step tighter: fl1 closer spacing, fl2 the "from this computer" hint
+// goes (the header button does the same), fl3 smaller type, fl4 the "open the mods folder" link goes.
+bool App::footer_fits() const {
+    Rml::Element* foot = element("foot");
+    if (!foot) return true;
+    const float left = foot->GetAbsoluteLeft(), right = left + foot->GetClientWidth();
+    float prev_right = -1e9f;
+    bool in_prompts = false;
+    std::function<bool(Rml::Element*)> walk = [&](Rml::Element* group) {
+        for (int i = 0; i < group->GetNumChildren(); ++i) {
+            Rml::Element* c = group->GetChild(i);
+            if (!laid_out(c) || c->GetOffsetWidth() <= 0.5f || c->IsClassSet("sp")) continue;
+            if (c->IsClassSet("prompts")) {
+                in_prompts = true;
+                if (!walk(c)) return false;
+                in_prompts = false;
+                continue;
+            }
+            const float l = c->GetAbsoluteLeft(), r = l + c->GetOffsetWidth();
+            if (l < left - 0.5f || r > right + 0.5f) return false;
+            if (l < prev_right + (in_prompts ? -0.5f : 12.f)) return false;   // the links keep a clear gap from the prompts and from each other
+            prev_right = r;
+        }
+        return true;
+    };
+    return walk(foot);
+}
+
+void App::fit_footer() {
+    Rml::Element* win = element("win");
+    if (!win || !ctx_) return;
+    static const char* const kLevels[] = {"fl1", "fl2", "fl3", "fl4"};
+    int level = 0;
+    for (;; ++level) {
+        for (int i = 0; i < 4; ++i) win->SetClass(kLevels[i], i < level);
+        ctx_->Update();
+        if (footer_fits() || level >= 4) break;
+    }
+    footer_level_ = level;
+}
+
 void App::rebuild_nav() {
     if (!doc_) return;
     fit_header();
+    fit_footer();
     nav_elements_.clear();
     nav_order_.clear();
     nav_.begin_rebuild();
