@@ -368,7 +368,7 @@ Real downloads on this PC (sandbox, game folder read only):
 ## 12. Better Archstones together with Storm Ruler Anywhere
 
 Built in (`include/desmm/pair.hpp`, `src/core/pair.cpp`): with both on, the manager puts one combined mod on top (the folder the
-combined textures already use; the window calls it "Compatibility patch") and shows the note "Better Archstones and Storm Ruler
+combined textures already use) and shows the note "Better Archstones and Storm Ruler
 Anywhere change the same files. The Mod Manager made them work together." on both mods.
 
 What the files are (decompressed and compared): the scripts are Lua source. Storm Ruler Anywhere's one version,
@@ -390,7 +390,9 @@ Only known releases are combined: every file is matched by SHA-256, so an edited
 table is updated. The `b_cheat` base needed by the other versions is rebuilt from the kept Better Archstones download; if that
 is gone before the patch was first made, there is no patch. The combined mod follows on/off, update, uninstall, order, version
 and restore points (it is rebuilt, never restored from a copy). A third mod above both keeps its file and shows as a conflict.
-A collection carries the chosen version, so the receiver gets the same files. In the window this happens by itself; in the CLI,
+The window does not list or count that folder while it holds only this patch: the player sees the note and nothing else to
+manage. A patch that no longer matches is redone when the list is read. With combined textures in the same folder, the
+textures row shows as before. A collection carries the chosen version, so the receiver gets the same files. In the window this happens by itself; in the CLI,
 run `merge` (and `check` says so).
 
 Tested with the real downloads in a sandbox (game folder read only; Better Archstones as the rebuilt package of section 11).

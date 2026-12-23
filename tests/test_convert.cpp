@@ -9,6 +9,9 @@
 #include "desmm/texmerge.hpp"
 #include "desmm/sha256.hpp"
 #include "helpers.hpp"
+#include "ui/backend_core.hpp"
+#include "ui/loc.hpp"
+#include "ui/views.hpp"
 
 using namespace desmm;
 using th::Env;
@@ -460,4 +463,113 @@ TEST(pair_a_third_mod_above_keeps_its_file_and_a_lost_download_falls_back) {
     CHECK_OK(p.m->set_enabled("Storm Ruler Anywhere", true));
     CHECK(p.apply().action == MergeOutcome::Action::Nothing);
     CHECK_EQ(int(p.m->merge_plan().value().pair.why == "no_copy"), 1);
+}
+
+// ------------------------------------------------------------------------------------------- what the window shows of it
+
+namespace {
+
+struct Window {
+    Pair& p;
+    ui::CoreBackend be;
+    static ui::CoreBackendOptions options(Pair& p) {
+        ui::CoreBackendOptions o;
+        o.locate = p.env.options().locate;
+        o.locate.game_dir = path_to_utf8(p.game.path());
+        o.pair_recipe = p.recipe;
+        o.builtin_catalog = false;
+        return o;
+    }
+    explicit Window(Pair& pair) : p(pair), be(options(pair)) {}
+    ui::LibraryView library() {
+        ui::LibraryView v;
+        ui::ErrorInfo err;
+        CHECK(be.load_library(v, err));
+        return v;
+    }
+    std::string html(const ui::LibraryView& v, const char* lang) const {
+        ui::Localizer l;
+        l.set_fallback("en");
+        CHECK(l.load_dir(fs::path(DESMM_SOURCE_DIR) / "assets" / "lang") >= 2);
+        l.set_language(lang);
+        ui::AppState s;
+        s.screen = ui::Screen::Library;
+        s.lib = v;
+        s.sel = v.mods.empty() ? std::string() : v.mods.front().name;
+        s.stab = "det";
+        return ui::view_screen(s, l);
+    }
+};
+
+std::string shown_text(const std::string& html) {
+    std::string out;
+    bool tag = false;
+    for (char c : html) {
+        if (c == '<') tag = true;
+        else if (c == '>') tag = false;
+        else if (!tag) out += c;
+    }
+    return out;
+}
+
+const ui::ModRow* row_named(const ui::LibraryView& v, const std::string& name) {
+    for (const auto& m : v.mods)
+        if (m.name == name) return &m;
+    return nullptr;
+}
+
+}  // namespace
+
+TEST(pair_the_window_shows_only_the_note_and_counts_only_the_players_mods) {
+    Pair p;
+    p.install(p.ba_zip, "warpmod_b_nocheat");
+    p.install(p.ruler_zip);
+    p.apply();
+    Window w(p);
+    ui::LibraryView v = w.library();
+    CHECK_EQ(v.mods.size(), size_t(2));
+    CHECK(row_named(v, kMergedModName) == nullptr);
+    for (const auto& m : v.mods) {
+        bool note = false;
+        for (const auto& h : m.hints) note = note || h.code == "pair.combined";
+        CHECK(note);
+    }
+    for (const char* lang : {"pt-BR", "en"}) {
+        const std::string h = w.html(v, lang);
+        CHECK(!has_text(h, kMergedModName));
+        CHECK(has_text(h, std::string(lang) == "en" ? "2 of 2 on" : "2 de 2 ligados"));
+    }
+    const CheckReport checked = p.m->check().value();
+    for (const auto& c : checked.issues)
+        if (c.code == "online.offline") CHECK(!has_text(c.subject, kMergedModName));
+    // moving by position in the shorter list lands where the player dropped it, and the patch stays above
+    const std::string second = v.mods[1].name;
+    CHECK(w.be.move(second, 4, 0).ok);
+    v = w.library();
+    CHECK_EQ(v.mods.front().name, second);
+    const auto order = p.m->list().value();
+    CHECK_EQ(order.front().info.name, std::string(kMergedModName));
+    // a folder changed outside the window: the unseen patch is redone when the list is read
+    th::write_file(p.env.mods() / "Storm Ruler Anywhere" / Pair::k2, "edited by hand");
+    v = w.library();
+    CHECK(!fs::exists(p.combined()));
+}
+
+TEST(pair_combined_textures_keep_their_row) {
+    Pair p;
+    p.install(p.ba_zip, "warpmod_b_nocheat");
+    p.install(p.ruler_zip);
+    p.apply();
+    th::write_file(p.combined() / "menu/menu.tpf.dcx", "textures of two mods");
+    Window w(p);
+    const ui::LibraryView v = w.library();
+    const ui::ModRow* r = row_named(v, kMergedModName);
+    CHECK(r != nullptr && r->made_by_manager);
+    if (r) CHECK(r->hints.empty() || r->hints.front().code != "pair.combined");
+    for (const char* lang : {"pt-BR", "en"}) {
+        const std::string h = w.html(v, lang);
+        CHECK(has_text(h, std::string(lang) == "en" ? "Merged textures" : "Texturas combinadas"));
+        CHECK(!has_text(shown_text(h), kMergedModName));   // the folder name is only in the elements' ids
+        CHECK(has_text(h, std::string(lang) == "en" ? "2 of 2 on" : "2 de 2 ligados"));
+    }
 }

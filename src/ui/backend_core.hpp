@@ -18,6 +18,7 @@ struct CoreBackendOptions {
     std::string log_name = "ui.log";
     // Seams for tests and the end-to-end checks (null / empty = the real thing).
     IHttpClient* http = nullptr;
+    std::shared_ptr<const PairRecipe> pair_recipe;   // null = the built-in one (pair.hpp)
     IReleaseResolver* releases = nullptr;
     IProcessRunner* runner = nullptr;
     bool builtin_catalog = true;
@@ -108,6 +109,7 @@ private:
     std::unique_ptr<Manager> mgr_;
     Diagnostic open_error_;
     bool open_failed_ = false;
+    int hidden_at_ = -1;   // where the unlisted compatibility patch sits in the load order (-1 = none)
 };
 
 }  // namespace desmm::ui

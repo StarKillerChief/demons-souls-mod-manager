@@ -2,6 +2,7 @@
 #include "ui/backend_core.hpp"
 #include "ui/compat_ui.hpp"
 
+#include <cstring>
 #include <miniz.h>
 
 #include <algorithm>
@@ -104,6 +105,7 @@ bool CoreBackend::open_locked(ErrorInfo* err) {
     mo.locate = opt_.locate;
     mo.app_version = opt_.app_version;
     mo.http = opt_.http;
+    mo.pair_recipe = opt_.pair_recipe;
     mo.releases = opt_.releases;
     mo.runner = opt_.runner;
     mo.builtin_catalog = opt_.builtin_catalog;
@@ -159,7 +161,9 @@ SetupInfo CoreBackend::setup_info() {
     si.portable = L.portable;
     si.mods_dir = path_to_utf8(L.mods_dir);
     si.game_exe = L.exe_path.empty() ? std::string() : path_to_utf8(L.exe_path);
-    si.mods_present = subfolder_names(L.mods_dir).size();
+    si.mods_present = 0;
+    for (const std::string& n : subfolder_names(L.mods_dir))
+        if (n != kMergedModName) ++si.mods_present;   // the manager's own folder is not one of the player's mods
     si.game_dir = L.game_usrdir.empty() ? std::string() : path_to_utf8(L.game_usrdir);
     if (L.program_found) si.copies.push_back({si.program_dir, si.version, si.mods_supported, si.portable});
     return si;
@@ -179,11 +183,32 @@ bool CoreBackend::game_running() {
     return m && m->game_running();
 }
 
+namespace {
+// the combined folder the player is told about as a mod of its own: it has textures of two mods. Without any it is only a patch.
+bool holds_textures(const ModInfo& m) {
+    for (const ModFile& f : m.file_list) {
+        const std::string low = ascii_lower(f.rel);
+        for (const char* end : {".tpf", ".tpf.dcx"})
+            if (low.size() > std::strlen(end) && low.compare(low.size() - std::strlen(end), std::string::npos, end) == 0) return true;
+    }
+    return false;
+}
+}  // namespace
+
 // --- the library ----------------------------------------------------------------------------------------------------
 
 bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     Manager* m = mgr(&err);
     if (!m) return false;
+    // A built folder that holds only a compatibility patch is not listed, so a patch that no longer matches the mods (a folder
+    // changed or deleted outside the window) is redone here: nothing the player cannot see stays out of date.
+    bool patch_only = false;
+    if (auto before = m->list(true); before.ok())
+        for (const ModView& v : before.value())
+            if (v.info.name == kMergedModName) patch_only = !holds_textures(v.info);
+    if (patch_only)
+        if (auto mp = m->merge_plan(); mp.ok() && !mp->up_to_date) auto_merge(m);
+    hidden_at_ = -1;
     auto list = m->list(true);
     if (!list.ok()) {
         err = to_error(list.error());
@@ -192,13 +217,11 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     auto cf = m->conflicts(true);
     // the same remarks the check makes about mods that hide each other's files (hidden textures / files, a stale combined pack)
     std::map<std::string, std::vector<ModHint>> hints;
-    bool pair_on = false;
     if (auto mp = m->merge_plan(); mp.ok()) {
         for (const HiddenContent& h : mp->hidden)
             hints[h.loser].push_back({"warning", h.combinable ? "conflict.hidden_textures" : "conflict.hidden_files", h.message_pt.empty() ? h.message : h.message_pt, h.message});
         if (mp->pair.state == "combined" && mp->merged_mod_present && mp->up_to_date) {
-            pair_on = true;
-            for (const std::string& n : {mp->pair.archstones, mp->pair.ruler, std::string(kMergedModName)}) hints[n].push_back({"info", "pair.combined", kPairNotePt, kPairNoteEn});
+            for (const std::string& n : {mp->pair.archstones, mp->pair.ruler}) hints[n].push_back({"info", "pair.combined", kPairNotePt, kPairNoteEn});
         }
         if (mp->merged_mod_present && !mp->up_to_date)
             hints[kMergedModName].push_back({"warning", "merge.stale",
@@ -222,6 +245,10 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     }
     constexpr size_t kMaxRows = 300;
     for (const ModView& v : list.value()) {
+        if (v.info.name == kMergedModName && !holds_textures(v.info)) {   // the player manages no extra mod: only the note on both
+            hidden_at_ = int(out.mods.size());
+            continue;
+        }
         ModRow r;
         r.name = v.info.name;
         r.on = v.info.enabled;
@@ -266,7 +293,6 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.swatch = swatch_of(r.name);
         r.made_by_manager = r.name == kMergedModName;
         if (auto ht = hints.find(r.name); ht != hints.end()) r.hints = ht->second;
-        r.merged_pair = pair_on && r.name == kMergedModName;
         if (v.info.usable() && v.info.unread_files > 0) {
             std::string en, pt;
             for (const UnreadGroup& g : v.info.unread) {
@@ -371,7 +397,10 @@ OpResult CoreBackend::move(const std::string& name, int how, unsigned amount) {
         case 1: spec.kind = MoveSpec::Kind::Down; break;
         case 2: spec.kind = MoveSpec::Kind::Top; break;
         case 3: spec.kind = MoveSpec::Kind::Bottom; break;
-        default: spec.kind = MoveSpec::Kind::ToIndex; break;
+        default:
+            spec.kind = MoveSpec::Kind::ToIndex;
+            if (hidden_at_ >= 0 && int(amount) >= hidden_at_) ++spec.amount;   // the list the window shows has one folder less
+            break;
     }
     OpResult r = to_result(m->move(name, spec));
     if (r.ok) auto_merge(m);

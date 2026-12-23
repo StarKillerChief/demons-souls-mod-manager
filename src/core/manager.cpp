@@ -478,7 +478,7 @@ Result<CheckReport> Manager::check() {
             const CompatReport cr = analyze_compat_folder(v.info.folder);
             for (const CompatFinding& f : cr.findings)
                 if (f.action >= CompatAction::Warn) add("warning", ("compat." + f.code).c_str(), v.info.name, f.reason + (f.action == CompatAction::Convert ? " The manager can build it from your own game files: desmm convert." : ""));
-        } else if (v.info.enabled && v.info.kind == Kind::Gameplay) {
+        } else if (v.info.enabled && v.info.kind == Kind::Gameplay && v.info.name != kMergedModName) {
             gameplay_on.push_back(v.info.name);
         }
         if (v.info.usable() && v.info.unused_files > 0)
