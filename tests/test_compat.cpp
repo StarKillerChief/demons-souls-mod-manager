@@ -585,3 +585,33 @@ TEST(a_ps3_mod_that_only_compares_itself_to_the_remake_is_not_flagged_but_a_real
     desc5.description = "Works on the PS5 version of the game.";
     CHECK(analyze_compat_meta(desc5).ps5_maybe);
 }
+
+// ------------------------------------------------------------------------------------------------ gaps seen on real downloads
+
+TEST(compat_renamed_mod_files_beside_a_script_are_not_game_files) {
+    auto r = run({"filelist.txt", "install.bat", "param/gameparam/gameparam.parambnd.dcx.mod", "msg/na_english/item.msgbnd.dcx.mod"});
+    CHECK(!r.has_game_files);
+    CHECK(r.blocks_install());
+    CHECK(r.find(CompatKind::ExternalProgram) != nullptr);
+}
+
+TEST(compat_a_tool_with_its_own_param_definitions_is_blocked) {
+    auto r = run({"Release/Tool.exe", "Release/param/gameparam/gameparam.parambnd", "Release/paramdef/item.paramdef"});
+    CHECK(!r.has_game_files);
+    CHECK(r.blocks_install());
+}
+
+TEST(compat_the_second_despatcher_layout_is_found) {
+    const std::string h = std::string(64, 'a');
+    auto r = run({"DeSPatcher.exe", "mods/v/data.json", "mods/v/script---m02.luabnd.dcx.sdat.patch"},
+                 {{"mods/v/data.json", "{\"files\":{\"script\":{\"m02.luabnd.dcx.sdat\":[\"" + h + "\",\"" + h + "\"]}}}"}});
+    CHECK(r.convertible);
+}
+
+TEST(compat_an_rpcs3_patch_named_after_the_game_in_patches_is_a_patch) {
+    auto r = run({"patches/Roll_US_BLUS30443.yml", "tools/build.py"}, {{"patches/Roll_US_BLUS30443.yml", "Version: 1.2\nPPU-abc:\n"}});
+    const CompatFinding* f = r.find(CompatKind::Rpcs3Patch);
+    CHECK(f != nullptr);
+    if (f) CHECK(f->message_pt.find("code cave") != std::string::npos);
+    CHECK(!r.blocks_install());
+}

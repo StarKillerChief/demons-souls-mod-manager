@@ -830,7 +830,16 @@ TEST(nexus_collection_order_and_on_off_use_the_folder_the_install_made_when_the_
     Collection odd = c.value();
     odd.items[0].name = "Cool: Fog?";      // ':' and '?' cannot be in a folder name, so the folder is not called the same
     odd.items[0].on = false;               // the collection says: installed, but switched off
+    CollectionItem other;                  // a mod the receiver has already, after the new one in the collection
+    other.name = "Other";
+    other.on = true;
+    odd.items.push_back(other);
     Nx a;
+    th::write_file(a.env.root / "Other.zip", a.zip2);
+    InstallRequest have;
+    have.archive = a.env.root / "Other.zip";
+    have.name = "Other";
+    CHECK_OK(a.m->install_archive(have));  // installed, off, and first in the order
     auto done = a.m->install_collection(odd);
     CHECK_OK(done);
     CHECK(!done->names.empty());
@@ -839,11 +848,15 @@ TEST(nexus_collection_order_and_on_off_use_the_folder_the_install_made_when_the_
     CHECK(fs::exists(a.env.mods() / folder));
     auto ord = a.m->order();
     CHECK_OK(ord);
-    bool found = false, on = true;
-    for (const auto& e : ord->file)
-        if (e.name == folder) { found = true; on = e.on; }
-    CHECK(found);
-    CHECK(!on);                            // the switch from the collection was applied to the folder that exists
+    size_t at_new = 99, at_other = 99;
+    bool new_on = true, other_on = false;
+    for (size_t i = 0; i < ord->file.size(); ++i) {
+        if (ord->file[i].name == folder) { at_new = i; new_on = ord->file[i].on; }
+        if (ord->file[i].name == "Other") { at_other = i; other_on = ord->file[i].on; }
+    }
+    CHECK(at_new < at_other);              // the collection's order: the new mod first, although it was installed last
+    CHECK(!new_on);
+    CHECK(other_on);
 }
 
 TEST(nexus_a_catalog_entry_from_nexus_installs_through_the_client) {

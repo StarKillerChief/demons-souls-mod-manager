@@ -318,3 +318,16 @@ static objects" safely:
   and keep a visible "this mod adds objects; the manager checked the map files" line so the player sees why online stays on.
 * Suggested order: first the reviewed-hash label for PC Remaster (cheap, fully reversible), the generic parser only if more
   mods need it.
+
+## 10. Gaps found on real downloads (checked on this PC, read only)
+
+| Download | What was wrong | What the analysis says now |
+|---|---|---|
+| Unisex Armor Simplified (`.mod` files + `.bat`) | the renamed `.mod` originals looked like game files, so the script package was only a warning | `.mod` files are not game files: Block (converted since section 11) |
+| DeS Randomiser (a program with its own param data) | the tool's param files looked like a mod | a program with `.paramdef`/`.tdf` beside it: Block |
+| DeSPatcher 44 (`data.json` with `files`, `<dir>---<file>.patch`) | the second DeSPatcher layout was not recognised | DeSPatcher finding (converted since section 11) |
+| DeS OmniRoll (`patches/<name>_<TITLEID>.yml`, code caves) | the patch was not seen and its build scripts blocked it | RPCS3 patch note that says code caves are left out |
+| Rusted Embers (`chr/m07.chresdbnd.dcx.sdat`, NPD locked, not a disc file) | checked only | installs; Library and `check` show "Locked files" (seen with the real 1 GB zip in a sandbox) |
+
+A collection install now records the folder each install really made, so order and on/off also apply to a Nexus mod whose
+name had characters a folder cannot have.
