@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "errors_pt.hpp"
 #include "desmm/delta.hpp"
 #include "desmm/util.hpp"
 #include "desmm/platform.hpp"
@@ -128,12 +129,27 @@ int get_int(const Json& j, const char* k) { return int(j.int_or(k)); }
 
 // ------------------------------------------------------------------------------------------------------ printing
 
+bool errors_in_pt = false;   // --pt
+
 void print_error(const Json& j) {
     const Json* e = j.get("error");
     if (!e) return;
+    const Json* rel = e->get("related");
+    const bool plain_pt = e->str("code") == "mod.incompatible";   // related[0] is the PT-BR sentence for the window
+    if (errors_in_pt) {   // --pt: one language; the core's English hint and sentence stay out when there is a PT one
+        std::string s = plain_pt && rel && rel->is_array() && !rel->array.empty() ? rel->array.front().string + " Nada foi instalado." : desmm_cli::error_pt(e->str("code"), e->str("subject"));
+        if (!s.empty()) {
+            std::fprintf(stderr, "Erro: %s\n", s.c_str());
+            if (plain_pt || !rel || !rel->is_array() || rel->array.empty()) return;
+            std::fprintf(stderr, "  Envolvidos:");
+            for (const Json& r : rel->array) std::fprintf(stderr, " %s", r.string.c_str());
+            std::fprintf(stderr, "\n");
+            return;
+        }
+    }
     std::fprintf(stderr, "Error: %s\n", e->str("message").c_str());
     if (!e->str("hint").empty()) std::fprintf(stderr, "  What to do: %s\n", e->str("hint").c_str());
-    if (const Json* rel = e->get("related"); rel && rel->is_array() && !rel->array.empty()) {
+    if (!plain_pt && rel && rel->is_array() && !rel->array.empty()) {
         std::fprintf(stderr, "  Related:");
         for (const Json& r : rel->array) std::fprintf(stderr, " %s", r.string.c_str());
         std::fprintf(stderr, "\n");
@@ -240,12 +256,12 @@ void print_compat(const Json& c) {
     if (!fs || fs->array.empty()) {
         std::printf("Compatible: nothing in it needs another program or another game version.\n");
     } else {
-        std::printf("%s\n", c.str("headline_pt").c_str());
+        if (errors_in_pt) std::printf("%s\n", c.str("headline_pt").c_str());
         for (const Json& f : fs->array) {
-            std::printf("  [%-7s %-6s] %s: %s\n", f.str("action").c_str(), f.str("confidence").c_str(), f.str("kind").c_str(), f.str("reason").c_str());
+            std::printf("  [%-7s %-6s] %s: %s\n", f.str("action").c_str(), f.str("confidence").c_str(), f.str("kind").c_str(), f.str(errors_in_pt ? "message_pt" : "reason").c_str());
             if (const Json* ev = f.get("evidence"))
                 for (const Json& e : ev->array) std::printf("      evidence: %s\n", e.string.c_str());
-            if (!f.str("button_pt").empty()) std::printf("      button: %s\n", f.str("button_pt").c_str());
+            if (errors_in_pt && !f.str("button_pt").empty()) std::printf("      button: %s\n", f.str("button_pt").c_str());
         }
     }
     std::printf("needs external program: %s   ps5: %s   convertible: %s   blocks a plain install: %s\n", c.bool_or("needs_external_program") ? "yes" : "no",
@@ -444,8 +460,12 @@ const std::pair<const char*, unsigned> kParts[] = {{"map", desmm::kRandoMap},   
                                                    {"shops", desmm::kRandoShops}, {"keys", desmm::kRandoKeys},       {"start", desmm::kRandoStart}};
 
 int randomizer_fail(const desmm::Diagnostic& d) {
-    std::fprintf(stderr, "Error: %s\n", d.message.c_str());
-    if (!d.hint.empty()) std::fprintf(stderr, "  What to do: %s\n", d.hint.c_str());
+    if (const std::string s = errors_in_pt ? desmm_cli::error_pt(desmm::code_name(d.code), d.subject) : std::string(); !s.empty()) {
+        std::fprintf(stderr, "Erro: %s\n", s.c_str());
+    } else {
+        std::fprintf(stderr, "Error: %s\n", d.message.c_str());
+        if (!d.hint.empty()) std::fprintf(stderr, "  What to do: %s\n", d.hint.c_str());
+    }
     return int(d.code) > 255 ? 255 : int(d.code);
 }
 
@@ -587,7 +607,7 @@ int randomizer_command(const Args& a) {
     for (const desmm::RandoSpoiler& s : rows) f << s.kind << '\t' << s.where << '\t' << s.item << '\t' << s.before << '\t' << s.group << '\n';
     f.flush();
     if (!f) {
-        std::fprintf(stderr, "Error: the file \"%s\" could not be written.\n", a2.c_str());
+        std::fprintf(stderr, errors_in_pt ? "Erro: n\xC3\xA3o consegui gravar o arquivo \"%s\".\n" : "Error: the file \"%s\" could not be written.\n", a2.c_str());
         return 1;
     }
     std::printf("%zu lines written to %s\n", rows.size(), a2.c_str());
@@ -614,7 +634,7 @@ int main(int argc, char** argv) {
     }
     const std::string cmd = a.pos[0];
     const bool json = a.has("--json");
-    g_pt = a.has("--pt");
+    g_pt = errors_in_pt = a.has("--pt");
     if (cmd == "randomizer") return randomizer_command(a);
 
     Json opts = Json::object_();
@@ -736,6 +756,9 @@ int main(int argc, char** argv) {
         {
             std::error_code fec;
             if (std::filesystem::is_directory(desmm::path_from_utf8(name_at(1)), fec)) {
+                if (errors_in_pt)
+                    std::fprintf(stderr, "Erro: \"%s\" \xC3\xA9 uma pasta, e install recebe um arquivo (.zip, .7z, .rar). Compacte a pasta em um .zip ou copie para a pasta mods. Para um pacote do DeSPatcher use: desmm convert <pasta>.\n", name_at(1).c_str());
+                else
                 std::fprintf(stderr, "Error: \"%s\" is a folder, and install takes an archive (.zip, .7z, .rar).\n  What to do: compress the folder into a .zip, or copy it into the mods folder yourself. "
                                      "For a DeSPatcher package use: desmm convert <folder>.\n", name_at(1).c_str());
                 return 2;
