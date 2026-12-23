@@ -65,7 +65,12 @@ Para usar o Nexus Mods no programa você precisa de **uma conta no Nexus** (a gr
 > [!IMPORTANT]
 > A chave funciona como uma senha da sua conta do Nexus. Nunca use a de outra pessoa e nunca mostre a sua em print, mensagem ou relatório de problema. Ela fica criptografada no seu PC e só é enviada ao Nexus. Se ela vazar, cancele nessa mesma página e crie outra.
 
-Contas Premium instalam com um clique. Contas gratuitas confirmam cada download no site.
+| Conta no Nexus | Como os mods são instalados |
+|---|---|
+| **Premium** | Um clique em **Instalar**, dentro do programa. |
+| **Gratuita** | Os arquivos são baixados um por um no site do Nexus. Depois, escolha **Instalar do computador** no programa e selecione o arquivo. |
+
+Essa é uma regra de download do Nexus, não uma limitação do programa. Você não precisa de Premium: a ordem, os conflitos, as coleções e a restauração funcionam igual nas duas contas.
 
 **Mais para frente:** o programa ainda não está registrado no Nexus, por isso este é um recurso de teste. Quando o Nexus aprovar, a ideia é entrar pelo próprio site, sem copiar chave nenhuma. A conta no Nexus continua sendo necessária.
 

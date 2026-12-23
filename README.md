@@ -65,7 +65,12 @@ To use Nexus Mods in the program you need **a Nexus account** (a free one works)
 > [!IMPORTANT]
 > The key works like a password for your Nexus account. Never use someone else's, and never share yours in a screenshot, a message or a bug report. It is stored encrypted on your PC and sent only to Nexus. If it ever leaks, revoke it on that same page and create a new one.
 
-Premium accounts install with one click. Free accounts confirm each download on the website.
+| Nexus account | How mods install |
+|---|---|
+| **Premium** | One click on **Install** in the program. |
+| **Free** | Files are downloaded one at a time on the Nexus website. Then choose **Install from this computer** in the program and pick the file. |
+
+This is Nexus's rule for downloads, not a limit of the program. You do not need Premium: order, conflicts, collections and restore points work the same with both.
 
 **Later on:** the program is not registered with Nexus yet, so this is a test feature. Once Nexus approves it, the plan is to sign in through the Nexus website, with no key to copy. You will still need a Nexus account.
 
