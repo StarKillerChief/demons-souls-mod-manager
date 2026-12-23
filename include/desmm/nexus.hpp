@@ -67,6 +67,7 @@ struct NexusSearchPage {
 struct NexusModDetail {
     NexusModSummary info;
     std::string description;          // plain text made from the page's BBCode
+    std::string raw_description;      // as Nexus sent it (keeps the link addresses; see requirements.hpp)
     std::string page_url;
     std::vector<std::string> gallery; // thumbnail URLs
     bool from_cache = false;
@@ -224,6 +225,7 @@ struct NexusClientOptions {
     std::string v1_base = "https://api.nexusmods.com/v1";
     std::string v3_base = "https://api.nexusmods.com/v3";
     std::string game = kNexusGameDomain;
+    std::string v2_url = "https://api.nexusmods.com/v2/graphql";
     std::function<int64_t()> clock;                  // unix seconds; null = the system clock
     std::function<void(int ms)> sleep;               // null = really sleep; tests pass a recorder
     int timeout_ms = 20000;
@@ -254,6 +256,8 @@ public:
     /// The download link of one file. Without `key`/`expires` this only works for Premium accounts and for files the
     /// author opened for direct download; otherwise NexusNeedsWebsite.
     Result<ReleaseAsset> resolve(const NexusRequest& request) override;
+    /// One GraphQL v2 query, sent without the key; headers and rate limits as for every other call.
+    Result<std::string> graphql(const std::string& query);
 
     NexusRate rate() const;
     /// Forgets saved answers (after signing out, or when the player asks).

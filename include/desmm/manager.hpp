@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@
 #include "desmm/process_lock.hpp"
 #include "desmm/profile.hpp"
 #include "desmm/progress.hpp"
+#include "desmm/requirements.hpp"
 #include "desmm/restore.hpp"
 #include "desmm/runner.hpp"
 #include "desmm/sources.hpp"
@@ -285,6 +287,9 @@ struct CheckReport {
     size_t count(const std::string& severity) const;
 };
 
+/// The file "Install" takes when none was chosen: the primary main file, else the newest main one.
+const NexusFile* pick_main_file(const NexusFileList& files);
+
 struct PendingReport {
     bool had_pending = false;
     bool applied = false;
@@ -390,6 +395,16 @@ public:
     Result<NexusLinkInfo> link_nexus(const std::string& name, int64_t mod_id, int64_t file_id = 0);
     /// What the file's name says about its Nexus page (0 = nothing), without any network call.
     int64_t nexus_guess_mod(const std::string& name);
+
+    // --- requirements (docs/requirements.md; the download queue is RequirementQueue) ---
+    /// Installed mods that come from a Nexus page, by mod id.
+    Result<std::map<int64_t, InstalledNexusMod>> nexus_installed();
+    /// What `roots` need, in the order to install it. Asks Nexus only about these mods; never fails for being offline.
+    Result<RequirementPlan> plan_requirements(const std::vector<int64_t>& roots, const std::set<int64_t>& skip = {});
+    /// Installed mods that lack a requirement, from stored data only (no network).
+    Result<std::vector<InstalledIssue>> check_requirements();
+    /// Removes a restore point unless it holds an older copy of a mod.
+    Status drop_restore_point_if_unused(const std::string& id);
 
     // --- collections ---
     /// The player's game as a collection: every mod in load order with its version, variant and on/off state.

@@ -383,6 +383,7 @@ Result<NexusModDetail> parse_nexus_mod(const std::string& json) {
     if (const Json* mf = d->get("main_file_version"); mf && mf->is_object()) m.info.supports_manager = mf->bool_or("supports_mod_managers");
     if (m.info.mod_id <= 0 || m.info.name.empty()) return bad_answer("mod");
     const std::string raw = d->str("description");
+    m.raw_description = raw.substr(0, 60000);
     m.description = markup_to_text(raw);
     if (m.description.size() > 6000) {
         m.description.resize(6000);

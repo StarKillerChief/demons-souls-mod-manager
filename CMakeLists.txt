@@ -69,7 +69,15 @@ add_library(desmm_core STATIC
     src/core/runner.cpp
     src/core/art.cpp
     src/core/ui_kit.cpp
+    src/core/requirements.cpp
+    src/core/manager_requirements.cpp
+    "${CMAKE_BINARY_DIR}/generated/requirements_data.cpp"
 )
+# the two reviewed data files (data/) are compiled in
+file(READ "${CMAKE_SOURCE_DIR}/data/requirements_curated.json" DESMM_CURATED_JSON)
+file(READ "${CMAKE_SOURCE_DIR}/data/soulbrandt_has.json" DESMM_COVERS_JSON)
+configure_file(src/core/requirements_data.cpp.in "${CMAKE_BINARY_DIR}/generated/requirements_data.cpp" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS data/requirements_curated.json data/soulbrandt_has.json)
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
 target_include_directories(desmm_core PRIVATE src/core)
