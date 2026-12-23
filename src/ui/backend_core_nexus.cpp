@@ -412,6 +412,22 @@ OpResult CoreBackend::queue_manual(const std::vector<NexusInstallUi>& requests, 
     return {};
 }
 
+OpResult CoreBackend::nexus_link_preview(const std::string& link, NxmPreview& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    auto parsed = parse_nxm_link(link);
+    if (!parsed.ok()) return to_result(Status(parsed.error()));
+    auto res = m->preview_nexus_link(parsed.value());
+    if (!res.ok()) {
+        OpResult bad = to_result(Status(res.error()));
+        bad.related = res.error().related;
+        return bad;
+    }
+    out = {res->mod_name, res->file_name, res->version, res->replaces};
+    return {};
+}
+
 OpResult CoreBackend::install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) {
     ErrorInfo err;
     Manager* m = mgr(&err);

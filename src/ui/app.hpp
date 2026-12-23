@@ -111,7 +111,8 @@ public:
     void on_drop_begin();
     void on_drop_end();
     void on_drop_file(const std::string& path);
-    /// A Nexus download link (nxm://) from the browser: installs that file.
+    /// A Nexus download link (nxm://) from the browser. The file the program is waiting for is installed; any other link is
+    /// only installed after the player agrees to it.
     void on_nxm_link(const std::string& link);
     /// True when a text field has the keyboard: key events then belong to RmlUi, apart from Esc / Enter / Tab.
     bool text_field_focused() const;
@@ -222,6 +223,9 @@ private:
     void nexus_fetch_detail(const std::string& id);
     void refresh_nexus_account(bool validate);
     void open_nexus_login(const std::string& note = {});
+    bool take_awaited_link(const std::string& link);   // the player pressed Install and this is the page's answer
+    void pump_nxm();                                   // asks about the next link, once no other dialog is open
+    void run_nxm_install(const std::string& link);
     void start_nexus_install(const std::string& id, std::optional<int> archive_variant = std::nullopt);
     /// Installs one file of a Nexus page (its own folder); `from_queue` = a step of "Install the recommended".
     void start_nexus_file(const std::string& id, const std::string& variant_id);
@@ -356,6 +360,9 @@ private:
     std::set<std::string> thumbs_tried_;  // Nexus rows whose picture was asked for (one try each)
     std::set<std::string> detail_pending_;   // Nexus rows whose page is being fetched
     std::string pending_nxm_;                // a download link that arrived before the player was signed in (kept in memory only, used once)
+    bool pending_nxm_approved_ = false;      // ...and whether it was one that needs no (further) question
+    std::deque<std::string> nxm_queue_;      // links nobody asked for, waiting their turn to be asked about
+    bool nxm_previewing_ = false;
 
     // drag-to-reorder
     std::string drag_name_;

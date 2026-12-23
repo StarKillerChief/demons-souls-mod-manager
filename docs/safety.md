@@ -16,11 +16,44 @@ Every install, update, collection item, conversion, combined-texture build, "Fix
 Archives are also refused while they are read (`zip_reader.hpp`): absolute, drive and network paths, `..`, backslashes,
 links, bombs and size limits. Nothing a mod brings is ever run.
 
+## The one thing that is run: the translation builder
+
+The built-in PT-BR entry is different from every other mod. It downloads a pack from one repository fixed in the code
+(`StarKillerChief/demons-souls-pt-br`), and **runs a program from that pack**: its own `python\python.exe` with
+`install_ptbr.py`, with the player's rights. It reads the player's game folder, builds the mod folder, and, when the
+Soulbrandt folder is known, writes the movie subtitles there, outside the mods folder.
+
+So whoever can publish a release in that repository is trusted like whoever publishes the Mod Manager itself. What is
+checked:
+
+* only the catalog built into the program may list such an entry; one in any other catalog is ignored;
+* the pack is used only if it matches the SHA-256 GitHub reports for that release file (there is no "install anyway"),
+  and it is unpacked afresh from that verified file before every run.
+
+That checksum comes from the same release as the file: it catches damage and changes on this PC or on the way, **not** a
+hijacked account or release. No hash per version is pinned in the program, on purpose: the translation is released on its
+own schedule, and a pin would stop every new translation release until a new Mod Manager was published. Signing the pack
+with a key the program carries would give that protection without the pin; it is not done yet.
+
 ## Downloads
 
 A catalogue or GitHub file without a SHA-256 is installed only after the player confirms it. A file whose SHA-256 differs is
-refused. Nexus gives no SHA-256: the size is checked. The GitHub checksum is the one GitHub reports for the release's file
+refused. Nexus gives no SHA-256: the size is checked. Every download is cut while it streams when it passes the announced
+size, or 8 GiB when no size is announced. The GitHub checksum is the one GitHub reports for the release's file
 now; catalogue entries do not pin their own.
+
+## Links from the browser
+
+Any web page can ask Windows to open an `nxm://` link, so the program treats it as outside text:
+
+* a start that carries a link takes nothing else from its command line (no option can ride along), and a link with a quote
+  or a control character is dropped;
+* a link installs without a question only when it is the file the program is waiting for (the player pressed Install and
+  the Nexus page answered). Any other link shows the mod's name and file, says when it replaces an installed mod, and
+  starts on "Cancel".
+
+The updater (`--apply-update`) runs only as `<program>\.update\updater.exe` and only on that program folder, never on a
+network path (a program installed on a network path is told it cannot update itself).
 
 ## The programs themselves
 

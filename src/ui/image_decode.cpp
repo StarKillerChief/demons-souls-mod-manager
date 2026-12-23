@@ -19,6 +19,12 @@
 #include "stb_image_write.h"
 
 namespace desmm::ui {
+namespace {
+// Read from the header before anything is decoded: a few kilobytes of file can describe gigabytes of pixels.
+constexpr int kMaxSide = 8192;
+constexpr int64_t kMaxPixels = 4096ll * 4096;
+bool size_ok(int w, int h) { return w > 0 && h > 0 && w <= kMaxSide && h <= kMaxSide && int64_t(w) * h <= kMaxPixels; }
+}  // namespace
 
 bool decode_image_file(const std::filesystem::path& file, DecodedImage& out) {
     std::ifstream f(file, std::ios::binary);
@@ -27,18 +33,16 @@ bool decode_image_file(const std::filesystem::path& file, DecodedImage& out) {
     if (bytes.empty() || bytes.size() > (8u << 20)) return false;
     int w = 0, h = 0, n = 0;
     if (bytes.size() > 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0) {   // what Nexus's picture servers send
+        if (!WebPGetInfo(bytes.data(), bytes.size(), &w, &h) || !size_ok(w, h)) return false;
         uint8_t* px = WebPDecodeRGBA(bytes.data(), bytes.size(), &w, &h);
         if (!px) return false;
-        if (w <= 0 || h <= 0 || w > 8192 || h > 8192) {
-            WebPFree(px);
-            return false;
-        }
         out.w = w;
         out.h = h;
         out.rgba.assign(px, px + size_t(w) * size_t(h) * 4);
         WebPFree(px);
         return true;
     }
+    if (!stbi_info_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n) || !size_ok(w, h)) return false;
     unsigned char* px = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4);
     if (!px) return false;
     out.w = w;

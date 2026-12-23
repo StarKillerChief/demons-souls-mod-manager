@@ -501,3 +501,7 @@ TEST(without_libarchive_7z_and_rar_are_refused_as_unsupported) {
 }
 
 #endif
+
+#ifdef DESMM_HAVE_LIBARCHIVE
+TEST(secreview_l4_libarchive_has_the_2026_12_fixes) { CHECK(archive_version_number() >= 3008012); }
+#endif

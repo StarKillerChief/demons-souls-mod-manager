@@ -1040,7 +1040,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::CatalogSources:
         case ModalKind::NexusLogin:
         case ModalKind::NexusSite:
-        case ModalKind::NexusLink: return catalog_modal_html(s, loc);
+        case ModalKind::NexusLink:
+        case ModalKind::NxmConfirm: return catalog_modal_html(s, loc);
         case ModalKind::Requirements:
         case ModalKind::Needs:
         case ModalKind::Queue:

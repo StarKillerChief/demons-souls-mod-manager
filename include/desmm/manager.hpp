@@ -291,6 +291,11 @@ struct NexusStatus {
 };
 
 
+struct NexusLinkPreview {
+    std::string mod_name, file_name, version;
+    std::string replaces;   // the installed mod folder whose files the install overwrites ("" = none)
+};
+
 struct NexusLinkInfo {
     int64_t mod_id = 0, file_id = 0;
     std::string file_name, version;
@@ -443,6 +448,8 @@ public:
     Result<CatalogInstallOutcome> install_nexus(const NexusInstallRequest& request, const OpContext& ctx = {});
     /// The nxm link of the website's "Mod Manager Download" button: installs that one file.
     Result<CatalogInstallOutcome> install_nexus_link(const NxmLink& link, const OpContext& ctx = {});
+    /// What install_nexus_link would do with this link, for the player to agree to. Changes nothing.
+    Result<NexusLinkPreview> preview_nexus_link(const NxmLink& link);
     /// For a mod that came from a file the player downloaded by hand: remembers its Nexus page so updates work.
     /// `file_id` 0 = find the file by its name and version.
     Result<NexusLinkInfo> link_nexus(const std::string& name, int64_t mod_id, int64_t file_id = 0);

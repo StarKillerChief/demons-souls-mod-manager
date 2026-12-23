@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 
 #include "desmm/platform.hpp"
@@ -414,6 +415,12 @@ struct LocalSite {
     int port = 0;
     std::thread thread;
     std::string file_body = std::string(20000, 'z');
+    std::mutex mu;
+    std::vector<std::string> requests;   // the request lines, for what a page reports back
+    bool asked(const std::string& part) {
+        std::lock_guard<std::mutex> lock(mu);
+        return std::any_of(requests.begin(), requests.end(), [&](const std::string& r) { return r.find(part) != std::string::npos; });
+    }
 
     LocalSite() {
         WSADATA w{};
@@ -448,6 +455,10 @@ struct LocalSite {
                     const std::string request(buf, size_t(n));
                     const std::string path = request.substr(0, request.find('\r'));
                     std::string type = "text/html", extra, body;
+                    {
+                        std::lock_guard<std::mutex> lock(mu);
+                        requests.push_back(path);
+                    }
                     if (path.find("/file") != std::string::npos) {
                         type = "application/octet-stream";
                         extra = "Content-Disposition: attachment; filename=\"..\\\\..\\\\Local Mod-1.zip\"\r\n";
@@ -457,6 +468,22 @@ struct LocalSite {
                         body = "<!doctype html><title>t</title><script>window.open('http://localhost:" + std::to_string(port) +
                                "/popup');location.href='http://localhost:" + std::to_string(port) +
                                "/elsewhere';setTimeout(function(){location.href='/file';},1500);</script>";
+                    } else if (path.find("/hostile") != std::string::npos) {
+                        // a page that tries, with no click, everything a page can ask of the window
+                        const std::string other = "http://localhost:" + std::to_string(port);
+                        body = "<!doctype html><title>h</title><a id='a' download='x.exe'>x</a><script>"
+                               "function save(u){var a=document.getElementById('a');a.href=u;a.click();}"
+                               "var s=[function(){window.open('nxm://demonssouls/mods/1/files/1?key=a&expires=1');},"
+                               "function(){location.href='nxm://demonssouls/mods/999/files/1?key=b&expires=1';},"
+                               "function(){location.href='desmm-test-nohandler:x';},"
+                               "function(){location.href='file:///C:/Windows/win.ini';},"
+                               "function(){location.href='data:text/html,<b>x</b>';},"
+                               "function(){save('data:application/octet-stream,MZ');},"
+                               "function(){save(URL.createObjectURL(new Blob(['MZ'])));},"
+                               "function(){location.href='" + other + "/file';},"
+                               "function(){var f=document.createElement('iframe');f.src='" + other + "/file';document.body.appendChild(f);},"
+                               "function(){new Image().src='/done';}];"
+                               "s.forEach(function(f,i){setTimeout(f,400*(i+1));});</script>";
                     } else {
                         body = "<!doctype html>other";
                     }
@@ -569,6 +596,58 @@ TEST(nexus_window_real_webview_against_a_local_page) {
         if (!cleared) pump_until([] { return false; }, 500);
     }
     CHECK(cleared && !fs::exists(o.profile_dir));
+}
+
+TEST(secreview_webview_a_hostile_page_gets_nothing) {
+    if (!webview_runtime_available()) {
+        std::printf("    (no WebView2 runtime on this PC: not run)\n");
+        return;
+    }
+    th::TempDir tmp;
+    LocalSite site;
+    struct Listening final : INexusWindowEvents {
+        std::vector<std::string> links, external;
+        int offered = 0;
+        std::string failed;
+        void on_address(const std::string&) override {}
+        bool on_download_start(const std::string&, const std::string&, int64_t, fs::path*) override { return ++offered, false; }
+        void on_download_progress(uint64_t, int64_t) override {}
+        void on_download_done(const fs::path&) override {}
+        void on_download_interrupted(const fs::path&) override {}
+        void on_nxm(const std::string& l) override { links.push_back(l); }
+        void on_open_external(const std::string& u) override { external.push_back(u); }
+        void on_open_in_browser() override {}
+        void on_later() override {}
+        void on_failed(const std::string& why) override { failed = why; }
+    } seen;
+    NexusWindowOptions o;
+    o.profile_dir = tmp.path() / "profile";
+    o.fonts_dir = source_dir() / "assets" / "fonts";
+    o.off_screen = true;
+    const std::string allowed = site.url("/");
+    o.policy = [allowed](const std::string& url, bool click) {
+        return url.rfind(allowed, 0) == 0 ? NavVerdict::Load : nexus_navigation_verdict(url, click);
+    };
+    o.download_allowed = [allowed](const std::string& url) { return url.rfind(allowed, 0) == 0; };
+    auto window = make_webview_window(seen, o);
+    CHECK(window != nullptr);
+    FlowRig t;
+    t.make();
+    QueueState s;
+    CHECK(window->open(t.flow->view(s)));
+    window->navigate(site.url("/hostile"));
+    CHECK(pump_until([&] { return site.asked("/done") || !seen.failed.empty(); }, 45000));
+    pump_until([] { return false; }, 1500);
+    CHECK_EQ(seen.failed, std::string());
+    CHECK_EQ(seen.offered, 0);              // no download from data:, blob: or another host (a frame included) reached the program
+    CHECK(seen.external.empty());           // no browser and no other program without a click
+    // a link from the page reaches the program as a link only; NexusFlow takes it solely for the awaited mod and file
+    for (const std::string& l : seen.links) CHECK_EQ(l, std::string("nxm://demonssouls/mods/999/files/1?key=b&expires=1"));
+    CHECK(seen.links.size() <= 2);
+    window->close();
+    pump_until([] { return false; }, 1000);
+    window.reset();
+    for (int i = 0; i < 20 && !clear_nexus_profile(o.profile_dir); ++i) pump_until([] { return false; }, 500);
 }
 #endif
 

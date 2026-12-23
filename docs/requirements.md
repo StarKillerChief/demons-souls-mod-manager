@@ -1,6 +1,6 @@
 # Requirements, "Soulbrandt already has it", and the download queue
 
-Core only: the screens are connected after the branches are merged (see "Connecting the screens").
+The screens in the window are described in "Connecting the screens".
 Code: `include/desmm/requirements.hpp`, `requirement_queue.hpp`, `src/core/requirements*.cpp`, `manager_requirements.cpp`,
 `requirement_queue.cpp`. Data: `data/requirements_curated.json`, `data/soulbrandt_has.json` (compiled in). Tests:
 `tests/test_requirements.cpp`.
@@ -193,7 +193,8 @@ and "and N more". The last-file sentence also appears when only one file is queu
 
 ## Connecting the screens
 
-(The requirement screens themselves are not built yet. The window above does not need them.)
+The requirement screens are built (`src/ui/views_requirements.cpp`, `src/ui/app_requirements.cpp`) on these steps. Not built:
+the question before installing a collection (step 7).
 
 1. The backend keeps one `RequirementQueue` (`CoreBackend::manual_queue`) with no `open_page`: the window, or its
    fallback, opens the pages. Run `run`, `poll`, `retry`... on the install worker, never on the UI thread; `state()`,

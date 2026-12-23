@@ -27,8 +27,8 @@ This repository holds the core without a UI, a C ABI, a command line tool and th
   only), updates through the author's update chain, linking a hand-downloaded mod to its page. The key is the player's own
   personal key, kept DPAPI-encrypted; the application is **not registered with Nexus yet**, which is why this is a testing build.
 
-Every place that takes a zip takes a `.7z` or `.rar` too: Install from file, drag and drop, Nexus Premium installs, `nxm://` links,
-the "download on the page, then install from file" path and collections. Only the parts of split archives are marked as not
+Every place that takes a zip takes a `.7z` or `.rar` too: Install from this computer, drag and drop, Nexus Premium installs, `nxm://` links,
+the "download on the page, then install from this computer" path and collections. Only the parts of split archives are marked as not
 openable yet (see `docs/architecture.md`, "Archive formats").
 
 ## Build
@@ -44,7 +44,7 @@ Output is out of tree, under `C:\BoletariaWork\build\desmm` (change `binaryDir` 
 `desmm-ui.exe` (the window), `desmm.exe` (CLI), `desmm_abi.dll` (the C ABI), `desmm_capi.lib` and `desmm_core.lib`
 (static), `desmm_tests.exe`.
 
-`.7z` / `.rar` reading needs four more pinned source trees (libarchive 3.8.11, zlib 1.3.2, xz 5.8.4, bzip2 1.0.8), cloned outside the
+`.7z` / `.rar` reading needs four more pinned source trees (libarchive 3.8.12, zlib 1.3.2, xz 5.8.4, bzip2 1.0.8), cloned outside the
 repository into `C:\BoletariaWork\deps\archive` (`DESMM_ARCHIVE_DEPS_DIR`; exact tags and commits in `cmake/ArchivePins.cmake`).
 Without them the build still works and refuses `.7z` / `.rar` with a clear message (CMake warns).
 

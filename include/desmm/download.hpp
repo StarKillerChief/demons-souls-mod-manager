@@ -32,6 +32,8 @@ struct DownloadOptions {
     int max_attempts = 3;              // per download, for network errors and 5xx / 408 / 429
     int retry_delay_ms = 1000;         // doubles each attempt; 0 in tests
     int timeout_ms = 30000;
+    /// No download is ever larger than this; one of unknown size is cut here. A known size is cut at itself plus its slack.
+    uint64_t max_size = 8ull << 30;   // ZipLimits::max_archive_size: a bigger archive would be refused anyway
     std::vector<std::pair<std::string, std::string>> headers;   // extra request headers
 };
 

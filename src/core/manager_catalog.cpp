@@ -305,19 +305,24 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
     auto asset = pick_asset(rel.value(), e.source.asset);
     if (!asset.ok()) return asset.error();
 
+    // What is downloaded here is run, so there is no "install it anyway": without GitHub's checksum nothing happens.
+    if (asset->sha256.empty())
+        return make_error(ErrorCode::GeneratorFailed, e.id, "GitHub gives no checksum for \"" + asset->name + "\", and a file that is going to be run is not accepted without one.",
+                          "Try again later, or report this to whoever made the listing.");
     DownloadRequest dr;
     dr.url = asset->url;
     dr.sha256 = asset->sha256;
     dr.size = asset->size;
-    dr.allow_unverified = what.allow_unverified;
     dr.label = asset->name;
     auto dl = download_to_cache(*client, dr, download_options_unlocked(), slice(ctx, 3, 35), 0, 100);
     if (!dl.ok()) return dl.error();
 
-    // the pack, unpacked once per downloaded file
+    // The pack is unpacked afresh from the verified download every time: what an earlier run left is not trusted.
     const fs::path pack = loc_.manager_dir / "generated" / gen->id / dl->sha256.substr(0, 16);
-    if (!fs::exists(pack / ".ready", ec)) {
+    {
         remove_all_quiet(pack);
+        if (fs::exists(pack, ec))
+            return make_error(ErrorCode::IoError, e.id, "The files of an earlier build are in use and could not be removed.", "Close whatever is using them and try again.");
         auto zip = ZipArchive::open(dl->path, opt_.zip_limits);
         if (!zip.ok()) return zip.error();
         auto ex = zip->extract(pack, "", slice(ctx, 35, 45), 0, 100);
@@ -325,7 +330,6 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
             remove_all_quiet(pack);
             return ex.error();
         }
-        (void)write_file_atomic(pack / ".ready", "ok\n");
     }
     const fs::path script = find_file_below(pack, "install_ptbr.py", 4);
     const fs::path python = script.empty() ? fs::path() : script.parent_path().parent_path().parent_path() / "python" / "python.exe";

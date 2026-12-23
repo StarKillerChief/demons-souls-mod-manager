@@ -33,6 +33,7 @@
 #include "ui/backdrop_painter.hpp"
 #include "ui/backend_core.hpp"
 #include "ui/backend_fixture.hpp"
+#include "ui/cmdline.hpp"
 #include "ui/nexus_window_win32.hpp"
 #include "ui/fake_net.hpp"
 #include "ui/hero_painter.hpp"
@@ -60,16 +61,7 @@ constexpr const char* kAppVersion = "0.1.0";
 constexpr int kDefaultW = 1180, kDefaultH = 780;
 constexpr int kMinW = 1060, kMinH = 680;
 
-// --- arguments --------------------------------------------------------------------------------------------------------
-
-struct Args {
-    std::map<std::string, std::string> opt;
-    bool has(const std::string& k) const { return opt.count(k) != 0; }
-    std::string get(const std::string& k, const std::string& d = {}) const {
-        auto it = opt.find(k);
-        return it == opt.end() ? d : it->second;
-    }
-};
+// --- arguments (ui/cmdline.hpp) --------------------------------------------------------------------------------------------------------
 
 std::vector<std::string> utf8_args(int argc, char** argv) {
     std::vector<std::string> out;
@@ -89,25 +81,6 @@ std::vector<std::string> utf8_args(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) out.push_back(argv[i]);
 #endif
     return out;
-}
-
-Args parse_args(const std::vector<std::string>& v) {
-    Args a;
-    for (size_t i = 0; i < v.size(); ++i) {
-        if (v[i].rfind("nxm://", 0) == 0 || v[i].rfind("NXM://", 0) == 0) {
-            if (!a.has("--nxm")) a.opt["--nxm"] = v[i];   // the first link; Windows passes one per start
-            continue;
-        }
-        if (v[i].rfind("--", 0) != 0) continue;
-        const std::string key = v[i];
-        if (i + 1 < v.size() && v[i + 1].rfind("--", 0) != 0) {
-            a.opt[key] = v[i + 1];
-            ++i;
-        } else {
-            a.opt[key] = "1";
-        }
-    }
-    return a;
 }
 
 // --- settings file ----------------------------------------------------------------------------------------------------
@@ -195,22 +168,6 @@ struct FakeUpdates {
         }
     }
 };
-
-/// The arguments the program is started with again: what it had, without the one-time ones.
-std::vector<std::string> relaunch_args(const std::vector<std::string>& all) {
-    std::vector<std::string> out;
-    for (size_t i = 1; i < all.size(); ++i) {
-        const std::string& v = all[i];
-        if (v == "--after-update" || v == "--update-failed") continue;
-        if (v == "--nxm") {
-            ++i;
-            continue;
-        }
-        if (v.rfind("nxm:", 0) == 0) continue;
-        out.push_back(v);
-    }
-    return out;
-}
 
 // --- RmlUi system interface ---------------------------------------------------------------------------------------------
 
@@ -1695,7 +1652,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 settle();
             }
             if (screen == "modal-sources") {
-                st.ex.sources = {{"https://catalogo.exemplo.invalid/index.json", true}, {"C:\\Users\\Fábio\\mods-teste\\index.json", false}};
+                st.ex.sources = {{"https://catalogo.exemplo.invalid/index.json", true}, {"C:\\Users\\Jogador\\mods-teste\\index.json", false}};
                 Modal m;
                 m.kind = ModalKind::CatalogSources;
                 st.modal = m;
@@ -1755,6 +1712,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "modal-pcpick") {
                 app.dispatch("pcpick");
                 settle();
+            }
+            if (screen == "modal-nxm" || screen == "modal-nxm-replace") {   // a download link nobody asked for
+                app.dispatch("testnxm|nxm://demonssouls/mods/1377/files/13771?key=a&expires=9999999999");
+                settle();
+                if (screen == "modal-nxm-replace") app.mutable_state().modal.parent = "Correção de reflexo de lente (exemplo)";
             }
             if (screen == "modal-uninstall") app.dispatch("rm|Correção de reflexo de lente (exemplo)");
             if (screen == "modal-restore-new") {
@@ -1945,7 +1907,18 @@ int main(int argc, char** argv) {
     const std::vector<std::string> argv8 = utf8_args(argc, argv);
     const Args args = parse_args(argv8);
     // updater.exe: a copy of this program that replaces it once it has closed. No window, no assets.
-    if (args.has("--apply-update")) return run_updater(path_from_utf8(args.get("--apply-update")), std::strtoul(args.get("--wait-pid", "0").c_str(), nullptr, 10));
+    if (args.has("--apply-update")) {
+        // only for the copy this program prepared, and only on the folder that copy sits in
+        fs::path self;
+#ifdef _WIN32
+        wchar_t image[MAX_PATH * 4];
+        const DWORD len = GetModuleFileNameW(nullptr, image, DWORD(sizeof image / sizeof image[0]));
+        if (len > 0 && len < sizeof image / sizeof image[0]) self = fs::path(std::wstring(image, len));
+#endif
+        const auto dir = updater_program_dir(self, args.get("--apply-update"));
+        if (!dir) return 2;
+        return run_updater(*dir, std::strtoul(args.get("--wait-pid", "0").c_str(), nullptr, 10));
+    }
     const fs::path assets = find_assets(args);
 
     if (args.has("--snapshot")) {

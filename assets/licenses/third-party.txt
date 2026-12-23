@@ -5,7 +5,7 @@ as their licences ask. Portions of this software are copyright (c) The FreeType 
 The UnRAR library is not used; RAR files are read by libarchive's own decoder.
 
 ==============================================================================
-libarchive 3.8.11 (.7z and .rar reading)
+libarchive 3.8.12 (.7z and .rar reading)
 Licence: BSD-2-Clause; see the file notes
 Source: github.com/libarchive/libarchive
 ==============================================================================

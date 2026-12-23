@@ -27,7 +27,7 @@ All 151 mods listed on the [Demon's Souls page on Nexus Mods](https://www.nexusm
 | Way to play | Mods that only change looks, sound or text | Mods that change gameplay |
 |---|---|---|
 | **Seamless co-op**, with your friends | Yes | **Yes, if everyone has the same ones** |
-| **Public online**, with everyone on the server | Yes | No. Soulbrandt turns public online off while one is on |
+| **Default server**, with everyone on the server | Yes | No. Soulbrandt turns default server off while one is on |
 
 **The easy way to match: a collection.** In the Mod Manager, open **Collections** and copy your code. Your friends paste it into their Mod Manager, which gets the same mods, in the same file versions, and puts them in the same load order.
 
@@ -40,7 +40,7 @@ Soulbrandt itself warns that co-op with mods can have problems, such as missing 
 
 ## How to read the tables
 
-**Public online:** what Soulbrandt is expected to do with the public server while the mod is on. Seamless co-op is not affected.
+**Default server:** what Soulbrandt is expected to do with the public server while the mod is on. Seamless co-op is not affected.
 
 - **Stays on:** the mod only changes looks, sound or text.
 - **Turns off:** the mod changes gameplay. You can still play with friends in Seamless co-op.
@@ -57,7 +57,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Should work
 
-| Mod | Author | Public online | Checked | Notes |
+| Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [Boletaria Reborn Graphics Pack](https://www.nexusmods.com/demonssouls/mods/11) | Vahellis | Stays on | Page only |  |
 | [Gray outline removal](https://www.nexusmods.com/demonssouls/mods/8) | SonofUgly | Stays on | Page only |  |
@@ -98,7 +98,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 | [Monk's Head Wrappings from Once Royal Mistress](https://www.nexusmods.com/demonssouls/mods/15) | gideovame | Turns off | Page only |  |
 | [Demon's Souls Remake Loading Screens](https://www.nexusmods.com/demonssouls/mods/85) | Jervan13 | Stays on | Page only |  |
 | [Penetrator Armor Set](https://www.nexusmods.com/demonssouls/mods/98) | Boczekek | ? | Page only |  |
-| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Turns off | Files | Every file goes in a place the game uses. It also changes characters and objects, so public online turns off. Not known if its PSX filter, a PS3 shader, shows up |
+| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Turns off | Files | Every file goes in a place the game uses. It also changes characters and objects, so default server turns off. Not known if its PSX filter, a PS3 shader, shows up |
 | [Tell All Restoration (Cut NPC)](https://www.nexusmods.com/demonssouls/mods/59) | king bore haha | Turns off | Page only |  |
 | [Primeval Demon - Pantheon Door - Monk's Head Wrappings Tweaks](https://www.nexusmods.com/demonssouls/mods/134) | SkullFire58 | Turns off | Page only | Has optional files for Tell All (59) and Return to the Tutorial (68) |
 | [Walk Through Walls](https://www.nexusmods.com/demonssouls/mods/12) | Vahellis | Turns off | Page only |  |
@@ -173,7 +173,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Needs an extra step
 
-| Mod | Author | Public online | Checked | Notes |
+| Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Turns off | Loaded in game | Made for the DeSPatcher program. For now only a command line tool of the project can build it from your own game files; doing it inside Install is in the works. The page also mentions ready-made script files |
 | [Demon's Souls Multiplayer Overhaul (Adjusted)](https://www.nexusmods.com/demonssouls/mods/184) | xTheSymPhoNic | Turns off | Page only | Adjusted version of Multiplayer Overhaul (120). The page may ask you to install that one first. Its folder path is for another version of the game |
@@ -187,7 +187,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Not yet
 
-| Mod | Author | Public online | Checked | Notes |
+| Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [DemonsSouls Item Randomiser](https://www.nexusmods.com/demonssouls/mods/22) | Keeko | Turns off | Files | A Windows program that shuffles your parameter file. Installing the download as it is does nothing |
 | [Unisex Armor Simplified](https://www.nexusmods.com/demonssouls/mods/114) | ottstein | Turns off | Files | Its .bat script copies 148 armour files from your own game. Installing the download as it is does nothing. It can be adapted: the script only copies and renames files |
@@ -198,7 +198,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Made for another game version
 
-| Mod | Author | Public online | Checked | Notes |
+| Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [Demon's Souls (remake) icons port](https://www.nexusmods.com/demonssouls/mods/35) | LeandAquin | Stays on | Page only | Page written for BLES00932. Replaces the whole menu texture file |
 | [HD Spanish Fonts and Xbox buttons on menu](https://www.nexusmods.com/demonssouls/mods/46) | Mora2403 - Vahellis - SJalltheway5 - SonofUgly - EddyHg80 - NakuNeko | Stays on | Page only | Made for BLES00932 (Spanish) |
@@ -211,7 +211,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Not known
 
-| Mod | Author | Public online | Checked | Notes |
+| Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [HemEnv Lighting mod](https://www.nexusmods.com/demonssouls/mods/70) | Crest | ? | Page only | The page does not say which files it changes |
 | [More Transparent Spirit Form Glow](https://www.nexusmods.com/demonssouls/mods/157) | Arthandas | Stays on | Page only | Changes a shader made for the PS3. Not known if Soulbrandt uses it |

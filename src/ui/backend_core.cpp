@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/backend_core.hpp"
+#include "ui/redact.hpp"
 #include "ui/compat_ui.hpp"
 
 #include <cstring>
@@ -44,19 +45,6 @@ std::string source_label(const ModSource& s, bool adopted) {
 std::string lower(std::string s) {
     for (char& c : s) c = char(std::tolower((unsigned char)c));
     return s;
-}
-
-std::string redact_home(std::string text) {
-    // A report goes to other people: keep the user's profile folder name out of it.
-    for (const char* var : {"USERPROFILE"}) {
-        const std::string home = env_get(var);
-        if (home.size() < 4) continue;
-        for (size_t pos = 0; (pos = text.find(home, pos)) != std::string::npos;) {
-            text.replace(pos, home.size(), "%USERPROFILE%");
-            pos += 13;
-        }
-    }
-    return text;
 }
 
 }  // namespace
@@ -399,6 +387,21 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     for (ModRow& r : out.mods)
         if (!r.rando_code.empty())
             if (auto s = m->randomizer_state(); s.ok()) r.rando_above = s->above;
+    // "Missing a mod": from what Nexus already answered, never the network. What Soulbrandt may already do is not flagged.
+    if (auto issues = m->check_requirements(); issues.ok())
+        for (const InstalledIssue& is : issues.value()) {
+            std::vector<NeedLine> lines;
+            bool lacking = false;
+            for (const MissingRequirement& x : is.missing) {
+                if (x.likely_covered) continue;
+                lacking = true;
+                lines.push_back({x.mod_id, x.name, x.installed_but_off ? "off" : "missing"});
+            }
+            if (!lacking) continue;
+            for (const auto& [id, name] : is.present) lines.insert(lines.begin(), {id, name, "ok"});
+            for (ModRow& row : out.mods)
+                if (row.name == is.folder) row.needs = lines;
+        }
     return true;
 }
 
@@ -813,7 +816,7 @@ OpResult CoreBackend::make_report(const std::string& out_path, const std::string
     if (!mz_zip_writer_init_file(&zip, out.string().c_str(), 0))
         return to_result(Status(make_error(ErrorCode::IoError, out_path, "I could not create the report file there.", "Choose another folder.")));
     auto add = [&](const std::string& name, const std::string& body) {
-        const std::string data = redact_home(scrub(body));
+        const std::string data = redact_user(scrub(body), redact_set_of_this_pc());
         mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_DEFAULT_LEVEL);
     };
     auto add_file = [&](const std::string& name, const fs::path& p) {

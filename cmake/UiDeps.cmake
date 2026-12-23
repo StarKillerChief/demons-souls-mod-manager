@@ -4,20 +4,14 @@
 include(${CMAKE_CURRENT_LIST_DIR}/UiPins.cmake)
 
 set(DESMM_UI_DEPS_OK FALSE)
+include(${CMAKE_CURRENT_LIST_DIR}/CheckPin.cmake)
 function(desmm_check_pin dir commit out_ok)
     set(${out_ok} FALSE PARENT_SCOPE)
     if(NOT EXISTS "${DESMM_UI_DEPS_DIR}/${dir}/CMakeLists.txt")
         message(STATUS "UI: ${DESMM_UI_DEPS_DIR}/${dir} not found")
         return()
     endif()
-    find_package(Git QUIET)
-    if(GIT_FOUND)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${DESMM_UI_DEPS_DIR}/${dir}" rev-parse HEAD
-                        OUTPUT_VARIABLE _head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _rc)
-        if(_rc EQUAL 0 AND NOT _head STREQUAL "${commit}")
-            message(FATAL_ERROR "UI: ${dir} is at ${_head}, expected the pinned ${commit} (see cmake/UiPins.cmake)")
-        endif()
-    endif()
+    desmm_check_tree(UI "${DESMM_UI_DEPS_DIR}/${dir}" "${commit}")
     set(${out_ok} TRUE PARENT_SCOPE)
 endfunction()
 

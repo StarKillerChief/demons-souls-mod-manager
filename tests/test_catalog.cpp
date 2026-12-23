@@ -978,3 +978,68 @@ TEST(a_collection_keeps_the_places_of_mods_it_does_not_name) {
     CHECK_EQ(ord->file[2].name, std::string("B"));
     CHECK_EQ(ord->file[3].name, std::string("A"));
 }
+
+// ------------------------------------------------------------------------------------- security review, M4: what gets run
+
+TEST(secreview_m4_a_generated_pack_is_never_run_unverified) {
+    Env env;
+    MockHttp http;
+    FakeTool tool;
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/font/x.bin");
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/msg/x.bin");
+    add_release(http, kPtbrRepo, "v0.1.2", {{"PT-BR-Soulbrandt.zip", pack_zip(), false}});   // GitHub gives no digest
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.runner = &tool;
+    o.locate.game_dir = path_to_utf8(env.root / "disc");
+    auto mr = Manager::open(o);
+    auto& m = *mr.value();
+    CHECK_OK(m.catalog_refresh(false));
+    CatalogInstallRequest rq;
+    rq.id = "ptbr";
+    rq.allow_unverified = true;
+    auto r = m.install_catalog(rq);
+    CHECK_ERR(r, ErrorCode::GeneratorFailed);
+    CHECK(tool.runs.empty());
+}
+
+TEST(secreview_m4_the_pack_is_unpacked_afresh_before_it_is_run) {
+    Env env;
+    MockHttp http;
+    FakeTool tool;
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/font/x.bin");
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/msg/x.bin");
+    add_release(http, kPtbrRepo, "v0.1.2", {{"PT-BR-Soulbrandt.zip", pack_zip()}});
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.runner = &tool;
+    o.locate.game_dir = path_to_utf8(env.root / "disc");
+    auto mr = Manager::open(o);
+    auto& m = *mr.value();
+    CHECK_OK(m.catalog_refresh(false));
+    CatalogInstallRequest rq;
+    rq.id = "ptbr";
+    CHECK_OK(m.install_catalog(rq));
+    const fs::path exe = tool.runs.at(0).exe, script_dir = tool.runs.at(0).cwd;
+    const std::string original = th::read_file(exe);
+    th::write_file(exe, "changed on disk");
+    th::write_file(script_dir / "planted.py", "planted");
+    rq.replace = true;
+    CHECK_OK(m.install_catalog(rq));
+    CHECK_EQ(th::read_file(exe), original);
+    CHECK(!fs::exists(script_dir / "planted.py"));
+}
+
+TEST(secreview_m4_only_the_built_in_catalog_may_list_a_generated_entry) {
+    th::TempDir t;
+    th::write_file(t / "index.json", index_json(R"([{"id":"mine","name":"Mine","source":{"kind":"generated","generator":"ptbr","repo":"StarKillerChief/demons-souls-pt-br","asset":"PT-BR-Soulbrandt.zip"}},
+        {"id":"plain","name":"Plain","source":{"kind":"github","repo":"o/r"}}])"));
+    CatalogLoadOptions o;
+    o.cache_dir = t / "cache";
+    o.sources.push_back({path_to_utf8(t / "index.json"), true});
+    const CatalogData d = load_catalogs(o);
+    CHECK(d.find("plain") != nullptr);
+    CHECK(d.find("mine") == nullptr);
+    CHECK(d.find("ptbr") != nullptr);
+    CHECK(std::any_of(d.warnings.begin(), d.warnings.end(), [](const std::string& w) { return w.find("mine") != std::string::npos; }));
+}

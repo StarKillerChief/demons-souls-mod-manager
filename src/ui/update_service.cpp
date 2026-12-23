@@ -142,6 +142,9 @@ ReleaseCheck CoreUpdates::check() {
 
 updates::StageResult CoreUpdates::prepare(const UpdateProgress& progress, const std::atomic<bool>* cancel) {
     if (!release_ || !http_) return {updates::Fail::Network, "no release to update to"};
+    // the updater does not work on a network path (ui/cmdline.hpp): say so now, not after the program has closed
+    if (const std::wstring dir = opt_.program_dir.wstring(); dir.size() >= 2 && (dir[0] == L'\\' || dir[0] == L'/') && (dir[1] == L'\\' || dir[1] == L'/'))
+        return {updates::Fail::ReadOnly, "the program is on a network path"};
     updates::StageOptions o;
     o.program_dir = opt_.program_dir;
     o.exe_name = path_to_utf8(opt_.exe.filename());

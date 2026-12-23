@@ -398,6 +398,13 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
             continue;
         }
         st.ok = true;
+        // a "generated" entry ends in a program being run: only the list this program carries may name one
+        auto& entries = d->entries;
+        for (size_t i = entries.size(); i-- > 0;)
+            if (entries[i].source.kind == "generated") {
+                d->warnings.push_back("\"" + entries[i].id + "\" from " + cfg.url + " is ignored: only the built-in catalog may list a generated mod");
+                entries.erase(entries.begin() + std::ptrdiff_t(i));
+            }
         merge(std::move(d.value()), st);
     }
     return all;

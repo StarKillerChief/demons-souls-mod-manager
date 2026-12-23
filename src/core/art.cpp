@@ -77,7 +77,9 @@ Result<Bytes> dcx_decode(const Bytes& d) {
     const uint32_t usize = be32(&d[0x1C]);
     const size_t payload = 0x44 + be32(&d[0x48]);
     const uint32_t hdr = be32(&d[0x54]), esz = be32(&d[0x58]), chunk = be32(&d[0x5C]), last = be32(&d[0x60]), tsz = be32(&d[0x64]), n = be32(&d[0x68]);
-    if (esz != 16 || n == 0 || n > 100000 || uint64_t(hdr) + uint64_t(n) * esz != tsz || chunk == 0 || chunk > 0x10000 || usize > (512u << 20)) return bad_file("dcx");
+    if (esz != 16 || n == 0 || n > 100000 || uint64_t(hdr) + uint64_t(n) * esz != tsz || chunk == 0 || chunk > 0x10000 || usize > (128u << 20)) return bad_file("dcx");
+    // nothing is reserved until the header agrees with itself: the chunks add up to the size and their table is in the file
+    if (last > chunk || uint64_t(n - 1) * chunk + last != usize || 0x4C + uint64_t(hdr) + uint64_t(n) * esz > d.size()) return bad_file("dcx");
     Bytes out;
     out.reserve(usize);
     uint64_t total = 0;

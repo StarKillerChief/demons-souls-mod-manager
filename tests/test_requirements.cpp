@@ -5,9 +5,11 @@
 #include <fstream>
 
 #include "desmm/desmm.h"
+#include "desmm/platform.hpp"
 #include "desmm/requirement_queue.hpp"
 #include "fake_nexus.hpp"
 #include "helpers.hpp"
+#include "ui/backend_core.hpp"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -650,4 +652,37 @@ TEST(requirements_abi_checks_installed_mods_without_network) {
     CHECK_EQ(desmm_requirements(m, "not a mod", &out), int(ErrorCode::NotFound));
     desmm_free(out);
     desmm_close(m);
+}
+
+// The Library's "Missing a mod" comes from the saved answers, through the window's real backend.
+TEST(requirements_the_library_row_says_what_an_installed_mod_lacks) {
+    const ScopedProcessProbe no_game([](const std::string&) { return false; });
+    Env env;
+    const fs::path zip = env.root / "Armor-500-1-0-1700000000.zip";
+    th::write_zip(zip, {th::file("parts/a.partsbnd.dcx", "a")});
+    InstallRequest rq;
+    rq.archive = zip;
+    rq.enable = true;
+    CHECK_OK(env.mgr().install_archive(rq));
+    ModRequirementInfo info;
+    info.mod_id = 500;
+    info.official_checked = true;
+    info.fetched_at = env.clock;
+    info.official.push_back({501, 3, "Base mod", "", "", false});
+    info.official.back().game_id = 0;
+    fs::create_directories(env.manager() / "requirements");
+    th::write_file(env.manager() / "requirements" / "cache.json", requirement_cache_to_json({{500, info}}).dump());
+    ui::CoreBackendOptions o;
+    o.locate = env.options().locate;
+    o.builtin_catalog = false;
+    ui::CoreBackend be(o);
+    ui::LibraryView v;
+    ui::ErrorInfo err;
+    CHECK(be.load_library(v, err));
+    CHECK_EQ(v.mods.size(), size_t(1));
+    if (v.mods.empty()) return;
+    CHECK_EQ(v.mods[0].needs.size(), size_t(1));
+    if (v.mods[0].needs.empty()) return;
+    CHECK_EQ(v.mods[0].needs[0].mod_id, int64_t(501));
+    CHECK_EQ(v.mods[0].needs[0].state, std::string("missing"));
 }

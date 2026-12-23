@@ -165,6 +165,8 @@ add_library(desmm_ui_support STATIC
     src/ui/backend_fixture.cpp
     src/ui/backend_fixture_nexus.cpp
     src/ui/image_decode.cpp
+    src/ui/cmdline.cpp
+    src/ui/redact.cpp
     # the Nexus download window: its rules and flow (no window needed) and, on Windows, its drawing and WebView2
     src/ui/nexus_window_logic.cpp
     src/ui/nexus_window_guard.cpp
@@ -303,8 +305,12 @@ if(DESMM_BUILD_TESTS)
         tests/test_updates.cpp
         tests/test_randomizer.cpp
         tests/test_integration_safety.cpp
+        tests/test_security_review.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
+    if(WIN32)
+        target_link_libraries(desmm_tests PRIVATE psapi)
+    endif()
     if(TARGET desmm_ui_lib)
         target_link_libraries(desmm_tests PRIVATE desmm_ui_lib)   # the window controller itself (no window): the Collections tests drive App::dispatch
         target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_HAS_UI)
@@ -324,6 +330,8 @@ if(DESMM_BUILD_TESTS)
     endif()
     target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_ROOT="${CMAKE_BINARY_DIR}/test-tmp" DESMM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME desmm_unit COMMAND desmm_tests)
+    # the dependency pin check (cmake/CheckPin.cmake) on a throw-away repository
+    add_test(NAME desmm_pin_check COMMAND ${CMAKE_COMMAND} -DWORK=${CMAKE_BINARY_DIR}/pin-check -DSOURCE=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/tests/pin_check.cmake)
     # the window's controller / keyboard / mouse navigation checks (tools/nav_e2e.py): scripted input on made-up data, the
     # look-alike art, the default window size; known bugs are expected failures there, anything new fails this test
     if(DESMM_UI_BUILT)

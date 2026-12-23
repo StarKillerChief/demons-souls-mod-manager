@@ -12,6 +12,7 @@
 #include <fstream>
 
 #include "desmm/catalog.hpp"   // fold_text
+#include "desmm/nexus.hpp"     // parse_nxm_link
 #include "ui/app.hpp"
 #include "ui/compat_ui.hpp"
 #include "ui/views_catalog.hpp"
@@ -450,6 +451,62 @@ void App::on_nxm_link(const std::string& link) {
     if (state_.screen == Screen::Setup) return;
     if (flow_ && flow_->offer_link(link)) return;   // the file the download window is waiting for
     if (plat_.raise) plat_.raise();
+    if (take_awaited_link(link)) return run_nxm_install(link);
+    // Anyone can make the browser send a link: nothing happens until the player has seen what it is and agreed.
+    if (state_.modal.kind == ModalKind::NxmConfirm && state_.modal.arg == link) return;
+    if (nxm_queue_.size() >= 5 || std::find(nxm_queue_.begin(), nxm_queue_.end(), link) != nxm_queue_.end()) return;
+    nxm_queue_.push_back(link);
+    pump_nxm();
+}
+
+bool App::take_awaited_link(const std::string& link) {
+    const auto parsed = parse_nxm_link(link);
+    if (!parsed.ok()) return false;
+    for (auto it = state_.ex.waiting.begin(); it != state_.ex.waiting.end(); ++it) {
+        const CatalogRow* r = find_catalog_row(state_.ex, *it);
+        if (*it == "nexus-" + std::to_string(parsed->mod_id) || (r && r->nexus_mod_id == parsed->mod_id)) {
+            state_.ex.waiting.erase(it);   // one press of Install, one link
+            rebuild_regions();
+            return true;
+        }
+    }
+    return false;
+}
+
+void App::pump_nxm() {
+    if (nxm_previewing_ || nxm_queue_.empty() || state_.modal.kind != ModalKind::None || state_.screen == Screen::Setup) return;
+    const std::string link = nxm_queue_.front();
+    nxm_queue_.pop_front();
+    nxm_previewing_ = true;
+    ++busy_;
+    auto info = std::make_shared<NxmPreview>();
+    auto res = std::make_shared<OpResult>();
+    worker_.submit([this, link, info, res] {
+        *res = be_.nexus_link_preview(link, *info);
+        main_.push([this, link, info, res] {
+            --busy_;
+            nxm_previewing_ = false;
+            if (!res->ok) {
+                if (res->error.code == 49) {   // sign in, and the same link comes back to be asked about
+                    pending_nxm_ = link;
+                    pending_nxm_approved_ = false;
+                }
+                nexus_failed(*res, {}, {});
+                return;
+            }
+            if (state_.modal.kind != ModalKind::None) return nxm_queue_.push_front(link);   // a dialog opened meanwhile
+            Modal m;
+            m.kind = ModalKind::NxmConfirm;
+            m.arg = link;
+            m.install_name = info->mod_name;
+            m.input = info->version.empty() ? info->file_name : info->file_name + " (" + info->version + ")";
+            m.parent = info->replaces;
+            open_modal(std::move(m));
+        });
+    });
+}
+
+void App::run_nxm_install(const std::string& link) {
     start_job(
         "catalog", loc_.tr("nx.job.link"), [this, link](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus_link(link, pr, c); },
         [this, link](const OpResult& res) {
@@ -458,7 +515,10 @@ void App::on_nxm_link(const std::string& link) {
                 return;
             }
             if (!res.ok) {
-                if (res.error.code == 49) pending_nxm_ = link;   // sign in, and the same link is tried again
+                if (res.error.code == 49) {   // sign in, and the same link is tried again
+                    pending_nxm_ = link;
+                    pending_nxm_approved_ = true;
+                }
                 nexus_failed(res, {}, {});
                 refresh_library();
                 return;
@@ -481,6 +541,13 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
 
     if (k == "testnxm") {   // snapshot / end-to-end hook: a link arrives as if the website's button was clicked
         on_nxm_link(a1);
+        return true;
+    }
+    if (k == "nxmok") {   // "yes" to the link the dialog describes
+        if (state_.modal.kind != ModalKind::NxmConfirm) return true;
+        const std::string link = state_.modal.arg;
+        close_modal();
+        run_nxm_install(link);
         return true;
     }
     if (k == "nxsearch") {
@@ -635,7 +702,8 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
                 if (!pending_nxm_.empty()) {   // a website download link was waiting for the sign-in
                     const std::string link = pending_nxm_;
                     pending_nxm_.clear();
-                    on_nxm_link(link);
+                    if (pending_nxm_approved_) run_nxm_install(link);
+                    else on_nxm_link(link);
                 }
                 for (auto& r : state_.ex.nexus_rows) {   // the files of the selected mod can be listed now
                     r.detail_loaded = false;

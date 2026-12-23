@@ -49,6 +49,7 @@ enum class ModalKind {
     Randomizer,       // the Item Randomizer's options
     RandoDone,        // arg = the code just applied
     RandoSpoiler,     // where each item is (arg = the kind shown)
+    NxmConfirm,       // a download link nobody asked for: install it? (arg = the link, install_name = mod, input = file, parent = what it replaces)
 };
 
 /// One file of the drop review.

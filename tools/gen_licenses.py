@@ -36,8 +36,8 @@ def zlib_notice(p):
 
 
 SECTIONS = [
-    ("libarchive 3.8.11 (.7z and .rar reading)", "BSD-2-Clause; see the file notes", "github.com/libarchive/libarchive",
-     lambda: read(ARCH / "libarchive-v3.8.11/COPYING")),
+    ("libarchive 3.8.12 (.7z and .rar reading)", "BSD-2-Clause; see the file notes", "github.com/libarchive/libarchive",
+     lambda: read(ARCH / "libarchive-v3.8.12/COPYING")),
     ("zlib 1.3.2", "zlib licence", "github.com/madler/zlib", lambda: read(ARCH / "zlib-v1.3.2/LICENSE")),
     ("xz / liblzma 5.8.4", "BSD Zero Clause (0BSD) for liblzma", "github.com/tukaani-project/xz", lambda: read(ARCH / "xz-v5.8.4/COPYING.0BSD")),
     ("bzip2 1.0.8", "bzip2 licence (BSD-style)", "sourceware.org/bzip2", lambda: read(ARCH / "bzip2-1.0.8/LICENSE")),

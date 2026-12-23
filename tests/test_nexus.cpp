@@ -984,7 +984,7 @@ TEST(nexus_the_nxm_handler_is_set_under_hkcu_only_when_asked_and_removed_only_if
     NxmRegistration q = p.query(ours);
     CHECK(q.registered);
     CHECK(q.ours);
-    CHECK_EQ(q.command, std::string("\"C:\\Test Folder\\desmm-ui.exe\" \"%1\""));
+    CHECK_EQ(q.command, std::string("\"C:\\Test Folder\\desmm-ui.exe\" --nxm-link \"%1\""));
     CHECK(!p.query(theirs).ours);
     CHECK_ERR(p.unregister(theirs), ErrorCode::AlreadyExists);        // someone else's handler is left alone
     CHECK(p.query(ours).registered);

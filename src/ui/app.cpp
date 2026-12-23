@@ -1665,6 +1665,7 @@ bool App::update(double dt) {
     if (drop_review_due_ && !state_.dragging && state_.modal.kind == ModalKind::None) review_drops();
     const int ran = main_.drain();
     if (ran) dirty_ = true;
+    pump_nxm();   // a link that waited for a dialog to close
     tick_nexus_flow(dt);
     tick_queue_dialog(dt);
     poll_in_ -= dt;

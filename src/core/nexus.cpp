@@ -236,7 +236,7 @@ Result<NxmLink> parse_nxm_link(const std::string& text) {
     if (s.size() > 2000) return bad("too long");
     if (ascii_lower(s.substr(0, 6)) != "nxm://") return bad("not an nxm link");
     for (unsigned char c : s)
-        if (c < 33 || c == 127) return bad("it has a space or a control character");
+        if (c < 33 || c == 127 || c == '"') return bad("it has a space, a quote or a control character");
     s = s.substr(6);
     std::string query;
     if (const size_t q = s.find('?'); q != std::string::npos) {

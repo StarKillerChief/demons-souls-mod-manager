@@ -995,6 +995,15 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
             buttons += btn("primary", "nxsiteopen|" + m.arg, "modal", ico("folder") + html_escape(loc.tr("nx.page.open")));
             return h + foot(buttons);
         }
+        case ModalKind::NxmConfirm: {
+            const bool replaces = !m.parent.empty();
+            std::string h = "<h3>" + html_escape(loc.tr("nxm.title")) + "</h3><p>" + html_escape(loc.tr("nxm.body")) + "</p>";
+            h += "<p><b>" + html_escape(m.install_name) + "</b></p><p class=\"small muted\">" + html_escape(loc.tr("nxm.file", {m.input})) + "</p>";
+            if (replaces) h += notice("warn", "!", html_escape(loc.tr("nxm.replaces", {m.parent})));
+            h += "<p class=\"small\">" + html_escape(loc.tr("nxm.note")) + "</p>";
+            // Cancel comes first, so it is what the focus starts on
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "nxmok", "modal", ico("down") + html_escape(loc.tr(replaces ? "nxm.replace" : "nxm.install"))));
+        }
         case ModalKind::NexusLink: {
             std::string h = "<h3>" + html_escape(loc.tr("nxl.title")) + "</h3><p>" + loc.tr("nxl.body", {html_escape(m.arg)}) + "</p>";
             if (!m.note.empty()) h += notice("warn", "!", html_escape(m.note));

@@ -27,7 +27,7 @@ Os 151 mods que estavam na [página de Demon's Souls no Nexus Mods](https://www.
 | Jeito de jogar | Mods que só mudam visual, som ou texto | Mods que mudam o gameplay |
 |---|---|---|
 | **Seamless co-op**, com os seus amigos | Sim | **Sim, se todos tiverem os mesmos** |
-| **Online público**, com todo mundo do servidor | Sim | Não. O Soulbrandt desliga o online público enquanto houver um ligado |
+| **Servidor padrão**, com todo mundo do servidor | Sim | Não. O Soulbrandt desliga o servidor padrão enquanto houver um ligado |
 
 **O jeito fácil de ficar igual: uma coleção.** No Mod Manager, abra **Coleções** e copie o seu código. Seus amigos colam no Mod Manager deles, que pega os mesmos mods, nas mesmas versões de arquivo, e deixa tudo na mesma ordem de carregamento.
 
@@ -40,7 +40,7 @@ O próprio Soulbrandt avisa que o co-op com mods pode ter problemas, como inimig
 
 ## Como ler as tabelas
 
-**Online público:** o que o Soulbrandt deve fazer com o servidor público com o mod ligado. O Seamless co-op não é afetado.
+**Servidor padrão:** o que o Soulbrandt deve fazer com o servidor público com o mod ligado. O Seamless co-op não é afetado.
 
 - **Continua:** o mod só muda visual, som ou texto.
 - **Desliga:** o mod muda o gameplay. Ainda dá para jogar com amigos no Seamless co-op.
@@ -57,7 +57,7 @@ Dois mods que mudam o mesmo arquivo podem conflitar, mesmo que cada um funcione 
 
 ## Deve funcionar
 
-| Mod | Autor | Online público | Conferido | Observação |
+| Mod | Autor | Servidor padrão | Conferido | Observação |
 |---|---|---|---|---|
 | [Boletaria Reborn Graphics Pack](https://www.nexusmods.com/demonssouls/mods/11) | Vahellis | Continua | Só a página |  |
 | [Gray outline removal](https://www.nexusmods.com/demonssouls/mods/8) | SonofUgly | Continua | Só a página |  |
@@ -98,7 +98,7 @@ Dois mods que mudam o mesmo arquivo podem conflitar, mesmo que cada um funcione 
 | [Monk's Head Wrappings from Once Royal Mistress](https://www.nexusmods.com/demonssouls/mods/15) | gideovame | Desliga | Só a página |  |
 | [Demon's Souls Remake Loading Screens](https://www.nexusmods.com/demonssouls/mods/85) | Jervan13 | Continua | Só a página |  |
 | [Penetrator Armor Set](https://www.nexusmods.com/demonssouls/mods/98) | Boczekek | ? | Só a página |  |
-| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Desliga | Arquivos | Todos os arquivos vão para lugares que o jogo usa. Também muda personagens e objetos, então o online público desliga. Não se sabe se o filtro de PSX, um shader de PS3, aparece |
+| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Desliga | Arquivos | Todos os arquivos vão para lugares que o jogo usa. Também muda personagens e objetos, então o servidor padrão desliga. Não se sabe se o filtro de PSX, um shader de PS3, aparece |
 | [Tell All Restoration (Cut NPC)](https://www.nexusmods.com/demonssouls/mods/59) | king bore haha | Desliga | Só a página |  |
 | [Primeval Demon - Pantheon Door - Monk's Head Wrappings Tweaks](https://www.nexusmods.com/demonssouls/mods/134) | SkullFire58 | Desliga | Só a página | Tem arquivos opcionais para o Tell All (59) e o Return to the Tutorial (68) |
 | [Walk Through Walls](https://www.nexusmods.com/demonssouls/mods/12) | Vahellis | Desliga | Só a página |  |
@@ -173,7 +173,7 @@ Dois mods que mudam o mesmo arquivo podem conflitar, mesmo que cada um funcione 
 
 ## Precisa de um passo a mais
 
-| Mod | Autor | Online público | Conferido | Observação |
+| Mod | Autor | Servidor padrão | Conferido | Observação |
 |---|---|---|---|---|
 | [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Desliga | Carregado no jogo | Feito para o programa DeSPatcher. Por enquanto, só uma ferramenta de linha de comando do projeto monta o mod com os arquivos do seu jogo; fazer isso no próprio Instalar está em andamento. A página também cita arquivos de script prontos |
 | [Demon's Souls Multiplayer Overhaul (Adjusted)](https://www.nexusmods.com/demonssouls/mods/184) | xTheSymPhoNic | Desliga | Só a página | Versão ajustada do Multiplayer Overhaul (120). A página pode pedir para instalar aquele antes. O caminho de pasta dela é de outra versão do jogo |
@@ -187,7 +187,7 @@ Dois mods que mudam o mesmo arquivo podem conflitar, mesmo que cada um funcione 
 
 ## Ainda não
 
-| Mod | Autor | Online público | Conferido | Observação |
+| Mod | Autor | Servidor padrão | Conferido | Observação |
 |---|---|---|---|---|
 | [DemonsSouls Item Randomiser](https://www.nexusmods.com/demonssouls/mods/22) | Keeko | Desliga | Arquivos | Um programa de Windows que embaralha o seu arquivo de parâmetros. Instalar o download como está não faz nada |
 | [Unisex Armor Simplified](https://www.nexusmods.com/demonssouls/mods/114) | ottstein | Desliga | Arquivos | O script .bat copia 148 arquivos de armadura do seu próprio jogo. Instalar o download como está não faz nada. Dá para adaptar: o script só copia e renomeia arquivos |
@@ -198,7 +198,7 @@ Dois mods que mudam o mesmo arquivo podem conflitar, mesmo que cada um funcione 
 
 ## Feito para outra versão do jogo
 
-| Mod | Autor | Online público | Conferido | Observação |
+| Mod | Autor | Servidor padrão | Conferido | Observação |
 |---|---|---|---|---|
 | [Demon's Souls (remake) icons port](https://www.nexusmods.com/demonssouls/mods/35) | LeandAquin | Continua | Só a página | Página escrita para o BLES00932. Troca o arquivo inteiro de texturas do menu |
 | [HD Spanish Fonts and Xbox buttons on menu](https://www.nexusmods.com/demonssouls/mods/46) | Mora2403 - Vahellis - SJalltheway5 - SonofUgly - EddyHg80 - NakuNeko | Continua | Só a página | Feito para o BLES00932 (espanhol) |
@@ -211,7 +211,7 @@ Dois mods que mudam o mesmo arquivo podem conflitar, mesmo que cada um funcione 
 
 ## Não se sabe
 
-| Mod | Autor | Online público | Conferido | Observação |
+| Mod | Autor | Servidor padrão | Conferido | Observação |
 |---|---|---|---|---|
 | [HemEnv Lighting mod](https://www.nexusmods.com/demonssouls/mods/70) | Crest | ? | Só a página | A página não diz quais arquivos ele muda |
 | [More Transparent Spirit Form Glow](https://www.nexusmods.com/demonssouls/mods/157) | Arthandas | Continua | Só a página | Muda um shader feito para o PS3. Não se sabe se o Soulbrandt usa |

@@ -101,6 +101,7 @@ public:
     std::string thumb_dir() override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult nexus_link_preview(const std::string& link, NxmPreview& out) override;
     OpResult nexus_link_mod(const std::string& name, const std::string& page) override;
     int64_t nexus_guess(const std::string& name) override;
     std::vector<std::string> take_nxm_links() override;

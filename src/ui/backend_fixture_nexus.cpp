@@ -4,6 +4,7 @@
 // chose (the snapshot's own).
 #include <algorithm>
 
+#include "desmm/nexus.hpp"
 #include "desmm/catalog.hpp"
 #include "desmm/util.hpp"
 #include "ui/backend_fixture.hpp"
@@ -264,6 +265,21 @@ OpResult FixtureBackend::install_nexus_link(const std::string& link, const Progr
     r.name = "Fonte maior para legendas (exemplo)";
     r.names = {r.name};
     r.enabled = true;
+    return r;
+}
+
+OpResult FixtureBackend::nexus_link_preview(const std::string& link, NxmPreview& out) {
+    OpResult r;
+    const auto parsed = parse_nxm_link(link);
+    if (!parsed.ok()) {
+        r.ok = false;
+        r.error.code = 1;
+        r.error.message = parsed.error().message;
+        return r;
+    }
+    out = {"Fonte maior para legendas (exemplo)", "Fonte maior para legendas-" + std::to_string(parsed->mod_id) + "-1-1.zip", "1.1", ""};
+    for (const auto& m : lib_.mods)
+        if (m.catalog == "nexus-" + std::to_string(parsed->mod_id)) out.replaces = m.name;
     return r;
 }
 
