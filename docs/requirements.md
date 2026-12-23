@@ -114,11 +114,23 @@ State (`to_json(QueueState)`): `step`, `total` (= `files`), `mods`, `done`, `man
 For files the API refuses (free accounts). Premium accounts, and files Nexus serves directly, install with no window.
 Approved mockup: `mockup-navegador.png` (owner's folder `desmm-ux/navegador`).
 
-**When it opens.** A single mod's install (the Install button, or one file of a page) that gets `NexusNeedsWebsite`, and
-the refused files of a collection (`CatalogInstallOutcome::needs_website`), go into the queue above: requirements first,
-the chosen mods last. An unfinished queue is merged into the new one (`queue_manual_downloads`), so clicking Install
-again is how "Continue later" is resumed. When a collection's files are all in, the collection is applied once more to
-put its order and on/off in place.
+**When it opens.** A single mod's install (the Install button, or one file of a page) or update that gets
+`NexusNeedsWebsite`, and the refused files of a collection (`CatalogInstallOutcome::needs_website`), go into the queue
+above: requirements first, the chosen mods last. An unfinished queue is merged into the new one
+(`queue_manual_downloads`), so clicking Install again is how "Continue later" is resumed.
+
+**Updates.** `Manager::nexus_update_request` names the newest file and the installed folder it replaces
+(`QueueItem::target`). The update keeps the folder, its place and on/off, is not moved above its requirements, and takes
+the same version inside the archive again when the new file still has it. If the player removed the mod meanwhile, the
+item is left out. "Update all" adds each refused update to the one queue.
+
+**Collections.** The queue saves the collection with itself (`queue.json`: text, and the load order as the queue last left
+it) and stays on disk until the order is applied, so it survives closing the program at any point, including between the
+last file and the order. After the last file the queue applies the collection's order and on/off
+(`Manager::apply_collection_order`). If the order or on/off of installed mods differs from what the queue left (the player
+changed it), nothing is overwritten and the program says so: "open the collection again to apply it". Mods added or removed
+meanwhile do not count as changes. A newer collection replaces a pending one. A change made in the seconds while one file
+is being installed is not detected.
 
 **What it does.** Header (what to do, the items and their states), Back / Reload, the address line with the real host,
 Nexus's page, "Open in my browser" and "Continue later". It goes to each waiting file's page, receives the file into
@@ -142,9 +154,28 @@ not touched. Downloads from other sites are cancelled.
 **Sign-in state** is read from the address only. If signing in leaves the player on another Nexus page, the window goes
 back to the file's page once.
 
-**Profile and sign-out.** The browser profile is `<manager>/nexus-browser`, separate from Edge.
-`clear_nexus_profile(dir)` forgets the sign-in (only with the window closed). No button was added; the natural place is
-the Nexus account panel, beside the existing "Sign out" (or done by that button).
+**Profile and sign-out.** The browser profile is `<manager>/nexus-browser`, separate from Edge. "Sign out"
+(`Manager::nexus_sign_out`, so also the CLI and the C ABI) deletes it; the program closes the window first. If the closing
+browser still holds files after about five seconds, `nexus-browser.clear` marks it and the window does not open with that
+profile until it could be deleted. A profile that is a link is removed as a link only.
+
+**When the window refuses to start** (the normal browser is used; `ui/nexus_window_guard`):
+* any environment variable whose name starts with `WEBVIEW2_`;
+* a WebView2 policy override for this program, its AppUserModelID or `*`, under
+  `Software\Policies\Microsoft\Edge\WebView2\{BrowserExecutableFolder, AdditionalBrowserArguments, ReleaseChannels,
+  ReleaseChannelPreference, ChannelSearchKind, UserDataFolder}` (HKLM and HKCU), or the old `LoaderOverride` key. A company
+  policy set for `*` therefore also turns the window off;
+* a registered runtime whose `msedgewebview2.exe` is not signed by Microsoft, or a started browser process that is not
+  (checked before any page is asked for);
+* a profile folder (or its `EBWebView` folder) that is a link or junction.
+
+The log gets the reason's name, never a value.
+
+**The Nexus key.** It is sent only in the `apikey` header of API requests, and such a request never follows a redirect.
+The log and the report replace the stored key and the account's name with `***` and drop the query of every address
+(download keys, signed links); errors carry addresses without their query. Cookies are never read. Tests in
+`tests/test_safety.cpp`. Limits: no check proves a file harmless, and a program already running as the same Windows user
+can read what the player can, the DPAPI-protected key included.
 
 **Fallback.** No WebView2 SDK at build time, no runtime, a browser that does not start or stops, or a page that cannot
 be reached (network level; an HTTP error page is left as the page): the window is not used, the file's page opens in the
@@ -248,6 +279,6 @@ by item.
   `file_name`.
 * The window was run for real only off screen against a page on 127.0.0.1. Its look on screen, keyboard order between
   the buttons and the page, moving it between monitors with different scaling, and a screen reader were not tried.
-* Mod updates that need the website still use the old "open the page" message, not the window.
-* A collection item fetched through the window: order and on/off are re-applied at the end by installing the collection
-  again; if the program is closed before the queue ends, that last step is not repeated.
+* The refusals were tested with stand-ins (a fake registry, a process variable, an unsigned file, a junction); a real
+  machine policy or a tampered runtime was not set up. A real 3xx from Nexus was not seen.
+* A `*` or per-program override added between the check and the browser's start is not seen.
