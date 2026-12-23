@@ -729,6 +729,7 @@ TEST(nexus_window_asks_which_version_and_installs_it) {
     CHECK(!t.win.open);
     const QueueState s = t.q->state();
     CHECK(s.items[0].state == QueueItemState::NeedsVariant && s.items[0].variants.size() == 2);
+    CHECK(s.items[0].variant_sizes.size() == 2 && s.items[0].variant_sizes[0].files > 0 && s.items[0].variant_sizes[0].bytes > 0);   // the question shows them, not "0 files"
     CHECK(t.r.order().empty());
     t.flow->choose_variant(s.items[0].variants[1].first);
     CHECK(t.ends.back() == NexusFlowEnd::Finished);

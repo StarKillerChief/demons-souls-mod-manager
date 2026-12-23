@@ -78,10 +78,11 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
             m.kind = ModalKind::InstallVariants;
             m.arg = "queue|";
             m.install_name = c->mod_name;
-            for (const auto& [index, label] : c->variants) {
+            for (size_t n = 0; n < c->variants.size(); ++n) {
                 VariantChoice v;
-                v.index = index;
-                v.label = label;
+                v.index = c->variants[n].first;
+                v.label = c->variants[n].second;
+                if (n < c->variant_sizes.size()) v.files = size_t(c->variant_sizes[n].files), v.bytes = c->variant_sizes[n].bytes, v.online = c->variant_sizes[n].look;
                 m.variants.push_back(std::move(v));
             }
             m.pick = m.variants.empty() ? 0 : m.variants.front().index;

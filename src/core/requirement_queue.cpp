@@ -74,6 +74,15 @@ Json item_json(const QueueItem& i) {
         vars.push(std::move(v));
     }
     j.set("variants", std::move(vars));
+    Json sizes = Json::array_();
+    for (const QueueItem::VariantSize& v : i.variant_sizes) {
+        Json e = Json::object_();
+        e.set("files", int(v.files));
+        e.set("bytes", int64_t(v.bytes));
+        e.set("look", v.look);
+        sizes.push(std::move(e));
+    }
+    j.set("variant_sizes", std::move(sizes));
     j.set("manual", i.manual);
     j.set("page_url", i.page_url);
     j.set("page_opened", i.page_opened);
@@ -123,6 +132,8 @@ QueueItem item_from(const Json& j) {
     if (j.get("archive_variant")) i.archive_variant = int(j.int_or("archive_variant"));
     if (const Json* v = j.get("variants"); v && v->is_array())
         for (const Json& e : v->array) i.variants.emplace_back(int(e.int_or("index")), e.str("label"));
+    if (const Json* v = j.get("variant_sizes"); v && v->is_array())
+        for (const Json& e : v->array) i.variant_sizes.push_back({uint64_t(e.int_or("files")), uint64_t(e.int_or("bytes")), e.bool_or("look")});
     i.manual = j.bool_or("manual");
     i.page_url = j.str("page_url");
     i.page_opened = j.bool_or("page_opened");
@@ -766,7 +777,11 @@ void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
         std::lock_guard<std::mutex> lock(mu_);
         items_[i].state = QueueItemState::NeedsVariant;
         items_[i].variants.clear();
-        for (const auto& v : r->needs_variant.variants) items_[i].variants.emplace_back(v.index, v.label);
+        items_[i].variant_sizes.clear();
+        for (const auto& v : r->needs_variant.variants) {
+            items_[i].variants.emplace_back(v.index, v.label);
+            items_[i].variant_sizes.push_back({uint64_t(v.files), uint64_t(v.bytes), v.kind == Kind::Look});
+        }
         save_unlocked();
         return;
     }
@@ -815,7 +830,11 @@ void RequirementQueue::install_downloaded(size_t i, const fs::path& file, const 
         std::lock_guard<std::mutex> lock(mu_);
         items_[i].state = QueueItemState::NeedsVariant;
         items_[i].variants.clear();
-        for (const auto& v : r->analysis.variants) items_[i].variants.emplace_back(v.index, v.label);
+        items_[i].variant_sizes.clear();
+        for (const auto& v : r->analysis.variants) {
+            items_[i].variants.emplace_back(v.index, v.label);
+            items_[i].variant_sizes.push_back({uint64_t(v.files), uint64_t(v.bytes), v.kind == Kind::Look});
+        }
         items_[i].variant_path = path_to_utf8(file);
         save_unlocked();
         return;

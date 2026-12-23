@@ -53,6 +53,11 @@ struct QueueItem {
     bool enable = true;                    // turned on once installed (a collection may want it off)
     std::optional<int> archive_variant;
     std::vector<std::pair<int, std::string>> variants;   // NeedsVariant: the choices
+    struct VariantSize {
+        uint64_t files = 0, bytes = 0;
+        bool look = true;             // only how the game looks (it stays online)
+    };
+    std::vector<VariantSize> variant_sizes;              // beside `variants`, same order
     bool manual = false;                   // Nexus refused this file at least once
     // NeedsManualDownload
     std::string page_url;                  // that exact file's download page
