@@ -69,6 +69,12 @@ Premium accounts install with one click. Free accounts confirm each download on 
 
 **Later on:** the program is not registered with Nexus yet, so this is a test feature. Once Nexus approves it, the plan is to sign in through the Nexus website, with no key to copy. You will still need a Nexus account.
 
+## Which mods work
+
+We read the page of every Demon's Souls mod on Nexus and sorted all 151 by whether they should work with Soulbrandt.
+
+**[See the compatibility list](docs/mod-compatibility.md)**. Most of it is an estimate from the mod pages, not from playing, and each row says how it was checked. Reports from players and mod authors are welcome.
+
 ## Good to know
 
 - **Co-op.** Everyone in the party needs the same gameplay mods. A collection code is the easy way to get there.
@@ -78,7 +84,7 @@ Premium accounts install with one click. Free accounts confirm each download on 
 
 C++ core with a stable C ABI, a command line tool and an RmlUi + SDL3 window.
 
-[Build and test](docs/development.md) · [Architecture](docs/architecture.md) · [Soulbrandt's mod rules](docs/soulbrandt-contract.md) · [Compatibility](docs/compatibility.md) · [Interface kit](docs/ui-kit.md)
+[Build and test](docs/development.md) · [Architecture](docs/architecture.md) · [Soulbrandt's mod rules](docs/soulbrandt-contract.md) · [How compatibility is detected](docs/compatibility.md) · [Interface kit](docs/ui-kit.md)
 
 ## Contributors
 

@@ -69,6 +69,12 @@ Contas Premium instalam com um clique. Contas gratuitas confirmam cada download 
 
 **Mais para frente:** o programa ainda não está registrado no Nexus, por isso este é um recurso de teste. Quando o Nexus aprovar, a ideia é entrar pelo próprio site, sem copiar chave nenhuma. A conta no Nexus continua sendo necessária.
 
+## Quais mods funcionam
+
+Lemos a página de cada mod de Demon's Souls no Nexus e separamos os 151 por chance de funcionar no Soulbrandt.
+
+**[Ver a lista de compatibilidade](docs/mod-compatibility.pt-BR.md)**. Quase tudo é estimativa pela página do mod, não por ter jogado, e cada linha diz como foi conferida. Relatos de jogadores e de autores de mods são bem-vindos.
+
 ## Bom saber
 
 - **Co-op.** Todo mundo do grupo precisa ter os mesmos mods de jogabilidade. O código de coleção é o jeito mais fácil de conseguir isso.
@@ -79,7 +85,7 @@ Contas Premium instalam com um clique. Contas gratuitas confirmam cada download 
 
 Núcleo em C++ com uma C ABI estável, ferramenta de linha de comando e janela em RmlUi + SDL3. A documentação técnica está em inglês.
 
-[Compilar e testar](docs/development.md) · [Arquitetura](docs/architecture.md) · [Regras de mods do Soulbrandt](docs/soulbrandt-contract.md) · [Compatibilidade](docs/compatibility.md) · [Kit de interface](docs/ui-kit.md)
+[Compilar e testar](docs/development.md) · [Arquitetura](docs/architecture.md) · [Regras de mods do Soulbrandt](docs/soulbrandt-contract.md) · [Como a compatibilidade é detectada](docs/compatibility.md) · [Kit de interface](docs/ui-kit.md)
 
 ## Contribuidores
 
