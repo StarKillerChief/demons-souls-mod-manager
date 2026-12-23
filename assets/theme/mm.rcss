@@ -656,8 +656,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 /* ---- wave 6: scrolling content reaches the moulding. The clip box is the padding box of the scroll element, so it is pulled out over the
    frame's empty inner margin (negative margin) and the same amount is given back as padding: the first item still starts where it did,
    the last one keeps room below it, and anything scrolled away disappears exactly at the inner edge of the moulding, top and bottom. ---- */
-.pane > .scroll:first-child, .side > .sidein:first-child { margin-top: -22dp; padding-top: 22dp; margin-bottom: -19dp; padding-bottom: 31dp; }
-.pane > .scroll.clist { margin-bottom: -19dp; padding-bottom: 27dp; }
+.pane > .scroll:first-child, .side > .sidein:first-child { margin-top: -22dp; padding-top: 22dp; margin-bottom: -13dp; padding-bottom: 25dp; }
+.pane > .scroll.clist { margin-bottom: -13dp; padding-bottom: 21dp; }
 
 /* ---- wave 6: the prompt bar's own density levels (see App::fit_footer): fl1 closer spacing, fl2 the "from this computer" hint goes,
    fl3 smaller type, fl4 the "open the mods folder" link goes. Each step also applies the ones before it. ---- */
