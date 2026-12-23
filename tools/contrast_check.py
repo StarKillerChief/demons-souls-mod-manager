@@ -33,6 +33,7 @@ SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus
            "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "nexus-login", "nexus-account",
            "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report",
            "up-notices", "up-gameplay", "up-adapted", "up-soulbrandt", "up-soulbrandt-tested", "up-confirm", "up-progress", "up-failed", "up-done", "up-explore", "up-report-mod", "up-coop-share",
+           "modal-nxm", "modal-nxm-replace",
            "random", "random-custom", "random-done", "random-library", "random-spoiler", "random-above", "random-above-done"]
 # screens that need made-up newer versions (--updates) or a few actions first
 _BOTH = "installed=0.2.2,soulbrandt=0.3,manager=0.2"

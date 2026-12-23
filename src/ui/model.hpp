@@ -417,6 +417,12 @@ struct RandoRow {
 };
 
 /// All calls block. The window runs them on its worker thread, except game_running() which is cheap.
+/// A download link nobody asked for, described for the question "install this?".
+struct NxmPreview {
+    std::string mod_name, file_name, version;
+    std::string replaces;   // the installed mod it overwrites ("" = none)
+};
+
 class Backend {
 public:
     virtual ~Backend() = default;
@@ -512,6 +518,8 @@ public:
     virtual OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// The nxm:// link of the website's download button.
     virtual OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// What that link would install, to ask the player first. Changes nothing.
+    virtual OpResult nexus_link_preview(const std::string& link, NxmPreview& out) = 0;
     /// Links a mod installed from a file to its Nexus page (`page` is the address or the number).
     virtual OpResult nexus_link_mod(const std::string& name, const std::string& page) = 0;
     /// The mod number the file's name hints at (0 = none).

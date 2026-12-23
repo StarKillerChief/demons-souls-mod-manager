@@ -406,10 +406,10 @@ def nexus_checks():
     run("54-nexus-free", ["go|explore", "bsel|nexus-92", "cinstgo|nexus-92"], data=data, extra=net)
     check(not os.path.isdir(os.path.join(mods, free)), "nothing was installed: the API refused a free account")
     expires = int(time.time()) + 600
-    run("55-nexus-nxm", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=%d&user_id=5" % expires], data=data, extra=net)
+    run("55-nexus-nxm", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=%d&user_id=5" % expires, "nxmok"], data=data, extra=net)
     check(os.path.isfile(os.path.join(mods, free, "menu", "free.tpf.dcx")), "the link installed the file (named from the mod's page)")
     check("key=E2EDLKEY" not in open(os.path.join(data, "mods-manager", "state.json"), encoding="utf-8").read(), "the link's key is not recorded")
-    run("56-nexus-nxm-expired", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=5"], data=data, extra=net)
+    run("56-nexus-nxm-expired", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=5", "nxmok"], data=data, extra=net)
     os.remove(os.path.join(NX, "free"))
 
     print("22. Nexus: an update through the author's update chain")
@@ -463,7 +463,7 @@ def nexus_checks():
     link(94, 4001, "f4001.zip")
     put(os.path.join(NX, "cdn", "f4001.zip"), zlate)
     expires2 = int(time.time()) + 600
-    run("62-nexus-nxm-signed-out", ["nxlogout", "testnxm|nxm://demonssouls/mods/94/files/4001?key=LATEKEY&expires=%d" % expires2, "focus|modal-input", "type|" + KEY, "nxlogingo"], data=data, extra=net)
+    run("62-nexus-nxm-signed-out", ["nxlogout", "testnxm|nxm://demonssouls/mods/94/files/4001?key=LATEKEY&expires=%d" % expires2, "focus|modal-input", "type|" + KEY, "nxlogingo", "nxmok"], data=data, extra=net)
     check(os.path.isfile(os.path.join(mods, late, "menu", "late.tpf.dcx")), "signing in afterwards installed the file the link was for")
 
     print("25. Nexus: sign out forgets the key")

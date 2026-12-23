@@ -44,7 +44,7 @@ Output is out of tree, under `C:\BoletariaWork\build\desmm` (change `binaryDir` 
 `desmm-ui.exe` (the window), `desmm.exe` (CLI), `desmm_abi.dll` (the C ABI), `desmm_capi.lib` and `desmm_core.lib`
 (static), `desmm_tests.exe`.
 
-`.7z` / `.rar` reading needs four more pinned source trees (libarchive 3.8.11, zlib 1.3.2, xz 5.8.4, bzip2 1.0.8), cloned outside the
+`.7z` / `.rar` reading needs four more pinned source trees (libarchive 3.8.12, zlib 1.3.2, xz 5.8.4, bzip2 1.0.8), cloned outside the
 repository into `C:\BoletariaWork\deps\archive` (`DESMM_ARCHIVE_DEPS_DIR`; exact tags and commits in `cmake/ArchivePins.cmake`).
 Without them the build still works and refuses `.7z` / `.rar` with a clear message (CMake warns).
 

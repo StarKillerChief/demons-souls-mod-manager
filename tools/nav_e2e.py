@@ -1009,7 +1009,26 @@ def t19(size):
     check(T, size, "back", "B closes the dialog", not [i for i in navdump_of(back) if i.startswith("modal|")], "")
 
 
-TESTS = [("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19)]
+def t20(size):
+    """A download link nobody asked for: the question opens on Cancel, keeps the focus and installs only on "yes"."""
+    T = "T-20"
+    for screen, verb in (("modal-nxm", "instalar"), ("modal-nxm-replace", "substituir")):
+        st = run(T, size, screen + "-a", screen, ["navdump", "pad a", "navdump"])
+        first, after = st[1], st[-1]
+        check(T, size, screen + "-cancel-first", "o foco começa em Cancelar", first["modal"] != 0 and st[0]["focus"] == "modal|close", "foco %s" % st[0]["focus"], shot=shot_of(first))
+        check(T, size, screen + "-a-cancels", "A direto fecha sem instalar", after["modal"] == 0 and mod_names(after) == mod_names(first) and not after["events"], "modal %s" % after["modal"])
+        ed = edges_of(run(T, size, screen + "-edges", screen, ["edges"]))
+        out = sorted(set(t for e in ed.values() for t in e.values() if not t.startswith("modal|")))
+        check(T, size, screen + "-trap", "foco preso no modal", bool(ed) and not out, ", ".join(out))
+        path = path_to(ed, "modal|close", "modal|nxmok")
+        check(T, size, screen + "-reach", "chega a '%s'" % verb, path is not None, " ".join(path or []))
+        yes = run(T, size, screen + "-yes", screen, as_pad(path or []) + ["pad a", "navdump"])
+        check(T, size, screen + "-yes", "A em '%s' fecha a pergunta" % verb, yes[-1]["modal"] == 0, "modal %s" % yes[-1]["modal"], shot=shot_of(yes[-1]))
+        esc = run(T, size, screen + "-esc", screen, ["key Esc", "navdump"])
+        check(T, size, screen + "-esc", "Esc cancela", esc[-1]["modal"] == 0 and mod_names(esc[-1]) == mod_names(esc[0]), "")
+
+
+TESTS = [("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
 
 
 def contact_sheet(test, size, shots):

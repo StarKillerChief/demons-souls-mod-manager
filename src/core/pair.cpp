@@ -117,6 +117,7 @@ uint32_t be32(const std::string& d, size_t o) {
     return (uint32_t(uint8_t(d[o])) << 24) | (uint32_t(uint8_t(d[o + 1])) << 16) | (uint32_t(uint8_t(d[o + 2])) << 8) | uint32_t(uint8_t(d[o + 3]));
 }
 void put32(std::string& d, size_t o, uint32_t v) {
+    if (d.size() < 4 || o > d.size() - 4) return;   // bnd3_read keeps every entry's data after the table, so this never happens
     d[o] = char(v >> 24);
     d[o + 1] = char(v >> 16);
     d[o + 2] = char(v >> 8);
@@ -197,7 +198,7 @@ Result<std::vector<Bnd3File>> bnd3_read(const std::string& d) {
         const uint32_t size = be32(d, e + 4), off = be32(d, e + 8), name = be32(d, e + 16);
         const size_t name_end = name < d.size() ? d.find('\0', name) : std::string::npos;
         taken += size;
-        if (uint64_t(off) + size > d.size() || name_end == std::string::npos || name_end - name > 512 || taken > uint64_t(d.size()) * 2) return cannot("A script archive has a broken entry.");
+        if (off < kHead + size_t(n) * kEntry || uint64_t(off) + size > d.size() || name_end == std::string::npos || name_end - name > 512 || taken > uint64_t(d.size()) * 2) return cannot("A script archive has a broken entry.");
         out.push_back({std::string(d.c_str() + name), d.substr(off, size)});
     }
     return out;

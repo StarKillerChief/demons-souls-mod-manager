@@ -331,12 +331,53 @@ Result<CatalogInstallOutcome> Manager::install_nexus(const NexusInstallRequest& 
     return install_nexus_unlocked(rq, ctx, 0, 100);
 }
 
-Result<CatalogInstallOutcome> Manager::install_nexus_link(const NxmLink& link, const OpContext& ctx) {
+namespace {
+// The checks a link passes before any request is made with it.
+Status check_link(const NxmLink& link, int64_t now) {
     if (link.game != kNexusGameDomain)
         return make_error(ErrorCode::InvalidArgument, link.game, "That Nexus link is for another game (" + link.game + "), not Demon's Souls.", "Use the download button on a Demon's Souls mod.");
     if (!link.has_key()) return make_error(ErrorCode::NexusLinkExpired, "nexus", "That Nexus link has no download key.", "Click \"Mod Manager Download\" on the mod's file again.");
-    if (link.expires < now())
+    if (link.expires < now)
         return make_error(ErrorCode::NexusLinkExpired, "nexus", "That Nexus link has expired.", "Click \"Mod Manager Download\" on the mod's file again.", {nexus_mod_page(link.mod_id, link.file_id)});
+    return ok_status();
+}
+
+NexusFilePick pick_of(const NxmLink& link, const NexusFileList& files) {
+    NexusFilePick p;
+    p.file_id = link.file_id;
+    p.key = link.key;
+    p.expires = link.expires;
+    const NexusFile* f = files.find(link.file_id);
+    p.extra = f && !f->is_main() && !f->primary;
+    if (f) p.label = f->name;
+    return p;
+}
+}  // namespace
+
+Result<NexusLinkPreview> Manager::preview_nexus_link(const NxmLink& link) {
+    if (auto st = check_link(link, now()); !st.ok()) return st.error();
+    INexusSource* nx = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        nx = nexus_unlocked();
+    }
+    if (!nx->available()) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key, then click the download again.");
+    auto files = nx->files(link.mod_id);
+    if (!files.ok()) return files.error();
+    auto detail = nx->mod(link.mod_id);
+    NexusLinkPreview out;
+    out.mod_name = detail.ok() && !detail->info.name.empty() ? detail->info.name : "Nexus mod " + std::to_string(link.mod_id);
+    const NexusFile* f = files->find(link.file_id);
+    out.file_name = f && !f->file_name.empty() ? f->file_name : f && !f->name.empty() ? f->name : "file " + std::to_string(link.file_id);
+    if (f) out.version = f->version;
+    std::lock_guard<std::mutex> lock(mu_);
+    refresh_state_unlocked();
+    out.replaces = nexus_folder_of(link.mod_id, pick_of(link, files.value()), files.value());
+    return out;
+}
+
+Result<CatalogInstallOutcome> Manager::install_nexus_link(const NxmLink& link, const OpContext& ctx) {
+    if (auto st = check_link(link, now()); !st.ok()) return st.error();
     INexusSource* nx = nullptr;
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -349,14 +390,7 @@ Result<CatalogInstallOutcome> Manager::install_nexus_link(const NxmLink& link, c
     NexusInstallRequest rq;
     rq.mod_id = link.mod_id;
     rq.mod_name = detail.ok() ? detail->info.name : std::string();
-    NexusFilePick p;
-    p.file_id = link.file_id;
-    p.key = link.key;
-    p.expires = link.expires;
-    const NexusFile* f = files->find(link.file_id);
-    p.extra = f && !f->is_main() && !f->primary;
-    if (f) p.label = f->name;
-    rq.files.push_back(p);
+    rq.files.push_back(pick_of(link, files.value()));
     return install_nexus(rq, ctx);
 }
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT
- * Hand-reduced build configuration for libarchive 3.8.11 on Windows x64 (MSVC), reading side plus the 7-Zip writer used by
+ * Hand-reduced build configuration for libarchive 3.8.12 on Windows x64 (MSVC), reading side plus the 7-Zip writer used by
  * the tests. It mirrors the values libarchive's own CMake probe generates for this toolchain, without the probe (which
  * takes minutes) and without the features we do not use: no OpenSSL, no iconv, no ACL/xattr, no zstd/lz4/libxml2/expat.
  * Windows CNG provides the hashes; zlib, bzip2 and liblzma come from the pinned trees (see cmake/ArchivePins.cmake). */
@@ -107,8 +107,8 @@
 
 #define ICONV_CONST
 #define LIBARCHIVE_VERSION_NUMBER "3008011"
-#define LIBARCHIVE_VERSION_STRING "3.8.11"
-#define VERSION "3.8.11"
+#define LIBARCHIVE_VERSION_STRING "3.8.12"
+#define VERSION "3.8.12"
 #define NTDDI_VERSION 0x0A000000
 #define _WIN32_WINNT 0x0A00
 #define WINVER 0x0A00

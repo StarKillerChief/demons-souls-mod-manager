@@ -113,13 +113,21 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
 
     const fs::path part = opt.cache_dir / "partial" / path_from_utf8(sha256_hex(rq.url) + ".part");
     fs::create_directories(part.parent_path(), ec);
+    // The most this download may put on the disk, checked while it streams (not after).
+    const uint64_t cap = rq.size && rq.size_slack < opt.max_size && rq.size <= opt.max_size - rq.size_slack ? rq.size + rq.size_slack : opt.max_size;
+    auto too_big = [&] {
+        fs::remove(part, ec);
+        return make_error(ErrorCode::SizeMismatch, label,
+                          "The file on the server for \"" + label + "\" is larger than " + (rq.size ? "the size that was announced" : "any mod may be") + ", so the download was stopped.",
+                          "Refresh the listing and try again.");
+    };
     Diagnostic last_err = make_error(ErrorCode::NetworkError, label, "The download of \"" + label + "\" failed.", "Check your internet connection and try again.");
     bool done = false;
     int restarts = 0;
     for (int attempt = 1; attempt <= std::max(1, opt.max_attempts) && !done;) {
         if (ctx.cancelled()) return make_error(ErrorCode::Cancelled, label, "The download was cancelled.");
         uint64_t have = fs::exists(part, ec) ? uint64_t(fs::file_size(part, ec)) : 0;
-        if (rq.size && have > rq.size + rq.size_slack) {
+        if (have > cap) {
             fs::remove(part, ec);
             have = 0;
         }
@@ -131,7 +139,7 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
         req.headers = opt.headers;
         if (have > 0) req.range_from = have;
         std::ofstream out;
-        bool restart = false, transient = false, aborted = false, fatal_set = false;
+        bool restart = false, transient = false, aborted = false, fatal_set = false, over = false;
         std::optional<Diagnostic> fatal;
         uint64_t written = have, total_expected = rq.size;
         HttpCallbacks cb;
@@ -158,6 +166,10 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
                 fatal_set = true;
                 return false;
             }
+            if (h.total_length && *h.total_length > cap) {
+                over = true;
+                return false;
+            }
             const bool append = h.status == 206 && have > 0;
             if (h.status == 206 && h.range_start != have) {
                 fs::remove(part, ec);
@@ -178,6 +190,10 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
                 aborted = true;
                 return false;
             }
+            if (written > cap || n > cap - written) {
+                over = true;
+                return false;
+            }
             out.write(static_cast<const char*>(data), std::streamsize(n));
             if (!out) {
                 fatal = make_error(ErrorCode::IoError, label, "The download could not be saved. The disk may be full.", "Free some disk space and try again.");
@@ -190,6 +206,7 @@ Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& r
         };
         Status st = http.get(req, cb);
         if (out.is_open()) out.close();
+        if (over) return too_big();
         if (fatal_set) return *fatal;
         if (aborted || ctx.cancelled()) return make_error(ErrorCode::Cancelled, label, "The download was cancelled. What was downloaded is kept, so it can be resumed.");
         if (restart) {

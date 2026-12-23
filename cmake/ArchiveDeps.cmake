@@ -1,25 +1,19 @@
 # SPDX-License-Identifier: MIT
-# libarchive 3.8.11 (BSD-2-Clause), static, with zlib, bzip2 and liblzma built from pinned source trees outside this
+# libarchive 3.8.12 (BSD-2-Clause), static, with zlib, bzip2 and liblzma built from pinned source trees outside this
 # repository. Only the 7-Zip and RAR (RAR4, RAR5) readers are used by the manager; the 7-Zip writer is compiled into a
 # separate test-only library so the tests can build .7z files at test time. UnRAR is deliberately not used.
 # Defines the targets desmm_archive (reader) and desmm_archive_writer (tests only), and DESMM_ARCHIVE_DEPS_OK.
 include(${CMAKE_CURRENT_LIST_DIR}/ArchivePins.cmake)
 
 set(DESMM_ARCHIVE_DEPS_OK FALSE)
+include(${CMAKE_CURRENT_LIST_DIR}/CheckPin.cmake)
 function(desmm_check_archive_pin dir commit out_ok)
     set(${out_ok} FALSE PARENT_SCOPE)
     if(NOT EXISTS "${DESMM_ARCHIVE_DEPS_DIR}/${dir}")
         message(STATUS "archive: ${DESMM_ARCHIVE_DEPS_DIR}/${dir} not found")
         return()
     endif()
-    find_package(Git QUIET)
-    if(GIT_FOUND)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${DESMM_ARCHIVE_DEPS_DIR}/${dir}" rev-parse HEAD
-                        OUTPUT_VARIABLE _head OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET RESULT_VARIABLE _rc)
-        if(_rc EQUAL 0 AND NOT _head STREQUAL "${commit}")
-            message(FATAL_ERROR "archive: ${dir} is at ${_head}, expected the pinned ${commit} (see cmake/ArchivePins.cmake)")
-        endif()
-    endif()
+    desmm_check_tree(archive "${DESMM_ARCHIVE_DEPS_DIR}/${dir}" "${commit}")
     set(${out_ok} TRUE PARENT_SCOPE)
 endfunction()
 

@@ -110,9 +110,10 @@ The two limits in the sources disagree (20,000 and 500 against 2,500 and 100); b
 1. The program always tries the API first. That covers Premium accounts and files the author opened for direct download.
 2. If Nexus answers 403 without a key (a free account), the window says what is going on and offers **Open the page**. If the
    page has the "Mod Manager Download" button (`supports_vortex` true on the card) it also offers **Use this program for
-   Nexus links** and then waits: when the player clicks the button, the browser starts `desmm-ui.exe nxm://...`, a second copy hands
+   Nexus links** and then waits: when the player clicks the button, the browser starts `desmm-ui.exe --nxm-link nxm://...`, a second copy hands
    the link to the running window through a mailbox (`<settings folder>\nxm-inbox`, signalled with a named event), and the window
-   installs that one file with the normal progress bar, using the link's `key` and `expires`. If the page has no such button
+   installs that one file with the normal progress bar, using the link's `key` and `expires`. A link that arrives when the
+   window is not waiting for it (another run, another mod, any web page) is described first and installs only on "yes". If the page has no such button
    (what the search shows for every Demon's Souls mod today) the window says so and offers **Install from file**, and after
    that **Link to the Nexus page**, so updates still work.
 3. The nxm handler is written **only when the player presses "Use this program for Nexus links"**, only under

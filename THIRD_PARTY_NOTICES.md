@@ -37,7 +37,7 @@ whose `HEAD` differs. Nothing else of these projects is used: libarchive's tools
 
 | Component | Tag | Commit | Licence | Upstream |
 |---|---|---|---|---|
-| **libarchive** 3.8.11 | `v3.8.11` | `03036ffa409a2aa1c5bbad35be2202641a040fda` | BSD-2-Clause (the reader files we compile are BSD-2-Clause, except `archive_ppmd7.c` / `archive_ppmd8.c`, public domain by Igor Pavlov and Dmitry Shkarin, `archive_parse_date.c`, public domain, and the BLAKE2 files, CC0 1.0 / OpenSSL / Apache-2.0 at our choice, used under CC0) | github.com/libarchive/libarchive |
+| **libarchive** 3.8.12 | `v3.8.12` | `68acf70c1fb6e490e45bbd0c29590945c29a069d` | BSD-2-Clause (the reader files we compile are BSD-2-Clause, except `archive_ppmd7.c` / `archive_ppmd8.c`, public domain by Igor Pavlov and Dmitry Shkarin, `archive_parse_date.c`, public domain, and the BLAKE2 files, CC0 1.0 / OpenSSL / Apache-2.0 at our choice, used under CC0) | github.com/libarchive/libarchive |
 | **zlib** 1.3.2 | `v1.3.2` | `da607da739fa6047df13e66a2af6b8bec7c2a498` | zlib licence | github.com/madler/zlib |
 | **xz / liblzma** 5.8.4 | `v5.8.4` | `d3e650e63c110e830fd5391e7f8b45df0b91d3da` | BSD Zero Clause (0BSD) for liblzma (the command line tools, scripts and `getopt_long` of the same repository, which have other licences, are not built) | github.com/tukaani-project/xz |
 | **bzip2** 1.0.8 | `bzip2-1.0.8` | `6a8690fc8d26c815e798c588f796eabe9d684cf0` | bzip2 licence (BSD-style, Julian Seward) | github.com/libarchive/bzip2 (a mirror of the official 1.0.8) |

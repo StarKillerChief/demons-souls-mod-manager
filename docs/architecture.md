@@ -99,7 +99,7 @@ is format blind. `.bmod` is a renamed zip.
 
 * **Readers.** Zip stays on miniz (small, already vendored, fast, and its central directory gives exact per-entry sizes).
   `.7z` (LZMA, LZMA2, PPMd, BZip2, Deflate, Copy, BCJ/ARM/PPC/SPARC/IA64/RISC-V/Delta filters, solid) and `.rar` (RAR 4 and RAR 5)
-  go through **libarchive 3.8.11** (BSD-2-Clause) built static from a pinned tree outside the repository, with zlib 1.3.2, liblzma
+  go through **libarchive 3.8.12** (BSD-2-Clause) built static from a pinned tree outside the repository, with zlib 1.3.2, liblzma
   (xz 5.8.4) and bzip2 1.0.8 for its codecs (`cmake/ArchivePins.cmake`, `cmake/ArchiveDeps.cmake`, our own reduced
   `cmake/archive/config.h`). Only the 7-Zip and RAR readers and the plumbing are compiled; libarchive's write-to-disk, tar, zip,
   cpio, iso and the other readers are not, and **libarchive never writes a file**: every file is written by our own code, below a
@@ -133,7 +133,7 @@ is format blind. `.bmod` is a renamed zip.
   `archive.needs_memory` (code 34; the megabytes travel in `Diagnostic::subject`, the file name in `related`). libarchive does not
   expose coder properties, so `src/core/archive_probe_7z.c` and `archive_probe_rar5.c` `#include` libarchive's own reader sources
   unchanged (they replace those two files in the build) and append one read-only accessor each; they are written against the pinned
-  3.8.11 tree, so a libarchive bump must re-check the struct names. RAR 5 windows are capped at 64 MB by libarchive itself, RAR 4
+  3.8.12 tree, so a libarchive bump must re-check the struct names. RAR 5 windows are capped at 64 MB by libarchive itself, RAR 4
   windows are at most 4 MB; the RAR 3 PPMd model (up to 256 MB, announced only inside the data) is not covered by the cap.
 * **Test archives.** No archive made by a proprietary tool is committed. `.7z` test archives are built at test time with libarchive's
   own writer (linked only into the tests and `desmm_art_dev`). libarchive cannot write RAR, so `tests/archive_fixtures.hpp` holds
@@ -334,7 +334,7 @@ button. Offline, or any odd answer, is silence.
   download. It does **not** protect against a hijacked account or release. Signing the program would.
 
 Replacing the program: the package is downloaded, checked and unpacked under `<program>\.update`; a copy of the running
-program (`updater.exe`) waits for the window to close, copies the old files aside, renames the new ones over them (the
+program (`updater.exe`, which works only from `<program>\.update` on that folder, never on a network path) waits for the window to close, copies the old files aside, renames the new ones over them (the
 program's own `.exe` last), starts the new program and waits for it to say its window is up; if it does not within a minute,
 the old files are put back and the old program is opened again. An interrupted swap is finished or undone at the next start.
 Only files that are in the package are touched, and a package holding settings, the Nexus key, mods, `load_order.txt` or
@@ -365,16 +365,16 @@ trips, queued changes while the game "runs", downloads against a mock HTTP clien
 ## Milestone 3: catalog, updates, collections, header art
 
 * `catalog` (index parsing and validation, accent-blind search, sources saved in `catalogs.json`, built-in PT-BR entry,
-  last-good-copy cache), `version` (lenient comparison), `collection` (file and short code), `runner` (the only program
-  ever run: the PT-BR build tool, fixed in code), `art` (DCX/TPF/DXT1/PNG and the lettering cleaner, pixel-identical to
+  last-good-copy cache), `version` (lenient comparison), `collection` (file and short code), `runner` (runs one thing: the PT-BR build tool,
+  a program downloaded from a repository fixed in code; who is trusted and what is checked: `docs/safety.md`), `art` (DCX/TPF/DXT1/PNG and the lettering cleaner, pixel-identical to
   the launcher's Python; `tests/art_dev.cpp` + `tools/art_compare.py` compare every Pillow operation on synthetic images).
   Format: `docs/catalog-index.md`.
 * `Manager`: `catalog_refresh`, `install_catalog` (requirements first, variants, extras, generated mods, one bar),
   `check_updates` (one request per repo), `update_mod`, `export_collection`, `plan_collection`, `install_collection`.
   `ModSource` gained `catalog`, `variant_id`, `extra`, `asset_pattern`, `options`. A release with no SHA-256 returns
   `HashRequired`; the UI asks, then repeats with `allow_unverified`. The C ABI got the matching calls (additions only).
-* Generated mods: the pack is downloaded and verified like any release, unpacked once under `mods-manager\generated`,
-  its Python builds a folder in the staging area, and that folder is swapped in like an extracted archive.
+* Generated mods: listed only by the built-in catalog; the pack must match GitHub's SHA-256 for the release file (never
+  accepted unverified), is unpacked afresh under `mods-manager\generated` before every run, its Python builds a folder in the staging area, and that folder is swapped in like an extracted archive.
 * UI: `views_catalog.cpp` / `app_catalog.cpp`; `Backend` gained the catalog calls; `FixtureBackend` reads the fixture index
   through the real parser. The first-run art extraction runs on the worker with a footer progress line.
   `--fake-net DIR --catalog FILE --game DIR` (with `--real`) serve releases and a stand-in build tool from a folder for
@@ -410,7 +410,10 @@ Facts, sources and what is unverified are in `docs/nexus.md`. The shape of the c
 * **Free accounts**: the API answers 403 and the call returns `NexusNeedsWebsite`; the window offers the page. When the page has
   the "Mod Manager Download" button the program can be the `nxm://` handler (HKCU, only when the player asks, reversible;
   `NxmProtocol`), a second copy hands the link to the first through `NxmInbox` (files in `<settings folder>\nxm-inbox` plus a named
-  event), and `install_nexus_link` installs that one file with the link's `key` and `expires`.
+  event), and `install_nexus_link` installs that one file with the link's `key` and `expires`. A link the window is not
+  waiting for is only installed after the player agrees (`preview_nexus_link`, `ModalKind::NxmConfirm`). The handler is
+  registered as `"<exe>" --nxm-link "%1"`; a start with a link ignores every option (`ui/cmdline.cpp`), with the older
+  registration too.
 * **Updates**: `check_updates(include_nexus)` asks `files.json` once per installed Nexus mod and follows the author's update chain
   (`file_updates`), else takes a newer main file; the check at startup never asks Nexus, the "Check for updates" button does.
   `update_mod` reinstalls the newer file into the same folder (a restore point first).

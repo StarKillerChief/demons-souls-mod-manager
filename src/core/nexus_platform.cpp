@@ -103,7 +103,8 @@ std::string narrow(const std::wstring& w) {
     return o;
 }
 
-std::wstring command_for(const fs::path& exe) { return L"\"" + exe.wstring() + L"\" \"%1\""; }
+// --nxm-link: everything after it is a link, never an option (ui/cmdline.hpp). The older form without it is still safe.
+std::wstring command_for(const fs::path& exe) { return L"\"" + exe.wstring() + L"\" --nxm-link \"%1\""; }
 
 bool set_default(HKEY key, const std::wstring& value) {
     return RegSetValueExW(key, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()), DWORD((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
