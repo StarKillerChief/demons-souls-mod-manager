@@ -175,7 +175,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 | Mod | Author | Public online | Checked | Notes |
 |---|---|---|---|---|
-| [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Turns off | Loaded in game | Made for the DeSPatcher program. The manager builds it from your own game files. The page also mentions ready-made script files |
+| [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Turns off | Loaded in game | Made for the DeSPatcher program. For now only a command line tool of the project can build it from your own game files; doing it inside Install is in the works. The page also mentions ready-made script files |
 | [Demon's Souls Multiplayer Overhaul (Adjusted)](https://www.nexusmods.com/demonssouls/mods/184) | xTheSymPhoNic | Turns off | Page only | Adjusted version of Multiplayer Overhaul (120). The page may ask you to install that one first. Its folder path is for another version of the game |
 | [FreeCam Teleport (RPCS3 patch)](https://www.nexusmods.com/demonssouls/mods/187) | Vergervan | Turns off | Page only | RPCS3 patch file. Soulbrandt reads these, but not every patch applies |
 | [Luck and Drop Rate Fixes](https://www.nexusmods.com/demonssouls/mods/197) | EURONOMOS | Turns off | Page only | RPCS3 patch file, which Soulbrandt reads (not every patch applies). The optional drop table change needs the Smithbox editor |
