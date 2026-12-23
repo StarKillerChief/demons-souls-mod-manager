@@ -871,8 +871,8 @@ std::string install_tab(const AppState& s, const Localizer& loc) {
 std::string collections_html(const AppState& s, const Localizer& loc) {
     const bool inst = s.coll.tab == "install";
     std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"pane cpane\"><div class=\"ctabs\">" +
-                    btn(std::string("ctab") + (inst ? "" : " cur"), "ctab|share", "main", html_escape(loc.tr("coll.tab.share"))) +
-                    btn(std::string("ctab") + (inst ? " cur" : ""), "ctab|install", "main", html_escape(loc.tr("coll.tab.install"))) + "</div>";
+                    btn(std::string("ctab") + (inst ? "" : " cur"), "ctab|share", "main", page_tab_glyph(s, false) + "<span class=\"ctl\">" + html_escape(loc.tr("coll.tab.share")) + "</span>") +
+                    btn(std::string("ctab") + (inst ? " cur" : ""), "ctab|install", "main", "<span class=\"ctl\">" + html_escape(loc.tr("coll.tab.install")) + "</span>" + page_tab_glyph(s, true)) + "</div>";
     h += inst ? install_tab(s, loc) : share_tab(s, loc);
     return h + "</div></div></div>";
 }

@@ -2,7 +2,7 @@
 
 The window should cost next to nothing while the player is just looking at it, on a weak 4-core PC too. The one thing
 that moves on its own is the animated fog behind the interface (two cloud layers sliding over the smoke: `fog_a` one
-window width to the left in 36 s, `fog_b` to the right in 56 s). It holds still when the window is unfocused or
+window width to the left in 30 s, `fog_b` to the right in 46 s). It holds still when the window is unfocused or
 minimised, when the player turns it off in About, and when Windows "Show animations" is off.
 
 ## How it is measured
@@ -107,6 +107,11 @@ The clouds got more opaque (maxima 205 and 160 of 255, were 140 and 104) and cro
 texture slide, so the cost is the same.
 
 Measured 2026-12-21 (`tools/bench_idle.py`, owner's PC, Direct3D 11, library screen, 30 s runs; the PC never got quiet enough (load 16-27 % from other programs) to finish the software-renderer rows, so those were not re-measured): 1280x720 all CPUs fog on 0.73 % / off 0.26 %; 1280x720 4 CPUs 0.94 % / 0.26 %; 1920x1080 all CPUs fog on 1.30 %; widgets drawn 12 times in 30 s (305-310 frames) as before. Before this wave: 0.94-0.99 % fog on. The change is within noise; the fog costs about 0.5-1 % of one core over fog off. The pause switch is now also in the footer ("Névoa: ligada / pausada"), and the Windows rule still wins.
+
+## Fog with gaps (2026-12-23)
+
+The owner still did not read it as fog: `fog_a` had only 2 % clear pixels and `fog_b` 6 %, so sliding them changed almost nothing on screen. Each layer is now separate
+banks (about half the picture is clear air), the smoke under it is dimmer, and the layers cross the window in 30 s and 46 s. Kit version 7. Same two textures, same cost per frame.
 
 ## Wave 5: the darkening veil
 

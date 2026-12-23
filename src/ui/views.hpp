@@ -29,6 +29,8 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e);
 std::string step_text(const Localizer& loc, const Job& j);
 
 std::string view_titlebar_title(const Localizer& loc);
+/// The button that shows the page's first / second tab (L2 / R2, LT / RT, Home / End).
+std::string page_tab_glyph(const AppState& s, bool next);
 std::string view_brand(const AppState& s, const Localizer& loc);
 std::string view_nav(const AppState& s, const Localizer& loc);     // the tabs in the header band
 std::string view_play(const AppState& s, const Localizer& loc);

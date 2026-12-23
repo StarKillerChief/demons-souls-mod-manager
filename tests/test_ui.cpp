@@ -825,7 +825,7 @@ TEST(ui_the_pc_dialog_footer_names_the_other_folder_shortcut_for_pad_and_keyboar
     s.prompt = "ps";
     const std::string pad = view_foot(s, l);
     CHECK(pad.find("Outra pasta") != std::string::npos);
-    CHECK(pad.find("g-tri") != std::string::npos);        // the Triangle glyph, not a text box
+    CHECK(pad.find("g-sq") != std::string::npos && pad.find("g-tri") == std::string::npos);        // the Square glyph, not a text box
     s.prompt = "kb";
     const std::string kb = view_foot(s, l);
     CHECK(kb.find("Outra pasta") != std::string::npos);
@@ -1012,6 +1012,24 @@ TEST(ui_install_asks_for_the_nexus_sign_in_only_for_a_mod_on_nexus) {
                 if (r->from_nexus()) CHECK_EQ(fb.nexus_installs.size(), size_t(signed_in ? 1 : 0));
             }
     }
+}
+
+TEST(ui_nav_graph_the_footer_is_only_entered_from_above) {
+    NavGraph g;
+    GroupOptions foot;
+    foot.no_side_entry = true;
+    g.begin_rebuild();
+    g.add_group("main");
+    g.add_group("foot", foot);
+    g.add_node("a", "main", {0, 0, 40, 40});
+    g.add_node("f1", "foot", {100, 30, 40, 40});
+    g.add_node("f2", "foot", {200, 30, 40, 40});
+    g.end_rebuild();
+    g.focus("a");
+    CHECK(!g.move(Dir::Right));
+    CHECK(g.focus("f1"));
+    CHECK(g.move(Dir::Right));   // inside the footer, sideways works as ever
+    CHECK_EQ(g.focused(), std::string("f2"));
 }
 
 TEST(ui_requirements_ask_first_and_only_this_mod_leaves_the_others) {

@@ -441,6 +441,9 @@ def t03(size):
         side_steps = [s for s in wk[ia + 1:] if s["focus"].startswith("side|")]
         check(T, size, "scroll", "o painel rola junto com o foco (cada item focado inteiro na tela)", bool(side_steps) and all(vis(s) for s in side_steps),
               "fora da tela: " + ", ".join("%s %s" % (short(s["focus"], 26), s["focus_el"]["rect"]) for s in side_steps if not vis(s)))
+    # Triangle / Y is offered for the whole page, so it works on the card itself, not only inside the panel
+    tri = run(T, size, "triangle", "explore-nexus", ["pad rb", "pad down"] + as_pad(p) + ["pad y"], do=["go|lib"], pad="ps5")
+    check(T, size, "triangle", "triângulo em cima de um card abre a página do mod no Nexus", "nexusmods.com/demonssouls/mods/4821" in tri[-1]["url"], tri[-1]["url"], shot=shot_of(tri[-1]))
     # Back from a card: the request is "Voltar devolve o foco ao card de origem"
     back = run(T, size, "back", "explore-nexus", ["pad rb", "pad down"] + as_pad(p) + ["pad a", "wait 0.6", "pad down", "pad b"], do=["go|lib"])
     check(T, size, "back", "B devolve o foco ao card de origem (continua em Explorar)", back[-1]["screen"] == "explore" and back[-1]["focus"] == "card|nexus-4821",
@@ -500,12 +503,14 @@ def t05(size):
     check(T, size, "rows", "Baixo percorre as 5 linhas em ordem", rows == ["row|" + n for n in mod_names(pad[0])], "obtido: " + " > ".join(short(r[4:], 14) for r in rows))
     target = "row|Correção de reflexo de lente (exemplo)"
     name = target[4:]
-    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "probe #foot .pv", "pad y", "pad rt", "pad lt"])
+    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "probe #foot .pv", "pad x", "pad rt", "pad lt"])
     a, y = tog[3], tog[5]
     pv = [b["label"] for b in tog[4].get("probe", [])]
-    check(T, size, "a-selects", "A na linha só seleciona (mostra os detalhes); a barra de baixo diz isso e mostra Y para ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Detalhes" in pv and "Ligar/desligar" in pv,
+    check(T, size, "a-selects", "A na linha só seleciona (mostra os detalhes); a barra de baixo diz isso e mostra X para ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Detalhes" in pv and "Ligar/desligar" in pv,
           "barra: %s" % ", ".join(pv), shot=shot_of(a))
-    check(T, size, "y-toggles", "Y (contexto) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de Y %s" % mod_on(y, name), shot=shot_of(y))
+    check(T, size, "y-toggles", "X (quadrado) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de X %s" % mod_on(y, name), shot=shot_of(y))
+    nx = run(T, size, "nexus-page", "library", ["pad down", "pad y", "pad down", "pad y"], pad="ps5")
+    check(T, size, "y-nexus", "triângulo na Biblioteca abre a página do mod no Nexus, sem ligar nem desligar", "nexusmods.com/demonssouls/mods/" in nx[-1]["url"] and mod_on(nx[-1], name) == mod_on(nx[0], name), nx[-1]["url"], shot=shot_of(nx[-1]))
     rt, lt = tog[6], tog[7]
     check(T, size, "rt", "RT desce o mod na ordem", mod_names(rt).index(name) == mod_names(y).index(name) + 1, " > ".join(mod_names(rt)), shot=shot_of(rt))
     check(T, size, "lt", "LT sobe o mod de volta", mod_names(lt).index(name) == mod_names(y).index(name), "", shot=shot_of(lt))
@@ -637,6 +642,12 @@ def t08(size):
     check(T, size, "rb", "RB continua indo para a aba seguinte da janela (Restauração), não troca de aba da página", rb[-1]["screen"] == "restore", rb[-1]["screen"], shot=shot_of(rb[-1]))
     pg = run(T, size, "pgdn", "collections", ["key Down", "key PageDown"])
     check(T, size, "pgdn", "PgDn continua indo para a aba seguinte da janela", pg[-1]["screen"] == "restore", pg[-1]["screen"], shot=shot_of(pg[-1]))
+    # L2 / R2 (Home / End) show the page's two tabs, from anywhere on the page, and the ring lands on what the tab is for
+    tr = run(T, size, "triggers", "collections", ["pad down", "pad down", "pad rt", "pad lt", "key End", "key Home"], pad="ps5")
+    seq = [s["focus"] for s in tr[-4:]]
+    check(T, size, "triggers", "R2/End abre 'Instalar a coleção de um amigo' e L2/Home volta para 'Compartilhar'", seq == ["main|cpaste", "main|cshare"] * 2, " > ".join(seq), shot=shot_of(tr[-4]))
+    sd = run(T, size, "sideways", "collections", ["pad down", "pad down", "pad right"])
+    check(T, size, "sideways", "direita, dentro da página, não cai no rodapé", not sd[-1]["focus"].startswith("foot|"), sd[-1]["focus"], shot=shot_of(sd[-1]))
     # the code made: one line, Copy takes the whole code, Save needs no Windows dialog
     ed = edges_of(run(T, size, "code-edges", "collections-code", ["pad down", "edges"]))
     s1 = run(T, size, "code", "collections-code", ["navdump", "pad down", "probe .codecount", "probe #sharecode"])

@@ -200,6 +200,7 @@ FixtureBackend::FixtureBackend(Fixture f) {
     ptbr.color = "#5e7d3b";
     ptbr.group = "Idioma";
     ModRow flare = mod(kFlare, true, "Nexus", "1.9", true, {"sfx/frpg_sfxbnd_commoneffects.ffxbnd.dcx"});
+    flare.nexus_mod_id = 2210;
     flare.update = "2.0";
     flare.group = "Visual";
     ModRow fog = mod(kFog, true, "Nexus", "1.0", true, {"param/drawparam/m01_00_00_00.drawparam.dcx"});

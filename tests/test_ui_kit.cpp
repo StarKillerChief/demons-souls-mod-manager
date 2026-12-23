@@ -142,6 +142,18 @@ TEST(the_look_alike_kit_is_complete_and_deterministic) {
     for (const char* f : {"sheet.png", "band.png", "plate.png", "plate_red.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"}) CHECK(fs::is_regular_file(kit / f));
     CHECK(ui_kit_current(kit, {}));
     CHECK(!ui_kit_current(t.path() / "nowhere", {}));
+    // the fog is banks with clear air between them: without real holes its slide cannot be seen
+    for (const char* f : {"fog_a.png", "fog_b.png"}) {
+        const Image fog = load_png(kit / f);
+        size_t clear = 0, thick = 0;
+        for (size_t i = 3; i < fog.px.size(); i += 4) {
+            if (fog.px[i] < 10) ++clear;
+            if (fog.px[i] > 80) ++thick;
+        }
+        const double n = double(fog.w) * double(fog.h);
+        CHECK(double(clear) / n > 0.35 && double(clear) / n < 0.70);
+        CHECK(double(thick) / n > 0.05);
+    }
     // a second build writes the same bytes (the smoke has a fixed seed)
     auto a = Image{};
     const Image s1 = make_smoke(64, 36), s2 = make_smoke(64, 36);

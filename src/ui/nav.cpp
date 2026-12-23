@@ -92,6 +92,10 @@ std::string NavGraph::best_in(const std::string& from, Dir d, bool same_group_on
     for (const auto& [id, n] : nodes_) {
         if (id == from || !n.enabled || !reachable(n)) continue;
         if (same_group_only && n.group != fi->second.group) continue;
+        if ((d == Dir::Left || d == Dir::Right) && n.group != fi->second.group) {
+            const auto g = groups_.find(n.group);
+            if (g != groups_.end() && g->second.no_side_entry) continue;
+        }
         float dx = n.r.cx() - c.cx(), dy = n.r.cy() - c.cy();
         float primary, cross;
         switch (d) {

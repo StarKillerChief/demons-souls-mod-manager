@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 6;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 7;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -546,7 +546,7 @@ Image make_smoke(int w, int h, unsigned seed) {
             const float cloud = std::pow(std::max(0.f, n - 0.28f) * 1.8f, 1.5f);
             const float ex = (float(x) / float(w) - 0.5f) * 2.f, ey = (float(y) / float(h) - 0.5f) * 2.f;
             const float vig = std::max(0.25f, 1.f - 0.45f * (ex * ex * 0.7f + ey * ey));
-            const float v = (9.f + cloud * 78.f) * vig;
+            const float v = (9.f + cloud * 44.f) * vig;
             uint8_t* o = im.at(x, y);
             o[0] = uint8_t(clamp8(v * 1.02f));
             o[1] = uint8_t(clamp8(v));
@@ -555,31 +555,39 @@ Image make_smoke(int w, int h, unsigned seed) {
     return im;
 }
 
-static Image make_fog(int w, int h, unsigned seed, int alpha_max) {
-    // A white-grey cloud layer whose opacity is the cloud: it drifts over the dark smoke. Periodic in x (cross-faded with itself
-    // shifted by one period), so two copies side by side have no seam and a slow slide can loop.
+/// One fog layer: separate banks of cloud with clear air between them. `clear` is the share of the picture with no fog at all;
+/// without real holes the slide cannot be seen (the owner's report: "it does not even look like fog"). Periodic in x, so two
+/// copies side by side have no seam and a slow slide can loop.
+static Image make_fog(int w, int h, unsigned seed, float scale, float clear, int alpha_max) {
     Image im;
     im.w = w;
     im.h = h;
     im.ch = 4;
     im.px.assign(size_t(w) * size_t(h) * 4, 0);
-    auto cloud = [&](float x, float y) {
-        const float fx = x / float(h) * 2.6f, fy = y / float(h) * 2.6f;
+    auto noise = [&](float x, float y) {
+        const float fx = x / float(h) * scale, fy = y / float(h) * scale * 1.4f;   // wider than tall: banks, not balls
         const float wx = fbm(fx + 1.1f, fy + 4.2f, seed, 4), wy = fbm(fx + 6.3f, fy + 7.8f, seed + 3, 4);
-        const float n = fbm(fx + 2.2f * wx, fy + 2.2f * wy, seed + 7, 5);
-        return std::pow(std::max(0.f, n - 0.30f) * 2.3f, 1.3f);
+        return fbm(fx + 1.3f * wx, fy + 1.3f * wy, seed + 7, 5) - 0.5f;
     };
+    std::vector<float> n(size_t(w) * size_t(h));
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             const float t = float(x) / float(w);
-            const float c = cloud(float(x), float(y)) * (1.f - t) + cloud(float(x - w), float(y)) * t;
-            const float ey = (float(y) / float(h) - 0.5f) * 2.f;
-            const float fade = std::max(0.f, 1.f - 0.55f * ey * ey);   // thinner at the top and bottom edges
+            // blended with itself one period away, at an even strength (a plain blend turns the middle grey)
+            n[size_t(y) * size_t(w) + size_t(x)] = (noise(float(x), float(y)) * (1.f - t) + noise(float(x - w), float(y)) * t) / std::sqrt((1.f - t) * (1.f - t) + t * t);
+        }
+    std::vector<float> sorted = n;
+    std::sort(sorted.begin(), sorted.end());
+    const float lo = sorted[size_t(clear * float(sorted.size() - 1))], hi = sorted.back();
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float v = std::min(1.f, std::max(0.f, (n[size_t(y) * size_t(w) + size_t(x)] - lo) / std::max(1e-6f, hi - lo)));
+            const float c = std::pow(v, 1.25f);   // thin edges, and no flat plateau in the middle of a bank
             uint8_t* o = im.at(x, y);
             o[0] = 210;
             o[1] = 208;
             o[2] = 200;
-            o[3] = uint8_t(clamp8(c * fade * float(alpha_max)));
+            o[3] = uint8_t(clamp8(c * float(alpha_max)));
         }
     return im;
 }
@@ -896,8 +904,8 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
     if (auto w = save_png(kit_dir, "redband.png", upscale(red, kKitSheetScale)); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();
     // two drifting cloud layers (our own noise, in both modes): each holds the same cloud twice, so sliding it by half loops
-    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 205))); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 160))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 2.2f, 0.36f, 255))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 3.0f, 0.45f, 225))); !w.ok()) return w.error();
     {
         const std::string t = stamp_text(usrdir, force_fallback);
         std::ofstream f(kit_dir / "kit.txt", std::ios::binary | std::ios::trunc);

@@ -373,6 +373,7 @@ void App::rebuild_nav() {
             GroupOptions o;
             o.remember = group == "list";
             o.own_first = group == "list";
+            o.no_side_entry = group == "foot";
             nav_.add_group(group, o);
             groups.insert(group);
         }
@@ -2115,9 +2116,24 @@ void App::handle_ui_action(UiAction a) {
             break;
         }
         case UiAction::Context:
-            if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // Triangle / Y: look in another folder
-            else if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
-            else if (!in_modal && state_.screen == Screen::Explore && kb_focus_.rfind("side|", 0) == 0 && !state_.ex.sel.empty()) do_action("nxpage|" + state_.ex.sel);   // Y: open on Nexus
+            if (!in_modal && kb_focus_.rfind("row|", 0) == 0) {   // the same button as on Explore: the mod's page on Nexus
+                const std::string name = kb_focus_.substr(4);
+                for (const auto& m : state_.lib.mods) {
+                    if (m.name != name) continue;
+                    const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
+                    if (id > 0) open_url_for("https://www.nexusmods.com/demonssouls/mods/" + std::to_string(id));
+                    else set_toast(loc_.tr("lib.nonexus"));
+                    break;
+                }
+            }
+            else if (!in_modal && state_.screen == Screen::Explore) {   // Y: the mod's page. The card under the ring, else the one whose panel is open
+                const std::string id = kb_focus_.rfind("card|", 0) == 0 ? kb_focus_.substr(5) : state_.ex.sel;
+                if (const CatalogRow* r = find_catalog_row(state_.ex, id)) do_action((r->from_nexus() ? "nxpage|" : "curl|") + id);
+            }
+            break;
+        case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open on Nexus")
+            if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // in "install from the computer": look in another folder
+            else if (!in_modal && kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
             break;
         case UiAction::Primary:   // Start: the screen's main action
             if (in_modal) break;
@@ -2131,6 +2147,14 @@ void App::handle_ui_action(UiAction a) {
             break;
         case UiAction::PageUp:
         case UiAction::PageDown:
+            if (!in_modal && state_.screen == Screen::Collections) {   // L2 / R2: the page's own two tabs
+                const std::string tab = a == UiAction::PageUp ? "share" : "install";
+                do_action("ctab|" + tab);
+                for (const char* id : {"main|cplango", "main|cpaste", "main|cshare", "main|ccopy"})   // on to what the tab is for
+                    if (nav_.has_node(id)) return focus_node(id);
+                focus_node("main|ctab|" + tab);
+                break;
+            }
             if (kb_focus_.rfind("row|", 0) == 0) {
                 const std::string name = kb_focus_.substr(4);
                 move_mod(name, a == UiAction::PageUp ? 0 : 1, 1);

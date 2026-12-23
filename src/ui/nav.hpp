@@ -29,6 +29,7 @@ enum class Dir { Up, Down, Left, Right };
 struct GroupOptions {
     bool remember = false;       ///< entering the group from outside returns to its last focused node
     bool wrap_vertical = false;  ///< Down at the last node goes to the first, Up at the first goes to the last
+    bool no_side_entry = false;  ///< Left / Right from another group never land here (the footer: only Down reaches it)
     bool own_first = false;      ///< Up / Down stay in the group while it has a node that way (a scrolled list behind a fixed foot)
 };
 

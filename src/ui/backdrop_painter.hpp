@@ -5,7 +5,7 @@
 // Why it is not in the stylesheet: as an RmlUi animation the fog dirtied the whole document ten times a second, so every
 // fog frame drew every widget again. Here a fog frame is four quads (backdrop + the cached interface texture) and the
 // interface is drawn only when it really changes. The look is the stylesheet's: the smoke fills the window, each fog
-// layer is twice the window wide and slides by one window width (fog_a to the left in 36 s, fog_b to the right in 56 s: the owner found 70 s / 110 s too slow to notice),
+// layer is twice the window wide and slides by one window width (fog_a to the left in 30 s, fog_b to the right in 46 s: the owner found slower ones hard to notice),
 // and a still fog stands where the old "fogoff" rule put it (-20 % and -60 %). Pausing now freezes the fog where it is
 // instead of jumping back.
 #pragma once
@@ -36,8 +36,8 @@ public:
     /// size (three window-sized textures, rebuilt on resize); a fog frame is then one copy and two plain blends.
     void set_cached(bool cached);
 
-    static constexpr double kPeriodA = 36.0;   // seconds for fog_a to slide one window width to the left
-    static constexpr double kPeriodB = 56.0;   // seconds for fog_b to slide one window width to the right
+    static constexpr double kPeriodA = 30.0;   // seconds for fog_a to slide one window width to the left
+    static constexpr double kPeriodB = 46.0;   // seconds for fog_b to slide one window width to the right
 
 private:
     SDL_Renderer* r_;

@@ -269,6 +269,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .g-cross { decorator: image(g_cross); }
 .g-circ { decorator: image(g_circ); }
 .g-tri { decorator: image(g_tri); }
+.g-sq { decorator: image(g_sq); }
 .g-l1 { decorator: image(g_l1); }
 .g-r1 { decorator: image(g_r1); }
 .ksel { display: inline-block; height: 22dp; padding: 0 10dp; margin-right: 4dp; border: 1dp #6a634f; border-radius: 8dp; background-color: #0b0a09; color: #d6c9ab; font-size: 11dp; line-height: 20dp; letter-spacing: 1.2dp; text-transform: uppercase; text-align: center; }
@@ -276,6 +277,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .xb.xa { color: #8fc27a; }
 .xb.xbb { color: #e0705f; }
 .xb.xy { color: #e6c35a; }
+.xb.xx { color: #6fa8dc; }
 
 /* ---- side panel: the detail card ---- */
 .side .pic { height: 128dp; border: 1dp #0a0908; }
@@ -631,6 +633,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .cpane { padding-top: 26dp; }
 .ctabs { display: flex; flex-direction: row; margin-bottom: 20dp; }
 .ctab { flex: 1; text-align: center; font-size: 18dp; padding: 12dp 8dp; margin: 0 0 0 0; border: 2dp #3b372f; background-color: #0b0a09ee; color: #b0a58c; cursor: pointer; decorator: none; }
+.ctab .kc, .ctab .ksel { margin: 0 12dp; vertical-align: middle; }
 .ctab:hover { color: #efe3c4; }
 .ctab.cur { border-color: #c9bf94; background-color: #2c2a24; color: #efe3c4; }
 .ctab.kb, .ctab.cur.kb { border-color: #e6d7b0; }
@@ -688,7 +691,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.un2 #gamepill { display: none; }
 #win.un3 #ctxtext { visibility: hidden; }
 .pane.coop > .scroll:first-child { margin-bottom: 0; padding-bottom: 4dp; }
-.coopb { display: flex; flex-direction: row; align-items: center; flex: none; margin: 8dp 8dp -8dp 0; padding: 8dp 16dp; border: 1dp #55663f; border-left: 3dp #7f9a5c; background-color: #12170be8; }
+.coopb { display: flex; flex-direction: row; align-items: center; flex: none; margin: 8dp 8dp 0 0; padding: 8dp 16dp; border: 1dp #55663f; border-left: 3dp #7f9a5c; background-color: #12170be8; }
 .coopb .cbt { flex: 1; min-width: 0; }
 .coopb .cbh { font-weight: bold; font-size: 15dp; color: #efe3c4; }
 .coopb .cbd { font-size: 13.5dp; color: #c9bd9f; }
@@ -811,7 +814,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.short .nlong, #win.short .notice.nextra, #win.short .draghint, #win.short .pane.coop .hint { display: none; }
 #win.short .main > .notice { padding: 4dp 10dp; margin-bottom: 6dp; align-items: center; }
 #win.short .main > .actions { margin-bottom: 4dp; }
-#win.short .pane.coop { padding-top: 20dp; padding-bottom: 18dp; }
+#win.short .pane.coop { padding-top: 20dp; }
 #win.short .pane.coop > .scroll:first-child { margin-top: -12dp; padding-top: 12dp; }
 #win.short .pane.coop .row { padding-top: 4dp; padding-bottom: 4dp; }
 #win.short .pane.coop .sep { margin: 4dp 0 2dp 0; }

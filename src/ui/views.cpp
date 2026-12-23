@@ -353,7 +353,7 @@ namespace {
 std::string kc(const std::string& label) { return "<span class=\"kc\">" + html_escape(label) + "</span>"; }
 std::string kc_icon(const char* ic) { return std::string("<span class=\"kc\"><span class=\"ic ic-") + ic + "\"></span></span>"; }
 
-enum class Pr { Move, Accept, Back, TabPrev, TabNext, Context, Select, Start };
+enum class Pr { Move, Accept, Back, TabPrev, TabNext, PagePrev, PageNext, Context, Toggle, Select, Start };
 
 std::string glyph(const AppState& s, Pr p) {
     const std::string& st = s.prompt;
@@ -365,6 +365,9 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::TabPrev: return "<span class=\"pg g-l1\"></span>";
             case Pr::TabNext: return "<span class=\"pg g-r1\"></span>";
             case Pr::Context: return "<span class=\"pg g-tri\"></span>";   // the game's own triangle (Y on an Xbox pad)
+            case Pr::Toggle: return "<span class=\"pg g-sq\"></span>";
+            case Pr::PagePrev: return "<span class=\"ksel\">L2</span>";
+            case Pr::PageNext: return "<span class=\"ksel\">R2</span>";
             case Pr::Select: return "<span class=\"ksel\">Select</span>";   // the console's small SELECT plate, drawn in the game's colours
             case Pr::Start: return "<span class=\"ksel\">Start</span>";
         }
@@ -376,6 +379,9 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::Back: return "<span class=\"xb xbb\">B</span>";
             case Pr::TabPrev: return kc("LB");
             case Pr::TabNext: return kc("RB");
+            case Pr::Toggle: return "<span class=\"xb xx\">X</span>";
+            case Pr::PagePrev: return kc("LT");
+            case Pr::PageNext: return kc("RT");
             case Pr::Context: return "<span class=\"xb xy\">Y</span>";
             case Pr::Select: return kc("View");
             case Pr::Start: return kc("Menu");
@@ -387,6 +393,9 @@ std::string glyph(const AppState& s, Pr p) {
         case Pr::Back: return kc("Esc");
         case Pr::TabPrev: return kc("PgUp");
         case Pr::TabNext: return kc("PgDn");
+        case Pr::Toggle: return kc("F");
+        case Pr::PagePrev: return kc("Home");
+        case Pr::PageNext: return kc("End");
         case Pr::Context: return kc("R");
         case Pr::Select: return kc("Ctrl+O");
         case Pr::Start: return kc("Enter");
@@ -408,6 +417,8 @@ const char* plate_key(Screen sc) {
 }
 
 }  // namespace
+
+std::string page_tab_glyph(const AppState& s, bool next) { return glyph(s, next ? Pr::PageNext : Pr::PagePrev); }
 
 std::string view_brand(const AppState& s, const Localizer& loc) {
     if (s.modal.kind != ModalKind::None && s.screen == Screen::Setup) return "<div class=\"plate\">" + html_escape(loc.tr("plate.setup")) + "</div>";
@@ -478,17 +489,17 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.confirm"));
         if (s.modal.kind == ModalKind::PcPick) {   // "Look in another folder" has its own button, so it is reachable without scrolling the whole list
             const bool pad = s.prompt == "ps" || s.prompt == "xbox";
-            h += prompt_item(pad ? glyph(s, Pr::Context) : kc("Ctrl+O"), loc.tr("prompt.otherfolder"));
+            h += prompt_item(pad ? glyph(s, Pr::Toggle) : kc("Ctrl+O"), loc.tr("prompt.otherfolder"));
         }
         h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.close"));
     } else if (s.screen == Screen::Setup) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.choose"));
         if (s.setup.program_found && s.setup.mods_supported) h += prompt_item(glyph(s, Pr::Start), loc.tr("prompt.continue"));
     } else {
-        // what each button really does here: A selects a library row (Y turns it on or off); on Explore A opens the card's panel
+        // what each button really does here: A selects a library row (X / Square turns it on or off); Y / Triangle opens the mod on Nexus on both; on Explore A opens the card's panel
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.select" : "prompt.open"));
-        if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.toggle"));
-        if (s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.opennexus"));
+        if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Toggle), loc.tr("prompt.toggle"));
+        if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.opennexus"));
         h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
         const bool pad_update = (s.prompt == "ps" || s.prompt == "xbox") && manager_update_available(s);   // View / Select opens the update then
         h += prompt_item(glyph(s, Pr::Select), loc.tr(pad_update ? "up.mm.go" : "prompt.pcpick"), true);
