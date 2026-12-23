@@ -812,3 +812,31 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.short .pane.coop > .scroll:first-child { margin-top: -12dp; padding-top: 12dp; }
 #win.short .pane.coop .row { padding-top: 4dp; padding-bottom: 4dp; }
 #win.short .pane.coop .sep { margin: 4dp 0 2dp 0; }
+
+/* small windows: nothing overlaps, spills out of its box or is cut without saying so */
+.card .cf { flex-wrap: wrap; }
+.card .cf .btn { margin-left: 8dp; }
+.job .jn, .job .jp { text-overflow: ellipsis; }
+.stab { white-space: nowrap; }
+#win.narrow .rp { padding-left: 8dp; padding-right: 8dp; }
+#win.narrow .rp .when { width: 78dp; font-size: 12.5dp; }
+#win.narrow .rp .rinfo { flex: 1 1 0; min-width: 0; }
+#win.narrow .rp .btn { margin-left: 6dp; padding: 6dp 8dp; font-size: 12.5dp; letter-spacing: 0; }
+.sbtns { align-items: center; }
+#win.narrow .actions .draghint { display: none; }
+#win.narrow .actions .btn { padding: 8dp 8dp; letter-spacing: 0; }
+#win.narrow .actions .libcount { font-size: 12.5dp; padding: 4dp 6dp; }
+#win.narrow .side .stab { padding: 4dp 4dp; font-size: 14dp; letter-spacing: 0; }
+#win.narrow .side .topact .btn { padding-left: 8dp; padding-right: 8dp; letter-spacing: 0; margin-right: 4dp; }
+#win.short .prompts.artbusy { display: none; }
+.ebox .sbtns.rndentry { margin: 4dp 0 0 0; }
+.ebox .sbtns.rndentry .btn { margin-bottom: 0; }
+#win.short .empty, #win.narrow .empty { padding: 12dp 32dp; }
+#win.short .ebox, #win.narrow .ebox { padding: 16dp 40dp 12dp 40dp; }
+#win.short .empty .stepper, #win.short .empty p, #win.short .empty .how, #win.narrow .empty p, #win.narrow .empty .how { margin-bottom: 8dp; margin-top: 0; }
+#win.short .empty h2 { margin: 0 0 6dp 0; }
+#win.short .empty .ecards { margin-bottom: 4dp; }
+#win.short .empty .ecard { padding: 10dp 12dp; }
+#win.short .empty .ecard .pic { display: none; }
+#win.short .empty p.small { display: none; }
+#win.narrow .empty .ecard .pic { height: 40dp; }

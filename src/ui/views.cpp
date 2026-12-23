@@ -471,7 +471,7 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
 }
 
 std::string view_foot(const AppState& s, const Localizer& loc) {
-    std::string h = "<div class=\"prompts\">";
+    std::string h = std::string("<div class=\"prompts") + (s.art_busy ? " artbusy" : "") + "\">";
     if (s.modal.kind != ModalKind::None) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.confirm"));
         if (s.modal.kind == ModalKind::PcPick) {   // "Look in another folder" has its own button, so it is reachable without scrolling the whole list
@@ -1170,7 +1170,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
                        btn("sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" + report_mods_html(s, loc, false) +
                        foot(btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "repissue", "modal", ico("globe") + html_escape(loc.tr("rep.issue"))));
             }
-            return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>" + html_escape(loc.tr("rep.l1")) + "</li><li>" + html_escape(loc.tr("rep.l2")) + "</li><li>" + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
+            return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l1")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l2")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
                    html_escape(loc.tr("rep.note")) + "</p>" + report_mods_html(s, loc, true) + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
             return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string("0.1.0") : s.upd.current})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +

@@ -526,6 +526,7 @@ void App::fit_height() {
     if (!win || !ctx_) return;
     const float ratio = ctx_->GetDensityIndependentPixelRatio();
     win->SetClass("short", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 760.f);
+    win->SetClass("narrow", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1300.f);
 }
 
 // The line under the header with update notices: they never overlap or get cut. The profile name goes first, then (with both

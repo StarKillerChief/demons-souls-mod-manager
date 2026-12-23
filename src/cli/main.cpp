@@ -775,6 +775,18 @@ int main(int argc, char** argv) {
     }
     if (cmd == "uninstall") {
         rc = desmm_uninstall(m, name_at(1).c_str(), on_progress, &prog, cancel, &out);
+        // A combined texture pack must not outlive the mods it joins: the window keeps it in step by itself, so the command does too.
+        if (rc == DESMM_OK) {
+            char* plan = nullptr;
+            if (desmm_merge_plan(m, &plan) == DESMM_OK && plan)
+                if (auto j = Json::parse(plan); j.ok())
+                    if (const Json* there = j->get("merged_mod_present"); there && there->boolean) {
+                        char* done = nullptr;
+                        (void)desmm_merge_apply(m, on_progress, &prog, cancel, &done);
+                        desmm_free(done);
+                    }
+            desmm_free(plan);
+        }
         return finish(rc, ok_msg("Removed. The folder is kept in the manager's trash for 7 days; a restore point can bring it back."));
     }
     if (cmd == "fix") {

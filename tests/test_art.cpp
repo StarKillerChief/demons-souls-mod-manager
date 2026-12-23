@@ -387,7 +387,7 @@ TEST(the_image_operations_are_the_documented_ones) {
     dot.px.assign(900, 0);
     dot.px[15 * 30 + 15] = 255;
     const Image soft = gaussian_blur(dot, 2);
-    CHECK(soft.px[15 * 30 + 15] < 255 && soft.px[15 * 30 + 15] > 10);
+    CHECK_EQ(int(soft.px[15 * 30 + 15]), 9);   // Pillow 13: GaussianBlur(2) of the same dot gives 9
     CHECK(soft.px[15 * 30 + 16] > 0);
     // grey is ITU-R 601
     Image rgb;

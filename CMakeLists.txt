@@ -273,6 +273,7 @@ if(DESMM_BUILD_TESTS)
         tests/helpers.cpp
         tests/test_load_order.cpp
         tests/test_ui_kit.cpp
+        tests/test_art.cpp
         tests/test_classify.cpp
         tests/test_compat.cpp
         tests/test_convert.cpp

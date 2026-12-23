@@ -214,7 +214,7 @@
  "rp.changes": "WHAT CHANGES IF YOU GO BACK",
  "rp.undoable": "Before going back, the current state becomes an automatic point, so you can undo it.",
  "rp.autos": "AUTOMATIC",
- "rp.autos.body": "Created by themselves before installing, updating, uninstalling, switching a version and fixing a mod. The 25 most recent (up to 30 days) are kept.",
+ "rp.autos.body": "Created by themselves before installing, updating, uninstalling, switching a variation and fixing a mod. The 25 most recent (up to 30 days) are kept.",
  "rp.job": "Restore",
  "rp.auto.install": "Before installing \"{0}\"",
  "rp.auto.update": "Before updating \"{0}\"",
