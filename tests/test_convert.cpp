@@ -637,3 +637,100 @@ TEST(pair_a_cheat_version_that_is_combined_keeps_what_it_already_unlocks) {
     CHECK(has_text(p.script(Pair::k2, 1), "Free()") && has_text(p.script(Pair::k2, 1), "Rule()"));
     CHECK(!fs::exists(p.combined() / Pair::k1));   // nothing to combine there: the ruler mod's own file stays
 }
+
+// ------------------------------------------------------------------------------- menu texture templates (keyboard and mouse icons)
+
+namespace {
+
+constexpr size_t kMenu00 = 512 * 512;
+std::string picture(char art) { return std::string(kMenu00, '\0') .replace(0, 16 * 128, std::string(16 * 128, art)); }   // art above, black strip below
+std::string with_reticle(std::string p, char mark) {
+    p.replace(110 * 128 * 16 + 10 * 16, 8, std::string(8, mark));   // the alpha half of one block inside the corner
+    return p;
+}
+std::string corner_block(const std::string& p) { return p.substr(110 * 128 * 16 + 10 * 16, 8); }
+
+TpfFile pack_of(const std::vector<std::pair<std::string, std::string>>& textures) {
+    TpfFile f;
+    f.header = std::string("TPF\0", 4) + std::string(12, '\0');
+    for (const auto& [n, d] : textures) f.textures.push_back({n, std::string(32, '\0'), d});
+    return f;
+}
+std::string dds(const std::string& data) { return "DDS " + std::string(124, '\0') + data; }
+
+const std::string kRoot = "Icons/PROGRAM/RESOURCES/TEMPLATES/MENU BACKUP/";
+
+std::vector<th::ZEntry> icons_package(const std::string& reticle_menu00) {
+    std::vector<th::ZEntry> e = {file("Icons/Setup.bat", "rem never run", true), file("Icons/PROGRAM/x/magick.exe", "MZ", true)};
+    for (const std::string sub : {"menu-tpf", "menu-tpf-dcx"}) {
+        e.push_back(file(kRoot + "GREY FIX/" + sub + "/Title.dds", dds("black title"), true));
+        e.push_back(file(kRoot + "GREY FIX/" + sub + "/Logo_03.dds", dds("another size!!"), true));
+        e.push_back(file(kRoot + "GREY FIX/" + sub + "/Menu00.dds", dds("the game's"), true));
+        e.push_back(file(kRoot + "GREY FIX + RETICLE/" + sub + "/Menu00.dds", dds(reticle_menu00), true));
+    }
+    return e;
+}
+
+}  // namespace
+
+TEST(menu_templates_give_the_three_choices_and_only_the_reticle_when_asked) {
+    Env env;
+    Game game;
+    const std::string disc00 = picture('a');
+    const std::string plain = tpf_write(pack_of({{"Title", "white title"}, {"Logo_03", "the game logo"}, {"Menu00", disc00}}));
+    th::write_file(game.usr() / "menu/menu.tpf", plain);
+    th::write_file(game.usr() / "menu/menu.tpf.dcx", dcx_encode_edge(plain));
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    const fs::path zip = zip_in(env, "Icons", icons_package(with_reticle(picture('K'), 'R')));   // 'K': the author's key icons
+
+    auto a = m->analyze(zip);
+    CHECK_OK(a);
+    CHECK_EQ(a->conversion.kind, std::string("menu_textures"));
+    CHECK_EQ(a->variants.size(), size_t(3));
+    CHECK_EQ(a->variants[0].label, std::string("reticle"));
+    CHECK(a->variants[0].kind == Kind::Look);
+
+    InstallRequest rq = rq_of(zip);
+    rq.variant_name = "reticle";
+    CHECK_OK(m->install_archive(rq));
+    auto built = tpf_read_file(th::read_file(env.mods() / "Icons/menu/menu.tpf.dcx"));
+    CHECK_OK(built);
+    CHECK_EQ(built->find("Title")->data, std::string("white title"));
+    CHECK_EQ(corner_block(built->find("Menu00")->data), std::string(8, 'R'));
+    CHECK(built->find("Menu00")->data.compare(0, 16 * 128, disc00, 0, 16 * 128) == 0);   // not the keys drawn above
+
+    rq.variant_name = "greyfix";
+    rq.replace = true;
+    CHECK_OK(m->install_archive(rq));
+    built = tpf_read_file(th::read_file(env.mods() / "Icons/menu/menu.tpf"));
+    CHECK_OK(built);
+    CHECK_EQ(built->find("Title")->data, std::string("black title"));
+    CHECK_EQ(built->find("Logo_03")->data, std::string("the game logo"));
+    CHECK_EQ(built->find("Menu00")->data, disc00);
+    CHECK(has_note(env.mods() / "Icons", "kept_from_the_game: Logo_03"));
+    CHECK_EQ(th::read_file(game.usr() / "menu/menu.tpf"), plain);
+}
+
+TEST(menu_templates_refuse_a_menu00_that_is_not_the_games_picture) {
+    Env env;
+    Game game;
+    const std::string plain = tpf_write(pack_of({{"Menu00", std::string(kMenu00, '\xff')}}));   // art where the strip should be black
+    th::write_file(game.usr() / "menu/menu.tpf.dcx", dcx_encode_edge(plain));
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    InstallRequest rq = rq_of(zip_in(env, "Icons", icons_package(picture('K'))));
+    rq.variant_name = "reticle";
+    auto r = m->install_archive(rq);
+    CHECK(!r.ok() && r.error().code == ErrorCode::ConvertMismatch);
+    CHECK(!fs::exists(env.mods() / "Icons"));
+}
+
+TEST(menu00_with_only_a_new_reticle_keeps_the_lower_mods_art) {
+    const std::string disc = picture('a'), hud = with_reticle(picture('h'), 'H'), mine = with_reticle(disc, 'R');
+    const TpfFile base = pack_of({{"Menu00", disc}}), a = pack_of({{"Menu00", hud}}), b = pack_of({{"Menu00", mine}});
+    const TpfMerge top = tpf_merge(base, {{"hud", &a}, {"reticle", &b}});
+    CHECK_EQ(corner_block(top.merged.textures[0].data), std::string(8, 'R'));
+    CHECK_EQ(top.merged.textures[0].data[0], 'h');
+    CHECK_EQ(top.given[0].size(), size_t(1));
+    const TpfMerge under = tpf_merge(base, {{"reticle", &b}, {"hud", &a}});   // the higher mod's own reticle is the one seen
+    CHECK_EQ(under.merged.textures[0].data, hud);
+}

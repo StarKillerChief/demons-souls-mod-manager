@@ -4,6 +4,8 @@
 // read as data, and the result is written to a staging folder that is installed like any other mod.
 //   "despatcher"  data.json + diff-match-patch patches (both DeSPatcher layouts), one or more versions to choose from
 //   "copy_list"   filelist-*.txt + *.mod files (Unisex Armor Simplified): copies of the player's files under new names
+//   "menu_textures"  a .bat with menu texture templates (Customizable Keyboard and Mouse Icons): the templates are laid over the
+//                    player's own menu texture pack. The key icons the script draws one by one are not made.
 #pragma once
 
 #include <filesystem>
@@ -36,6 +38,12 @@ Result<std::vector<CopyStep>> parse_copy_list(const std::string& text);
 /// The list file of a package of this kind among `paths` ("" = none): filelist-*.txt whose "X.mod X" lines all have their file.
 std::string find_copy_list(const std::vector<std::string>& paths, const std::map<std::string, std::string>& probes);
 
+// --- the menu texture templates --------------------------------------------------------------------------------------------
+
+/// The "MENU BACKUP" folder of a package of this kind among `paths` ("" = none): a .bat, PROGRAM/RESOURCES/TEMPLATES/MENU BACKUP
+/// with a "GREY FIX" set and a "GREY FIX + RETICLE" Menu00.
+std::string find_menu_templates(const std::vector<std::string>& paths);
+
 // --- a conversion found in an archive --------------------------------------------------------------------------------------
 
 struct ConversionVariant {
@@ -46,8 +54,8 @@ struct ConversionVariant {
 };
 
 struct Conversion {
-    std::string kind;      // "" (none) | "despatcher" | "copy_list"
-    std::string list_path; // copy_list: the list inside the archive
+    std::string kind;      // "" (none) | "despatcher" | "copy_list" | "menu_textures"
+    std::string list_path; // copy_list: the list inside the archive; menu_textures: the MENU BACKUP folder
     std::vector<ConversionVariant> variants;
 };
 

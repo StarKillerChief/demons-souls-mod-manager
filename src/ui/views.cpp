@@ -1049,6 +1049,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string chosen;
             for (const auto& v : m.variants)
                 if (v.index == m.pick) chosen = v.label;
+            if (std::any_of(m.variants.begin(), m.variants.end(), [](const auto& v) { return v.label == "reticle_greyfix"; }))
+                h += "<p>" + html_escape(loc.tr("variants.note.menu_textures")) + "</p>";
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "vok", "modal", ico("down") + html_escape(loc.tr("vm.install", {variant_name(loc, chosen)}))));
         }
         case ModalKind::RestoreNew:

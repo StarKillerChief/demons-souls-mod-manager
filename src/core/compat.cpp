@@ -23,6 +23,7 @@ const char* compat_kind_code(CompatKind k) {
     switch (k) {
         case CompatKind::DesPatcher: return "despatcher";
         case CompatKind::CopyList: return "copy_list";
+        case CompatKind::MenuTextures: return "menu_textures";
         case CompatKind::ExternalProgram: return "external_program";
         case CompatKind::ReshadePreset: return "reshade_preset";
         case CompatKind::DllInjector: return "dll_injector";
@@ -326,7 +327,7 @@ CompatReport analyze_compat(const CompatInput& in) {
     }
 
     // --- a list of copies (filelist-*.txt + *.mod, with a .bat that would run it): built by the manager, the script is never run ---
-    bool copy_list_part = false, copy_list_bad = false;
+    bool copy_list_part = false;
     {
         bool has_bat = false, has_mod = false, has_list = false;
         std::vector<std::string> names;
@@ -350,10 +351,24 @@ CompatReport analyze_compat(const CompatInput& in) {
                 f.message_pt = "Este mod vem como um script que copia arquivos do seu jogo. O Mod Manager faz essas c\xC3\xB3pias na instala\xC3\xA7\xC3\xA3o, sem rodar o script.";
                 add_evidence(f, list);
                 rep.findings.push_back(std::move(f));
-            } else {
-                copy_list_bad = list.empty();
             }
         }
+    }
+
+    // --- menu texture templates applied by a .bat (keyboard and mouse icons): built by the manager, the script is never run ---
+    bool menu_part = false;
+    if (const std::string templates = find_menu_templates(L.rel); !templates.empty() && !rep.has_game_files) {
+        menu_part = true;
+        CompatFinding f;
+        f.kind = CompatKind::MenuTextures;
+        f.code = compat_kind_code(f.kind);
+        f.action = CompatAction::Convert;
+        f.confidence = Confidence::High;
+        f.needs_external_program = true;
+        f.reason = "A script that puts menu textures into the game's pack. The manager does that itself, without the script and without the keyboard key icons.";
+        f.message_pt = "Este mod vem como um script que altera as texturas dos menus. O Mod Manager faz a adapta\xC3\xA7\xC3\xA3o na instala\xC3\xA7\xC3\xA3o, sem rodar o script.";
+        add_evidence(f, templates);
+        rep.findings.push_back(std::move(f));
     }
 
     // --- per file rules ---
@@ -517,6 +532,7 @@ CompatReport analyze_compat(const CompatInput& in) {
         if (only_scripts) exe_has = false;
     }
     if (copy_list_part) exe_has = false;   // its .bat is what the manager does in its place
+    if (menu_part) exe_has = false;
     if (exe_has) {
         const bool block = !rep.has_game_files;
         CompatFinding f = exe_f;

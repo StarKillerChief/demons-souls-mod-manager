@@ -138,6 +138,16 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
                 v.files = cv.files;
                 v.bytes = cv.bytes;
                 v.kind = Kind::Gameplay;
+                if (a.conversion.kind == "menu_textures") {   // what it makes is known: the classifier's word on those names
+                    v.bytes = 0;
+                    v.kind = Kind::Look;
+                    for (const char* rel : {"menu/menu.tpf.dcx", "menu/menu.tpf"}) {
+                        if (is_gameplay_file(rel)) v.kind = Kind::Gameplay;
+                        std::error_code none;
+                        const auto size = fs::file_size(loc_.game_usrdir / path_from_utf8(rel), none);
+                        if (!none && !loc_.game_usrdir.empty()) v.bytes += size;
+                    }
+                }
                 a.variants.push_back(std::move(v));
             }
             a.loose = false;

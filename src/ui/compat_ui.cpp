@@ -68,7 +68,7 @@ CompatInfo analyse_meta(const desmm::CompatMeta& m) {
 
 }  // namespace
 
-bool adapts_on_install(int64_t id) { return id == 32 || id == 44 || id == 114; }
+bool adapts_on_install(int64_t id) { return id == 32 || id == 44 || id == 114 || id == 179; }
 
 const CompatInfo& compat_of_row(const CatalogRow& row) {
     static const CompatInfo none;

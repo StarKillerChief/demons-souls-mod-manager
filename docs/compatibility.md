@@ -373,6 +373,27 @@ Real downloads on this PC (sandbox, game folder read only):
 
 The first version offered is the one without unlocks and without the extra two-hand move.
 
+### Menu texture templates: Customizable Keyboard and Mouse Icons (mod 179, v1.2)
+
+The package is a `.bat` with ImageMagick, texconv and WitchyBND. It is never run. Three versions, made from the player's own
+`menu/menu.tpf.dcx` and `menu/menu.tpf` (both, as the script writes both):
+
+| Version | What it contains |
+|---|---|
+| `reticle` (selected, recommended) | only the lock-on reticle: the bottom left strip of `Menu00` (x 0-160, y 400-512). Every other byte of the pack is the game's |
+| `reticle_greyfix` | the reticle and the "GREY FIX" textures (`Title`, `Icon50`, `Menu04_2`, `Menu08`, `Menu19`, `Logo_01`, `Logo_02`) |
+| `greyfix` | the "GREY FIX" textures only, with the game's own reticle |
+
+* Checked against the script for each version: the textures are byte for byte the templates it copies, and the reticle corner
+  is the one of its "modern" choice. Left out on purpose: the key icons it draws one by one into `Menu00` and the font, and the
+  keyboard picture it puts in `Menu08` (Soulbrandt 0.2.2 picks icons by device).
+* `Logo_03` (another size than the disc's) and `Logo_04` (not on the US disc) stay the game's.
+* Mod 8 (gray outline removal), which the page asks for, is not needed: its textures are in the package.
+* Look only (the classifier's answer for these file names).
+* Combining: with Soul Value Icons no texture is shared except none. With Royal HUD the grey fix textures and `Menu00` are
+  shared and load order decides. Royal HUD draws its own reticle: above this mod, its reticle is the one seen. Below it, the
+  combined `Menu00` is Royal HUD's picture with only the modern reticle corner on top (`tpf_merge`).
+
 ## 12. Better Archstones together with Storm Ruler Anywhere
 
 Built in (`include/desmm/pair.hpp`, `src/core/pair.cpp`): with both on, the manager puts one combined mod on top (the folder the

@@ -8,6 +8,7 @@
 #include "desmm/despatcher.hpp"
 #include "desmm/json.hpp"
 #include "desmm/sha256.hpp"
+#include "desmm/texmerge.hpp"
 #include "desmm/util.hpp"
 
 namespace fs = std::filesystem;
@@ -130,6 +131,23 @@ std::string find_copy_list(const std::vector<std::string>& paths, const std::map
     return {};
 }
 
+std::string find_menu_templates(const std::vector<std::string>& paths) {
+    static const std::string kReticle = "program/resources/templates/menu backup/grey fix + reticle/menu-tpf-dcx/menu00.dds";
+    bool bat = false;
+    std::string base;
+    for (const std::string& p : paths) {
+        const std::string l = ascii_lower(p);
+        bat |= ends_with_(l, ".bat");
+        if (l.size() >= kReticle.size() && l.compare(l.size() - kReticle.size(), kReticle.size(), kReticle) == 0 && (l.size() == kReticle.size() || l[l.size() - kReticle.size() - 1] == '/'))
+            base = dir_of(dir_of(dir_of(p)));
+    }
+    if (!bat || base.empty()) return {};
+    const std::string grey = ascii_lower(base) + "/grey fix/menu-tpf-dcx/";
+    for (const std::string& p : paths)
+        if (ascii_lower(p).compare(0, grey.size(), grey) == 0 && ends_with_(ascii_lower(p), ".dds")) return base;
+    return {};
+}
+
 Conversion find_conversion(const std::vector<std::string>& paths, const std::vector<uint64_t>& sizes, const std::map<std::string, std::string>& probes) {
     Conversion c;
     const std::string list = find_copy_list(paths, probes);
@@ -141,6 +159,18 @@ Conversion find_conversion(const std::vector<std::string>& paths, const std::vec
         const auto steps = parse_copy_list(probes.at(list));
         v.files = steps.ok() ? steps->size() : 0;
         c.variants.push_back(std::move(v));
+        return c;
+    }
+    if (const std::string templates = find_menu_templates(paths); !templates.empty()) {
+        c.kind = "menu_textures";
+        c.list_path = templates;
+        for (const char* name : {"reticle", "reticle_greyfix", "greyfix"}) {   // the first is the one selected
+            ConversionVariant v;
+            v.name = name;
+            v.dir = templates;
+            v.files = 2;
+            c.variants.push_back(std::move(v));
+        }
         return c;
     }
     for (const std::string& p : paths) {
@@ -221,6 +251,84 @@ Status build_copy_list(ZipArchive& zip, const Conversion& conv, const fs::path& 
     return write_file_atomic(out / kBuiltLocallyNote, note);
 }
 
+// What the .bat copies, laid over the player's own menu pack: the "GREY FIX" textures (black where the game has white or grey
+// see-through areas) and, for the reticle, only that corner of Menu00. The rest of the templates' Menu00 is the author's own
+// keys, and Menu08 of the reticle set is the keyboard picture: neither is used (Soulbrandt picks icons by the device in use).
+Status build_menu_textures(ZipArchive& zip, const Conversion& conv, size_t variant, const fs::path& usr, const fs::path& out, const std::string& title, const OpContext& ctx) {
+    const std::string& kind = conv.variants[variant].name;
+    const bool grey = kind != "reticle", reticle = kind != "greyfix";
+    auto damaged = [&](const char* what) { return make_error(ErrorCode::ConvertDamaged, title, std::string("A texture of this mod ") + what + ".", "Download the mod again."); };
+    std::error_code ec;
+    std::string made, skipped;
+    size_t done = 0;
+    for (const bool packed : {true, false}) {
+        const std::string rel = packed ? "menu/menu.tpf.dcx" : "menu/menu.tpf";
+        const std::string folder = packed ? "menu-tpf-dcx/" : "menu-tpf/";
+        if (ctx.cancelled()) return make_error(ErrorCode::Cancelled, title, "The build was cancelled.");
+        ctx.report_step("convert", 0, 100, done++, 2, rel);
+        const fs::path disc = usr / path_from_utf8(rel);
+        if (!fs::is_regular_file(disc, ec)) {
+            if (!packed) continue;   // the game reads the packed one
+            return make_error(ErrorCode::ConvertMismatch, rel, "Your copy of the game does not have the file " + rel + ", which this mod changes.", "Nothing was installed.");
+        }
+        auto bytes = read_text_file(disc, kMaxCopyFile);
+        if (!bytes.ok()) return bytes.error();
+        auto tpf = tpf_read_file(bytes.value());
+        if (!tpf.ok())
+            return make_error(ErrorCode::ConvertMismatch, rel, "Your copy of " + rel + " could not be read as a texture pack.", "Nothing was installed.");
+        const std::string greys = ascii_lower(conv.list_path + "/grey fix/" + folder);
+        const std::string ret = ascii_lower(conv.list_path + "/grey fix + reticle/" + folder + "menu00.dds");
+        std::vector<std::string> wanted;
+        for (const std::string& p : zip.file_paths()) {
+            const std::string l = ascii_lower(p);
+            if ((grey && l.compare(0, greys.size(), greys) == 0 && l.find('/', greys.size()) == std::string::npos && ends_with_(l, ".dds")) || (reticle && l == ret)) wanted.push_back(p);
+        }
+        auto own = zip.read_files(wanted, kMaxPackageFile);
+        if (!own.ok()) return own.error();
+        if (own->size() != wanted.size() || wanted.empty()) return damaged("is missing or far too big");
+        size_t changed = 0;
+        bool reticle_done = false;
+        for (const auto& [path, dds] : own.value()) {
+            if (dds.size() <= 128 || dds.compare(0, 4, "DDS ") != 0 || dds.compare(84, 4, "DX10") == 0) return damaged("is damaged");
+            std::string data = dds.substr(128);
+            const bool is_reticle = ascii_lower(path) == ret;
+            const std::string stem = base_name(path).substr(0, base_name(path).size() - 4);
+            const std::string name = is_reticle ? "Menu00" : stem;
+            auto t = std::find_if(tpf->textures.begin(), tpf->textures.end(), [&](const TpfTexture& x) { return x.name == name; });
+            if (is_reticle) {
+                if (t == tpf->textures.end() || !copy_reticle(t->data, data))
+                    return make_error(ErrorCode::ConvertMismatch, rel, "The reticle picture of your game is not the one this mod was made for. Your game was not changed.", "Nothing was installed.");
+                reticle_done = true;
+                ++changed;
+                continue;
+            }
+            // a texture the player's pack does not have, or one in another size or format, keeps the game's own
+            if (t == tpf->textures.end() || t->data.size() != data.size()) {
+                if (packed) skipped += "kept_from_the_game: " + name + "\n";
+                continue;
+            }
+            if (t->data != data) {
+                t->data = std::move(data);
+                ++changed;
+            }
+        }
+        if (reticle && !reticle_done) return damaged("is missing");
+        if (!changed) return make_error(ErrorCode::ConvertMismatch, rel, "This mod would change nothing in your copy of the game.", "Nothing was installed.");
+        const std::string plain = tpf_write(tpf.value());
+        const std::string result = packed ? dcx_encode_edge(plain) : plain;
+        const fs::path dest = out / path_from_utf8(rel);
+        fs::create_directories(dest.parent_path(), ec);
+        if (auto st = write_file_atomic(dest, result); !st.ok()) return st;
+        made += "file: " + rel + " (" + std::to_string(changed) + " textures changed)\n";
+    }
+    ctx.report_step("convert", 0, 100, 2, 2, "");
+    const std::string note = "This mod was built on this PC by the Demon's Souls Mod Manager from a mod's texture templates and from your own copy of the game.\n"
+                             "The mod's script was not run, and its keyboard key icons are not included: Soulbrandt shows the icons of the device in use.\n"
+                             "Do not share this folder (it contains parts of the game).\n\nbuilt_locally: yes\nmod: " +
+                             title + "\nversion_of_mod: " + kind + "\n" + made + skipped;
+    return write_file_atomic(out / kBuiltLocallyNote, note);
+}
+
 Status build_despatcher(ZipArchive& zip, const Conversion& conv, size_t variant, const fs::path& usr, const fs::path& out, const fs::path& scratch, const std::string& title,
                         const OpContext& ctx) {
     const ConversionVariant& cv = conv.variants[variant];
@@ -276,7 +384,9 @@ Status build_conversion(ZipArchive& zip, const Conversion& conv, size_t variant,
     remove_all_quiet(scratch);
     remove_all_quiet(out);
     fs::create_directories(out, ec);
-    Status st = conv.kind == "copy_list" ? build_copy_list(zip, conv, usr, out, title, ctx) : build_despatcher(zip, conv, variant, usr, out, scratch, title, ctx);
+    Status st = conv.kind == "copy_list"       ? build_copy_list(zip, conv, usr, out, title, ctx)
+                : conv.kind == "menu_textures" ? build_menu_textures(zip, conv, variant, usr, out, title, ctx)
+                                               : build_despatcher(zip, conv, variant, usr, out, scratch, title, ctx);
     remove_all_quiet(scratch);
     if (!st.ok()) remove_all_quiet(out);
     return st;

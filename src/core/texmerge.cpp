@@ -214,6 +214,27 @@ std::vector<std::string> tpf_changed(const TpfFile& base, const TpfFile& mod) {
     return out;
 }
 
+bool copy_reticle(std::string& into, const std::string& from) {
+    constexpr size_t kSize = 512 * 512, kRow = 128 * 16;        // DXT5: 128 blocks of 16 bytes in a row
+    constexpr size_t kTop = 100, kBottom = 128, kWidth = 40;    // in blocks: x 0..160, y 400..512
+    if (into.size() != kSize || from.size() != kSize) return false;
+    auto dark = [](const std::string& s, size_t x, size_t y) {   // both colour ends of the block are all but black
+        for (size_t at = y * kRow + x * 16 + 8, end = at + 4; at < end; at += 2) {
+            const unsigned c = unsigned(static_cast<unsigned char>(s[at])) | unsigned(static_cast<unsigned char>(s[at + 1])) << 8;
+            if ((c >> 11) > 2 || ((c >> 5) & 63) > 4 || (c & 31) > 2) return false;
+        }
+        return true;
+    };
+    for (const std::string* s : {static_cast<const std::string*>(&into), &from}) {
+        for (size_t x = 0; x < kWidth; ++x)
+            if (!dark(*s, x, kTop)) return false;
+        for (size_t y = kTop; y < kBottom; ++y)
+            if (!dark(*s, kWidth - 1, y)) return false;
+    }
+    for (size_t y = kTop; y < kBottom; ++y) into.replace(y * kRow, kWidth * 16, from, y * kRow, kWidth * 16);
+    return true;
+}
+
 TpfMerge tpf_merge(const TpfFile& base, const std::vector<TpfLayer>& layers) {
     TpfMerge r;
     r.merged = base;
@@ -225,6 +246,17 @@ TpfMerge tpf_merge(const TpfFile& base, const std::vector<TpfLayer>& layers) {
         for (const std::string& name : changed) {
             const TpfTexture* src = mod.find(name);
             auto it = std::find_if(r.merged.textures.begin(), r.merged.textures.end(), [&](const TpfTexture& t) { return t.name == name; });
+            // a Menu00 that only brings a new reticle goes on top of what a lower mod drew in the rest of that picture
+            if (name == "Menu00" && it != r.merged.textures.end() && owner.count(name)) {
+                const TpfTexture* game = base.find(name);
+                std::string only = game ? game->data : std::string(), both = it->data;
+                if (game && copy_reticle(only, src->data) && only == src->data && copy_reticle(both, src->data)) {
+                    it->data = std::move(both);
+                    r.clashes.push_back({name, layers[li].label});
+                    r.given[li].push_back(name);
+                    continue;
+                }
+            }
             if (it != r.merged.textures.end()) {
                 *it = *src;
             } else {

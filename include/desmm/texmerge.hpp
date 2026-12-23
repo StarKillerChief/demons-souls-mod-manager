@@ -41,6 +41,10 @@ Result<TpfFile> tpf_read_file(const std::string& file_bytes);
 /// size / format entry.
 std::vector<std::string> tpf_changed(const TpfFile& base, const TpfFile& mod);
 
+/// Copies only the lock-on reticle of a 512x512 DXT5 Menu00 (the black strip at the bottom left) from `from` into `into`.
+/// False (and `into` unchanged) when either is not that picture: another size, or art around the strip's edge.
+bool copy_reticle(std::string& into, const std::string& from);
+
 struct TpfLayer {
     std::string label;     // the mod's name
     const TpfFile* file = nullptr;
@@ -57,6 +61,8 @@ struct TpfMerge {
 /// `layers` from the LOWEST mod to the HIGHEST. Starts from `base` (the game's own pack), then lays each mod's changed
 /// textures over it; where two mods change the same texture the higher one's is used. A texture a mod only adds goes
 /// after the texture that came before it in that mod's file.
+/// One exception: a higher mod whose Menu00 differs from the game's only in the reticle corner gives just that corner, so
+/// the lower mod's other art in Menu00 stays.
 TpfMerge tpf_merge(const TpfFile& base, const std::vector<TpfLayer>& layers);
 
 }  // namespace desmm
