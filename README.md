@@ -27,7 +27,7 @@
 ## What it does
 
 - **Install from anywhere.** Drop a `.zip`, `.7z` or `.rar` on the window, or browse Nexus Mods inside the program.
-- **See what a mod really changes.** Each one is marked as safe for online play or offline only, by the same rules the game uses.
+- **See what a mod really changes.** Each one is marked as fine for public online or not, by the same rules the game uses.
 - **Settle conflicts at a glance.** When two mods change the same file, you see which one wins and can swap the order.
 - **Undo anything.** A restore point is saved before each change, and removed mods stay in a trash for 7 days.
 - **Share your setup.** One code carries your mods, versions and order. Your friend pastes it and gets the same set.
@@ -75,9 +75,22 @@ We read the page of every Demon's Souls mod on Nexus and sorted all 151 by wheth
 
 **[See the compatibility list](docs/mod-compatibility.md)**. Most of it is an estimate from the mod pages, not from playing, and each row says how it was checked. Reports from players and mod authors are welcome.
 
+## Playing online with mods
+
+**Every mod that works in Soulbrandt can also be used online with friends, in Seamless co-op, as long as everyone in the party uses the same mods.** Mods that change gameplay only turn off the public online.
+
+**Collections make that easy:**
+
+1. Open **Collections** and copy your code.
+2. Your friend pastes it into their Mod Manager and sees what will be installed.
+3. The Mod Manager gets the same mods, in the same file versions, and puts them in the same load order.
+
+Nexus Premium accounts download everything at once. Free accounts confirm each download on the Nexus website, then open the code again to apply the order. The code does not turn off other mods your friend already has, so turn off any gameplay mod that is not in the collection.
+
+Soulbrandt warns that co-op with mods can still have problems. [More details in the compatibility list](docs/mod-compatibility.md#playing-online-with-mods).
+
 ## Good to know
 
-- **Co-op.** Everyone in the party needs the same gameplay mods. A collection code is the easy way to get there.
 - **Your game files are never changed.** Mods live in Soulbrandt's own mods folder.
 
 ## For developers

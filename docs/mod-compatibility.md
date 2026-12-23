@@ -5,7 +5,7 @@
 All 151 mods listed on the [Demon's Souls page on Nexus Mods](https://www.nexusmods.com/demonssouls) on 2026-12-23, sorted by whether they should work with [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt), the native PC port.
 
 > [!IMPORTANT]
-> **Almost all of this comes from reading each mod's page, not from playing.** Only 2 of the 151 mods were loaded in the game by us. "Should work" is an estimate based on [Soulbrandt's mod rules](soulbrandt-contract.md) and on what the page says the mod changes. It is not a promise.
+> **Almost all of this comes from reading each mod's page, not from playing.** We loaded only 2 of the 151 mods in the game and looked inside the files of 6 more. "Should work" is an estimate based on [Soulbrandt's mod rules](soulbrandt-contract.md) and on what the page says the mod changes. It is not a promise.
 
 **Found a mistake, or tested a mod?** [Tell us here](https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title=Mod%20compatibility%3A%20). Mod authors are very welcome. Please include the mod's name, your Soulbrandt version and what happened.
 
@@ -13,24 +13,43 @@ All 151 mods listed on the [Demon's Souls page on Nexus Mods](https://www.nexusm
 
 | Result | Mods | Meaning |
 |---|--:|---|
-| [Should work](#should-work) | 106 | Replaces game files, which is what Soulbrandt loads |
-| [Needs an extra step](#needs-an-extra-step) | 7 | Should be usable, but not by simply installing it. The note says what to do |
-| [Not yet](#not-yet) | 4 | Needs a program that the manager does not run. It would have to be adapted first |
+| [Should work](#should-work) | 107 | Replaces game files, which is what Soulbrandt loads |
+| [Needs an extra step](#needs-an-extra-step) | 5 | Should be usable, but not by simply installing it. The note says what to do |
+| [Not yet](#not-yet) | 6 | Does not work as it comes. It would have to be adapted first |
 | [Made for another game version](#made-for-another-game-version) | 8 | May not work on the US version (BLUS30443), which is the one the manager is made for |
-| [Not known](#not-known) | 5 | The page does not give enough to tell |
+| [Not known](#not-known) | 4 | The page does not give enough to tell |
 | [Not a Soulbrandt mod](#not-a-soulbrandt-mod) | 21 | Tools, saves, ReShade presets, cheat tables and mods for the PS5 remake |
+
+## Playing online with mods
+
+**Every mod that works in Soulbrandt can also be used online with friends, in Seamless co-op.** The condition is that everyone in the party uses the same mods.
+
+| Way to play | Mods that only change looks, sound or text | Mods that change gameplay |
+|---|---|---|
+| **Seamless co-op**, with your friends | Yes | **Yes, if everyone has the same ones** |
+| **Public online**, with everyone on the server | Yes | No. Soulbrandt turns public online off while one is on |
+
+**The easy way to match: a collection.** In the Mod Manager, open **Collections** and copy your code. Your friends paste it into their Mod Manager, which gets the same mods, in the same file versions, and puts them in the same load order.
+
+- **Nexus Premium accounts** download everything at once. **Free accounts** confirm each download on the Nexus website, then open the code again to apply the order.
+- The code does not turn off other mods your friend already has. Before playing, turn off any gameplay mod that is not in the collection.
+- If a friend already has another version of a mod, the screen shows it. Update it so that both match.
+- A mod you installed from a file, with no link to Nexus, goes only as a link or a name.
+
+Soulbrandt itself warns that co-op with mods can have problems, such as missing enemies or crashes. If something goes wrong, turn the mods off and try again before reporting it. We have not tested these mods in co-op yet.
 
 ## How to read the tables
 
-**Online:** what Soulbrandt is expected to do while the mod is on.
+**Public online:** what Soulbrandt is expected to do with the public server while the mod is on. Seamless co-op is not affected.
 
 - **Stays on:** the mod only changes looks, sound or text.
-- **Turns off:** the mod changes gameplay, so Soulbrandt plays offline.
+- **Turns off:** the mod changes gameplay. You can still play with friends in Seamless co-op.
 - **?:** the page does not make it clear.
 
 **Checked:** how we know.
 
 - **Loaded in game:** we turned it on in Soulbrandt and it loaded. The details are under the table.
+- **Files:** we downloaded it and looked at the files, but have not run it in the game.
 - **Author:** the mod's own page says it is for Soulbrandt or was tested with it.
 - **Page only:** we read the page and nothing else.
 
@@ -38,7 +57,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Should work
 
-| Mod | Author | Online | Checked | Notes |
+| Mod | Author | Public online | Checked | Notes |
 |---|---|---|---|---|
 | [Boletaria Reborn Graphics Pack](https://www.nexusmods.com/demonssouls/mods/11) | Vahellis | Stays on | Page only |  |
 | [Gray outline removal](https://www.nexusmods.com/demonssouls/mods/8) | SonofUgly | Stays on | Page only |  |
@@ -79,6 +98,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 | [Monk's Head Wrappings from Once Royal Mistress](https://www.nexusmods.com/demonssouls/mods/15) | gideovame | Turns off | Page only |  |
 | [Demon's Souls Remake Loading Screens](https://www.nexusmods.com/demonssouls/mods/85) | Jervan13 | Stays on | Page only |  |
 | [Penetrator Armor Set](https://www.nexusmods.com/demonssouls/mods/98) | Boczekek | ? | Page only |  |
+| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Turns off | Files | Every file goes in a place the game uses. It also changes characters and objects, so public online turns off. Not known if its PSX filter, a PS3 shader, shows up |
 | [Tell All Restoration (Cut NPC)](https://www.nexusmods.com/demonssouls/mods/59) | king bore haha | Turns off | Page only |  |
 | [Primeval Demon - Pantheon Door - Monk's Head Wrappings Tweaks](https://www.nexusmods.com/demonssouls/mods/134) | SkullFire58 | Turns off | Page only | Has optional files for Tell All (59) and Return to the Tutorial (68) |
 | [Walk Through Walls](https://www.nexusmods.com/demonssouls/mods/12) | Vahellis | Turns off | Page only |  |
@@ -153,11 +173,9 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Needs an extra step
 
-| Mod | Author | Online | Checked | Notes |
+| Mod | Author | Public online | Checked | Notes |
 |---|---|---|---|---|
 | [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Turns off | Loaded in game | Made for the DeSPatcher program. The manager builds it from your own game files. The page also mentions ready-made script files |
-| [Demon's Souls Rusted Embers unfinished Edition](https://www.nexusmods.com/demonssouls/mods/122) | ZikSkullfall | Turns off | Page only | Game files plus an optional program patch (xdelta) for one area. Soulbrandt's Fix it button reads xdelta patches |
-| [Demon's Souls Omni-Directional Rolling Mod](https://www.nexusmods.com/demonssouls/mods/192) | hamzafallahi | Turns off | Page only | RPCS3 patch file, one per region. Soulbrandt reads these, but not every patch applies |
 | [Demon's Souls Multiplayer Overhaul (Adjusted)](https://www.nexusmods.com/demonssouls/mods/184) | xTheSymPhoNic | Turns off | Page only | Adjusted version of Multiplayer Overhaul (120). The page may ask you to install that one first. Its folder path is for another version of the game |
 | [FreeCam Teleport (RPCS3 patch)](https://www.nexusmods.com/demonssouls/mods/187) | Vergervan | Turns off | Page only | RPCS3 patch file. Soulbrandt reads these, but not every patch applies |
 | [Luck and Drop Rate Fixes](https://www.nexusmods.com/demonssouls/mods/197) | EURONOMOS | Turns off | Page only | RPCS3 patch file, which Soulbrandt reads (not every patch applies). The optional drop table change needs the Smithbox editor |
@@ -169,16 +187,18 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Not yet
 
-| Mod | Author | Online | Checked | Notes |
+| Mod | Author | Public online | Checked | Notes |
 |---|---|---|---|---|
-| [DemonsSouls Item Randomiser](https://www.nexusmods.com/demonssouls/mods/22) | Keeko | Turns off | Page only | A program that shuffles your parameter file |
-| [Unisex Armor Simplified](https://www.nexusmods.com/demonssouls/mods/114) | ottstein | Turns off | Page only | Installed by a .bat script that copies your own armour files. The manager never runs a mod's programs |
-| [Storm Ruler Anywhere](https://www.nexusmods.com/demonssouls/mods/44) | colorsolid | Turns off | Page only | Comes as an installer that patches the script folder |
+| [DemonsSouls Item Randomiser](https://www.nexusmods.com/demonssouls/mods/22) | Keeko | Turns off | Files | A Windows program that shuffles your parameter file. Installing the download as it is does nothing |
+| [Unisex Armor Simplified](https://www.nexusmods.com/demonssouls/mods/114) | ottstein | Turns off | Files | Its .bat script copies 148 armour files from your own game. Installing the download as it is does nothing. It can be adapted: the script only copies and renames files |
+| [Demon's Souls Rusted Embers unfinished Edition](https://www.nexusmods.com/demonssouls/mods/122) | ZikSkullfall | Turns off | Files | Most files are ready to use. One file of its new area is locked for the PS3, and Soulbrandt does not read locked mod files, so it may refuse the mod as it comes. The optional program patch for that area is an xdelta, not tried yet |
+| [Demon's Souls Omni-Directional Rolling Mod](https://www.nexusmods.com/demonssouls/mods/192) | hamzafallahi | Turns off | Files | RPCS3 patch file. It adds new code to the game program, and Soulbrandt says it does not build that kind of patch yet |
+| [Storm Ruler Anywhere](https://www.nexusmods.com/demonssouls/mods/44) | colorsolid | Turns off | Files | Made for the DeSPatcher program, like Better Archstones (32), but in another layout that the manager does not read yet. It already includes warping between archstones |
 | [Customizable Keyboard and Mouse Icons for Demon's Souls](https://www.nexusmods.com/demonssouls/mods/179) | NecroDiablo | Stays on | Page only | Built by a .bat tool, and needs Gray outline removal (8) |
 
 ## Made for another game version
 
-| Mod | Author | Online | Checked | Notes |
+| Mod | Author | Public online | Checked | Notes |
 |---|---|---|---|---|
 | [Demon's Souls (remake) icons port](https://www.nexusmods.com/demonssouls/mods/35) | LeandAquin | Stays on | Page only | Page written for BLES00932. Replaces the whole menu texture file |
 | [HD Spanish Fonts and Xbox buttons on menu](https://www.nexusmods.com/demonssouls/mods/46) | Mora2403 - Vahellis - SJalltheway5 - SonofUgly - EddyHg80 - NakuNeko | Stays on | Page only | Made for BLES00932 (Spanish) |
@@ -191,10 +211,9 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 
 ## Not known
 
-| Mod | Author | Online | Checked | Notes |
+| Mod | Author | Public online | Checked | Notes |
 |---|---|---|---|---|
 | [HemEnv Lighting mod](https://www.nexusmods.com/demonssouls/mods/70) | Crest | ? | Page only | The page does not say which files it changes |
-| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | ? | Page only | Textures and fonts should load. Its PSX filter is a PS3 shader, and it is not known if Soulbrandt uses it |
 | [More Transparent Spirit Form Glow](https://www.nexusmods.com/demonssouls/mods/157) | Arthandas | Stays on | Page only | Changes a shader made for the PS3. Not known if Soulbrandt uses it |
 | [Demon's Souls Italian Translation Remake](https://www.nexusmods.com/demonssouls/mods/140) | Steniichi | Stays on | Page only | Italian text. The page does not say which game version it is for |
 | [Kuwahara Filter (PS3) (NO-RESHADE)](https://www.nexusmods.com/demonssouls/mods/161) | NPO | Stays on | Page only | Shader written for the PS3. Not known if Soulbrandt uses it |

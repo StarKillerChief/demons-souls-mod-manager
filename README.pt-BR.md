@@ -27,7 +27,7 @@
 ## O que ele faz
 
 - **Instala de qualquer lugar.** Solte um `.zip`, `.7z` ou `.rar` na janela, ou procure no Nexus Mods sem sair do programa.
-- **Mostra o que cada mod muda de verdade.** Cada um vem marcado como liberado para jogar online ou só offline, pelas mesmas regras do jogo.
+- **Mostra o que cada mod muda de verdade.** Cada um vem marcado como liberado ou não para o online público, pelas mesmas regras do jogo.
 - **Resolve conflitos de um jeito simples.** Se dois mods mexem no mesmo arquivo, você vê qual vence e pode trocar a ordem.
 - **Desfaz qualquer coisa.** Antes de cada mudança ele salva um ponto de restauração, e os mods removidos ficam 7 dias na lixeira.
 - **Compartilha o seu jogo.** Um código leva os mods, as versões e a ordem. Seu amigo cola e fica com o mesmo conjunto.
@@ -75,9 +75,22 @@ Lemos a página de cada mod de Demon's Souls no Nexus e separamos os 151 por cha
 
 **[Ver a lista de compatibilidade](docs/mod-compatibility.pt-BR.md)**. Quase tudo é estimativa pela página do mod, não por ter jogado, e cada linha diz como foi conferida. Relatos de jogadores e de autores de mods são bem-vindos.
 
+## Jogar online com mods
+
+**Todo mod que funciona no Soulbrandt também pode ser usado online com amigos, no Seamless co-op, desde que todos na partida usem os mesmos mods.** Os mods que mudam o gameplay só desligam o online público.
+
+**As coleções facilitam isso:**
+
+1. Abra **Coleções** e copie o seu código.
+2. Seu amigo cola no Mod Manager dele e vê o que vai ser instalado.
+3. O Mod Manager pega os mesmos mods, nas mesmas versões de arquivo, e deixa tudo na mesma ordem de carregamento.
+
+Contas Premium do Nexus baixam tudo de uma vez. Contas gratuitas confirmam cada download no site do Nexus e depois abrem o código de novo para aplicar a ordem. O código não desliga outros mods que o seu amigo já tenha, então desliguem qualquer mod de gameplay que não esteja na coleção.
+
+O Soulbrandt avisa que o co-op com mods ainda pode ter problemas. [Mais detalhes na lista de compatibilidade](docs/mod-compatibility.pt-BR.md#jogar-online-com-mods).
+
 ## Bom saber
 
-- **Co-op.** Todo mundo do grupo precisa ter os mesmos mods de jogabilidade. O código de coleção é o jeito mais fácil de conseguir isso.
 - **Os arquivos do seu jogo nunca são alterados.** Os mods ficam na pasta de mods do próprio Soulbrandt.
 - **Tradução.** O jogo em português é outro projeto: [demons-souls-pt-br](https://github.com/StarKillerChief/demons-souls-pt-br). Ele instala sozinho, sem precisar do gerenciador.
 
