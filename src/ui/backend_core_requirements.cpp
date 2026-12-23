@@ -66,7 +66,15 @@ bool CoreBackend::queue_ui(QueueUi& out) {
         l.percent = int(it.percent);
         l.downloading = it.step == "download";
         out.lines.push_back(std::move(l));
-        if (it.state == QueueItemState::Failed) out.failed_name = it.mod_name, out.failed_why = it.message;
+        if (it.state == QueueItemState::Failed) {
+            out.failed_name = it.mod_name;
+            out.failed_main = it.is_main && !it.is_extra;
+            out.failed_error.code = int(it.error);
+            out.failed_error.message = it.message;
+            out.failed_error.hint = it.hint;
+            out.failed_error.subject = it.mod_name;
+            out.failed_error.detail_pt = it.message_pt;
+        }
     }
     if (const QueueItem* c = s.current(); c && c->state == QueueItemState::NeedsManualDownload) {
         out.file_name = c->file_name;

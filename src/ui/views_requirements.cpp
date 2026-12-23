@@ -112,9 +112,12 @@ std::string queue_modal(const Localizer& loc, const QueueUi& q) {
     std::string h = "<h3>" + html_escape(plural(loc, "queue.title", size_t(std::max(1, q.total)))) + "</h3><p class=\"small muted\">" + html_escape(queue_count(loc, q)) + "</p>";
     h += queue_rows(loc, q, false);
     if (q.failed) {
-        h += notice("err", "!", "<span class=\"small\">" + html_escape(loc.tr("queue.failed", {q.failed_name})) + (q.failed_why.empty() ? std::string() : " " + html_escape(q.failed_why)) + "</span>");
+        // the reason only in the window's language: the core's English sentence stays out of a PT-BR window
+        std::string why = q.failed_error.message.empty() ? std::string() : error_text(loc, q.failed_error);
+        if (loc.language() != "en" && !why.empty() && why.find(q.failed_error.message) != std::string::npos) why.clear();
+        h += notice("err", "!", "<span class=\"small\">" + html_escape(loc.tr("queue.failed", {q.failed_name})) + (why.empty() ? std::string() : " " + html_escape(why)) + "</span>");
         std::string b = btn("primary", "reqretry", "modal", t(loc, "queue.retry"));
-        if (q.total > 1) b += btn("sec", "reqanyway", "modal", t(loc, "queue.anyway"));
+        if (q.total > 1 && !q.failed_main) b += btn("sec", "reqanyway", "modal", t(loc, "queue.anyway"));
         b += btn("sec", "reqcancel", "modal", t(loc, "cancel"));
         return h + buttons(b);
     }

@@ -94,6 +94,11 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
             e.message = c->message;
             e.hint = c->hint;
             refresh_library();
+            if (be_.queue_ui(state_.req.queue) && state_.req.queue.failed) {   // the queue's own window: try again, or the chosen mod anyway
+                Modal m;
+                m.kind = ModalKind::Queue;
+                return open_modal(std::move(m));
+            }
             return show_error(e, c->mod_name);
         }
     }

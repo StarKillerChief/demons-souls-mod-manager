@@ -85,6 +85,14 @@ struct QueueLine {
     int percent = 0;
     bool downloading = false;
 };
+struct ErrorInfo {
+    int code = 0;                     // desmm_h ABI code_number
+    std::string subject;
+    std::string message;              // the core's plain English message
+    std::string hint;                 // the core's fix hint
+    std::string detail_pt;            // a plain PT-BR sentence the core attached (compatibility: code 80)
+};
+
 struct QueueUi {
     bool active = false, finished = false, failed = false;
     int done = 0, total = 0, mods = 0;
@@ -94,7 +102,9 @@ struct QueueUi {
     uint64_t size = 0;
     std::string offered;              // a matching file was in Downloads already
     bool mismatch = false;            // a file with that name and another size
-    std::string failed_name, failed_why;
+    std::string failed_name;
+    bool failed_main = false;         // the failed one is the mod the player chose
+    ErrorInfo failed_error;           // why, for error_text
 };
 
 struct FileRow {
@@ -224,14 +234,6 @@ struct SetupInfo {
 };
 
 // --- results --------------------------------------------------------------------------------------------------------
-
-struct ErrorInfo {
-    int code = 0;                     // desmm_h ABI code_number
-    std::string subject;
-    std::string message;              // the core's plain English message
-    std::string hint;                 // the core's fix hint
-    std::string detail_pt;            // a plain PT-BR sentence the core attached (compatibility: code 80)
-};
 
 struct VariantChoice {
     int index = 0;

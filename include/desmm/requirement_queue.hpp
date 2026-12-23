@@ -65,6 +65,7 @@ struct QueueItem {
     // Failed
     ErrorCode error = ErrorCode::Ok;
     std::string message, hint;
+    std::string message_pt;           // the PT-BR sentence, when the failure brought one (a package Soulbrandt cannot load)
     double percent = 0;                    // Installing
     std::string step;                      // "download", "verify", "extract", ...
 };

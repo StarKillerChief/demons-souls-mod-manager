@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The window's Nexus parts that need no renderer: picture decoding, the Explore views for Nexus mods, the account and
 // website-download modals, the share-code box and the fixture Backend's made-up Nexus. Synthetic data only.
+#include "ui/views_requirements.hpp"
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -801,4 +802,30 @@ TEST(ui_one_card_per_nexus_mod_even_when_the_catalogue_and_the_nexus_search_both
     CHECK_EQ(rows.size(), size_t(2));
     CHECK_EQ(rows[0]->author, std::string("vahellis"));   // the catalogue entry wins
     CHECK_EQ(rows[1]->nexus_mod_id, int64_t(12));
+}
+
+// A needed mod that could not be installed: the approved window (try again / the chosen mod anyway), and no English in PT-BR.
+TEST(ui_failed_requirement_offers_retry_in_the_window_language) {
+    desmm::ui::Localizer loc;
+    loc.set_fallback("en");
+    loc.load_dir(std::filesystem::path(DESMM_SOURCE_DIR) / "assets" / "lang");
+    desmm::ui::AppState s;
+    s.modal.kind = desmm::ui::ModalKind::Queue;
+    desmm::ui::QueueUi& q = s.req.queue;
+    q.active = q.failed = true;
+    q.total = q.mods = 2;
+    q.lines = {{"Font Library", false, "failed", 0, false}, {"Icon Base", true, "pending", 0, false}};
+    q.failed_name = "Font Library";
+    for (const int code : {21, 42, 80, 14}) {
+        q.failed_error.code = code;
+        q.failed_error.message = code == 42 ? "The download of \"x\" is no longer available on the server (error 404)." : "An English sentence of the core (error).";
+        q.failed_error.hint = "Try something.";
+        q.failed_error.subject = "Font Library";
+        loc.set_language("pt-BR");
+        const std::string h = desmm::ui::requirement_modal_html(s, loc);
+        CHECK(h.find("reqretry") != std::string::npos && h.find("reqanyway") != std::string::npos && h.find("reqcancel") != std::string::npos);
+        CHECK(h.find("English sentence") == std::string::npos && h.find("no longer") == std::string::npos && h.find("Try something") == std::string::npos);
+    }
+    q.failed_main = true;   // the chosen mod itself failed: "install it anyway" would mean nothing
+    CHECK(desmm::ui::requirement_modal_html(s, loc).find("reqanyway") == std::string::npos);
 }

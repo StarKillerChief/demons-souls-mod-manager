@@ -22,7 +22,7 @@ Diagnostic status_error(const std::string& label, int status) {
     std::string msg = "The server refused the download of \"" + label + "\" (error " + std::to_string(status) + ").";
     std::string hint = "Try again later.";
     if (status == 404 || status == 410) {
-        msg = "The download of \"" + label + "\" is no longer available on the server.";
+        msg = "The download of \"" + label + "\" is no longer available on the server (error " + std::to_string(status) + ").";
         hint = "The author may have moved or removed the file. Check the mod's page.";
     } else if (status == 401 || status == 403) {
         hint = "The author may have restricted the file. Check the mod's page.";

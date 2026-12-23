@@ -91,6 +91,7 @@ Json item_json(const QueueItem& i) {
     j.set("variant_path", i.variant_path);
     j.set("error", i.error == ErrorCode::Ok ? "" : code_name(i.error));
     j.set("error_code", int(i.error));
+    j.set("message_pt", i.message_pt);
     j.set("message", i.message);
     j.set("hint", i.hint);
     j.set("percent", i.percent);
@@ -133,6 +134,7 @@ QueueItem item_from(const Json& j) {
             if (v.is_array() && v.array.size() == 2) i.baseline[name] = {uint64_t(v.array[0].integer), v.array[1].integer};
     i.variant_path = j.str("variant_path");
     i.error = ErrorCode(int(j.int_or("error_code")));
+    i.message_pt = j.str("message_pt");
     i.message = j.str("message");
     i.hint = j.str("hint");
     return i;
@@ -451,6 +453,7 @@ void RequirementQueue::fail_item(size_t i, const Diagnostic& d) {
         it.error = d.code;
         it.message = d.message;
         it.hint = d.hint;
+        it.message_pt = d.code == ErrorCode::ModIncompatible && !d.related.empty() ? d.related.front() : std::string();
     }
     save_unlocked();
 }
