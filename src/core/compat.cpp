@@ -199,7 +199,7 @@ std::vector<std::string> compat_probe_paths(const std::vector<CompatFile>& files
         const std::string low = ascii_lower(f.rel);
         const std::string b = base_of(low);
         if (f.size > compat_probe_limit() || is_junk_path(low)) continue;
-        const bool want = b == "data.json" || b == "param.sfo" || b == "patch.yml" || ends_with(b, "_patch.yml") || ends_with(b, ".ini") || b == "readme.txt";
+        const bool want = b == "data.json" || b == "param.sfo" || b == "patch.yml" || ends_with(b, "_patch.yml") || (ends_with(b, ".yml") && low.find("patches/") != std::string::npos) || ends_with(b, ".ini") || b == "readme.txt";
         if (want && out.size() < 40) out.push_back(f.rel);
     }
     return out;
@@ -225,6 +225,23 @@ bool valid_dmp_json(const std::string& text) {
     return true;
 }
 
+// DeSPatcher's second layout: data.json has "files": { "<dir>": { "<file>": [sha256 before, sha256 after] } } and the patches are "<dir>---<file>.patch".
+bool valid_dmp_json_v2(const std::string& text) {
+    auto js = Json::parse(text);
+    if (!js.ok() || !js->is_object()) return false;
+    const Json* f = js->get("files");
+    if (!f || !f->is_object() || f->object.empty()) return false;
+    auto hex64 = [](const Json& v) {
+        return v.is_string() && v.string.size() == 64 && std::all_of(v.string.begin(), v.string.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+    };
+    for (const auto& [dir, files] : f->object) {
+        if (dir.empty() || !files.is_object() || files.object.empty()) return false;
+        for (const auto& [name, pair] : files.object)
+            if (name.empty() || !pair.is_array() || pair.array.size() != 2 || !hex64(pair.array[0]) || !hex64(pair.array[1])) return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 CompatReport analyze_compat(const CompatInput& in) {
@@ -246,10 +263,19 @@ CompatReport analyze_compat(const CompatInput& in) {
         std::vector<std::string> not_programs;
         for (const std::string& r : L.rel) {
             const std::string e = ext_of(base_of(ascii_lower(r)));
-            if (e != ".exe" && e != ".dll" && e != ".bat" && e != ".cmd" && e != ".msi") not_programs.push_back(r);
+            // a ".mod" file is a renamed original that a script swaps in: the game opens none of them
+            if (e != ".exe" && e != ".dll" && e != ".bat" && e != ".cmd" && e != ".msi" && e != ".mod") not_programs.push_back(r);
         }
         RootSearch rs = find_content_roots(subdirs_from_paths(not_programs));
         rep.has_game_files = !rs.loose && !rs.candidates.empty();
+        // a package that carries param/text definitions (.paramdef, .tdf) is an editing tool: the game-shaped files in it are the tool's own data
+        bool tool_defs = false, has_program = false;
+        for (const std::string& l : L.low) {
+            const std::string e = ext_of(base_of(l));
+            if (e == ".paramdef" || e == ".tdf") tool_defs = true;
+            if (e == ".exe" || e == ".bat" || e == ".cmd") has_program = true;
+        }
+        if (tool_defs && has_program) rep.has_game_files = false;
     }
 
     // --- DeSPatcher: data.json with "hashes" + mNN.patch beside it (+ DeSPatcher.exe) ---
@@ -257,9 +283,10 @@ CompatReport analyze_compat(const CompatInput& in) {
     {
         std::set<std::string> dirs_with_patches;
         static const std::regex patch_name(R"(^m[0-9]{2}\.patch$)");
+        static const std::regex patch_name_v2(R"(^[^/]+---[^/]+\.patch$)");
         for (size_t i = 0; i < L.low.size(); ++i) {
             const std::string b = base_of(L.low[i]);
-            if (std::regex_match(b, patch_name)) {
+            if (std::regex_match(b, patch_name) || std::regex_match(b, patch_name_v2)) {
                 const size_t s = L.low[i].rfind('/');
                 dirs_with_patches.insert(s == std::string::npos ? std::string() : L.low[i].substr(0, s));
             }
@@ -278,7 +305,7 @@ CompatReport analyze_compat(const CompatInput& in) {
             const std::string dir = s == std::string::npos ? std::string() : L.low[i].substr(0, s);
             if (!dirs_with_patches.count(dir)) continue;
             const std::string* txt = probe(L.rel[i]);
-            if (txt && !valid_dmp_json(*txt)) continue;   // unreadable or not the DeSPatcher layout
+            if (txt && !valid_dmp_json(*txt) && !valid_dmp_json_v2(*txt)) continue;   // unreadable or not a DeSPatcher layout
             variants.push_back(dir.empty() ? std::string(".") : dir);
         }
         if (!variants.empty() || (exe_present && !dirs_with_patches.empty())) {
@@ -297,6 +324,7 @@ CompatReport analyze_compat(const CompatInput& in) {
     }
 
     // --- per file rules ---
+    bool patch_odd = false;
     CompatFinding exe_f, reshade_f, dll_f, cheat_f, unpacked_f, pkg_f, cfg_f, save_f, patch_f, region_f;
     bool exe_has = false, reshade_has = false, dll_has = false, cheat_has = false, unpacked_has = false, pkg_has = false, cfg_has = false, save_has = false, patch_has = false;
     bool exe_installer_name = false, reshade_strong = false;
@@ -402,7 +430,13 @@ CompatReport analyze_compat(const CompatInput& in) {
             cfg_has = true;
             add_evidence(cfg_f, rel);
         }
-        if (b == "patch.yml" || ends_with(b, "_patch.yml")) {
+        bool odd_patch_name = false;   // an RPCS3 patch whose file name does not end in patch.yml (patches/<name>_<TITLEID>.yml)
+        if (ends_with(b, ".yml") && b != "patch.yml" && !ends_with(b, "_patch.yml") && segs.size() >= 2 && segs[segs.size() - 2] == "patches") {
+            const std::string* t = probe(rel);
+            odd_patch_name = t ? (contains(*t, "PPU-") || contains(*t, "Patch Version")) : !title_ids_in(b).empty();
+        }
+        if (b == "patch.yml" || ends_with(b, "_patch.yml") || odd_patch_name) {
+            if (odd_patch_name) patch_odd = true;
             patch_has = true;
             add_evidence(patch_f, rel);
             if (const std::string* t = probe(rel)) {
@@ -443,6 +477,12 @@ CompatReport analyze_compat(const CompatInput& in) {
         }
     }
 
+    if (exe_has && patch_has) {   // an RPCS3 patch with its author's build scripts (tools/*.py): the patch is the mod
+        bool only_scripts = true;
+        for (const std::string& ev : exe_f.evidence)
+            if (ext_of(base_of(ascii_lower(ev))) != ".py") only_scripts = false;
+        if (only_scripts) exe_has = false;
+    }
     if (exe_has) {
         const bool block = !rep.has_game_files;
         CompatFinding f = exe_f;
@@ -546,7 +586,8 @@ CompatReport analyze_compat(const CompatInput& in) {
         f.action = CompatAction::Info;
         f.confidence = Confidence::High;
         f.reason = "An RPCS3 patch file. Soulbrandt 0.2.2 reads patch.yml and applies the patches that fit when the player presses Fix it in its Mods window (docs/143 4c).";
-        f.message_pt = "Traz um patch de programa (patch.yml). O Soulbrandt aplica quando você aperta Fix it na janela Mods do jogo; o mod fica só para jogo offline.";
+        f.message_pt = patch_odd ? "Traz um patch do RPCS3 (arquivo .yml). O Soulbrandt aplica só os patches simples quando você aperta Fix it na janela Mods do jogo; um que desvia para código novo (code cave) fica de fora. O mod fica só para jogo offline."
+                                 : "Traz um patch de programa (patch.yml). O Soulbrandt aplica quando você aperta Fix it na janela Mods do jogo; o mod fica só para jogo offline.";
         rep.findings.push_back(std::move(f));
     }
     if (!other_ids.empty() && !own_id_seen) {

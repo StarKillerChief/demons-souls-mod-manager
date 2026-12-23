@@ -885,6 +885,7 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
     for (const PlanItem& p : plan->items)
         if (p.state == "install") todo.push_back(&p);
     const size_t n = todo.size();
+    std::map<std::string, std::string> folder_of;   // item id -> the folder its install really made (a name with ":" or "?" is changed on the way)
     for (size_t i = 0; i < n; ++i) {
         const PlanItem& p = *todo[i];
         if (p.item.id.compare(0, 6, "nexus-") == 0) {
@@ -921,6 +922,7 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
             }
             if (r->status == CatalogInstallOutcome::Status::NeedsVariant)
                 return make_error(ErrorCode::VariantRequired, p.name, "\"" + p.name + "\" has several versions inside its file, so it cannot be installed with a collection.", "Install it from the Explore tab, then open the collection again.");
+            if (!r->names.empty()) folder_of[p.item.id] = r->names.front();
             for (auto& sname : r->names) out.names.push_back(sname);
             for (auto& inst : r->installed) out.installed.push_back(std::move(inst));
             continue;
@@ -953,8 +955,11 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
     for (const PlanItem& p : plan->items) {
         if (p.state == "unknown" || p.state == "unavailable") continue;
         std::string folder = p.name;
-        if (p.state == "install")
-            if (const CatalogEntry* e = cat.find(p.item.id)) folder = e->folder_name();
+        if (p.state == "install") {
+            if (auto f = folder_of.find(p.item.id); f != folder_of.end()) folder = f->second;   // what the install returned
+            else if (const CatalogEntry* e = cat.find(p.item.id)) folder = e->folder_name();
+            else folder = sanitize_mod_name(p.name);
+        }
         bool exists = false;
         for (const OrderEntry& e : next)
             if (e.name == folder) exists = true;

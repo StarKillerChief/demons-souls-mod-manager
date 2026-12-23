@@ -822,6 +822,30 @@ TEST(nexus_collections_carry_nexus_mods_and_free_accounts_get_a_page_to_open) {
     CHECK(subfolder_names(f.env.mods()).empty());
 }
 
+TEST(nexus_collection_order_and_on_off_use_the_folder_the_install_made_when_the_name_is_changed) {
+    Nx t;
+    CHECK_OK(t.m->install_nexus(t.request(true)));
+    auto c = t.m->export_collection("My game", "me");
+    CHECK_OK(c);
+    Collection odd = c.value();
+    odd.items[0].name = "Cool: Fog?";      // ':' and '?' cannot be in a folder name, so the folder is not called the same
+    odd.items[0].on = false;               // the collection says: installed, but switched off
+    Nx a;
+    auto done = a.m->install_collection(odd);
+    CHECK_OK(done);
+    CHECK(!done->names.empty());
+    const std::string folder = done->names.empty() ? std::string() : done->names.front();
+    CHECK(folder != "Cool: Fog?");
+    CHECK(fs::exists(a.env.mods() / folder));
+    auto ord = a.m->order();
+    CHECK_OK(ord);
+    bool found = false, on = true;
+    for (const auto& e : ord->file)
+        if (e.name == folder) { found = true; on = e.on; }
+    CHECK(found);
+    CHECK(!on);                            // the switch from the collection was applied to the folder that exists
+}
+
 TEST(nexus_a_catalog_entry_from_nexus_installs_through_the_client) {
     Nx t;
     th::write_file(t.env.root / "index.json", R"({"schema":1,"mods":[{"id":"fog","name":"Cool Fog","source":{"kind":"nexus","mod_id":91,"file_ids":[1001]},"variants":[{"id":"sky","label":"Sky pack","file_id":1002,"optional":true}]}]})");
