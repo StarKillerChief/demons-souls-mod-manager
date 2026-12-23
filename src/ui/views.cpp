@@ -1058,7 +1058,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             h += "<div class=\"sect\">" + html_escape_up(loc.tr("vm.pick")) + "</div>";
             for (const auto& v : m.variants)
                 h += std::string("<div class=\"opt") + (m.pick == v.index ? " cur" : "") + "\" data-act=\"vpick|" + std::to_string(v.index) + "\" data-nav=\"modal\"><span class=\"rad\"></span><div><b>" + html_escape(variant_name(loc, v.label)) + "</b><div class=\"vmeta\">" +
-                     (v.online ? "<span class=\"tag on\">" + html_escape(loc.tr("tag.online")) + "</span>" : "<span class=\"tag off\">" + html_escape(loc.tr("tag.offline")) + "</span>") +
+                     "<span class=\"net " + std::string(v.online ? "on" : "off") + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(v.online ? "tag.online" : "tag.offline")) + "</span></span>" +
                      (v.label == "reticle" ? "<span class=\"tag\">" + html_escape(loc.tr("tag.recommended")) + "</span>" : std::string()) + "<span class=\"vsize\">" +
                      html_escape(plural(loc, "vm.files", v.files, {human_size(v.bytes)})) + "</span></div></div></div>";   // (converted: files it makes)
             if (std::any_of(m.variants.begin(), m.variants.end(), [](const auto& v) { return v.label == "reticle_greyfix"; }))

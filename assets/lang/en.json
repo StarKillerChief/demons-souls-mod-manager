@@ -174,7 +174,7 @@
  "upd.to": "Update to {0}",
  "upd.ignore": "Ignore this version",
  "upd.point": "A restore point is created automatically before updating.",
- "var.title": "VERSION",
+ "var.title": "VARIATION",
  "var.inuse": "in use",
  "var.note": "Switching does not download again: all {0} variations are already kept. A restore point is created first.",
  "rp.see": "Restore points",
