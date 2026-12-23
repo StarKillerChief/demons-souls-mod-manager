@@ -665,3 +665,4 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.fl2 .pr.low { display: none; }
 #win.fl3 .pv { font-size: 13.5dp; } #win.fl3 #foot .link { font-size: 12.5dp; margin-left: 8dp; } #win.fl3 .pr { margin-right: 10dp; }
 #win.fl4 #foot .lkopen { display: none; }
+.cardfill { display: block; width: auto; height: 0; flex: 1 1 170dp; min-width: 170dp; max-width: 260dp; margin: 0 12dp 0 0; padding: 0; border: 0; }

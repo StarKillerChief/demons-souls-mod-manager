@@ -12,6 +12,8 @@
 namespace desmm::ui {
 
 std::string html_escape(const std::string& s);
+/// A mod's name as the player reads it (the built-in translation and the merged pack have names in the UI language; the key never changes).
+std::string display_name(const Localizer& loc, const std::string& name);
 std::string human_size(uint64_t bytes);
 /// A flat, muted colour for a mod's list thumbnail, from its name.
 uint32_t swatch_for(const std::string& name);

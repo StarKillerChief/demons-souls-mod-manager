@@ -881,3 +881,37 @@ TEST(the_offline_notice_is_short_and_names_the_mods) {
     CHECK(t.size() < 220);
     CHECK(t.find("{0}") == std::string::npos);
 }
+
+// --- the English UI never shows Portuguese from the data layer -----------------------------------------------------------------
+
+TEST(english_ui_shows_no_portuguese_from_the_core_or_the_built_in_entry) {
+    Localizer en = load_loc("en");
+    Localizer pt = load_loc("pt-BR");
+    FixtureBackend be(Fixture::His);
+    AppState s;
+    ErrorInfo err;
+    CHECK(be.load_library(s.lib, err));
+    s.screen = Screen::Library;
+    s.sel = s.lib.mods.empty() ? std::string() : s.lib.mods.front().name;
+    bool ok = false;
+    s.ex.view = fixture_catalog(&ok);
+    s.ex.loaded = true;
+    s.ex.ps3_only = false;
+    const char* portuguese[] = {"esconde", "Incluído", "Tradução PT-BR", " arquivo(s)", "não são usados", "o jogo usa só", "Nada a combinar"};
+    for (const ModRow& m : s.lib.mods) {          // every mod's side panel, every hint the core made
+        s.sel = m.name;
+        const std::string h = std::regex_replace(view_screen(s, en), std::regex("=\"[^\"]*\"|mods\\\\[^<]*"), "");   // attributes carry keys and the folder path shows the real folder name: neither is translated text
+        for (const char* w : portuguese) { if (h.find(w) != std::string::npos) std::printf("    leak \"%s\" in the panel of %s\n", w, m.name.c_str()); CHECK(h.find(w) == std::string::npos); }
+    }
+    s.screen = Screen::Explore;
+    const std::string ex = std::regex_replace(view_screen(s, en), std::regex("=\"[^\"]*\""), "");
+    for (const char* w : portuguese) { if (ex.find(w) != std::string::npos) std::printf("    leak \"%s\" in Explore\n", w); CHECK(ex.find(w) == std::string::npos); }
+    CHECK(ex.find("Brazilian Portuguese translation") != std::string::npos);
+    CHECK(ex.find("Included") != std::string::npos);
+    // Portuguese keeps its own names, and the key (folder, id, installed state) is the same in both
+    const std::string exp = view_screen(s, pt);
+    CHECK(exp.find("Tradução PT-BR") != std::string::npos);
+    CHECK(exp.find("Incluído") != std::string::npos);
+    CHECK(display_name(en, "Tradução PT-BR") == "Brazilian Portuguese translation");
+    CHECK(display_name(pt, "Tradução PT-BR") == "Tradução PT-BR");
+}

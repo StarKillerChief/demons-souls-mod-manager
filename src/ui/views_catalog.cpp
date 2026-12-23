@@ -16,6 +16,10 @@
 
 namespace desmm::ui {
 
+namespace {
+std::string source_label_of(const Localizer& loc, const std::string& src);   // defined below
+}  // namespace
+
 using namespace detail;
 
 // --- helpers --------------------------------------------------------------------------------------------------------
@@ -311,7 +315,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
         if (!c.installable) foot += btn("small disabled", "", "cards", html_escape(loc.tr("soon")), true);
         else if (!nexus) foot += btn("small sec", "cinst|" + c.id, "cards", html_escape(loc.tr("ex.install")));
     }
-    std::string badges = "<span class=\"src\">" + html_escape(c.source) + "</span>";
+    std::string badges = "<span class=\"src\">" + html_escape(source_label_of(loc, c.source)) + "</span>";
     const std::string badge = pick_text(c.badge, s.lang);
     if (!badge.empty()) badges += "<span class=\"feat\">" + html_escape(badge) + "</span>";
     if (plat == "maybe") badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.maybe_ps5")) + "</span>";
@@ -324,7 +328,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     if (c.online == "look") ca += " · <span class=\"okc\">" + html_escape(loc.tr("ex.online.short")) + "</span>";
     else if (c.online == "gameplay") ca += " · <span class=\"warnc\">" + html_escape(loc.tr("ex.offline.short")) + "</span>";
     return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
-           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(c.name) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
+           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
            html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
 }
 
@@ -340,6 +344,9 @@ std::string explore_grid_html(const AppState& s, const Localizer& loc) {
     const auto rows = visible_catalog_rows(s);
     std::string h;
     for (const CatalogRow* r : rows) h += card_html(s, loc, *r);
+    // Empty spacers behave like cards in the wrapping row (same flex basis, no height), so the cards of a short last row keep the width of the others.
+    if (!rows.empty())
+        for (int i = 0; i < 8; ++i) h += "<div class=\"cardfill\"></div>";
     const bool filtered_empty = rows.empty() && !ex.nexus_loading;
     if (filtered_empty) {
         h += "<div class=\"exmsg\"><p class=\"muted\">" + html_escape(loc.tr("ex.nothing")) + "</p>";
@@ -519,7 +526,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     // (`head` false: the Library's panel already shows the picture and the name above its tabs, so its "Mod page" tab does not repeat them)
     const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") +
                            "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div>";
-    std::string h = head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2>" + by + "</div></div>" : by;
+    std::string h = head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>" : by;
     // 2 · short description, 2 lines + Read more
     const bool long_desc = desc.size() > 130 || !c.details.empty();
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
@@ -575,8 +582,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const ModRow* inst = installed_row_of(s, c);
     const Job* job = catalog_job(s, c.id);
     std::string h;
-    const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(c.source) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
-    if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(c.name) + "</h2>" + by + "</div></div>";
+    const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
+    if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
     else h = by;
     h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
     h += "<div class=\"kv\">";
@@ -718,8 +725,14 @@ std::string code_line(const std::string& code) {
 std::string char_count_line(const Localizer& loc, const std::string& code, const char* key = "coll.code.count") { return "<div class=\"small muted codecount\">" + html_escape(loc.tr(key, {std::to_string(code.size())})) + "</div>"; }
 
 /// One row of a collection's list: number, name and version on the left, what will happen to it on the right.
+std::string source_label_of(const Localizer& loc, const std::string& src) {
+    if (src == "Incluído") return loc.tr("src.builtin");
+    if (src == "Página") return loc.tr("src.page");
+    return src;
+}
+
 std::string coll_row(const Localizer& loc, size_t i, const std::string& name, const std::string& version, const std::string& tag_cls, const std::string& tag, const std::string& link) {
-    return "<div class=\"crow\"><span class=\"n\">" + std::to_string(i + 1) + "</span><span class=\"cn\" title=\"" + html_escape(name) + "\">" + html_escape(name) +
+    return "<div class=\"crow\"><span class=\"n\">" + std::to_string(i + 1) + "</span><span class=\"cn\" title=\"" + html_escape(display_name(loc, name)) + "\">" + html_escape(display_name(loc, name)) +
            (version.empty() ? "" : " <span class=\"muted small\">" + html_escape(version) + "</span>") + "</span>" + link + "<span class=\"tag " + tag_cls + "\">" + html_escape(tag) + "</span></div>";
 }
 
@@ -823,7 +836,7 @@ std::string install_tab(const AppState& s, const Localizer& loc) {
         h += "<div class=\"sect cready\">" + html_escape(loc.tr("coll.list")) + "</div><div class=\"scroll clist\" id=\"listscroll\">";
         for (size_t i = 0; i < s.ex.view.collections.size(); ++i) {
             const CollectionRow& c = s.ex.view.collections[i];
-            h += "<div class=\"crow rc\" data-act=\"cinstcoll|" + std::to_string(i) + "\" data-nav=\"main\"><div class=\"cn\"><div class=\"rname\">" + html_escape(c.name) + "</div><div class=\"muted small\">" + html_escape(loc.tr("coll.by", {c.author})) + " · " +
+            h += "<div class=\"crow rc\" data-act=\"cinstcoll|" + std::to_string(i) + "\" data-nav=\"main\"><div class=\"cn\"><div class=\"rname\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"muted small\">" + html_escape(loc.tr("coll.by", {c.author})) + " · " +
                  html_escape(plural(loc, "coll.mods", c.items.size())) + "</div></div><span class=\"btn small\">" + html_escape(loc.tr("coll.view")) + "</span></div>";
         }
         h += "</div>";
@@ -922,7 +935,7 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
         case ModalKind::CatalogOptions: {
             const CatalogRow* c = find_catalog_row(s.ex, m.arg);
             if (!c) return {};
-            std::string h = "<h3>" + html_escape(loc.tr("ex.opt.title", {std::to_string(main_variants(*c))})) + "</h3><p>" + loc.tr("ex.opt.body", {html_escape(c->name)}) + "</p>";
+            std::string h = "<h3>" + html_escape(loc.tr("ex.opt.title", {std::to_string(main_variants(*c))})) + "</h3><p>" + loc.tr("ex.opt.body", {html_escape(display_name(loc, c->name))}) + "</p>";
             h += variant_picker(s, loc, *c, false);
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "cinstgo|" + c->id, "modal", ico("down") + html_escape(install_button_label(s, loc, *c))));
         }
@@ -936,7 +949,7 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
                 if (const CatalogRow* r = find_catalog_row(s.ex, c->requires_ids[i])) total += r->size;
             }
             const std::string size = total ? " (" + human_size(total) + ")" : std::string();
-            return "<h3>" + html_escape(loc.tr("req.title")) + "</h3><p>" + loc.tr("req.body", {html_escape(c->name), html_escape(names)}) + "</p><p class=\"small muted\">" + html_escape(loc.tr("req.note")) + "</p>" +
+            return "<h3>" + html_escape(loc.tr("req.title")) + "</h3><p>" + loc.tr("req.body", {html_escape(display_name(loc, c->name)), html_escape(names)}) + "</p><p class=\"small muted\">" + html_escape(loc.tr("req.note")) + "</p>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "creqgo|" + c->id, "modal", ico("down") + html_escape(loc.tr("req.go")) + html_escape(size)));
         }
         case ModalKind::Unverified:

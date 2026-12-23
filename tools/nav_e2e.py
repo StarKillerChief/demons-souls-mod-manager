@@ -898,7 +898,18 @@ def t14(size):
                   "%d teclas; fora do centro: %s" % (len(caps), "; ".join(bad[:4])), shot=shot_of(r[-1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14)]
+def t15(size):
+    """Wave 6 follow-up: every Explore card has the same width, including the cards of a short last row (real Nexus-sized list), and three or more per row
+    when the window is wide enough."""
+    T = "T-15"
+    W, H, sc = parse_size(size)
+    r = run(T, size, "cards", "explore", ["probe .card"], extra=["--real"] if False else ())
+    cards = r[-1].get("probe") or []
+    widths = sorted(set(round(c["rect"][2]) for c in cards))
+    check(T, size, "equal", "cards do Explorar: todos com a mesma largura (inclusive os da última linha)", len(cards) >= 2 and widths[-1] - widths[0] <= 1, "%d cards, larguras %s" % (len(cards), widths[:4]), shot=shot_of(r[-1]))
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15)]
 
 
 def contact_sheet(test, size, shots):

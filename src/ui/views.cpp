@@ -155,6 +155,8 @@ std::string version_text(const std::string& v) {
 std::string source_label(const Localizer& loc, const std::string& src) {
     if (src == "Arquivo") return loc.tr("src.file");
     if (src == "Pasta") return loc.tr("src.folder");
+    if (src == "Incluído") return loc.tr("src.builtin");
+    if (src == "Página") return loc.tr("src.page");
     return src;
 }
 
@@ -239,7 +241,11 @@ std::string when_text(const Localizer& loc, int64_t created, int64_t now) {
 }
 
 /// A mod's name as the player reads it: the one mod the manager makes itself has a name of its own in the player's language.
-std::string display_name(const Localizer& loc, const std::string& name) { return name == kMergedModName ? loc.tr("merged.short") : name; }
+std::string display_name(const Localizer& loc, const std::string& name) {
+    if (name == kMergedModName) return loc.tr("merged.short");
+    if (name == "Tradução PT-BR") return loc.tr("name.ptbr");   // the built-in translation: a display name only; the folder, ids, codes and the installed state keep the key
+    return name;
+}
 
 /// The label of a restore point in the player's language. The core writes English labels ("Before installing X"); they are recognised by
 /// their start, whatever the point's reason is (the automatic texture merge used its own reason, which showed the English text).
@@ -662,7 +668,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
         // no picture (yet): the flat colour carries the mod's first letter, so it reads as a placeholder and not as a broken image
         h += "<div class=\"thumb\" style=\"" + ps + "\">" + (ps.find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div>";
     }
-    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(m.name) + "</div><div class=\"rmeta\">";
+    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(display_name(loc, m.name)) + "</div><div class=\"rmeta\">";
     if (!m.version.empty()) h += "<span>" + html_escape(version_text(m.version)) + "</span>";
     h += "<span class=\"tag\">" + html_escape(source_label(loc, m.source)) + "</span>";
     if (!m.problem.empty()) h += "<span class=\"net attn\"><span class=\"orb\"></span>" + html_escape(loc.tr("tag.attention")) + "</span>";
@@ -689,11 +695,17 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     return h;
 }
 
+/// The core's sentence for a hint, in the UI language (it carries both; the English one is the fallback when there is no Portuguese).
+static std::string hint_text(const Localizer& loc, const ModHint& hn) {
+    const bool pt = loc.language().compare(0, 2, "pt") == 0;
+    if (pt) return hn.text_pt.empty() ? hn.text_en : hn.text_pt;
+    return hn.text_en.empty() ? hn.text_pt : hn.text_en;
+}
+
 std::string hints_html(const Localizer& loc, const ModRow& m) {
     std::string h;
     for (const auto& hn : m.hints)
-        h += notice(hn.severity == "warning" ? "warn" : "info", hn.severity == "warning" ? "!" : "i", html_escape(hn.text_pt.empty() ? hn.text_en : hn.text_pt), "");
-    (void)loc;
+        h += notice(hn.severity == "warning" ? "warn" : "info", hn.severity == "warning" ? "!" : "i", html_escape(hint_text(loc, hn)), "");
     return h;
 }
 
@@ -707,7 +719,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
         return g;
     }
     std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name)) + "\">" +
-                    (picture_style(s, m.catalog, 0).find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(m.name) + "</h2>";
+                    (picture_style(s, m.catalog, 0).find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, m.name)) + "</h2>";
     h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div></div></div>";
     // decision 9: the actions that act on the whole mod sit at the top of the panel
     // Reinstall puts the same version back (from the kept archive, else the same release); hidden, with the reason, when neither exists
@@ -877,7 +889,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         for (const auto& m : s.lib.mods)
             if (!m.problem.empty()) {
                 std::string extra = m.can_fix ? btn("small", "fix|" + m.name, "main", html_escape(loc.tr("fixit"))) : btn("small", "openfolder|" + m.name, "main", html_escape(loc.tr("openfolder")));
-                h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.named", {m.name})) + "</b> " + html_escape(problem_text(loc, m)), extra);
+                h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.named", {display_name(loc, m.name)})) + "</b> " + html_escape(problem_text(loc, m)), extra);
             }
     }
     if (s.first_done) {
@@ -1037,7 +1049,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             for (const auto& d : s.diff) {
                 const char cls = d.sign == '+' ? 'w' : d.sign == '-' ? 'l' : d.sign == '~' ? 'g' : 'm';
                 const char* shown = d.sign == '+' ? "+" : d.sign == '-' ? "−" : d.sign == '~' ? "~" : "=";
-                h += std::string("<div><span class=\"") + cls + "\">" + shown + "</span><span class=\"fp\">" + html_escape(d.name) + "</span><span class=\"muted\">" + html_escape(loc.tr(d.detail_key)) + "</span></div>";
+                h += std::string("<div><span class=\"") + cls + "\">" + shown + "</span><span class=\"fp\">" + html_escape(display_name(loc, d.name)) + "</span><span class=\"muted\">" + html_escape(loc.tr(d.detail_key)) + "</span></div>";
             }
             h += "</div><p class=\"small muted\">" + html_escape(loc.tr("rpa.undo")) + "</p>";
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "rpgook|" + m.arg, "modal", ico("undo") + html_escape(loc.tr("rp.go"))));
@@ -1060,7 +1072,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
                 const char* cls = bad ? "err" : (it.status == "new" || it.status == "update") ? "ok" : it.status == "newer" ? "warn" : "info";
                 h += std::string("<div class=\"drow") + (bad ? " bad" : "") + "\"" + (bad ? "" : " data-act=\"dtog|" + std::to_string(i) + "\" data-nav=\"modal\"") + ">";
                 h += std::string("<div class=\"switch") + (it.checked && !bad ? " on" : "") + (bad ? " locked" : "") + "\"><span class=\"knob\"></span></div>";
-                h += "<div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(it.name) + (it.version.empty() ? "" : " <span class=\"muted small\">" + html_escape(version_text(it.version)) + "</span>") + "</div><div class=\"dst " + cls + "\">" + html_escape(status) + "</div></div></div>";
+                h += "<div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(display_name(loc, it.name)) + (it.version.empty() ? "" : " <span class=\"muted small\">" + html_escape(version_text(it.version)) + "</span>") + "</div><div class=\"dst " + cls + "\">" + html_escape(status) + "</div></div></div>";
             }
             h += "</div>";
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn(n ? "primary" : "disabled", "dropgo", "modal", ico("down") + html_escape(loc.tr("drop.review.go", {std::to_string(n)})), n == 0));
@@ -1083,7 +1095,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
                 auto it = s.updates.find(mr->name);
                 const bool open = s.upd_notes_open.count(mr->name) > 0;
                 const std::string notes = it != s.updates.end() ? it->second.notes : std::string();
-                h += "<div class=\"drow col\"><div class=\"drow1\"><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(mr->name) + "</div><div class=\"dst ok\">" + html_escape(version_text(mr->version.empty() ? "?" : mr->version)) + " → " +
+                h += "<div class=\"drow col\"><div class=\"drow1\"><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(display_name(loc, mr->name)) + "</div><div class=\"dst ok\">" + html_escape(version_text(mr->version.empty() ? "?" : mr->version)) + " → " +
                      html_escape(version_text(mr->update)) + "</div></div>";
                 if (!notes.empty()) h += btn("small ghost", "unotes|" + mr->name, "modal", html_escape(loc.tr(open ? "uc.hide" : "uc.show")));
                 h += btn("small primary", "upd|" + mr->name, "modal", ico("down") + html_escape(loc.tr("ex.update"))) + "</div>";
@@ -1094,7 +1106,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             if (!stuck.empty()) {
                 h += "<div class=\"sect\">" + html_escape_up(loc.tr("uc.stuck")) + "</div><div class=\"dlist\">";
                 for (const UpdateRow* u : stuck)
-                    h += "<div class=\"drow col\"><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(u->name) + "</div><div class=\"dst warn\">" + html_escape(loc.tr(u->ignored ? "uc.ignored" : "uc.nodigest")) + "</div></div></div>";
+                    h += "<div class=\"drow col\"><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(display_name(loc, u->name)) + "</div><div class=\"dst warn\">" + html_escape(loc.tr(u->ignored ? "uc.ignored" : "uc.nodigest")) + "</div></div></div>";
                 h += "</div>";
             }
             return h + foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));

@@ -137,10 +137,10 @@ FixtureBackend::FixtureBackend(Fixture f) {
                             "Some of this mod's changes in menu/menu.tpf.dcx are hidden by another mod."});
         ModRow ic = mod("Iconos de itens em alta (exemplo)", true, "Arquivo", "2.0", true, {"menu/menu.tpf.dcx", "menu/readme.txt"});
         ic.group = "Visual";
-        ic.hints.push_back({"info", "mod.unread_files", "1 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo: 1 (n\xC3\xA3o \xC3\xA9 do jogo). Eles n\xC3\xA3o mudam nada.", ""});
+        ic.hints.push_back({"info", "mod.unread_files", "1 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo: 1 (n\xC3\xA3o \xC3\xA9 do jogo). Eles n\xC3\xA3o mudam nada.", "1 of its files are not used by the game: 1 (not a game file). They change nothing."});
         ModRow old = mod(kFog, true, "Nexus", "1.0", true, {"menu/menu.tpf.dcx"});
         old.group = "Visual";
-        old.hints.push_back({"warning", "conflict.hidden_files", "Este mod muda o arquivo menu/menu.tpf.dcx, mas outro mod acima dele tamb\xC3\xA9m muda e o jogo usa s\xC3\xB3 o de cima. Nada a combinar aqui.", ""});
+        old.hints.push_back({"warning", "conflict.hidden_files", "Este mod muda o arquivo menu/menu.tpf.dcx, mas outro mod acima dele tamb\xC3\xA9m muda e o jogo usa s\xC3\xB3 o de cima. Nada a combinar aqui.", "This mod changes menu/menu.tpf.dcx, but another mod above it changes it too and the game uses only the higher one. Nothing to combine here."});
         lib_.mods = {mg, hd, ic, old};
         setup_.mods_present = lib_.mods.size();
         return;
@@ -160,7 +160,7 @@ FixtureBackend::FixtureBackend(Fixture f) {
         ModRow nex = mod("The Nexus Reimagined", true, "Nexus", "0.2.4", false, {"map/mapstudio/m00_00_00_00.msb", "obj/o0100.objbnd.dcx", "param/gameparam/gameparamna.parambnd.dcx", "sound/ds_bgm_m01.mowb", "sound/ds_sfx_m00.fsb", "menu/menu.tpf.dcx"});
         nex.why_offline = {"maps", "objects", "params"};
         nex.areas = {"map", "obj", "param", "sound", "sfx", "menu"};
-        nex.hints.push_back({"warning", "conflict.hidden_files", "\"Dublagem Demon's Souls Oficial Para Playstation 3\" esconde 1 arquivo de \"The Nexus Reimagined\" (sound/ds_bgm_m01.mowb): o jogo usa s\xC3\xB3 a c\xC3\xB3pia do mod de cima. Suba \"The Nexus Reimagined\" na ordem se preferir os arquivos dele.", ""});
+        nex.hints.push_back({"warning", "conflict.hidden_files", "\"Dublagem Demon's Souls Oficial Para Playstation 3\" esconde 1 arquivo de \"The Nexus Reimagined\" (sound/ds_bgm_m01.mowb): o jogo usa s\xC3\xB3 a c\xC3\xB3pia do mod de cima. Suba \"The Nexus Reimagined\" na ordem se preferir os arquivos dele.", "\"Dublagem Demon's Souls Oficial Para Playstation 3\" hides 1 file of \"The Nexus Reimagined\" (sound/ds_bgm_m01.mowb): the game uses only the higher mod's copy. Move \"The Nexus Reimagined\" up if you prefer its files."});
         ModRow rem = mod("Demon's Souls PC Remaster", true, "Nexus", "1.0", false, {"map/mapstudio/m01_00_00_00.msb", "map/mapstudio/m02_00_00_00.msb", "menu/menu.tpf.dcx", "param/drawparam/m01.drawparam.dcx"});
         rem.why_offline = {"maps"};
         rem.areas = {"map", "menu", "param"};

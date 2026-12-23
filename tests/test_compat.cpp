@@ -557,3 +557,31 @@ TEST(convert_mod_refuses_a_package_that_is_not_despatcher) {
     rq.game_usrdir = game.path();
     CHECK_ERR(m.convert_mod(rq), ErrorCode::Unsupported);
 }
+
+TEST(a_ps3_mod_that_only_compares_itself_to_the_remake_is_not_flagged_but_a_real_ps5_mod_is) {
+    // the real case: Royal HUD (a PS3 mod) says it mixes the styles of the remake and the original
+    CompatMeta royal;
+    royal.name = "Royal HUD";
+    royal.description = "This mod tries to make a mix of styles between Demon souls remake, the original, and the mods on this site. also changing status icons :D";
+    auto a = analyze_compat_meta(royal);
+    CHECK(!a.ps5);
+    CHECK(!a.ps5_maybe);
+    CompatMeta inspired;
+    inspired.name = "Warm lighting";
+    inspired.description = "Inspired by Bluepoint's remake, tuned for the original game.";
+    auto b = analyze_compat_meta(inspired);
+    CHECK(!b.ps5);
+    CHECK(!b.ps5_maybe);
+    // real PS5 mods: the title says so, or the description says the mod is made for the remake / the PS5
+    CompatMeta title;
+    title.name = "Demon's Souls Remake - HD Weapons";
+    CHECK(analyze_compat_meta(title).ps5);
+    CompatMeta desc;
+    desc.name = "Better Armor";
+    desc.description = "These textures are made for the Demon's Souls remake.";
+    CHECK(analyze_compat_meta(desc).ps5_maybe);
+    CompatMeta desc5;
+    desc5.name = "Better Shields";
+    desc5.description = "Works on the PS5 version of the game.";
+    CHECK(analyze_compat_meta(desc5).ps5_maybe);
+}
