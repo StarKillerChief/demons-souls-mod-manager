@@ -1600,19 +1600,20 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.updates_checked = true;
                 app.dispatch("sel|Correção de reflexo de lente (exemplo)");
             }
-            const bool coll_screen = screen.rfind("collections", 0) == 0;
+            const bool needs_more = screen.rfind("req-collection", 0) == 0;   // the question before installing a collection
+            const bool coll_screen = screen.rfind("collections", 0) == 0 || needs_more;
             if (coll_screen || screen == "modal-sources") {
                 app.dispatch("go|coll");
                 settle();
             }
             // the page's states: collections (the list of my mods), -code (a code made), -paste (the install tab), -review (a pasted code read back),
             // -bad (a cut code), -installing, -installed, -empty (nothing to share); -import is a friend's list made up by hand
-            const bool made = screen == "collections-code" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed";
+            const bool made = needs_more || screen == "collections-code" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed";
             if (made || screen == "modal-sources") {
                 app.dispatch("cshare");
                 settle();
             }
-            if (screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed") {
+            if (needs_more || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed") {
                 app.dispatch("ccopy");   // the real way a friend gets it: copy here, paste there
                 if (fixture) {            // the friend does not have two of the mods
                     fixture->remove_mod("Névoa e luz mais limpas (exemplo)");
@@ -1634,7 +1635,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 j.percent = 42;
                 st.jobs.push_back(j);
             }
-            if (screen == "collections-installed") {
+            if (needs_more || screen == "collections-installed") {
                 app.dispatch("cplango");
                 settle();
             }

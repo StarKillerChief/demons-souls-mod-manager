@@ -114,6 +114,20 @@ State (`to_json(QueueState)`): `step`, `total` (= `files`), `mods`, `done`, `man
 `file_name`, `size_bytes`, `page_url`, `page_opened`, `offered_path`, `mismatch_path`, `percent`, `step`, `message`,
 `hint`, `variants`.
 
+## Collections
+
+"Install" on a pasted collection first asks what its Nexus mods need (`collection_requirements`: the mods it would
+fetch are the plan's roots). A mod the collection brings never counts as missing. Nothing extra: it installs at once.
+Otherwise `ModalKind::CollectionNeeds` shows the list (approved mockup `09-MOCKUP-colecao-precisa-de-outros.png`):
+
+* "Install all": `install_collection(..., defer_nexus = true)` installs what is not on Nexus and hands the Nexus mods to
+  the queue, which fetches what they need first, then puts the collection's order in place.
+* "Only the collection": the plain install; for files Nexus refuses, the queue leaves the requirements out.
+* Only things the manager cannot install are missing: the list and "Install the collection".
+
+"Only this mod" and "Only the collection" remove the requirements from the queue's steps in `queue_manual_downloads`
+(`skip`); the planner's own `skip` only concerns mods Soulbrandt may already cover.
+
 ## The Nexus download window
 
 For files the API refuses (free accounts). Premium accounts, and files Nexus serves directly, install with no window.

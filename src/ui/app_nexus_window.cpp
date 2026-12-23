@@ -49,6 +49,8 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
             state_.ex.waiting.clear();
             refresh_library();
             check_updates_async(true);
+            if (state_.screen == Screen::Collections && state_.coll.review && !state_.coll.done)   // the list on the page says "already installed" now
+                plan_collection_from(state_.coll.plan.text, state_.coll.plan_source, true);
             // the queue has already put a collection in order, or left it as the player changed it
             if (s.collection_result == CollectionOrder::KeptPlayerChanges) {
                 set_toast(loc_.tr("nxw.order_kept"));

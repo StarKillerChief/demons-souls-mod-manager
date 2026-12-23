@@ -687,7 +687,7 @@ bool FixtureBackend::collection_plan(const std::string& text, PlanView& out, Err
     return true;
 }
 
-OpResult FixtureBackend::collection_install(const std::string& text, bool, const ProgressFn& progress, const std::atomic<bool>*) {
+OpResult FixtureBackend::collection_install(const std::string& text, bool, bool defer_nexus, const ProgressFn& progress, const std::atomic<bool>*) {
     PlanView plan;
     ErrorInfo err;
     if (!collection_plan(text, plan, err)) {
@@ -696,6 +696,7 @@ OpResult FixtureBackend::collection_install(const std::string& text, bool, const
         r.error = err;
         return r;
     }
+    collection_deferred.push_back(defer_nexus);
     OpResult res;
     for (const auto& row : plan.rows)
         if (row.state == "install") {

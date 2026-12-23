@@ -494,7 +494,8 @@ public:
     Result<Collection> export_collection(const std::string& name, const std::string& author);
     Result<CollectionPlan> plan_collection(const Collection& collection);
     /// Installs what is missing (one progress bar), then applies on/off and the order of the collection's mods.
-    Result<CatalogInstallOutcome> install_collection(const Collection& collection, bool allow_unverified = false, const OpContext& ctx = {});
+    /// `defer_nexus`: its Nexus mods are not installed but returned in `needs_website`, for a queue that also fetches what they need.
+    Result<CatalogInstallOutcome> install_collection(const Collection& collection, bool allow_unverified = false, const OpContext& ctx = {}, bool defer_nexus = false);
 
     // --- the item randomizer (docs/item-randomizer.md) ---
     Result<RandoState> randomizer_state();

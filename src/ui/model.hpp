@@ -527,7 +527,8 @@ public:
     virtual OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) = 0;
     /// `text` is a share file's contents or a code.
     virtual bool collection_plan(const std::string& text, PlanView& out, ErrorInfo& err) = 0;
-    virtual OpResult collection_install(const std::string& text, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// `defer_nexus`: the Nexus mods come back in `manual` instead of being installed, for the queue that also fetches what they need.
+    virtual OpResult collection_install(const std::string& text, bool allow_unverified, bool defer_nexus, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     virtual OpResult read_text_file(const std::string& path, std::string& out) = 0;
     virtual OpResult write_text_file(const std::string& path, const std::string& text) = 0;
     virtual void open_url(const std::string& url) = 0;
@@ -574,6 +575,8 @@ public:
     virtual OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// What this Nexus mod needs before it works. Does network calls. False when it cannot be told.
     virtual bool requirement_plan(int64_t /*mod_id*/, ReqPlanUi&) { return false; }
+    /// What the Nexus mods a collection would install need. `main` marks the collection's own mods. False: nothing to say.
+    virtual bool collection_requirements(const std::string& /*text*/, ReqPlanUi&) { return false; }
     /// The download queue now (cheap, no network). `waiting_only` is a hint for the made-up backend. False: no queue.
     virtual bool queue_ui(QueueUi&) { return false; }
     /// The nxm:// link of the website's download button.

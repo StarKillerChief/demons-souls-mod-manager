@@ -34,6 +34,11 @@ bool FixtureBackend::requirement_plan(int64_t mod_id, ReqPlanUi& out) {
     return false;
 }
 
+bool FixtureBackend::collection_requirements(const std::string&, ReqPlanUi& out) {
+    out = collection_needs;
+    return !out.steps.empty() || !out.others.empty();
+}
+
 bool FixtureBackend::queue_ui(QueueUi& out) {
     if (sample_queue.lines.empty()) {   // what "Install all" of the sample mod looks like half way
         out = {};
@@ -62,6 +67,15 @@ void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
         SetupInfo si = setup_info();
         si.version = "0.2.2";   // the version whose own roll setting covers the sample mod
         set_setup_override(si);
+    }
+    if (screen == "req-collection" || screen == "req-collection-long" || screen == "req-collection-hand") {
+        ReqPlanUi& p = collection_needs;
+        p.steps = {item(2210, "Correção de cortes de luz (exemplo)", "install", false, 19), item(915, "Armaduras sem desbotar (exemplo)", "install", false, 6),
+                   item(3096, "Dificuldade ajustável (exemplo)", "install", true, 12)};
+        p.others = {item(8, "Gray outline removal", "not_needed", false, 0, "tested"), item(0, "DeS-BNDBuild", "not_needed", false, 0, "manager")};
+        if (screen == "req-collection-long")
+            for (int n = 0; n < 24; ++n) p.steps.push_back(item(4000 + n, "Mod de exemplo com um nome comprido para testar a lista", "install", true, 3));
+        if (screen == "req-collection-hand") p.steps.erase(p.steps.begin(), p.steps.begin() + 2), p.others = {item(0, "Ferramenta de exemplo", "external")};
     }
     if (screen == "req-library") set_missing_requirement("Armas rebalanceadas (exemplo)");
     if (screen == "req-manual") {

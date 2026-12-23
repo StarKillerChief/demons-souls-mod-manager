@@ -25,7 +25,7 @@ std::string needs_block_html(const AppState& s, const Localizer& loc, const Cata
 std::string missing_block_html(const Localizer& loc, const ModRow& m);
 /// Is a question needed before installing (another mod to fetch, or one that cannot be had)?
 bool plan_needs_question(const ReqPlanUi& p);
-/// ModalKind::Needs, Requirements (a catalog entry), Queue and QueueManual.
+/// ModalKind::Needs, CollectionNeeds, Requirements (a catalog entry), Queue and QueueManual.
 std::string requirement_modal_html(const AppState& s, const Localizer& loc);
 
 }  // namespace desmm::ui

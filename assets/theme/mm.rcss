@@ -692,6 +692,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .coopb .cbt { flex: 1; min-width: 0; }
 .coopb .cbh { font-weight: bold; font-size: 15dp; color: #efe3c4; }
 .coopb .cbd { font-size: 13.5dp; color: #c9bd9f; }
+.coopb .cbshort { display: none; }
 .coopb .btn { flex: none; margin: 0 0 0 12dp; padding: 6dp 12dp; letter-spacing: 0; white-space: nowrap; }
 .libcount { white-space: nowrap; }
 .ubox { border: 1dp #3b372f; border-left: 3dp #57513f; background-color: #0b0a09ee; padding: 8dp 12dp; margin: 12dp 0; font-size: 13.5dp; line-height: 1.4; color: #d6c9ab; }
@@ -826,6 +827,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .rp .btn { margin-left: 6dp; padding: 6dp 8dp; font-size: 12.5dp; letter-spacing: 0; }
 .sbtns { align-items: center; }
 #win.narrow .actions .draghint { display: none; }
+#win.narrow .coopb .cblong { display: none; }
+#win.narrow .coopb .cbshort { display: block; }
 #win.narrow .actions .btn { padding: 8dp 8dp; letter-spacing: 0; }
 #win.narrow .actions .libcount { font-size: 12.5dp; padding: 4dp 6dp; }
 #win.narrow .side .stab { padding: 4dp 4dp; font-size: 14dp; letter-spacing: 0; }

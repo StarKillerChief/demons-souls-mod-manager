@@ -8,6 +8,7 @@
 
 #include "ui/app.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_requirements.hpp"
 
 namespace desmm::ui {
 
@@ -281,12 +282,37 @@ void App::plan_collection_from(const std::string& text, const std::string& sourc
     });
 }
 
+/// "Install" on the page: asks first when the collection's mods need others that it does not bring.
+void App::ask_collection_install() {
+    for (const Job& j : state_.jobs)
+        if (j.kind == "collection") return;
+    const std::string text = state_.coll.plan.text;
+    auto plan = std::make_shared<ReqPlanUi>();
+    auto known = std::make_shared<bool>(false);
+    start_job(
+        "collection", loc_.tr("coll.job", {state_.coll.plan.name}),
+        [this, text, plan, known](const ProgressFn&, const std::atomic<bool>*) {
+            *known = be_.collection_requirements(text, *plan);
+            return OpResult{};
+        },
+        [this, text, plan, known](const OpResult& r) {
+            if (r.cancelled || !state_.coll.review || state_.coll.plan.text != text) return rebuild_regions();   // cancelled, or another list by now
+            coll_mode_ = CollectionMode::Plain;
+            if (!*known || !plan_needs_question(*plan)) return start_collection_install(false);
+            state_.req.collection = std::move(*plan);
+            Modal m;
+            m.kind = ModalKind::CollectionNeeds;
+            open_modal(std::move(m));
+        });
+}
+
 void App::start_collection_install(bool allow_unverified) {
     const std::string text = state_.coll.plan.text;
     const std::string name = state_.coll.plan.name;
+    const CollectionMode mode = coll_mode_;
     start_job(
-        "collection", loc_.tr("coll.job", {name}), [this, text, allow_unverified](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.collection_install(text, allow_unverified, pr, c); },
-        [this, name, text](const OpResult& r) {
+        "collection", loc_.tr("coll.job", {name}), [this, text, allow_unverified, mode](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.collection_install(text, allow_unverified, mode == CollectionMode::With, pr, c); },
+        [this, name, text, mode](const OpResult& r) {
             if (!r.ok && !r.cancelled) {
                 if (r.error.code == 44) {
                     Modal m;
@@ -298,7 +324,11 @@ void App::start_collection_install(bool allow_unverified) {
                     show_error(r.error, {}, {}, {}, r.related);
                 }
             } else if (r.ok) {
-                if (r.manual.empty() || !begin_manual(r.manual, name, text)) {
+                std::vector<NexusInstallUi> rest = r.manual;
+                for (NexusInstallUi& u : rest) u.only_this = mode == CollectionMode::Only;
+                if (!rest.empty() && begin_manual(std::move(rest), name, text)) {
+                    if (mode == CollectionMode::With) open_queue_dialog(&state_.req.collection);
+                } else {
                     set_toast(loc_.tr("coll.done", {name}));
                     plan_collection_from(text, state_.coll.plan_source, true);   // the same list again: every row now reads "already installed"
                 }
@@ -804,6 +834,12 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
     if (k == "cplango") {
         state_.coll.done = false;
+        ask_collection_install();
+        return true;
+    }
+    if (k == "collall" || k == "collonly") {
+        close_modal();
+        coll_mode_ = k == "collall" ? CollectionMode::With : CollectionMode::Only;
         start_collection_install(false);
         return true;
     }

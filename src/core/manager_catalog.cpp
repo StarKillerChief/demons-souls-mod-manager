@@ -958,7 +958,7 @@ Status Manager::apply_collection_order(const Collection& collection) {
     return apply_collection_order_unlocked(plan.value());
 }
 
-Result<CatalogInstallOutcome> Manager::install_collection(const Collection& collection, bool allow_unverified, const OpContext& ctx_in) {
+Result<CatalogInstallOutcome> Manager::install_collection(const Collection& collection, bool allow_unverified, const OpContext& ctx_in, bool defer_nexus) {
     std::lock_guard<std::mutex> lock(mu_);
     ProcessLock plock_;
     if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
@@ -1012,6 +1012,10 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
                 xp.extra = true;
                 if (const NexusFile* f = fl->find(xp.file_id)) xp.label = f->name;
                 if (xp.file_id > 0) nr.files.push_back(xp);
+            }
+            if (defer_nexus) {
+                out.needs_website.push_back(std::move(nr));
+                continue;
             }
             auto r = install_nexus_unlocked(nr, ctx_in, na, nb);
             if (!r.ok()) {

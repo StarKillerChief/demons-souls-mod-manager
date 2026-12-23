@@ -19,6 +19,7 @@
 #include "desmm/platform.hpp"
 #include "desmm/collection.hpp"
 #include "fake_nexus.hpp"
+#include "ui/views_requirements.hpp"
 #include "ui/update_service.hpp"
 #include "ui/nexus_flow.hpp"
 #include "ui/nexus_window_logic.hpp"
@@ -1042,6 +1043,115 @@ TEST(nexus_window_collection_order_survives_closing_between_the_last_file_and_th
     CHECK_EQ(p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));
     CHECK(wrong != p.order());
     CHECK(!fs::exists(file));
+}
+
+namespace {
+
+/// The friend's list (Mod 101 and Mod 103) pasted in the window.
+void paste_collection(AppRig& a, const std::string& code) {
+    a.open();
+    a.clipboard = code;
+    a.act("go|coll");
+    a.act("ctab|install");
+    a.act("cpaste");
+    CHECK(a.app->state().coll.review);
+    CHECK_EQ(a.app->state().coll.plan.to_install, 2);
+}
+
+}  // namespace
+
+// 101 needs 102, 102 needs 103; the collection brings 101 and 103.
+TEST(nexus_window_app_a_collection_asks_before_fetching_what_it_does_not_bring) {
+    const std::string code = shared_collection();
+    AppRig a;
+    a.p.chain();
+    a.p.net.refuse = {101, 102, 103};
+    paste_collection(a, code);
+    a.act("cplango");
+    CHECK(a.app->state().modal.kind == ModalKind::CollectionNeeds);
+    CHECK(!a.win.open);          // nothing starts before the answer
+    CHECK(a.p.order().empty());
+    const std::string html = requirement_modal_html(a.app->state(), a.loc);
+    CHECK(html.find("Mod 102") != std::string::npos);
+    CHECK(html.find("collall") != std::string::npos);
+    size_t missing = 0;
+    for (const ReqItem& i : a.app->state().req.collection.steps) missing += i.main ? 0 : 1;
+    CHECK_EQ(missing, size_t(1));   // 103 comes with the collection
+    a.act("close");
+    CHECK(a.p.order().empty());
+    a.act("cplango");
+    a.act("collall");
+    CHECK(a.win.open);
+    CHECK_EQ(a.win.pages, std::vector<std::string>({page_of(103)}));
+    CHECK(a.deliver(103, 1030));
+    CHECK(a.deliver(102, 1020));
+    CHECK(a.deliver(101, 1010));
+    CHECK(!a.win.open);
+    CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 102", "Mod 103"}));
+    CHECK(a.app->state().coll.done);   // the page's list says so too
+}
+
+TEST(nexus_window_app_a_collection_and_what_it_needs_install_without_a_window_on_premium) {
+    const std::string code = shared_collection();
+    AppRig a;
+    a.p.chain();
+    a.p.net.premium = true;
+    paste_collection(a, code);
+    a.act("cplango");
+    CHECK(a.app->state().modal.kind == ModalKind::CollectionNeeds);
+    a.act("collall");
+    CHECK(a.win.pages.empty());
+    CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 102", "Mod 103"}));
+    CHECK(a.app->state().modal.kind == ModalKind::None);
+    CHECK(a.app->state().coll.done);
+}
+
+TEST(nexus_window_app_only_the_collection_leaves_the_rest_out) {
+    const std::string code = shared_collection();
+    for (const bool premium : {false, true}) {
+        AppRig a;
+        a.p.chain();
+        a.p.net.premium = premium;
+        if (!premium) a.p.net.refuse = {101, 102, 103};
+        paste_collection(a, code);
+        a.act("cplango");
+        a.act("collonly");
+        for (int64_t id : {103, 101, 103})   // whichever page is open
+            if (a.win.open) (void)a.deliver(id, id * 10);
+        CHECK(!a.win.open);
+        for (const std::string& page : a.win.pages) CHECK(page.find("/102?") == std::string::npos);
+        CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));
+        CHECK(a.app->state().coll.done);
+    }
+}
+
+TEST(nexus_window_app_a_collection_that_brings_everything_does_not_ask) {
+    const std::string code = shared_collection();
+    AppRig a;
+    a.p.mod(101);
+    a.p.mod(103);
+    a.p.net.premium = true;
+    paste_collection(a, code);
+    a.act("cplango");
+    CHECK(a.app->state().modal.kind == ModalKind::None);
+    CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));
+}
+
+TEST(nexus_window_app_only_this_mod_does_not_queue_what_it_needs) {
+    AppRig a;
+    a.p.chain();
+    a.p.net.refuse = {101, 102, 103};
+    a.open();
+    a.act("go|explore");
+    a.act("sel|nexus-101");
+    a.act("cinst|nexus-101");
+    a.act("cinst|nexus-101");
+    CHECK(a.app->state().modal.kind == ModalKind::Needs);
+    a.act("reqonly");
+    CHECK_EQ(a.win.pages, std::vector<std::string>({page_of(101)}));
+    CHECK(a.deliver(101, 1010));
+    CHECK(!a.win.open);
+    CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101"}));
 }
 #endif
 #endif

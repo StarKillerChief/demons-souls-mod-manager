@@ -340,6 +340,7 @@ std::vector<QueueItem> RequirementQueue::items_of(const RequirementPlan& plan, c
             i.replace = rq.replace;
             i.enable = rq.enable;
             if (!p.extra) i.archive_variant = rq.archive_variant;
+            if (!p.extra) i.variant_label = rq.archive_variant_label;   // the version a collection names
             if (p.extra) i.enable_only = false;
             if (!p.folder.empty()) {   // an update of an installed folder
                 i.target = i.folder = p.folder;

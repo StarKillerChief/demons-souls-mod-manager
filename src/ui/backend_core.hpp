@@ -63,13 +63,14 @@ public:
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool requirement_plan(int64_t mod_id, ReqPlanUi& out) override;
+    bool collection_requirements(const std::string& text, ReqPlanUi& out) override;
     bool queue_ui(QueueUi& out) override;
     bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) override;
     bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
     OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;
     OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) override;
     bool collection_plan(const std::string& text, PlanView& out, ErrorInfo& err) override;
-    OpResult collection_install(const std::string& text, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult collection_install(const std::string& text, bool allow_unverified, bool defer_nexus, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult read_text_file(const std::string& path, std::string& out) override;
     OpResult write_text_file(const std::string& path, const std::string& text) override;
     void open_url(const std::string& url) override;

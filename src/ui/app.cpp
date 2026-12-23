@@ -235,7 +235,7 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("modal")) {
         const ModalKind mk = state_.modal.kind;
         t->SetClass("wide", mk == ModalKind::Randomizer);
-        t->SetClass("req", mk == ModalKind::Needs || mk == ModalKind::Requirements || mk == ModalKind::Queue || mk == ModalKind::QueueManual);
+        t->SetClass("req", mk == ModalKind::Needs || mk == ModalKind::CollectionNeeds || mk == ModalKind::Requirements || mk == ModalKind::Queue || mk == ModalKind::QueueManual);
         t->SetClass("rnd", mk == ModalKind::Randomizer || mk == ModalKind::RandoDone || mk == ModalKind::RandoSpoiler);
     }
     const std::string drop = view_drop(state_, loc_);

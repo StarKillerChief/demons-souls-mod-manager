@@ -237,6 +237,10 @@ private:
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
     void plan_collection_from(const std::string& text, const std::string& source, bool after_install = false);
+    /// How a collection's Nexus mods are installed: Plain when it needs nothing else, With what it needs, or Only the collection.
+    enum class CollectionMode { Plain, With, Only };
+    CollectionMode coll_mode_ = CollectionMode::Plain;
+    void ask_collection_install();
     void start_collection_install(bool allow_unverified);
     void open_catalog_sources();
     void maybe_prepare_art();

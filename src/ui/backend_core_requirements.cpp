@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The core's requirement plan and download queue as the plain rows the window shows (docs/requirements.md).
+#include <cstdlib>
+
+#include "desmm/collection.hpp"
 #include "desmm/manager.hpp"
 #include "desmm/requirement_queue.hpp"
 #include "desmm/util.hpp"
@@ -24,15 +27,50 @@ ReqItem item_of(const PlanEntry& e) {
 
 }  // namespace
 
+namespace {
+
+void fill(const RequirementPlan& plan, ReqPlanUi& out) {
+    out = {};
+    out.complete = plan.complete;
+    for (const PlanEntry& e : plan.steps) out.steps.push_back(item_of(e));
+    for (const PlanEntry& e : plan.others) out.others.push_back(item_of(e));
+}
+
+}  // namespace
+
 bool CoreBackend::requirement_plan(int64_t mod_id, ReqPlanUi& out) {
     Manager* m = mgr(nullptr);
     if (!m || mod_id <= 0) return false;
     auto plan = m->plan_requirements({mod_id});
     if (!plan.ok()) return false;
-    out = {};
-    out.complete = plan->complete;
-    for (const PlanEntry& e : plan->steps) out.steps.push_back(item_of(e));
-    for (const PlanEntry& e : plan->others) out.others.push_back(item_of(e));
+    fill(plan.value(), out);
+    return true;
+}
+
+bool CoreBackend::collection_requirements(const std::string& text, ReqPlanUi& out) {
+    Manager* m = mgr(nullptr);
+    if (!m) return false;
+    auto c = collection_from_any(text);
+    if (!c.ok()) return false;
+    auto items = m->plan_collection(c.value());
+    if (!items.ok()) return false;
+    std::vector<int64_t> roots;   // what this collection would fetch from Nexus
+    std::map<int64_t, std::string> names;
+    for (const PlanItem& p : items->items) {
+        if (p.item.id.compare(0, 6, "nexus-") != 0) continue;
+        const int64_t id = std::atoll(p.item.id.c_str() + 6);
+        if (id <= 0) continue;
+        names[id] = p.name;
+        if (p.state == "install") roots.push_back(id);
+    }
+    if (roots.empty()) return false;
+    auto plan = m->plan_requirements(roots);
+    if (!plan.ok()) return false;
+    // a mod the collection brings is never "missing": one that is here and off gets the collection's own on / off
+    std::erase_if(plan->steps, [&](const PlanEntry& e) { return !e.is_main && names.count(e.mod_id); });
+    for (PlanEntry& e : plan->steps)
+        if (e.name.empty() && names.count(e.mod_id)) e.name = names[e.mod_id];
+    fill(plan.value(), out);
     return true;
 }
 

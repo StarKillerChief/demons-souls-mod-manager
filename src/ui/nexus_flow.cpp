@@ -76,6 +76,8 @@ Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::ve
     for (const NexusInstallRequest& r : wanted) roots.push_back(r.mod_id);
     auto plan = manager.plan_requirements(roots, skip);
     if (!plan.ok()) return plan.error();
+    // "only this mod" / "only the collection": the plan lists what is needed, the queue leaves it out
+    std::erase_if(plan->steps, [&](const PlanEntry& e) { return !e.is_main && skip.count(e.mod_id); });
     QueueStart how;
     how.more = std::move(wanted);
     how.collection = collection;   // a new collection replaces a pending one: it is the newer wish

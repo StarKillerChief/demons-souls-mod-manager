@@ -401,11 +401,13 @@ OpResult CoreBackend::queue_manual(const std::vector<NexusInstallUi>& requests, 
     std::vector<NexusInstallRequest> wanted;
     for (const NexusInstallUi& u : requests) wanted.push_back(request_of(u));
     std::set<int64_t> skip;   // "only this mod": what it needs stays out of the queue
+    std::vector<int64_t> alone;
     for (const NexusInstallUi& u : requests)
-        if (u.only_this)
-            if (auto plan = m->plan_requirements({u.mod_id}); plan.ok())
-                for (const PlanEntry& e : plan->steps)
-                    if (!e.is_main) skip.insert(e.mod_id);
+        if (u.only_this) alone.push_back(u.mod_id);
+    if (!alone.empty())
+        if (auto plan = m->plan_requirements(alone); plan.ok())   // together: one mod of a collection may be what another needs
+            for (const PlanEntry& e : plan->steps)
+                if (!e.is_main) skip.insert(e.mod_id);
     if (auto st = queue_manual_downloads(*m, *q, std::move(wanted), collection, skip); !st.ok()) return to_result(st);
     (void)q->run(make_ctx(progress, cancel));   // whatever the API does serve is installed here
     auto_merge(m);

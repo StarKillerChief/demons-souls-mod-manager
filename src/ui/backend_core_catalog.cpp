@@ -173,13 +173,13 @@ bool CoreBackend::collection_plan(const std::string& text, PlanView& out, ErrorI
     return true;
 }
 
-OpResult CoreBackend::collection_install(const std::string& text, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+OpResult CoreBackend::collection_install(const std::string& text, bool allow_unverified, bool defer_nexus, const ProgressFn& progress, const std::atomic<bool>* cancel) {
     ErrorInfo err;
     Manager* m = mgr(&err);
     if (!m) return fail_result(err);
     auto c = collection_from_any(text);
     if (!c.ok()) return to_result(Status(c.error()));
-    auto r = m->install_collection(c.value(), allow_unverified, make_ctx(progress, cancel));
+    auto r = m->install_collection(c.value(), allow_unverified, make_ctx(progress, cancel), defer_nexus);
     if (!r.ok()) {
         OpResult out = to_result(Status(r.error()));
         out.related = r.error().related;

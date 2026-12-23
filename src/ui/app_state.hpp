@@ -43,6 +43,7 @@ enum class ModalKind {
     SelfUpdate,       // a newer version of this program: confirm
     SelfUpdating,     // downloading and checking it
     SelfUpdateFailed, // why not; nothing was changed
+    CollectionNeeds,  // "this collection needs other mods" (AppState::req.collection)
     Needs,            // "this mod needs others": arg = catalog row id (AppState::req holds the plan)
     Queue,            // "installing N mods": the download queue's progress
     QueueManual,      // the queue waits for a file from the website (only when the Nexus window cannot be used)
@@ -172,6 +173,7 @@ struct ReportState {
 struct ReqState {
     std::map<std::string, ReqPlanUi> plans;   // catalog row id -> what it needs
     std::set<std::string> asked;              // row ids already asked about (also those with no answer)
+    ReqPlanUi collection;                     // what the collection on the page needs (ModalKind::CollectionNeeds)
     QueueUi queue;
     std::string refused;                      // why the file the player picked was not taken
 };

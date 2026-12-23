@@ -53,13 +53,14 @@ public:
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     // made-up requirements and a made-up queue (backend_fixture_requirements.cpp)
     bool requirement_plan(int64_t mod_id, ReqPlanUi& out) override;
+    bool collection_requirements(const std::string& text, ReqPlanUi& out) override;
     bool queue_ui(QueueUi& out) override;
     bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) override;
     bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
     OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;
     OpResult collection_export(const std::string& name, const std::string& author, ShareResult& out) override;
     bool collection_plan(const std::string& text, PlanView& out, ErrorInfo& err) override;
-    OpResult collection_install(const std::string& text, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult collection_install(const std::string& text, bool allow_unverified, bool defer_nexus, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult read_text_file(const std::string& path, std::string& out) override;
     OpResult write_text_file(const std::string& path, const std::string& text) override;
     void open_url(const std::string& url) override { last_url = url; }
@@ -75,6 +76,8 @@ public:
     }
     bool report_set(ReportSet& out) override;
     void remember_collection(const std::string& file_text) override;
+    ReqPlanUi collection_needs;                  // what collection_requirements answers (empty: nothing to say)
+    std::vector<bool> collection_deferred;       // one per collection_install: were the Nexus mods left to the queue
     std::vector<Collection> saved_collections;   // what report_set matches against (tests)
     std::string last_report_mods;                // the collection code text the last report was given
     OpResult launch_game() override { return {}; }

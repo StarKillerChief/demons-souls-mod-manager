@@ -28,7 +28,7 @@ std::string row(const std::string& n, const std::string& name, const std::string
     return "<div class=\"qrow\"><div class=\"qn\">" + n + "</div><div class=\"qname\">" + name + "</div><div class=\"qst " + tone + "\">" + state + "</div></div>";
 }
 
-std::string chosen_mark(const Localizer& loc) { return " <span class=\"qchosen\">(" + t(loc, "req.chosen") + ")</span>"; }
+std::string chosen_mark(const Localizer& loc, const char* key = "req.chosen") { return " <span class=\"qchosen\">(" + t(loc, key) + ")</span>"; }
 
 std::string not_needed_text(const Localizer& loc, const ReqItem& i) {
     return t(loc, i.why == "manager" ? "req.not_needed_mm" : i.why == "ps3" ? "req.not_needed_ps3" : i.why == "tested" ? "req.not_needed_tested" : "req.not_needed");
@@ -36,9 +36,11 @@ std::string not_needed_text(const Localizer& loc, const ReqItem& i) {
 
 std::string buttons(const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; }
 
-std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::string& go, const std::string& only) {
+std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::string& go, const std::string& only, bool collection = false) {
     const bool several = p.steps.size() > 1;
-    std::string h = "<h3>" + t(loc, "req.title") + "</h3><p class=\"small muted\">" + t(loc, "req.order") + "</p><div class=\"qlist\">";
+    const size_t extra = size_t(std::count_if(p.steps.begin(), p.steps.end(), [](const ReqItem& i) { return !i.main; }));
+    std::string h = "<h3>" + t(loc, collection ? "creq.title" : "req.title") + "</h3><p class=\"small muted\">" +
+                    (!collection ? t(loc, "req.order") : extra ? html_escape(plural(loc, "creq.missing", extra)) + " " + t(loc, "req.order") : t(loc, "creq.by_hand")) + "</p><div class=\"qlist\">";
     int n = 0;
     bool likely = false;
     for (const ReqItem& i : p.steps) {
@@ -46,7 +48,7 @@ std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::str
         std::string state;
         if (i.action == "enable") state = t(loc, "req.enable");
         else if (i.size) state = html_escape(human_size(i.size));
-        h += row(std::to_string(++n), name_of(loc, i) + (i.main ? chosen_mark(loc) : std::string()), state, i.main ? "" : "warn");
+        h += row(std::to_string(++n), name_of(loc, i) + (i.main ? chosen_mark(loc, collection ? "creq.chosen" : "req.chosen") : std::string()), state, i.main ? "" : "warn");
     }
     for (const ReqItem& i : p.others) {
         if (i.main) continue;
@@ -62,6 +64,11 @@ std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::str
     h += "</div>";
     if (likely) h += "<p class=\"small muted\">" + t(loc, "req.likely") + "</p>";
     if (!p.complete) h += "<p class=\"small warnc\">" + t(loc, "req.incomplete") + "</p>";
+    if (collection) {
+        std::string b = extra ? btn("primary", go, "modal", t(loc, "req.install_all")) : std::string();
+        b += btn(extra ? "sec" : "primary", only, "modal", t(loc, extra ? "creq.only" : "creq.install"));
+        return h + buttons(b + btn("sec", "close", "modal", t(loc, "cancel")));
+    }
     std::string b = btn("primary", go, "modal", t(loc, several ? "req.install_all" : "req.install_one"));
     if (several) b += btn("sec", only, "modal", t(loc, "req.only_this"));
     b += btn("sec", "close", "modal", t(loc, "cancel"));
@@ -226,6 +233,7 @@ std::string requirement_modal_html(const AppState& s, const Localizer& loc) {
             const auto it = s.req.plans.find(m.arg);
             return it == s.req.plans.end() ? std::string() : needs_modal(loc, it->second, "reqall", "reqonly");
         }
+        case ModalKind::CollectionNeeds: return needs_modal(loc, s.req.collection, "collall", "collonly", true);
         case ModalKind::Requirements: {
             const CatalogRow* c = find_catalog_row(s.ex, m.arg);
             return c ? needs_modal(loc, catalog_plan(s, *c), "creqgo|" + c->id, "creqonly|" + c->id) : std::string();

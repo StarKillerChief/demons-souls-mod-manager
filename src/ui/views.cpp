@@ -1046,6 +1046,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::NxmConfirm: return catalog_modal_html(s, loc);
         case ModalKind::Requirements:
         case ModalKind::Needs:
+        case ModalKind::CollectionNeeds:
         case ModalKind::Queue:
         case ModalKind::QueueManual: return requirement_modal_html(s, loc);
         case ModalKind::SoulbrandtUpdate:
