@@ -318,6 +318,10 @@ Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpCo
         const std::string mod_name = sanitize_mod_name(base + " - " + v.name);
         const fs::path built = build_only ? rq.out_dir / path_from_utf8(mod_name) : staging_dir() / path_from_utf8("convert-" + std::to_string(now()) + "-" + std::to_string(i));
         if (!build_only) remove_all_quiet(built);
+        else if (auto st = check_mod_write(WriteScope{rq.out_dir, write_scope().off_limits}, mod_name, {}); !st.ok()) {   // "--out" is a write too
+            cleanup();
+            return st.error();
+        }
         auto cv = convert_despatcher_variant(folder, pkg.value(), v, built, co, slice(ctx, lo, lo + (hi - lo) * 0.6));
         if (!cv.ok()) {
             cleanup();
@@ -354,6 +358,7 @@ Result<InstallOutcome> Manager::make_recipe(const RecipeRequest& rq, const OpCon
     const fs::path usr = rq.game_usrdir.empty() ? loc_.game_usrdir : rq.game_usrdir;
     if (!rq.out_dir.empty()) {
         const fs::path out = rq.out_dir / path_from_utf8(recipe->name);
+        if (auto st = check_mod_write(WriteScope{rq.out_dir, write_scope().off_limits}, recipe->name, {}); !st.ok()) return st.error();   // "--out" is a write too
         auto built = build_recipe(rq.id, usr, out, ctx);
         if (!built.ok()) return built.error();
         InstallOutcome o;

@@ -296,6 +296,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_safety_nexus.cpp
         tests/test_updates.cpp
         tests/test_randomizer.cpp
+        tests/test_integration_safety.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(TARGET desmm_ui_lib)
