@@ -48,6 +48,7 @@ struct QueueItem {
     std::string file_name, version;
     uint64_t size_bytes = 0, size_slack = 0;
     bool replace = false;
+    bool enable = true;                    // turned on once installed (a collection may want it off)
     std::optional<int> archive_variant;
     std::vector<std::pair<int, std::string>> variants;   // NeedsVariant: the choices
     bool manual = false;                   // Nexus refused this file at least once
@@ -93,6 +94,8 @@ struct QueueStart {
     bool only_main = false;                // "only this mod": no requirements
     /// The main mod's files and choices, as the screen's Install button would pass them.
     std::optional<NexusInstallRequest> main;
+    /// The same for further chosen mods (a collection, or queues merged).
+    std::vector<NexusInstallRequest> more;
 };
 
 class RequirementQueue {

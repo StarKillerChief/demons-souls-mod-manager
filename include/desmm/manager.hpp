@@ -199,6 +199,24 @@ struct CatalogInstallRequest {
     bool with_requirements = true;       // install what the mod needs, in the same operation
 };
 
+struct NexusFilePick {
+    int64_t file_id = 0;
+    bool extra = false;               // an optional file: its own folder "<mod> - <label>"
+    std::string label;                // the file's title (for an extra's folder name)
+    std::string folder;               // "" = from the mod's name (or the label); set to update an installed folder
+    std::string key;                  // an nxm link's key and expiry (free accounts)
+    int64_t expires = 0;
+};
+
+struct NexusInstallRequest {
+    int64_t mod_id = 0;
+    std::string mod_name;             // the page's title: the main folder's name
+    std::vector<NexusFilePick> files; // the main file first, then extras
+    std::optional<int> archive_variant;
+    bool enable = true;
+    bool replace = false;
+};
+
 struct CatalogInstallOutcome {
     enum class Status { Installed, NeedsVariant } status = Status::Installed;
     std::vector<std::string> names;       // the mod folders touched, in install order (requirements first)
@@ -206,6 +224,8 @@ struct CatalogInstallOutcome {
     std::vector<InstallOutcome> installed;
     std::vector<std::string> notes;       // e.g. "the pinned version was not found, the latest was used"
     ArchiveAnalysis needs_variant;        // when status is NeedsVariant: the choices
+    /// Nexus files the API refused (a free account): install_collection leaves them to the caller.
+    std::vector<NexusInstallRequest> needs_website;
 };
 
 struct UpdateInfo {
@@ -246,23 +266,6 @@ struct NexusStatus {
     bool sso_available = false;
 };
 
-struct NexusFilePick {
-    int64_t file_id = 0;
-    bool extra = false;               // an optional file: its own folder "<mod> - <label>"
-    std::string label;                // the file's title (for an extra's folder name)
-    std::string folder;               // "" = from the mod's name (or the label); set to update an installed folder
-    std::string key;                  // an nxm link's key and expiry (free accounts)
-    int64_t expires = 0;
-};
-
-struct NexusInstallRequest {
-    int64_t mod_id = 0;
-    std::string mod_name;             // the page's title: the main folder's name
-    std::vector<NexusFilePick> files; // the main file first, then extras
-    std::optional<int> archive_variant;
-    bool enable = true;
-    bool replace = false;
-};
 
 struct NexusLinkInfo {
     int64_t mod_id = 0, file_id = 0;

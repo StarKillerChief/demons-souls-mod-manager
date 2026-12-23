@@ -61,6 +61,7 @@ Json item_json(const QueueItem& i) {
     j.set("size_bytes", i.size_bytes);
     j.set("size_slack", i.size_slack);
     j.set("replace", i.replace);
+    j.set("enable", i.enable);
     if (i.archive_variant) j.set("archive_variant", *i.archive_variant);
     Json vars = Json::array_();
     for (const auto& [index, label] : i.variants) {
@@ -112,6 +113,7 @@ QueueItem item_from(const Json& j) {
     i.size_bytes = uint64_t(j.int_or("size_bytes"));
     i.size_slack = uint64_t(j.int_or("size_slack"));
     i.replace = j.bool_or("replace");
+    i.enable = j.bool_or("enable", true);
     if (j.get("archive_variant")) i.archive_variant = int(j.int_or("archive_variant"));
     if (const Json* v = j.get("variants"); v && v->is_array())
         for (const Json& e : v->array) i.variants.emplace_back(int(e.int_or("index")), e.str("label"));
@@ -281,21 +283,24 @@ QueueState RequirementQueue::state() const {
 
 std::vector<QueueItem> RequirementQueue::items_of(const RequirementPlan& plan, const QueueStart& how) {
     std::vector<QueueItem> items;
-    auto add_main_files = [&](QueueItem base) {
-        const NexusInstallRequest& rq = *how.main;
-        for (size_t k = 0; k < rq.files.size(); ++k) {
+    std::vector<const NexusInstallRequest*> wanted;
+    if (how.main) wanted.push_back(&*how.main);
+    for (const NexusInstallRequest& r : how.more) wanted.push_back(&r);
+    std::set<const NexusInstallRequest*> added;
+    auto add_main_files = [&](const QueueItem& base, const NexusInstallRequest& rq) {
+        for (const NexusFilePick& p : rq.files) {
             QueueItem i = base;
-            const NexusFilePick& p = rq.files[k];
             i.file_id = p.file_id;
             i.is_extra = p.extra;
             i.label = p.label;
             i.replace = rq.replace;
+            i.enable = rq.enable;
             if (!p.extra) i.archive_variant = rq.archive_variant;
             if (p.extra) i.enable_only = false;
             items.push_back(std::move(i));
         }
+        added.insert(&rq);
     };
-    bool main_added = false;
     for (const PlanEntry& e : plan.steps) {
         if (how.only_main && !e.is_main) continue;
         QueueItem i;
@@ -305,22 +310,29 @@ std::vector<QueueItem> RequirementQueue::items_of(const RequirementPlan& plan, c
         i.enable_only = e.action == ReqAction::Enable;
         i.folder = e.folder;
         i.needs = e.needs;
-        if (how.main && how.main->mod_id == e.mod_id && !how.main->files.empty() && !i.enable_only) {
-            if (i.mod_name.empty()) i.mod_name = how.main->mod_name;
-            add_main_files(i);
-            main_added = true;
+        const auto it = std::find_if(wanted.begin(), wanted.end(), [&](const NexusInstallRequest* r) { return r->mod_id == e.mod_id; });
+        const NexusInstallRequest* rq = it == wanted.end() ? nullptr : *it;
+        if (rq && !rq->files.empty() && !i.enable_only) {
+            if (i.mod_name.empty()) i.mod_name = rq->mod_name;
+            add_main_files(i, *rq);
         } else {
+            if (rq) {
+                i.enable = rq->enable;
+                if (i.mod_name.empty()) i.mod_name = rq->mod_name;
+            }
             items.push_back(std::move(i));
         }
     }
-    // the chosen mod is installed already and the screen asked for something of it: an update, another file
-    if (how.main && !main_added && !how.main->files.empty() &&
-        std::none_of(items.begin(), items.end(), [&](const QueueItem& i) { return i.mod_id == how.main->mod_id; })) {
+    // a chosen mod that is installed already and the screen asked for something of it: an update, another file
+    for (const NexusInstallRequest* rq : wanted) {
+        if (added.count(rq) || rq->files.empty() ||
+            std::any_of(items.begin(), items.end(), [&](const QueueItem& i) { return i.mod_id == rq->mod_id; }))
+            continue;
         QueueItem i;
-        i.mod_id = how.main->mod_id;
-        i.mod_name = how.main->mod_name;
+        i.mod_id = rq->mod_id;
+        i.mod_name = rq->mod_name;
         i.is_main = true;
-        add_main_files(i);
+        add_main_files(i, *rq);
     }
     return items;
 }
@@ -556,7 +568,7 @@ void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
     if (!installed.ok()) return fail_item(i, installed.error());
     const auto have = installed->find(item.mod_id);
     if (have != installed->end() && !item.is_extra && !item.replace && (item.enable_only || item.file_id == 0)) {   // installed meanwhile, or only off
-        if (!have->second.enabled) {
+        if (!have->second.enabled && item.enable) {
             if (!ensure_restore_point(ctx, i)) return;
             if (auto st = m_.set_enabled(have->second.folder, true); !st.ok()) return fail_item(i, st.error());
         }
@@ -582,6 +594,7 @@ void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
     rq.mod_id = item.mod_id;
     rq.mod_name = item.mod_name;
     rq.replace = item.replace;
+    rq.enable = item.enable;
     rq.archive_variant = item.archive_variant;
     NexusFilePick p;
     p.file_id = file.file_id;
@@ -628,7 +641,7 @@ void RequirementQueue::install_downloaded(size_t i, const fs::path& file, const 
     ir.archive = file;
     ir.name = folder;
     ir.variant = item.archive_variant;
-    ir.enable = true;
+    ir.enable = item.enable;
     ir.replace = item.replace;
     ir.version = item.version;
     ir.source.kind = "nexus";

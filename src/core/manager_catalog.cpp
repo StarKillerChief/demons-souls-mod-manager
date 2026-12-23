@@ -915,6 +915,7 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
             if (!r.ok()) {
                 if (r.error().code == ErrorCode::NexusNeedsWebsite) {
                     out.notes.push_back("\"" + p.name + "\" needs the Nexus website (free account): open its page and download it there.");
+                    out.needs_website.push_back(nr);
                     continue;
                 }
                 return r.error();
