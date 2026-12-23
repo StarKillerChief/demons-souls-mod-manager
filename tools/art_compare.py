@@ -33,7 +33,7 @@ def noise(w, h, ch, seed=1, smooth=0):
         # something with structure, not only noise: blurred noise plus a few hard edges
         im = im.filter(ImageFilter.GaussianBlur(smooth))
         px = im.load()
-        for x in range(w // 3, w // 3 + 7):
+        for x in range(w // 3, min(w, w // 3 + 7)):
             for y in range(h):
                 px[x, y] = (255,) * ch if ch > 1 else 255
     return im
