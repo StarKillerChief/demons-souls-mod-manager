@@ -21,9 +21,11 @@ Sua lista de mods, a ordem, as coleções, as configurações, os pontos de rest
 
 ## Com quem o programa se conecta
 
-- **Nexus Mods**, para procurar, mostrar e baixar mods.
+- **Nexus Mods**, para procurar, mostrar e baixar mods (`nexusmods.com`, a página de login `users.nexusmods.com` e os servidores de download, `nexus-cdn.com`).
 - **GitHub**, para ver se há versões novas e baixar mods publicados lá.
 - **Catálogos que você mesmo adicionar**, se adicionar algum.
+
+A janela do Nexus dentro do programa usa o motor WebView2 (Edge) do Windows. A página do Nexus carrega nela tudo o que o Nexus colocar, como no seu navegador, e o motor é da Microsoft, com a política de privacidade da Microsoft.
 
 Como qualquer site, esses serviços veem o seu endereço IP e têm as próprias políticas de privacidade.
 

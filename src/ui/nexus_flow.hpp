@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+// Connects the download queue to the Nexus window: when an item waits for the player, the window opens that file's page;
+// when the file arrives it is checked against what Nexus listed, handed to the queue's normal install and the next item
+// is opened. The window appears only when Nexus refuses a file (Premium never sees it). See docs/requirements.md.
+#pragma once
+
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "desmm/requirement_queue.hpp"
+#include "ui/loc.hpp"
+#include "ui/nexus_window.hpp"
+
+namespace desmm::ui {
+
+/// Queues files the API refused (dependencies first, the chosen mods last). An unfinished queue is merged in, so
+/// "Continue later" followed by another Install loses nothing. Does network calls: not on the UI thread.
+/// `collection` = the code or file text when the request comes from a collection: its order and on / off are put in
+/// place after the last file.
+Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection = {});
+
+enum class NexusFlowEnd {
+    Finished,       // everything is installed
+    Later,          // the player closed the window: the queue is kept
+    Fallback,       // no window: the file has to be downloaded in the browser (the queue watches Downloads)
+    NeedsVariant,   // the archive holds several versions: ask, then choose_variant()
+    Failed,         // an install failed; the queue is kept
+};
+
+struct NexusFlowDeps {
+    RequirementQueue* queue = nullptr;
+    const Localizer* loc = nullptr;
+    std::filesystem::path download_dir;   // the manager's own folder for received files
+    NexusWindowFactory make_window;       // null = never a window
+    /// Runs `op` away from the UI thread, then `after` on it. In tests both run at once.
+    std::function<void(std::function<void(const OpContext&)> op, std::function<void()> after)> run;
+    std::function<void(const std::string& url)> open_browser;
+    std::function<void(NexusFlowEnd end, const QueueState& state)> ended;
+    std::function<void()> installed;      // one more item is installed (refresh the library)
+    std::function<void(const std::string& line)> log;   // only redacted addresses are ever passed
+};
+
+/// UI thread only.
+class NexusFlow final : public INexusWindowEvents {
+public:
+    explicit NexusFlow(NexusFlowDeps deps);
+    ~NexusFlow() override;
+
+    void resume();                        // starts or goes on with the saved queue
+    void tick();                          // about once a second while active()
+    void choose_variant(int variant);
+    /// A "Mod Manager Download" link; true when it is for the item being waited for.
+    bool offer_link(const std::string& link);
+    bool active() const { return active_; }
+    bool window_open() const { return window_ && window_->is_open(); }
+    bool fallback() const { return fallback_; }
+
+    void on_address(const std::string& url) override;
+    bool on_download_start(const std::string& url, const std::string& content_disposition, int64_t total, std::filesystem::path* target) override;
+    void on_download_progress(uint64_t received, int64_t total) override;
+    void on_download_done(const std::filesystem::path& file) override;
+    void on_download_interrupted(const std::filesystem::path& file) override;
+    void on_nxm(const std::string& link) override;
+    void on_open_external(const std::string& url) override;
+    void on_open_in_browser() override;
+    void on_later() override;
+    void on_failed(const std::string& why) override;
+
+    /// The window's texts for this state (also used for the snapshots).
+    NexusView view(const QueueState& s) const;
+    void set_signing_in(bool on) { signing_in_ = on; }
+    void set_download(uint64_t received, int64_t total);
+    void clear_download() { downloading_ = false; }
+
+private:
+    void run(std::function<void(const OpContext&)> op);
+    void settle();
+    void end(NexusFlowEnd why);
+    void show(const QueueState& s);
+    void log(const std::string& line) const;
+    static const QueueItem* waiting(const QueueState& s);
+
+    NexusFlowDeps d_;
+    std::unique_ptr<INexusWindow> window_;
+    NexusView shown_;
+    bool active_ = false, fallback_ = false, window_failed_ = false;
+    bool busy_ = false;                   // an operation is on the worker
+    bool signing_in_ = false, downloading_ = false;
+    uint64_t received_ = 0;
+    int64_t total_ = -1;
+    std::string page_;                    // the page asked for
+    std::string browser_page_;            // the page already opened in the browser (fallback)
+    std::string warning_;                 // shown instead of the usual second line
+    std::filesystem::path arrived_;       // a received file not yet handed to the queue
+    int installed_count_ = 0;
+    std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+};
+
+}  // namespace desmm::ui

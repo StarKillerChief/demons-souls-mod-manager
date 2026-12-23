@@ -355,6 +355,35 @@ int make_difference(const Args& a) {
     return 0;
 }
 
+void print_requirements(const Json& j) {
+    if (const Json* mods = j.get("mods")) {
+        if (mods->array.empty()) std::printf("No installed mod is missing a requirement (from what is stored on this PC).\n");
+        for (const Json& m : mods->array) {
+            std::printf("%s\n", m.str("folder").c_str());
+            for (const Json& r : m.get("missing")->array)
+                std::printf("  %s %s (mod %lld, %s)%s\n", r.bool_or("installed_but_off") ? "turned off:" : "missing:   ", r.str("name").c_str(), (long long)r.int_or("mod_id"),
+                            r.str("source").c_str(), r.bool_or("likely_covered") ? " - Soulbrandt may already do this" : "");
+        }
+        return;
+    }
+    auto line = [](const Json& e, int n) {
+        const std::string name = e.str("name").empty() ? "(name unknown)" : e.str("name");
+        if (n > 0) std::printf("  %d. ", n);
+        else std::printf("  -  ");
+        std::printf("%s (mod %lld) [%s, %s]%s\n", name.c_str(), (long long)e.int_or("mod_id"), e.str("action").c_str(), e.str("source").c_str(), e.bool_or("main") ? " - the chosen mod" : "");
+        const std::string why = g_pt ? e.str("covered_pt") : e.str("covered_en");
+        if (!why.empty()) std::printf("       %s%s\n", e.bool_or("likely_covered") ? "Likely: " : "", why.c_str());
+    };
+    std::printf("Install order (one at a time):\n");
+    int n = 0;
+    for (const Json& e : j.get("steps")->array) line(e, ++n);
+    if (n == 0) std::printf("  nothing to install\n");
+    if (!j.get("others")->array.empty()) std::printf("Also:\n");
+    for (const Json& e : j.get("others")->array) line(e, 0);
+    if (j.bool_or("cycle")) std::printf("Two of these mods require each other; each appears once.\n");
+    if (!j.bool_or("complete")) std::printf("Nexus could not be asked about everything (offline?): the list may be incomplete.\n");
+}
+
 void usage() {
     std::fputs(
         "desmm - Demon's Souls mod manager (core CLI)\n"
@@ -388,6 +417,8 @@ void usage() {
         "                               builds the \"Merged textures\" mod so both mods' textures show. --pt: plain Portuguese\n"
         "  restore list | create [label] | apply <id>\n"
         "  check                        look for problems; exit code 1 if there is an error\n"
+        "  requirements [mod]           what a Nexus mod needs, in install order (number, page or installed folder);\n"
+        "                               without a mod: installed mods that lack a requirement (no network). --pt, --json\n"
         "  apply-pending                apply an order change queued while the game ran\n"
         "  meta <name> [--note T] [--color C] [--group G]\n"
         "  housekeeping                 purge old trash and restore points\n"
@@ -619,6 +650,10 @@ int main(int argc, char** argv) {
         const int errors = get_int(j, "errors");
         const int code = finish(rc, print_check);
         return code != 0 ? code : (errors > 0 ? 1 : 0);
+    }
+    if (cmd == "requirements") {
+        rc = desmm_requirements(m, name_at(1).c_str(), &out);
+        return finish(rc, print_requirements);
     }
     if (cmd == "apply-pending") {
         rc = desmm_apply_pending(m, &out);

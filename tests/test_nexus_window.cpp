@@ -1,0 +1,921 @@
+// SPDX-License-Identifier: MIT
+// The Nexus download window (docs/requirements.md). The queue and the flow run against a fake Nexus and a fake window.
+// The real WebView2 window is only driven against a page served on 127.0.0.1, far off the desktop, with a temporary
+// profile. Nothing here contacts Nexus, opens a browser or shows a dialog.
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#endif
+
+#include <atomic>
+#include <chrono>
+#include <thread>
+
+#include "desmm/collection.hpp"
+#include "fake_nexus.hpp"
+#include "ui/nexus_flow.hpp"
+#include "ui/nexus_window_logic.hpp"
+#include "ui/nexus_window_win32.hpp"
+#ifdef DESMM_TEST_HAS_UI
+#include "ui/app.hpp"
+#include "ui/backend_core.hpp"
+#endif
+
+using namespace desmm::ui;
+
+namespace {
+
+fs::path source_dir() { return path_from_utf8(DESMM_SOURCE_DIR); }
+
+Localizer strings(const char* lang = "en") {
+    Localizer l;
+    l.set_fallback("en");
+    l.load_dir(source_dir() / "assets" / "lang");
+    l.set_language(lang);
+    return l;
+}
+
+struct FakeWindow final : INexusWindow {
+    struct Seen {
+        INexusWindowEvents* events = nullptr;
+        bool open = false, can_open = true;
+        int opened = 0;
+        std::vector<std::string> pages;
+        NexusView view;
+    };
+    explicit FakeWindow(Seen& s) : seen(s) {}
+    Seen& seen;
+    bool open(const NexusView& v) override {
+        if (!seen.can_open) return false;
+        seen.open = true;
+        ++seen.opened;
+        seen.view = v;
+        return true;
+    }
+    void navigate(const std::string& url) override { seen.pages.push_back(url); }
+    void set_view(const NexusView& v) override { seen.view = v; }
+    void close() override { seen.open = false; }
+    bool is_open() const override { return seen.open; }
+};
+
+NexusFilePick pick(int64_t file_id) {
+    NexusFilePick p;
+    p.file_id = file_id;
+    return p;
+}
+
+std::string page_of(int64_t mod) { return "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(mod) + "?tab=files&file_id=" + std::to_string(mod * 10); }
+std::string cdn_of(const std::string& name) { return "https://supporter-files.nexus-cdn.com/2952/" + name + "?md5=secretsecret&expires=1&user_id=42"; }
+std::string disposition_of(const std::string& name) { return "attachment; filename=\"" + name + "\""; }
+
+// A flow over the fake Nexus: operations run at once, the window and the browser are recorders.
+struct FlowRig {
+    Rig r;
+    Localizer loc = strings();
+    FakeWindow::Seen win;
+    std::unique_ptr<RequirementQueue> q;
+    std::unique_ptr<NexusFlow> flow;
+    std::vector<std::string> browser, log;
+    std::vector<NexusFlowEnd> ends;
+    bool no_factory = false;
+    fs::path received() const { return r.m->where().manager_dir / "nexus-downloads"; }
+
+    FlowRig() {
+        r.chain();
+        r.net.refuse = {101, 102, 103};
+    }
+    void make() {
+        QueueOptions o;
+        o.downloads_dir = r.downloads();
+        flow.reset();
+        q = std::make_unique<RequirementQueue>(*r.m, o);
+        NexusFlowDeps d;
+        d.queue = q.get();
+        d.loc = &loc;
+        d.download_dir = received();
+        if (!no_factory)
+            d.make_window = [this](INexusWindowEvents& e) {
+                win.events = &e;
+                return std::make_unique<FakeWindow>(win);
+            };
+        d.run = [](std::function<void(const OpContext&)> op, std::function<void()> after) {
+            op(OpContext{});
+            after();
+        };
+        d.open_browser = [this](const std::string& u) { browser.push_back(u); };
+        d.ended = [this](NexusFlowEnd e, const QueueState&) { ends.push_back(e); };
+        d.log = [this](const std::string& l) { log.push_back(l); };
+        flow = std::make_unique<NexusFlow>(std::move(d));
+    }
+    void want(int64_t mod) {
+        if (!flow) make();
+        NexusInstallRequest rq;
+        rq.mod_id = mod;
+        rq.mod_name = "Mod " + std::to_string(mod);
+        CHECK_OK(queue_manual_downloads(*r.m, *q, {rq}));
+        (void)q->run();
+        flow->resume();
+    }
+    // the player clicks Slow download on the page and the file arrives
+    bool deliver(int64_t mod) {
+        const std::string name = r.net.file_name(mod), data = r.net.zip_of(mod);
+        fs::path to;
+        if (!flow->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()), &to)) return false;
+        flow->on_download_progress(data.size() / 2, int64_t(data.size()));
+        th::write_file(to, data);
+        flow->on_download_done(to);
+        return true;
+    }
+};
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------------------------- the rules
+
+TEST(nexus_window_only_nexus_pages_load) {
+    auto v = [](const char* u, bool click = false) { return nexus_navigation_verdict(u, click); };
+    CHECK(v("https://www.nexusmods.com/demonssouls/mods/8") == NavVerdict::Load);
+    CHECK(v("https://users.nexusmods.com/auth/sign_in?redirect_url=x") == NavVerdict::Load);
+    CHECK(v("https://nexusmods.com/") == NavVerdict::Load);
+    CHECK(v("HTTPS://WWW.NexusMods.COM./a") == NavVerdict::Load);
+    CHECK(v("https://supporter-files.nexus-cdn.com/1/a.zip?md5=x") == NavVerdict::DownloadOnly);
+    CHECK(v("nxm://demonssouls/mods/8/files/80?key=k&expires=1") == NavVerdict::Nxm);
+    for (const char* bad : {"http://www.nexusmods.com/", "https://evilnexusmods.com/", "https://www.nexusmods.com.evil.example/", "https://evil.example/www.nexusmods.com",
+                            "https://www.nexusmods.com@evil.example/", "https://evil.example\\@www.nexusmods.com/", "https://www.nexusmods.com:8443/",
+                            "https://accounts.google.com/o/oauth2", "http://127.0.0.1/", "file:///C:/x", "data:text/html,x", "javascript:alert(1)", "ms-settings:", ""}) {
+        CHECK(v(bad) == NavVerdict::Drop);
+    }
+    CHECK(v("https://example.org/ad", true) == NavVerdict::External);
+    CHECK(v("http://example.org/ad", true) == NavVerdict::External);
+    CHECK(v("file:///C:/x", true) == NavVerdict::Drop);
+    CHECK(nexus_download_allowed("https://cf-files.nexusmods.com/cdn/1.zip"));
+    CHECK(nexus_download_allowed("https://premium-files.nexus-cdn.com/a.zip"));
+    CHECK(!nexus_download_allowed("https://evil.example/a.zip"));
+    CHECK(!nexus_download_allowed("http://www.nexusmods.com/a.zip"));
+    CHECK(is_sign_in_address("https://users.nexusmods.com/auth/sign_in"));
+    CHECK(!is_sign_in_address("https://www.nexusmods.com/demonssouls/mods/8"));
+    CHECK(!is_sign_in_address("https://users.example.com/auth/sign_in"));
+    CHECK(is_mod_page(page_of(8), 8));
+    CHECK(!is_mod_page(page_of(88), 8));
+}
+
+TEST(nexus_window_logs_keep_host_path_and_file_id_only) {
+    CHECK_EQ(redact_address("https://www.nexusmods.com/demonssouls/mods/8?tab=files&file_id=80&key=SECRET#frag"), std::string("https://www.nexusmods.com/demonssouls/mods/8?file_id=80"));
+    CHECK_EQ(redact_address(cdn_of("a.zip")), std::string("https://supporter-files.nexus-cdn.com/2952/a.zip"));
+    CHECK_EQ(redact_address("nxm://demonssouls/mods/8/files/80?key=SECRET&expires=9&user_id=1"), std::string("nxm://demonssouls/mods/8/files/80"));
+    CHECK_EQ(redact_address("https://user:pass@host.example/p?file_id=1x"), std::string("https://host.example/p"));
+    CHECK_EQ(redact_address("data:text/html,SECRET"), std::string("data:"));
+}
+
+TEST(nexus_window_file_names_never_carry_a_path) {
+    CHECK_EQ(safe_file_name("..\\..\\Windows\\evil.zip"), std::string("evil.zip"));
+    CHECK_EQ(safe_file_name("../../x/y.zip"), std::string("y.zip"));
+    CHECK_EQ(safe_file_name(".."), std::string());
+    CHECK_EQ(safe_file_name("a:b*c?.zip"), std::string("a_b_c_.zip"));
+    CHECK_EQ(safe_file_name("con.zip"), std::string("_con.zip"));
+    CHECK_EQ(safe_file_name("COM1"), std::string("_COM1"));
+    CHECK_EQ(safe_file_name("name.zip. . "), std::string("name.zip"));
+    CHECK_EQ(safe_file_name("a\nb\x01.zip"), std::string("ab.zip"));
+    CHECK_EQ(safe_file_name("x\xE2\x80\xAEpiz.exe"), std::string("xpiz.exe"));
+    const std::string longer = safe_file_name(std::string(400, 'n') + ".zip");
+    CHECK(longer.size() == 150 && longer.substr(146) == ".zip");
+    CHECK_EQ(download_file_name("attachment; filename=\"A;B (x).zip\"", "https://h.nexusmods.com/z"), std::string("A;B (x).zip"));
+    CHECK_EQ(download_file_name("attachment; filename=plain.zip; size=3", ""), std::string("plain.zip"));
+    CHECK_EQ(download_file_name("attachment; filename=\"old.zip\"; filename*=UTF-8''Mod%20%C3%A9.zip", ""), std::string("Mod \xC3\xA9.zip"));
+    CHECK_EQ(download_file_name("attachment; filename=\"..%5C..%5Ca.zip\"; filename*=UTF-8''..%2F..%2Fb.zip", ""), std::string("b.zip"));
+    CHECK_EQ(download_file_name("", "https://h.nexus-cdn.com/2952/Mod%20A-8-1.zip?md5=1"), std::string("Mod A-8-1.zip"));
+    CHECK_EQ(download_file_name("", "https://h.nexus-cdn.com/a/%2E%2E%5Cevil.exe"), std::string("evil.exe"));
+    CHECK_EQ(download_file_name("inline", "https://h.nexus-cdn.com/"), std::string());
+    CHECK(download_name_ok("Mod.zip", "mod.zip") && download_name_ok("Mod.zip", "Mod (1).zip"));
+    CHECK(!download_name_ok("Mod.zip", "Other.zip") && !download_name_ok("Mod.zip", "") && !download_name_ok("", "Mod.zip"));
+    CHECK(download_size_ok(100, 0, 100) && download_size_ok(2048, 1023, 3000));
+    CHECK(!download_size_ok(100, 0, 101) && !download_size_ok(0, 0, 0));
+}
+
+// ------------------------------------------------------------------------------------------------------------- the flow
+
+TEST(nexus_window_opens_dependencies_first_and_closes_after_the_last_file) {
+    FlowRig t;
+    t.want(101);
+    CHECK_EQ(t.win.opened, 1);
+    CHECK_EQ(t.win.pages, std::vector<std::string>({page_of(103)}));
+    CHECK(t.win.view.heading == "Click Slow download" && t.win.view.sub.find("opens the next one") != std::string::npos);
+    CHECK_EQ(t.win.view.rows.size(), size_t(3));
+    CHECK(t.win.view.rows[0].tone == RowTone::Waiting && t.win.view.rows[1].tone == RowTone::Queued);
+    CHECK(t.deliver(103));
+    CHECK_EQ(t.win.pages.back(), page_of(102));
+    CHECK(t.win.view.rows[0].tone == RowTone::Done);
+    CHECK(t.deliver(102));
+    CHECK(t.win.view.sub.find("last file") != std::string::npos);
+    CHECK(t.ends.empty());
+    CHECK(t.deliver(101));
+    CHECK(!t.win.open && !t.flow->active());
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Finished}));
+    CHECK_EQ(t.win.pages.size(), size_t(3));
+    CHECK(t.browser.empty());
+    CHECK_EQ(t.r.order(), std::vector<std::string>({"Mod 101", "Mod 102", "Mod 103"}));   // each above what it needs
+    CHECK(th::list_dir(t.received()).empty());                                            // installed copies are not kept
+    for (const std::string& line : t.log) CHECK(line.find("secret") == std::string::npos && line.find("user_id") == std::string::npos);
+}
+
+TEST(nexus_window_never_appears_when_the_api_serves_the_files) {
+    FlowRig t;
+    t.r.net.premium = true;
+    t.want(101);
+    CHECK_EQ(t.win.opened, 0);
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Finished}));
+    CHECK_EQ(t.r.order().size(), size_t(3));
+}
+
+TEST(nexus_window_does_not_accept_another_name_or_size) {
+    FlowRig t;
+    t.want(103);
+    const std::string name = t.r.net.file_name(103), data = t.r.net.zip_of(103);
+    fs::path to;
+    CHECK(!t.flow->on_download_start(cdn_of("setup.exe"), disposition_of("setup.exe"), int64_t(data.size()), &to));
+    CHECK(to.empty() && t.win.view.warning && t.win.view.sub.find("setup.exe") != std::string::npos && t.win.view.sub.find(name) != std::string::npos);
+    CHECK(!t.flow->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()) + 1, &to));
+    CHECK(t.win.view.warning);
+    // the size is only known at the end: the file is removed, not installed, and the page is shown again
+    CHECK(t.flow->on_download_start(cdn_of(name), disposition_of(name), -1, &to));
+    th::write_file(to, data + "more");
+    const size_t pages = t.win.pages.size();
+    t.flow->on_download_done(to);
+    CHECK(!fs::exists(to) && t.r.order().empty());
+    CHECK(t.win.open && t.win.view.warning && t.win.pages.size() == pages + 1);
+    // an interrupted download is removed and said
+    CHECK(t.flow->on_download_start(cdn_of(name), disposition_of(name), -1, &to));
+    th::write_file(to, "half");
+    t.flow->on_download_interrupted(to);
+    CHECK(!fs::exists(to) && t.win.view.sub.find("stopped") != std::string::npos);
+    CHECK(t.deliver(103));
+    CHECK_EQ(t.r.order().size(), size_t(1));
+}
+
+TEST(nexus_window_close_keeps_the_queue_and_resumes_after_a_restart) {
+    FlowRig t;
+    t.r.mod(200);
+    t.r.net.refuse.insert(200);
+    t.want(101);
+    CHECK(t.deliver(103));
+    t.flow->on_later();
+    CHECK(!t.win.open && !t.flow->active() && t.q->state().paused);
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Later}));
+    CHECK_EQ(t.r.order().size(), size_t(1));
+    CHECK(fs::exists(t.r.m->where().manager_dir / "requirements" / "queue.json"));
+    t.make();   // the program was closed and opened again
+    t.win.pages.clear();
+    t.flow->resume();
+    CHECK_EQ(t.win.pages, std::vector<std::string>({page_of(102)}));
+    // another Install meanwhile: both are queued, nothing is lost
+    t.flow->on_later();
+    t.want(200);
+    const QueueState s = t.q->state();
+    CHECK_EQ(s.items.size(), size_t(3));
+    CHECK(s.items[0].mod_id == 102 && s.items[1].mod_id == 101 && s.items[2].mod_id == 200);
+    CHECK(t.deliver(102) && t.deliver(101) && t.deliver(200));
+    CHECK(t.ends.back() == NexusFlowEnd::Finished);
+    CHECK_EQ(t.r.order().size(), size_t(4));
+}
+
+TEST(nexus_window_falls_back_to_the_browser_and_still_installs) {
+    for (int how = 0; how < 3; ++how) {   // no factory, a window that cannot be made, a page that fails
+        FlowRig t;
+        t.no_factory = how == 0;
+        t.win.can_open = how != 1;
+        t.want(102);
+        if (how == 2) {
+            t.flow->on_failed("the page did not load");
+            t.flow->on_failed("again");
+        }
+        CHECK(!t.win.open && t.flow->fallback() && t.flow->active());
+        CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Fallback}));
+        CHECK_EQ(t.browser, std::vector<std::string>({page_of(103)}));
+        t.r.arrive(103);   // saved by the browser in Downloads
+        for (int k = 0; k < 3 && t.browser.size() < 2; ++k) t.flow->tick();
+        CHECK_EQ(t.browser, std::vector<std::string>({page_of(103), page_of(102)}));
+        t.r.arrive(102);
+        for (int k = 0; k < 3 && t.flow->active(); ++k) t.flow->tick();
+        CHECK(t.ends.back() == NexusFlowEnd::Finished);
+        CHECK_EQ(t.r.order().size(), size_t(2));
+        CHECK(fs::exists(t.r.downloads() / path_from_utf8(t.r.net.file_name(103))));   // the player's files stay
+    }
+}
+
+TEST(nexus_window_sign_in_links_and_the_footer) {
+    FlowRig t;
+    t.want(103);
+    t.flow->on_address("https://users.nexusmods.com/auth/sign_in");
+    CHECK(t.win.view.heading == "Sign in to your Nexus account" && t.win.view.rows[0].state == "Waiting for you to sign in");
+    t.flow->on_address("https://www.nexusmods.com/");   // Nexus left the player on the front page
+    CHECK_EQ(t.win.pages, std::vector<std::string>({page_of(103), page_of(103)}));
+    t.flow->on_address(page_of(103));
+    CHECK(t.win.view.heading == "Click Slow download" && t.win.pages.size() == 2);
+    t.flow->on_open_in_browser();
+    CHECK_EQ(t.browser, std::vector<std::string>({page_of(103)}));
+    t.flow->on_open_external("file:///C:/Windows/notepad.exe");
+    CHECK_EQ(t.browser.size(), size_t(1));
+    CHECK(!t.flow->offer_link("nxm://demonssouls/mods/101/files/1010?key=abc&expires=4102444800"));
+    CHECK(t.flow->offer_link("nxm://demonssouls/mods/103/files/1030?key=abc&expires=4102444800"));
+    CHECK_EQ(t.r.order().size(), size_t(1));
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Finished}));
+}
+
+TEST(nexus_window_long_queues_and_every_string) {
+    FlowRig t;
+    t.make();
+    QueueState s;
+    s.active = true;
+    s.items.resize(12);
+    for (size_t i = 0; i < s.items.size(); ++i) {
+        s.items[i].mod_id = int64_t(i + 1);
+        s.items[i].mod_name = "Mod " + std::to_string(i + 1);
+        s.items[i].state = i < 7 ? QueueItemState::Done : QueueItemState::NeedsManualDownload;
+    }
+    s.total = 12;
+    s.done = 7;
+    s.step = 8;
+    const NexusView v = t.flow->view(s);
+    CHECK_EQ(v.rows.size(), size_t(5));
+    CHECK(v.rows[1].name == "8. Mod 8" && v.rows[1].tone == RowTone::Waiting && v.rows.back().name == "and 8 more");
+    CHECK(t.loc.missing().empty());
+    Localizer pt = strings("pt-BR");
+    for (const std::string& k : t.loc.keys("en"))
+        if (k.rfind("nxw.", 0) == 0) CHECK(pt.raw("pt-BR", k) != nullptr);
+}
+
+TEST(nexus_window_collection_leaves_refused_files_to_the_queue) {
+    Rig author;
+    author.net.premium = true;
+    author.mod(101);
+    NexusInstallRequest rq;
+    rq.mod_id = 101;
+    rq.mod_name = "Mod 101";
+    rq.files = {pick(1010)};
+    CHECK_OK(author.m->install_nexus(rq));
+    auto c = author.m->export_collection("Mine", "me");
+    CHECK_OK(c);
+    Rig player;
+    player.mod(101);
+    player.net.refuse = {101};
+    auto done = player.m->install_collection(c.value());
+    CHECK_OK(done);
+    CHECK_EQ(done->needs_website.size(), size_t(1));
+    CHECK(done->needs_website[0].mod_id == 101 && done->needs_website[0].files.size() == 1 && done->needs_website[0].files[0].file_id == 1010);
+}
+
+// --------------------------------------------------------------------------------------------------- the window's parts
+
+#ifdef _WIN32
+TEST(nexus_window_chrome_fits_at_every_scale) {
+    for (const char* lang : {"en", "pt-BR"}) {
+        FlowRig t;
+        t.loc = strings(lang);
+        t.make();
+        QueueState s;
+        s.active = true;
+        s.items.resize(2);
+        s.items[0].mod_name = "A requirement with a rather long name for one line of the list";
+        s.items[1].mod_name = "Nome do mod";
+        for (auto& i : s.items) i.state = QueueItemState::NeedsManualDownload;
+        s.total = 2;
+        s.step = 1;
+        s.items[0].mod_name = "Mod B";
+        for (float scale : {1.f, 1.25f, 1.5f, 2.f}) {
+            for (int state = 0; state < 3; ++state) {
+                t.flow->set_signing_in(state == 1);
+                if (state == 2) t.flow->set_download(5u << 20, 19 << 20);
+                else t.flow->clear_download();
+                for (const auto& [w, h] : {std::pair<int, int>{880, 560}, {1180, 820}}) {
+                    const ChromeImage img = render_nexus_chrome(t.flow->view(s), "https://www.nexusmods.com/x", int(w * scale), int(h * scale), scale,
+                                                                source_dir() / "assets" / "fonts", "page");
+                    CHECK(!img.rgba.empty());
+                    CHECK(img.fits);
+                }
+            }
+        }
+    }
+}
+#endif
+
+// ------------------------------------------------------------------------------------- the real window, 127.0.0.1 only
+
+#if defined(_WIN32) && defined(DESMM_HAVE_WEBVIEW2)
+namespace {
+
+struct LocalSite {
+    SOCKET listener = INVALID_SOCKET;
+    int port = 0;
+    std::thread thread;
+    std::string file_body = std::string(20000, 'z');
+
+    LocalSite() {
+        WSADATA w{};
+        WSAStartup(MAKEWORD(2, 2), &w);
+        listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        bind(listener, reinterpret_cast<sockaddr*>(&a), sizeof a);
+        listen(listener, 8);
+        int n = sizeof a;
+        getsockname(listener, reinterpret_cast<sockaddr*>(&a), &n);
+        port = ntohs(a.sin_port);
+        thread = std::thread([this] { serve(); });
+    }
+    ~LocalSite() {
+        closesocket(listener);
+        thread.join();
+        WSACleanup();
+    }
+    std::string url(const std::string& path) const { return "http://127.0.0.1:" + std::to_string(port) + path; }
+    void serve() {
+        for (;;) {
+            SOCKET c = accept(listener, nullptr, nullptr);
+            if (c == INVALID_SOCKET) return;
+            std::thread([this, c] {
+                const DWORD wait = 3000;
+                setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&wait), sizeof wait);
+                char buf[4096];
+                const int n = recv(c, buf, sizeof buf - 1, 0);
+                if (n > 0) {
+                    const std::string request(buf, size_t(n));
+                    const std::string path = request.substr(0, request.find('\r'));
+                    std::string type = "text/html", extra, body;
+                    if (path.find("/file") != std::string::npos) {
+                        type = "application/octet-stream";
+                        extra = "Content-Disposition: attachment; filename=\"..\\\\..\\\\Local Mod-1.zip\"\r\n";
+                        body = file_body;
+                    } else if (path.find("/page") != std::string::npos) {
+                        // our own test page: leaves for another host and opens a pop-up without a click, then downloads
+                        body = "<!doctype html><title>t</title><script>window.open('http://localhost:" + std::to_string(port) +
+                               "/popup');location.href='http://localhost:" + std::to_string(port) +
+                               "/elsewhere';setTimeout(function(){location.href='/file';},1500);</script>";
+                    } else {
+                        body = "<!doctype html>other";
+                    }
+                    const std::string out = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: " + type + "\r\n" + extra + "Content-Length: " + std::to_string(body.size()) +
+                                            "\r\n\r\n" + body;
+                    send(c, out.data(), int(out.size()), 0);
+                }
+                shutdown(c, SD_SEND);
+                closesocket(c);
+            }).detach();
+        }
+    }
+};
+
+struct Recorder final : INexusWindowEvents {
+    fs::path folder;
+    std::vector<std::string> addresses, external;
+    std::string disposition, failed;
+    int64_t total = -2;
+    bool done = false, interrupted = false;
+    fs::path file;
+    void on_address(const std::string& u) override { addresses.push_back(u); }
+    bool on_download_start(const std::string& u, const std::string& d, int64_t t, fs::path* target) override {
+        disposition = d;
+        total = t;
+        file = folder / path_from_utf8(download_file_name(d, u));
+        *target = file;
+        return true;
+    }
+    void on_download_progress(uint64_t, int64_t) override {}
+    void on_download_done(const fs::path&) override { done = true; }
+    void on_download_interrupted(const fs::path&) override { interrupted = true; }
+    void on_nxm(const std::string&) override {}
+    void on_open_external(const std::string& u) override { external.push_back(u); }
+    void on_open_in_browser() override {}
+    void on_later() override {}
+    void on_failed(const std::string& why) override { failed = why; }
+};
+
+template <class Done>
+bool pump_until(Done done, int ms) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    while (!done()) {
+        if (std::chrono::steady_clock::now() > end) return false;
+        MSG m{};
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+    }
+    return true;
+}
+
+}  // namespace
+
+TEST(nexus_window_real_webview_against_a_local_page) {
+    if (!webview_runtime_available()) {
+        std::printf("    (no WebView2 runtime on this PC: not run)\n");
+        return;
+    }
+    th::TempDir tmp;
+    LocalSite site;
+    Recorder seen;
+    seen.folder = tmp.path() / "received";
+    fs::create_directories(seen.folder);
+    NexusWindowOptions o;
+    o.profile_dir = tmp.path() / "profile";
+    o.fonts_dir = source_dir() / "assets" / "fonts";
+    o.off_screen = true;
+    const std::string allowed = site.url("/");
+    o.policy = [allowed](const std::string& url, bool click) {
+        return url.rfind(allowed, 0) == 0 ? NavVerdict::Load : nexus_navigation_verdict(url, click);
+    };
+    o.download_allowed = [allowed](const std::string& url) { return url.rfind(allowed, 0) == 0; };
+    std::vector<std::string> log;
+    o.log = [&log](const std::string& l) { log.push_back(l); };
+    auto window = make_webview_window(seen, o);
+    CHECK(window != nullptr);
+    FlowRig t;
+    t.make();
+    QueueState s;
+    CHECK(window->open(t.flow->view(s)));
+    window->navigate(site.url("/page"));
+    CHECK(pump_until([&] { return seen.done || !seen.failed.empty() || seen.interrupted; }, 45000));
+    CHECK_EQ(seen.failed, std::string());
+    CHECK(seen.done);
+    CHECK_EQ(seen.total, int64_t(site.file_body.size()));
+    CHECK_EQ(path_to_utf8(seen.file.filename()), std::string("Local Mod-1.zip"));
+    CHECK(seen.file.parent_path() == seen.folder && th::read_file(seen.file) == site.file_body);
+    CHECK(!seen.addresses.empty() && seen.addresses.front() == site.url("/page"));
+    for (const std::string& a : seen.addresses) CHECK(a.find("localhost") == std::string::npos);   // the other host never loaded
+    CHECK(seen.external.empty());                                                                  // and no browser without a click
+    DWORD front = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &front);
+    CHECK(front != GetCurrentProcessId());   // the hidden window never took the desktop
+    window->close();
+    CHECK(!window->is_open());
+    pump_until([] { return false; }, 1000);
+    window.reset();
+    // a runtime that is not there: the window says so instead of showing anything
+    NexusWindowOptions none = o;
+    none.runtime_folder = (tmp.path() / "no-runtime").wstring();
+    auto missing = make_webview_window(seen, none);
+    CHECK(!missing->open(t.flow->view(s)));
+    // signing out of the window: its profile goes once the browser has let go of it
+    bool cleared = false;
+    for (int i = 0; i < 20 && !cleared; ++i) {
+        cleared = clear_nexus_profile(o.profile_dir);
+        if (!cleared) pump_until([] { return false; }, 500);
+    }
+    CHECK(cleared && !fs::exists(o.profile_dir));
+}
+#endif
+
+// ------------------------------------------------------------------------------- the program: a collection end to end
+
+#if defined(_WIN32) && defined(DESMM_TEST_HAS_UI)
+TEST(nexus_window_app_takes_a_collection_through_the_window) {
+    Rig author;
+    author.net.premium = true;
+    author.mod(101);
+    author.mod(103);
+    for (int64_t id : {103, 101}) {
+        NexusInstallRequest rq;
+        rq.mod_id = id;
+        rq.mod_name = "Mod " + std::to_string(id);
+        rq.files = {pick(id * 10)};
+        CHECK_OK(author.m->install_nexus(rq));
+    }
+    CHECK_OK(author.m->move("Mod 101", MoveSpec{MoveSpec::Kind::ToIndex, 0}));   // the order the player must end with
+    CHECK_EQ(author.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));
+    auto c = author.m->export_collection("Mine", "me");
+    CHECK_OK(c);
+    const std::string code = collection_to_code(c.value());
+    CHECK(!code.empty());
+
+    Rig p;
+    p.mod(101);
+    p.mod(103);
+    p.net.refuse = {101};
+    CoreBackendOptions bo;
+    bo.locate.mods_dir = path_to_utf8(p.env.mods());
+    bo.locate.data_dir = path_to_utf8(p.env.root / "data");
+    bo.http = &p.net;
+    bo.nexus_keys = &p.keys;
+    bo.downloads = p.downloads();
+    bo.nxm_root = "Software\\DesmmTestNoSuchKey";
+    CoreBackend be(bo);
+    Localizer loc = strings();
+    FakeWindow::Seen win;
+    Platform plat;
+    plat.get_clipboard = [&code] { return code; };
+    plat.nexus_window = [&win](INexusWindowEvents& e) {
+        win.events = &e;
+        return std::make_unique<FakeWindow>(win);
+    };
+    App app(be, loc, AppSettings{}, plat, true);
+    auto settle = [&app] {
+        for (int i = 0; i < 40; ++i) app.update(0.5);
+    };
+    app.dispatch("ctab|install");
+    app.dispatch("cpaste");
+    settle();
+    app.dispatch("cplango");
+    settle();
+    CHECK(win.open);
+    CHECK_EQ(win.pages, std::vector<std::string>({page_of(101)}));
+    const std::string name = p.net.file_name(101), data = p.net.zip_of(101);
+    fs::path to;
+    CHECK(win.events->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()), &to));
+    CHECK(to.parent_path().filename() == "nexus-downloads");
+    th::write_file(to, data);
+    win.events->on_download_done(to);
+    settle();
+    CHECK(!win.open);
+    CHECK_EQ(p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));   // the collection's order
+}
+
+// ------------------------------------------------------------------------------- versions, failures, updates, collections
+
+TEST(nexus_window_asks_which_version_and_installs_it) {
+    FlowRig t;
+    t.r.mod(300);
+    t.r.net.refuse.insert(300);
+    t.r.net.variants.insert(300);
+    t.want(300);
+    CHECK(t.deliver(300));
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::NeedsVariant}));
+    CHECK(!t.win.open);
+    const QueueState s = t.q->state();
+    CHECK(s.items[0].state == QueueItemState::NeedsVariant && s.items[0].variants.size() == 2);
+    CHECK(t.r.order().empty());
+    t.flow->choose_variant(s.items[0].variants[1].first);
+    CHECK(t.ends.back() == NexusFlowEnd::Finished);
+    CHECK(fs::exists(t.r.env.mods() / "Mod 300" / "menu" / "b3000.tpf"));
+    CHECK(!fs::exists(t.r.env.mods() / "Mod 300" / "menu" / "a3000.tpf"));
+    CHECK(!fs::exists(t.received() / path_from_utf8(t.r.net.file_name(300))));
+}
+
+TEST(nexus_window_reports_an_install_that_failed_and_keeps_the_queue) {
+    FlowRig t;
+    t.r.mod(300);
+    t.r.net.refuse.insert(300);
+    t.r.net.bad.insert(300);
+    t.want(300);
+    CHECK(t.deliver(300));
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Failed}));
+    CHECK(!t.win.open && !t.flow->active());
+    const QueueState s = t.q->state();
+    CHECK(s.failed && s.items[0].state == QueueItemState::Failed && !s.items[0].message.empty());
+    CHECK(t.r.order().empty());
+    CHECK(fs::exists(t.r.m->where().manager_dir / "requirements" / "queue.json"));
+    // the file is right the next time: another try opens the page again and installs
+    t.r.net.bad.clear();
+    t.win.pages.clear();
+    t.flow->resume();
+    CHECK_EQ(t.win.pages, std::vector<std::string>({page_of(300)}));
+    CHECK(t.deliver(300));
+    CHECK(t.ends.back() == NexusFlowEnd::Finished);
+    CHECK_EQ(t.r.order().size(), size_t(1));
+}
+
+#ifdef DESMM_TEST_HAS_UI
+namespace {
+
+// The program's controller over the fake Nexus, with a recorder for the window. Signed in with a free account.
+struct AppRig {
+    Rig p;
+    std::unique_ptr<CoreBackend> be;
+    Localizer loc = strings();
+    FakeWindow::Seen win;
+    std::string clipboard;
+    std::vector<std::string> browser;
+    std::unique_ptr<App> app;
+
+    CoreBackendOptions options() {
+        CoreBackendOptions bo;
+        bo.locate = p.env.options().locate;   // the same records as p.m
+        bo.http = &p.net;
+        bo.nexus_keys = &p.keys;
+        bo.downloads = p.downloads();
+        bo.nxm_root = "Software\\DesmmTestNoSuchKey";
+        bo.open_url = [this](const std::string& u) { browser.push_back(u); };
+        return bo;
+    }
+    void open() {
+        app.reset();
+        be = std::make_unique<CoreBackend>(options());
+        Platform plat;
+        plat.get_clipboard = [this] { return clipboard; };
+        plat.nexus_window = [this](INexusWindowEvents& e) {
+            win.events = &e;
+            return std::make_unique<FakeWindow>(win);
+        };
+        app = std::make_unique<App>(*be, loc, AppSettings{}, plat, true);
+        settle();
+    }
+    void settle() {
+        for (int i = 0; i < 40; ++i) app->update(0.5);
+    }
+    void act(const std::string& a) {
+        app->dispatch(a);
+        settle();
+    }
+    bool deliver(int64_t mod, int64_t file_id) {
+        if (!win.events) return false;
+        const std::string name = p.net.file_name(mod), data = p.net.zip_of_file(file_id);
+        fs::path to;
+        if (!win.events->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()), &to)) return false;
+        th::write_file(to, data);
+        win.events->on_download_done(to);
+        settle();
+        return true;
+    }
+    std::string page(int64_t mod, int64_t file_id) const { return "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(mod) + "?tab=files&file_id=" + std::to_string(file_id); }
+};
+
+}  // namespace
+
+TEST(nexus_window_app_the_install_button_of_one_mod) {
+    AppRig a;
+    a.p.chain();
+    a.p.net.refuse = {101, 102, 103};
+    a.open();
+    a.act("go|explore");
+    a.act("sel|nexus-101");
+    a.act("cinst|nexus-101");
+    a.act("cinst|nexus-101");   // the first click may only fetch the page's details
+    CHECK(a.win.open);
+    CHECK_EQ(a.win.pages, std::vector<std::string>({page_of(103)}));   // what it needs first
+    CHECK(a.deliver(103, 1030));
+    CHECK(a.deliver(102, 1020));
+    CHECK(a.deliver(101, 1010));
+    CHECK(!a.win.open);
+    CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 102", "Mod 103"}));
+}
+
+TEST(nexus_window_app_takes_an_update_through_the_same_queue) {
+    AppRig a;
+    a.p.mod(101);
+    a.p.net.premium = true;
+    NexusInstallRequest rq;
+    rq.mod_id = 101;
+    rq.mod_name = "Mod 101";
+    rq.files = {pick(1010)};
+    CHECK_OK(a.p.m->install_nexus(rq));
+    a.p.mod(103);
+    rq.mod_id = 103;
+    rq.mod_name = "Mod 103";
+    rq.files = {pick(1030)};
+    CHECK_OK(a.p.m->install_nexus(rq));
+    CHECK_OK(a.p.m->set_enabled("Mod 101", false));
+    const auto before = a.p.order();
+    // the account is free now, and both have a newer file
+    a.p.net.premium = false;
+    a.p.net.refuse = {101, 103};
+    a.p.net.newer = {101, 103};
+    {   // the file lists seen at install time are old news by now
+        std::vector<fs::path> caches;
+        std::error_code e;
+        for (fs::recursive_directory_iterator it(a.p.env.root.path(), e), end; !e && it != end; it.increment(e))
+            if (it->is_directory() && it->path().filename() == "api") caches.push_back(it->path());
+        CHECK(!caches.empty());
+        for (const fs::path& c : caches) fs::remove_all(c, e);
+    }
+    a.open();
+    a.act("upd|Mod 101");
+    CHECK(a.win.open);
+    CHECK_EQ(a.win.pages, std::vector<std::string>({a.page(101, 1015)}));
+    a.act("upd|Mod 103");   // a second one joins the queue
+    CHECK(a.deliver(101, 1015));
+    CHECK(a.deliver(103, 1035));
+    CHECK(!a.win.open);
+    CHECK(a.browser.empty());
+    CHECK_EQ(a.p.order(), before);   // the same folders, places and on / off
+    CHECK(fs::exists(a.p.env.mods() / "Mod 101" / "param" / "file1015" / "data.param"));
+    CHECK(!fs::exists(a.p.env.mods() / "Mod 101" / "param" / "file1010"));
+    CHECK(fs::exists(a.p.env.mods() / "Mod 103" / "param" / "file1035" / "data.param"));
+}
+
+TEST(nexus_window_app_sign_out_closes_the_window_and_forgets_its_profile) {
+    AppRig a;
+    a.p.mod(101);
+    a.p.net.refuse = {101};
+    a.open();
+    a.act("go|explore");
+    a.act("sel|nexus-101");
+    a.act("cinst|nexus-101");
+    a.act("cinst|nexus-101");
+    CHECK(a.win.open);
+    const fs::path profile = a.p.m->where().manager_dir / "nexus-browser";
+    th::write_file(profile / "EBWebView" / "Cookies", "session");
+    a.act("nxlogout");
+    CHECK(!a.win.open);
+    CHECK(!fs::exists(profile));
+    CHECK(a.p.keys.load()->empty());
+    CHECK(fs::exists(a.p.m->where().manager_dir / "requirements" / "queue.json"));   // what was asked for is kept
+}
+
+namespace {
+
+// A collection of Mod 101 above Mod 103, as another player would share it.
+std::string shared_collection() {
+    Rig author;
+    author.net.premium = true;
+    for (int64_t id : {103, 101}) {
+        author.mod(id);
+        NexusInstallRequest rq;
+        rq.mod_id = id;
+        rq.mod_name = "Mod " + std::to_string(id);
+        rq.files = {pick(id * 10)};
+        CHECK_OK(author.m->install_nexus(rq));
+    }
+    CHECK_OK(author.m->move("Mod 101", MoveSpec{MoveSpec::Kind::ToIndex, 0}));
+    auto c = author.m->export_collection("Mine", "me");
+    CHECK_OK(c);
+    return collection_to_code(c.value());
+}
+
+}  // namespace
+
+TEST(nexus_window_collection_order_is_applied_after_a_restart) {
+    const std::string code = shared_collection();
+    for (const bool player_changes : {false, true}) {
+        Rig p;
+        p.mod(101);
+        p.mod(103);
+        p.mod(200);
+        p.net.premium = true;
+        NexusInstallRequest mine;   // the player's own mod
+        mine.mod_id = 200;
+        mine.mod_name = "Mod 200";
+        mine.files = {pick(2000)};
+        CHECK_OK(p.m->install_nexus(mine));
+        p.net.premium = false;
+        p.net.refuse = {101};
+        auto first = p.m->install_collection(collection_from_code(code).value(), true);
+        CHECK_OK(first);
+        QueueOptions o;
+        o.downloads_dir = p.downloads();
+        {
+            RequirementQueue q(*p.m, o);
+            CHECK_OK(queue_manual_downloads(*p.m, q, first->needs_website, code));
+            CHECK(q.run().needs_website);
+            q.pause();
+        }   // the program is closed here
+        if (player_changes) CHECK_OK(p.m->set_enabled("Mod 103", false));
+        RequirementQueue q(*p.m, o);
+        CHECK(q.state().collection && q.state().collection->text == code);
+        (void)q.resume();
+        p.arrive(101);
+        (void)q.poll();
+        const QueueState done = q.poll();
+        CHECK(done.finished);
+        CHECK(!fs::exists(p.m->where().manager_dir / "requirements" / "queue.json"));
+        if (player_changes) {
+            CHECK(done.collection_result == CollectionOrder::KeptPlayerChanges);
+            CHECK(p.order()[1] == "Mod 103 (off)" || p.order()[0] == "Mod 103 (off)");   // still off
+        } else {
+            CHECK(done.collection_result == CollectionOrder::Applied);
+            const auto order = p.order();
+            CHECK(std::find(order.begin(), order.end(), "Mod 101") < std::find(order.begin(), order.end(), "Mod 103"));
+        }
+    }
+}
+
+TEST(nexus_window_collection_order_survives_closing_between_the_last_file_and_the_order) {
+    const std::string code = shared_collection();
+    Rig p;
+    p.mod(101);
+    p.mod(103);
+    p.net.refuse = {101};
+    auto first = p.m->install_collection(collection_from_code(code).value(), true);
+    CHECK_OK(first);
+    QueueOptions o;
+    o.downloads_dir = p.downloads();
+    {
+        RequirementQueue q(*p.m, o);
+        CHECK_OK(queue_manual_downloads(*p.m, q, first->needs_website, code));
+        (void)q.run();
+    }
+    // every item is in, as if the program stopped before the order was put in place
+    const fs::path file = p.m->where().manager_dir / "requirements" / "queue.json";
+    std::string saved = th::read_file(file);
+    for (size_t at; (at = saved.find("\"needs_manual_download\"")) != std::string::npos;) saved.replace(at, 23, "\"done\"");
+    th::write_file(file, saved);
+    NexusInstallRequest rq;
+    rq.mod_id = 101;
+    rq.mod_name = "Mod 101";
+    rq.files = {pick(1010)};
+    p.net.premium = true;
+    CHECK_OK(p.m->install_nexus(rq));
+    const auto wrong = p.order();
+    RequirementQueue q(*p.m, o);
+    CHECK(q.state().finished);
+    const QueueState done = q.run();
+    CHECK(done.collection_result == CollectionOrder::Applied);
+    CHECK_EQ(p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));
+    CHECK(wrong != p.order());
+    CHECK(!fs::exists(file));
+}
+#endif
+#endif

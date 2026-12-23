@@ -439,6 +439,32 @@ DESMM_API int desmm_nexus_install_link(desmm_manager* h, const char* link, desmm
         return emit(out, desmm::to_json(r.value()), code);
     });
 }
+DESMM_API int desmm_requirements(desmm_manager* h, const char* target, char** out) {
+    return with_manager(h, out, [&](desmm::Manager& m) {
+        const std::string t = s_or_empty(target);
+        if (t.empty()) {
+            auto issues = m.check_requirements();
+            if (!issues.ok()) return fail(out, issues.error());
+            return emit(out, desmm::to_json(issues.value()));
+        }
+        int64_t id = 0;
+        if (auto parsed = desmm::parse_nexus_mod_url(t)) id = *parsed;
+        if (id <= 0) {
+            auto installed = m.nexus_installed();
+            if (!installed.ok()) return fail(out, installed.error());
+            for (const auto& [mod, where] : installed.value())
+                if (desmm::ascii_lower(where.folder) == desmm::ascii_lower(t)) id = mod;
+        }
+        if (id <= 0)
+            return fail_msg(out, desmm::ErrorCode::NotFound, "\"" + t + "\" is not a Nexus mod number, a mod page or an installed mod that came from Nexus.",
+                            "Use the number in the mod's page address, like nexusmods.com/demonssouls/mods/179.");
+        auto plan = m.plan_requirements({id});
+        if (!plan.ok()) return fail(out, plan.error());
+        Json j = desmm::to_json(plan.value());
+        j.set("mod_id", id);
+        return emit(out, j);
+    });
+}
 DESMM_API int desmm_check_updates_nexus(desmm_manager* h, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.check_updates(make_ctx(cb, user, cancel), true)); });
 }

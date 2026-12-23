@@ -886,7 +886,7 @@ TEST(nexus_collection_gives_a_friend_the_same_converted_version) {
     Nx t(true, path_to_utf8(game.path()));
     serve(t);
     NexusInstallRequest rq = t.request(false);
-    rq.variant_name = "beta";
+    rq.archive_variant_label = "beta";
     CHECK_OK(t.m->install_nexus(rq));
     auto c = t.m->export_collection("My game", "me");
     CHECK_OK(c);

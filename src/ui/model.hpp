@@ -13,6 +13,10 @@
 #include <string>
 #include <vector>
 
+namespace desmm {
+class RequirementQueue;
+}
+
 namespace desmm::ui {
 
 // --- compatibility (docs/compatibility.md) ---------------------------------------------------------------------------
@@ -186,6 +190,20 @@ struct VariantChoice {
     bool online = true;
 };
 
+struct NexusInstallUi {
+    int64_t mod_id = 0;
+    std::string mod_name;
+    int64_t main_file = 0;
+    std::vector<int64_t> extra_files;
+    std::vector<std::string> extra_labels;
+    bool replace = false;
+    std::optional<int> archive_variant;
+    bool enable = true;
+    // an update: the installed folders the files replace ("" = a new install) and the version inside the archive before
+    std::string main_folder, main_label, variant_label;
+    std::vector<std::string> extra_folders;
+};
+
 struct OpResult {
     bool ok = true;
     bool cancelled = false;
@@ -203,6 +221,7 @@ struct OpResult {
     std::vector<VariantChoice> variants;
     std::vector<std::string> related; // error: names / links the core attached (e.g. the author's page)
     std::vector<std::string> warnings;   // what a build tool asked the player to know, plain PT-BR as the tool printed it (shown with the "installed" message)
+    std::vector<NexusInstallUi> manual;  // Nexus files the API refused: for the download window
 };
 
 // --- the catalog ----------------------------------------------------------------------------------------------------
@@ -352,16 +371,6 @@ struct NexusDetail {
     CatalogRow row;                   // the same row with the description and, when signed in, the files as variants
 };
 
-struct NexusInstallUi {
-    int64_t mod_id = 0;
-    std::string mod_name;
-    int64_t main_file = 0;
-    std::vector<int64_t> extra_files;
-    std::vector<std::string> extra_labels;
-    bool replace = false;
-    std::optional<int> archive_variant;
-};
-
 /// A file found in a folder (the Downloads list of "Install from this computer").
 struct LocalFile {
     std::string path;
@@ -480,6 +489,12 @@ public:
     virtual int64_t nexus_guess(const std::string& name) = 0;
     /// Links another copy of the program handed over (the nxm:// handler), oldest first.
     virtual std::vector<std::string> take_nxm_links() = 0;
+
+    // --- files Nexus refuses (a free account): the download queue behind the Nexus window (docs/requirements.md) ---
+    virtual RequirementQueue* manual_queue() { return nullptr; }   // null = only the "open the page" message
+    virtual std::string manual_dir() { return {}; }                // the manager's folder (received files, browser profile)
+    virtual OpResult queue_manual(const std::vector<NexusInstallUi>&, const std::string& /*collection*/, const ProgressFn&, const std::atomic<bool>*) { return {}; }
+    virtual void log_line(const std::string&) {}
 
     /// Where the header paintings live (<data>\mods-manager\art), may not exist.
     virtual std::string art_dir() = 0;

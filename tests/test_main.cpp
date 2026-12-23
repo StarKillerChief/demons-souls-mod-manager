@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <cstdio>
 #include <cstring>
 
 #include "desmm/no_dialogs.hpp"
@@ -21,9 +22,13 @@ void report_failure(const char* file, int line, const std::string& what) {
 
 int main(int argc, char** argv) {
     desmm::never_open_dialogs();
+    // [name part] or --shard i/n (every n-th test starting at i, to run the suite in parallel processes)
     const char* filter = argc > 1 ? argv[1] : nullptr;
-    int failed = 0, run = 0;
+    int shard = 0, shards = 1;
+    if (argc > 2 && std::strcmp(argv[1], "--shard") == 0 && std::sscanf(argv[2], "%d/%d", &shard, &shards) == 2 && shards > 0) filter = nullptr;
+    int failed = 0, run = 0, index = 0;
     for (const auto& c : testing::registry()) {
+        if (index++ % shards != shard) continue;
         if (filter && !std::strstr(c.name, filter)) continue;
         std::printf("[ RUN  ] %s\n", c.name);
         std::fflush(stdout);

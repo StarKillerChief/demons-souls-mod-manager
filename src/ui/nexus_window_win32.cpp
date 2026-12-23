@@ -1,0 +1,623 @@
+// SPDX-License-Identifier: MIT
+// See nexus_window_win32.hpp. Only native WebView2 events are used: navigation, source, new window, download, process.
+#include "ui/nexus_window_win32.hpp"
+
+#include <system_error>
+
+#include "desmm/browser_profile.hpp"
+#include "ui/nexus_window_guard.hpp"
+
+#ifdef _WIN32
+#include "ui/nexus_chrome.hpp"
+#ifdef DESMM_HAVE_WEBVIEW2
+#include <dwmapi.h>
+#include <shellapi.h>
+#include <wrl.h>
+
+#include "WebView2.h"
+#endif
+#endif
+
+namespace desmm::ui {
+
+bool clear_nexus_profile(const std::filesystem::path& profile_dir) { return forget_browser_profile(profile_dir); }
+
+#if !defined(_WIN32) || !defined(DESMM_HAVE_WEBVIEW2)
+
+std::unique_ptr<INexusWindow> make_webview_window(INexusWindowEvents&, NexusWindowOptions) { return nullptr; }
+bool webview_runtime_available(const std::wstring&) { return false; }
+
+}  // namespace desmm::ui
+
+#else
+
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+bool webview_runtime_available(const std::wstring& runtime_folder) {
+    LPWSTR version = nullptr;
+    const HRESULT hr = GetAvailableCoreWebView2BrowserVersionString(runtime_folder.empty() ? nullptr : runtime_folder.c_str(), &version);
+    const bool ok = SUCCEEDED(hr) && version && *version;
+    if (version) CoTaskMemFree(version);
+    return ok;
+}
+
+namespace {
+
+constexpr UINT kDie = WM_APP + 1;
+constexpr wchar_t kClass[] = L"DesmmNexusWindow";
+enum { kBack = 101, kReload = 102, kOpen = 103, kLater = 104 };
+
+std::string take(LPWSTR s) {
+    std::string out = narrow(s);
+    if (s) CoTaskMemFree(s);
+    return out;
+}
+
+// One window and its page. Callbacks of WebView2 hold a weak reference, so a late one does nothing.
+struct Page : std::enable_shared_from_this<Page> {
+    Page(INexusWindowEvents& e, const NexusWindowOptions& o) : ev(e), opt(o), chrome(o.fonts_dir) {}
+    ~Page() { destroy(); }
+
+    INexusWindowEvents& ev;
+    NexusWindowOptions opt;
+    Chrome chrome;
+    NexusView view;
+    HWND hwnd = nullptr;
+    HWND buttons[4] = {};
+    WNDPROC button_proc = nullptr;
+    ComPtr<ICoreWebView2Controller> controller;
+    ComPtr<ICoreWebView2> web;
+    ComPtr<ICoreWebView2DownloadOperation> download;
+    std::string pending, current, address;   // asked for before the page existed; the last page asked for; what is shown
+    bool dead = false;
+    UINT64 download_nav = 0, main_nav = 0;
+
+    void log(const std::string& line) const {
+        if (opt.log) opt.log(line);
+    }
+    NavVerdict verdict(const std::string& url, bool gesture) const { return opt.policy ? opt.policy(url, gesture) : nexus_navigation_verdict(url, gesture); }
+    bool may_download(const std::string& url) const { return opt.download_allowed ? opt.download_allowed(url) : nexus_download_allowed(url); }
+    void fail(const std::string& why) {
+        if (!dead) ev.on_failed(why);
+    }
+
+    void destroy() {
+        dead = true;
+        if (download) download->Cancel();
+        download.Reset();
+        web.Reset();
+        if (controller) controller->Close();
+        controller.Reset();
+        if (hwnd) {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+            DestroyWindow(hwnd);
+            hwnd = nullptr;
+        }
+    }
+
+    Chrome::Layout current_layout() const {
+        RECT r{};
+        GetClientRect(hwnd, &r);
+        HDC dc = GetDC(hwnd);
+        const Chrome::Layout l = chrome.layout(dc, view, r.right, r.bottom);
+        ReleaseDC(hwnd, dc);
+        return l;
+    }
+
+    void arrange() {
+        if (!hwnd) return;
+        const Chrome::Layout l = current_layout();
+        const RECT* rects[4] = {&l.back, &l.reload, &l.open, &l.later};
+        for (int i = 0; i < 4; ++i)
+            if (buttons[i]) MoveWindow(buttons[i], rects[i]->left, rects[i]->top, rects[i]->right - rects[i]->left, rects[i]->bottom - rects[i]->top, TRUE);
+        if (controller) controller->put_Bounds(l.page);
+        InvalidateRect(hwnd, nullptr, FALSE);
+    }
+
+    void apply(const NexusView& v) {
+        view = v;
+        if (!hwnd) return;
+        SetWindowTextW(hwnd, widen(v.title).c_str());
+        const std::string* labels[4] = {&v.back, &v.reload, &v.open_browser, &v.later};
+        for (int i = 0; i < 4; ++i) SetWindowTextW(buttons[i], widen(*labels[i]).c_str());   // the accessible names too
+        arrange();
+    }
+
+    void navigate(const std::string& url) {
+        current = url;
+        if (!web) {
+            pending = url;
+            return;
+        }
+        if (FAILED(web->Navigate(widen(url).c_str()))) fail("the page could not be asked for");
+    }
+
+    // Tab order: Back, Reload, the page, Open in my browser, Continue later.
+    void focus_step(int from, bool back) {
+        const int order[5] = {0, 1, -1, 2, 3};
+        int at = 0;
+        for (int i = 0; i < 5; ++i)
+            if (order[i] == from) at = i;
+        at = (at + (back ? 4 : 1)) % 5;
+        if (order[at] >= 0) SetFocus(buttons[order[at]]);
+        else if (controller) controller->MoveFocus(back ? COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS : COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT);
+        else SetFocus(buttons[order[(at + (back ? 4 : 1)) % 5]]);
+    }
+
+    void command(int id) {
+        if (dead) return;
+        if (id == kBack && web) {
+            BOOL can = FALSE;
+            web->get_CanGoBack(&can);
+            if (can) web->GoBack();
+        } else if (id == kReload && web) {
+            web->Reload();
+        } else if (id == kOpen) {
+            ev.on_open_in_browser();
+        } else if (id == kLater) {
+            ev.on_later();
+        }
+    }
+
+    void on_download(ICoreWebView2DownloadStartingEventArgs* args) {
+        args->put_Handled(TRUE);   // no browser download bar or dialog of its own
+        ComPtr<ICoreWebView2DownloadOperation> op;
+        args->get_DownloadOperation(&op);
+        if (!op || dead) {
+            args->put_Cancel(TRUE);
+            return;
+        }
+        LPWSTR s = nullptr;
+        op->get_Uri(&s);
+        const std::string url = take(s);
+        s = nullptr;
+        op->get_ContentDisposition(&s);
+        const std::string disposition = take(s);
+        INT64 total = -1;
+        op->get_TotalBytesToReceive(&total);
+        std::filesystem::path target;
+        if (!may_download(url)) {
+            log("download from another site cancelled " + redact_address(url));
+            args->put_Cancel(TRUE);
+            return;
+        }
+        const bool wanted = ev.on_download_start(url, disposition, total, &target);
+        const std::filesystem::path native = std::filesystem::path(target).make_preferred();   // the runtime refuses '/'
+        if (!wanted || FAILED(args->put_ResultFilePath(native.c_str()))) {
+            args->put_Cancel(TRUE);
+            return;
+        }
+        download = op;
+        std::weak_ptr<Page> weak = weak_from_this();
+        EventRegistrationToken t{};
+        op->add_BytesReceivedChanged(Callback<ICoreWebView2BytesReceivedChangedEventHandler>([weak](ICoreWebView2DownloadOperation* o, IUnknown*) -> HRESULT {
+                                         if (auto p = weak.lock(); p && !p->dead) {
+                                             INT64 got = 0, all = -1;
+                                             o->get_BytesReceived(&got);
+                                             o->get_TotalBytesToReceive(&all);
+                                             p->ev.on_download_progress(uint64_t(got), all);
+                                         }
+                                         return S_OK;
+                                     }).Get(),
+                                     &t);
+        op->add_StateChanged(Callback<ICoreWebView2StateChangedEventHandler>([weak, target](ICoreWebView2DownloadOperation* o, IUnknown*) -> HRESULT {
+                                 auto p = weak.lock();
+                                 if (!p || p->dead) return S_OK;
+                                 COREWEBVIEW2_DOWNLOAD_STATE state{};
+                                 o->get_State(&state);
+                                 if (state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) return S_OK;
+                                 p->download.Reset();
+                                 if (state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) p->ev.on_download_done(target);
+                                 else {
+                                     COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON why{};
+                                     o->get_InterruptReason(&why);
+                                     p->log("download interrupted, reason " + std::to_string(int(why)));
+                                     p->ev.on_download_interrupted(target);
+                                 }
+                                 return S_OK;
+                             }).Get(),
+                             &t);
+    }
+
+    void wire() {
+        std::weak_ptr<Page> weak = weak_from_this();
+        EventRegistrationToken t{};
+        ComPtr<ICoreWebView2Settings> settings;
+        web->get_Settings(&settings);
+        // if these cannot be switched off the page is not loaded
+        if (!settings || FAILED(settings->put_AreHostObjectsAllowed(FALSE)) || FAILED(settings->put_IsWebMessageEnabled(FALSE))) return fail("settings");
+        settings->put_AreDevToolsEnabled(FALSE);
+        if (opt.off_screen) settings->put_AreDefaultScriptDialogsEnabled(FALSE);
+
+        web->add_NavigationStarting(
+            Callback<ICoreWebView2NavigationStartingEventHandler>([weak](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* a) -> HRESULT {
+                auto p = weak.lock();
+                if (!p || p->dead) {
+                    a->put_Cancel(TRUE);
+                    return S_OK;
+                }
+                LPWSTR s = nullptr;
+                a->get_Uri(&s);
+                const std::string url = take(s);
+                BOOL gesture = FALSE;
+                a->get_IsUserInitiated(&gesture);
+                UINT64 id = 0;
+                a->get_NavigationId(&id);
+                switch (p->verdict(url, gesture != FALSE)) {
+                    case NavVerdict::Load:
+                        p->main_nav = id;
+                        if (p->download_nav == id) p->download_nav = 0;   // redirected back to a Nexus page
+                        break;
+                    case NavVerdict::DownloadOnly: p->download_nav = id; break;
+                    case NavVerdict::Nxm:
+                        a->put_Cancel(TRUE);
+                        p->ev.on_nxm(url);
+                        break;
+                    case NavVerdict::External:
+                        a->put_Cancel(TRUE);
+                        p->ev.on_open_external(url);
+                        break;
+                    case NavVerdict::Drop:
+                        a->put_Cancel(TRUE);
+                        p->log("not loaded " + redact_address(url));
+                        break;
+                }
+                return S_OK;
+            }).Get(),
+            &t);
+        // a file server's answer that is a page and not a file does not stay in the window
+        web->add_ContentLoading(Callback<ICoreWebView2ContentLoadingEventHandler>([weak](ICoreWebView2* v, ICoreWebView2ContentLoadingEventArgs* a) -> HRESULT {
+                                    auto p = weak.lock();
+                                    UINT64 id = 0;
+                                    a->get_NavigationId(&id);
+                                    if (p && !p->dead && p->download_nav && id == p->download_nav) {
+                                        v->Stop();
+                                        p->navigate(p->current);
+                                    }
+                                    return S_OK;
+                                }).Get(),
+                                &t);
+        web->add_NavigationCompleted(
+            Callback<ICoreWebView2NavigationCompletedEventHandler>([weak](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
+                auto p = weak.lock();
+                if (!p || p->dead) return S_OK;
+                BOOL ok = FALSE;
+                a->get_IsSuccess(&ok);
+                UINT64 id = 0;
+                a->get_NavigationId(&id);
+                if (ok || id != p->main_nav) return S_OK;
+                COREWEBVIEW2_WEB_ERROR_STATUS status{};
+                a->get_WebErrorStatus(&status);
+                int http = 0;
+                ComPtr<ICoreWebView2NavigationCompletedEventArgs2> a2;
+                if (SUCCEEDED(a->QueryInterface(IID_PPV_ARGS(&a2)))) a2->get_HttpStatusCode(&http);
+                // the site answering (a check page answers 403) is its page; a download ends a navigation too
+                if (http > 0 || status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED)
+                    return S_OK;
+                p->log("page not loaded, web error " + std::to_string(int(status)));
+                p->fail("the page did not load");
+                return S_OK;
+            }).Get(),
+            &t);
+        web->add_SourceChanged(Callback<ICoreWebView2SourceChangedEventHandler>([weak](ICoreWebView2* v, ICoreWebView2SourceChangedEventArgs*) -> HRESULT {
+                                   auto p = weak.lock();
+                                   if (!p || p->dead) return S_OK;
+                                   LPWSTR s = nullptr;
+                                   v->get_Source(&s);
+                                   p->address = take(s);
+                                   InvalidateRect(p->hwnd, nullptr, FALSE);
+                                   p->ev.on_address(p->address);
+                                   return S_OK;
+                               }).Get(),
+                               &t);
+        web->add_NewWindowRequested(
+            Callback<ICoreWebView2NewWindowRequestedEventHandler>([weak](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* a) -> HRESULT {
+                a->put_Handled(TRUE);   // never a second browser window
+                auto p = weak.lock();
+                BOOL gesture = FALSE;
+                a->get_IsUserInitiated(&gesture);
+                if (!p || p->dead || !gesture) return S_OK;
+                LPWSTR s = nullptr;
+                a->get_Uri(&s);
+                const std::string url = take(s);
+                switch (p->verdict(url, true)) {
+                    case NavVerdict::Load: p->navigate(url); break;
+                    case NavVerdict::External: p->ev.on_open_external(url); break;
+                    case NavVerdict::Nxm: p->ev.on_nxm(url); break;
+                    default: break;
+                }
+                return S_OK;
+            }).Get(),
+            &t);
+        web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>([](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) -> HRESULT {
+                                         a->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                                         return S_OK;
+                                     }).Get(),
+                                     &t);
+        web->add_ProcessFailed(Callback<ICoreWebView2ProcessFailedEventHandler>([weak](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* a) -> HRESULT {
+                                   COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                                   a->get_ProcessFailedKind(&kind);
+                                   if (auto p = weak.lock(); p && (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED ||
+                                                                   kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED))
+                                       p->fail("the browser stopped");
+                                   return S_OK;
+                               }).Get(),
+                               &t);
+        // a link to another program (nxm:) never starts it from here
+        ComPtr<ICoreWebView2_18> web18;
+        if (SUCCEEDED(web.As(&web18)))
+            web18->add_LaunchingExternalUriScheme(
+                Callback<ICoreWebView2LaunchingExternalUriSchemeEventHandler>([weak](ICoreWebView2*, ICoreWebView2LaunchingExternalUriSchemeEventArgs* a) -> HRESULT {
+                    a->put_Cancel(TRUE);
+                    LPWSTR s = nullptr;
+                    a->get_Uri(&s);
+                    const std::string url = take(s);
+                    if (auto p = weak.lock(); p && !p->dead && p->verdict(url, true) == NavVerdict::Nxm) p->ev.on_nxm(url);
+                    return S_OK;
+                }).Get(),
+                &t);
+        ComPtr<ICoreWebView2_4> web4;
+        if (FAILED(web.As(&web4))) return fail("this runtime cannot report downloads");
+        web4->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>([weak](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* a) -> HRESULT {
+                                       if (auto p = weak.lock()) p->on_download(a);
+                                       else a->put_Cancel(TRUE);
+                                       return S_OK;
+                                   }).Get(),
+                                   &t);
+        controller->add_MoveFocusRequested(
+            Callback<ICoreWebView2MoveFocusRequestedEventHandler>([weak](ICoreWebView2Controller*, ICoreWebView2MoveFocusRequestedEventArgs* a) -> HRESULT {
+                auto p = weak.lock();
+                if (!p || p->dead) return S_OK;
+                COREWEBVIEW2_MOVE_FOCUS_REASON reason{};
+                a->get_Reason(&reason);
+                a->put_Handled(TRUE);
+                SetFocus(p->buttons[reason == COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS ? 1 : 2]);
+                return S_OK;
+            }).Get(),
+            &t);
+    }
+
+    bool start() {
+        std::error_code ec;
+        std::filesystem::create_directories(opt.profile_dir, ec);
+        std::weak_ptr<Page> weak = weak_from_this();
+        const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
+            opt.runtime_folder.empty() ? nullptr : opt.runtime_folder.c_str(), opt.profile_dir.c_str(), nullptr,
+            Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([weak](HRESULT h, ICoreWebView2Environment* env) -> HRESULT {
+                auto p = weak.lock();
+                if (!p || p->dead) return S_OK;
+                if (FAILED(h) || !env) {
+                    p->fail("the browser did not start");
+                    return S_OK;
+                }
+                const HRESULT made = env->CreateCoreWebView2Controller(
+                    p->hwnd, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>([weak](HRESULT h2, ICoreWebView2Controller* c) -> HRESULT {
+                                 auto q = weak.lock();
+                                 if (!q || q->dead) {
+                                     if (c) c->Close();
+                                     return S_OK;
+                                 }
+                                 if (FAILED(h2) || !c || FAILED(c->get_CoreWebView2(&q->web)) || !q->web) {
+                                     q->fail("the browser did not start");
+                                     return S_OK;
+                                 }
+                                 q->controller = c;
+                                 if (!q->browser_is_signed()) {
+                                     q->fail("the browser that started is not signed by Microsoft");
+                                     return S_OK;
+                                 }
+                                 q->wire();
+                                 if (q->dead) return S_OK;
+                                 q->arrange();
+                                 if (!q->pending.empty()) q->navigate(q->pending);
+                                 q->pending.clear();
+                                 return S_OK;
+                             }).Get());
+                if (FAILED(made)) p->fail("the browser did not start");
+                return S_OK;
+            }).Get());
+        return SUCCEEDED(hr);
+    }
+
+    static LRESULT CALLBACK button_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
+        auto* p = reinterpret_cast<Page*>(GetWindowLongPtrW(GetParent(h), GWLP_USERDATA));
+        if (!p) return DefWindowProcW(h, m, w, l);
+        if (m == WM_GETDLGCODE) return DLGC_WANTALLKEYS;
+        if (m == WM_KEYDOWN && w == VK_TAB) {
+            for (int i = 0; i < 4; ++i)
+                if (p->buttons[i] == h) p->focus_step(i, GetKeyState(VK_SHIFT) < 0);
+            return 0;
+        }
+        if (m == WM_KEYDOWN && w == VK_RETURN) {
+            p->command(GetDlgCtrlID(h));
+            return 0;
+        }
+        if (m == WM_KEYDOWN && w == VK_ESCAPE) {
+            p->command(kLater);
+            return 0;
+        }
+        return CallWindowProcW(p->button_proc, h, m, w, l);
+    }
+
+    static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
+        auto* p = reinterpret_cast<Page*>(GetWindowLongPtrW(h, GWLP_USERDATA));
+        if (!p) return DefWindowProcW(h, m, w, l);
+        const std::shared_ptr<Page> keep = p->shared_from_this();
+        switch (m) {
+            case WM_ERASEBKGND: return 1;
+            case WM_PAINT: {
+                PAINTSTRUCT ps{};
+                HDC dc = BeginPaint(h, &ps);
+                RECT r{};
+                GetClientRect(h, &r);
+                HDC mem = CreateCompatibleDC(dc);
+                HBITMAP bmp = CreateCompatibleBitmap(dc, r.right, r.bottom);
+                HGDIOBJ old = SelectObject(mem, bmp);
+                const Chrome::Layout lay = p->chrome.layout(mem, p->view, r.right, r.bottom);
+                SetDCBrushColor(mem, RGB(13, 13, 18));
+                FillRect(mem, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+                p->chrome.paint(mem, lay, p->view, p->address);
+                BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
+                SelectObject(mem, old);
+                DeleteObject(bmp);
+                DeleteDC(mem);
+                EndPaint(h, &ps);
+                return 0;
+            }
+            case WM_DRAWITEM: {
+                const auto* d = reinterpret_cast<const DRAWITEMSTRUCT*>(l);
+                const std::string* labels[4] = {&p->view.back, &p->view.reload, &p->view.open_browser, &p->view.later};
+                const int i = int(d->CtlID) - kBack;
+                if (i >= 0 && i < 4)
+                    p->chrome.button(d->hDC, d->rcItem, *labels[i], (d->itemState & ODS_FOCUS) != 0, (d->itemState & ODS_SELECTED) != 0, i < 2);
+                return TRUE;
+            }
+            case WM_COMMAND:
+                if (HIWORD(w) == BN_CLICKED) p->command(LOWORD(w));
+                return 0;
+            case WM_SIZE: p->arrange(); return 0;
+            case WM_MOVE:
+                if (p->controller) p->controller->NotifyParentWindowPositionChanged();
+                return 0;
+            case WM_DPICHANGED: {
+                p->chrome.set_scale(float(HIWORD(w)) / 96.f);
+                const auto* r = reinterpret_cast<const RECT*>(l);
+                SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+                p->arrange();
+                return 0;
+            }
+            case WM_GETMINMAXINFO: {
+                auto* mm = reinterpret_cast<MINMAXINFO*>(l);
+                mm->ptMinTrackSize = {p->chrome.px(880), p->chrome.px(560)};
+                return 0;
+            }
+            case WM_CLOSE:
+                if (!p->dead) p->ev.on_later();
+                return 0;
+            case kDie:
+                p->destroy();
+                return 0;
+            default: return DefWindowProcW(h, m, w, l);
+        }
+    }
+
+    bool refuse(const std::string& why) {
+        if (opt.log) opt.log("not started: " + why);
+        return false;
+    }
+
+    // The browser process that really runs, before any page is asked of it.
+    bool browser_is_signed() {
+        UINT32 id = 0;
+        if (FAILED(web->get_BrowserProcessId(&id)) || !id) return false;
+        const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (!process) return false;
+        std::wstring path(32768, L'\0');
+        DWORD size = DWORD(path.size());
+        const bool known = QueryFullProcessImageNameW(process, 0, path.data(), &size);
+        CloseHandle(process);
+        if (!known) return false;
+        path.resize(size);
+        return signed_by_microsoft(path);
+    }
+
+    bool create(const NexusView& v) {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        if (com == RPC_E_CHANGED_MODE || !webview_runtime_available(opt.runtime_folder)) return false;
+        // a sign-in that "Sign out" could not remove yet goes first
+        std::error_code marked;
+        if (std::filesystem::exists(profile_marker(opt.profile_dir), marked) && !forget_browser_profile(opt.profile_dir, 4)) return refuse("the old sign-in could not be removed");
+        if (const std::string why = webview_refusal(system_webview_probe(opt.profile_dir, opt.runtime_folder)); !why.empty()) return refuse(why);
+        static const ATOM atom = [] {
+            WNDCLASSEXW c{};
+            c.cbSize = sizeof c;
+            c.lpfnWndProc = &Page::wndproc;
+            c.hInstance = GetModuleHandleW(nullptr);
+            c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            c.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+            c.lpszClassName = kClass;
+            return RegisterClassExW(&c);
+        }();
+        if (!atom) return false;
+        POINT at{};
+        GetCursorPos(&at);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof mi;
+        GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY), &mi);
+        const int x = opt.off_screen ? -32000 : mi.rcWork.left, y = opt.off_screen ? -32000 : mi.rcWork.top;
+        hwnd = CreateWindowExW(opt.off_screen ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : 0, kClass, widen(v.title).c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, 800,
+                               600, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!hwnd) return false;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        const BOOL dark = TRUE;
+        DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
+        const HDC dc = GetDC(hwnd);
+        using DpiFn = UINT(WINAPI*)(HWND);
+        const auto dpi_for = reinterpret_cast<DpiFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow")));
+        chrome.set_scale(float(dpi_for ? dpi_for(hwnd) : UINT(GetDeviceCaps(dc, LOGPIXELSX))) / 96.f);
+        ReleaseDC(hwnd, dc);
+        for (int i = 0; i < 4; ++i) {
+            buttons[i] = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, hwnd,
+                                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kBack + i)), GetModuleHandleW(nullptr), nullptr);
+            if (!buttons[i]) return false;
+            button_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(buttons[i], GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Page::button_wndproc)));
+        }
+        const int wa = mi.rcWork.right - mi.rcWork.left, ha = mi.rcWork.bottom - mi.rcWork.top;
+        const int w = opt.off_screen ? chrome.px(1180) : std::min(chrome.px(1180), wa), ht = opt.off_screen ? chrome.px(820) : std::min(chrome.px(820), ha);
+        SetWindowPos(hwnd, nullptr, opt.off_screen ? -32000 : mi.rcWork.left + (wa - w) / 2, opt.off_screen ? -32000 : mi.rcWork.top + (ha - ht) / 2, w, ht,
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+        apply(v);
+        ShowWindow(hwnd, opt.off_screen ? SW_SHOWNOACTIVATE : SW_SHOW);
+        if (!opt.off_screen) SetForegroundWindow(hwnd);
+        return start();
+    }
+};
+
+class WebViewWindow final : public INexusWindow {
+public:
+    WebViewWindow(INexusWindowEvents& events, NexusWindowOptions options) : ev_(events), opt_(std::move(options)) {}
+    ~WebViewWindow() override {
+        if (page_) page_->destroy();
+    }
+
+    bool open(const NexusView& view) override {
+        if (is_open()) return true;
+        if (page_) page_->destroy();
+        page_ = std::make_shared<Page>(ev_, opt_);
+        if (page_->create(view)) return true;
+        page_->destroy();
+        page_.reset();
+        return false;
+    }
+    void navigate(const std::string& url) override {
+        if (is_open()) page_->navigate(url);
+    }
+    void set_view(const NexusView& view) override {
+        if (is_open()) page_->apply(view);
+    }
+    void close() override {
+        if (!is_open()) return;
+        // torn down from the message loop: this may be running inside one of the page's own events
+        page_->dead = true;
+        if (page_->download) page_->download->Cancel();
+        ShowWindow(page_->hwnd, SW_HIDE);
+        PostMessageW(page_->hwnd, kDie, 0, 0);
+    }
+    bool is_open() const override { return page_ && !page_->dead && page_->hwnd; }
+
+private:
+    INexusWindowEvents& ev_;
+    NexusWindowOptions opt_;
+    std::shared_ptr<Page> page_;
+};
+
+}  // namespace
+
+std::unique_ptr<INexusWindow> make_webview_window(INexusWindowEvents& events, NexusWindowOptions options) {
+    return std::make_unique<WebViewWindow>(events, std::move(options));
+}
+
+}  // namespace desmm::ui
+
+#endif

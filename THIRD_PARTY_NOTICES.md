@@ -58,6 +58,15 @@ The full texts of all the licences in this file are shipped as `assets/licenses/
 FreeType, SDL3 and the Old Standard TT font). A release must carry that file (the `assets` folder is copied beside `desmm-ui.exe`); there is no
 release-notes template in this repository yet, so the release notes should link to it.
 
+## WebView2 SDK (pinned package, not committed)
+
+The Nexus download window uses Microsoft's **WebView2 SDK 1.0.4402.50** (headers and `WebView2LoaderStatic.lib`), taken
+from the NuGet package `Microsoft.Web.WebView2`, kept in `C:\BoletariaWork\deps\webview2\` (`DESMM_WEBVIEW2_DIR`);
+`cmake/WebView2Pins.cmake` records its SHA-256 and configure refuses another file. Licence: Microsoft's BSD-style
+licence (`LICENSE.txt` and `NOTICE.txt` of the package, reproduced in `assets/licenses/third-party.txt`). The WebView2
+**runtime** (part of Windows / Edge) is not bundled and never installed by this program; without it the window is not
+used and the file is downloaded with the normal browser.
+
 ## Font
 
 **Old Standard TT** (regular and bold, TTF): copyright 2011 The Old Standard Project Authors, under the **SIL Open Font

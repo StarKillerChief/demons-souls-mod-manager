@@ -3,15 +3,22 @@
 program, copied from the pinned source trees outside the repository (cmake/ArchivePins.cmake, cmake/UiPins.cmake), from
 third_party/ and from assets/fonts/. The About box shows this file. Run:  python -I tools/gen_licenses.py
 """
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 ARCH = Path("C:/BoletariaWork/deps/archive")
 UI = Path("C:/BoletariaWork/deps/ui")
+WEBVIEW2 = Path("C:/BoletariaWork/deps/webview2/microsoft.web.webview2.1.0.4402.50.nupkg")
 
 
 def read(p):
     return Path(p).read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
+
+
+def nupkg(name):
+    with zipfile.ZipFile(WEBVIEW2) as z:
+        return z.read(name).decode("utf-8-sig", errors="replace").replace("\r\n", "\n").strip()
 
 
 def stb_notice(p):
@@ -39,6 +46,8 @@ SECTIONS = [
     ("RmlUi 6.3", "MIT", "github.com/mikke89/RmlUi", lambda: read(UI / "RmlUi-6.3/LICENSE.txt")),
     ("FreeType 2.14.3", "FreeType License (FTL)", "freetype.org", lambda: read(UI / "freetype-VER-2-14-3/docs/FTL.TXT")),
     ("SDL3 3.4.18", "zlib licence", "libsdl.org", lambda: read(UI / "SDL3-3.4.18/LICENSE.txt")),
+    ("Microsoft WebView2 SDK 1.0.4402.50 (static loader)", "BSD-style (Microsoft)", "nuget.org/packages/Microsoft.Web.WebView2",
+     lambda: nupkg("LICENSE.txt") + "\n\n" + nupkg("NOTICE.txt")),
     ("Old Standard TT (the font)", "SIL Open Font License 1.1", "github.com/google/fonts (ofl/oldstandardtt)", lambda: read(REPO / "assets/fonts/OFL-OldStandardTT.txt")),
 ]
 

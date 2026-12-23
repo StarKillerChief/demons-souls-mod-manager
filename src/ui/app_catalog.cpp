@@ -223,7 +223,9 @@ void App::start_update(const std::string& name, bool allow_unverified) {
     start_job(
         "update", name, [this, name, allow_unverified](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.update(name, allow_unverified, pr, c); },
         [this, name](const OpResult& r) {
-            if (!r.ok && !r.cancelled) {
+            if (!r.ok && !r.cancelled && !r.manual.empty() && begin_manual(r.manual, name)) {
+                // only from its Nexus page: the same queue and window as an install
+            } else if (!r.ok && !r.cancelled) {
                 if (r.error.code == 44) {
                     Modal m;
                     m.kind = ModalKind::Unverified;
@@ -295,8 +297,10 @@ void App::start_collection_install(bool allow_unverified) {
                     show_error(r.error, {}, {}, {}, r.related);
                 }
             } else if (r.ok) {
-                set_toast(loc_.tr("coll.done", {name}));
-                plan_collection_from(text, state_.coll.plan_source, true);   // the same list again: every row now reads "already installed"
+                if (r.manual.empty() || !begin_manual(r.manual, name, text)) {
+                    set_toast(loc_.tr("coll.done", {name}));
+                    plan_collection_from(text, state_.coll.plan_source, true);   // the same list again: every row now reads "already installed"
+                }
             }
             refresh_library();
         });

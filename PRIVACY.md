@@ -21,9 +21,11 @@ Your mod list, order, collections, settings, restore points and a log of what th
 
 ## What the program connects to
 
-- **Nexus Mods**, to search, show and download mods.
+- **Nexus Mods**, to search, show and download mods (`nexusmods.com`, its sign-in page `users.nexusmods.com` and its download servers, `nexus-cdn.com`).
 - **GitHub**, to check for new versions and download mods published there.
 - **Catalogs you add yourself**, if you add any.
+
+The Nexus window inside the program uses the WebView2 (Edge) engine that is part of Windows. The Nexus page in it loads whatever Nexus puts on it, as it would in your browser, and the engine itself is Microsoft's, under Microsoft's privacy policy.
 
 Like any website, these services see your IP address and have their own privacy policies.
 

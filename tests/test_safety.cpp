@@ -169,6 +169,8 @@ TEST(safety_the_sources_name_no_new_network_host) {
     // Adding a host here is a decision about where players' computers connect: say why in the commit.
     const std::set<std::string> allowed = {"api.github.com",  "github.com",          "api.nexusmods.com",           "sso.nexusmods.com", "www.nexusmods.com",
                                            "nexusmods.com",   "cf-files.nexusmods.com", "staticdelivery.nexusmods.com",
+                                           // the Nexus download window (ui/nexus_window_logic): the sign-in page and Nexus's download servers (PRIVACY.md)
+                                           "users.nexusmods.com", "nexus-cdn.com",
                                            // never reached: this computer, and placeholders in examples
                                            "127.0.0.1",       "localhost",           "catalogo.exemplo.invalid",    "example.invalid",   "fake.invalid", "demonssouls",
                                            "nexusmods.app"};   // not a host: the Nexus Mods App program, recognised by its file name

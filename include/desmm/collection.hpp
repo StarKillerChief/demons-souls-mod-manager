@@ -58,6 +58,8 @@ Result<Collection> collection_from_file_text(const std::string& text);
 std::string collection_to_code(const Collection& c);
 /// Forgiving: any letter case, dashes and spaces anywhere, O for 0 and I / L for 1.
 Result<Collection> collection_from_code(const std::string& code);
+/// Either of the two, told apart by the first character.
+Result<Collection> collection_from_any(const std::string& text);
 
 /// Rejects a collection with no mods or with too many.
 Status validate_collection(const Collection& c);

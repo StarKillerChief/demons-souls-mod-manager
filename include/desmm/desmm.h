@@ -217,6 +217,11 @@ DESMM_API int desmm_nexus_install_link(desmm_manager* m, const char* nxm_link, d
 DESMM_API int desmm_check_updates_nexus(desmm_manager* m, desmm_progress_fn progress, void* user, const desmm_cancel* cancel,
                                         char** out_json);
 
+/* What a Nexus mod needs, in install order (docs/requirements.md). `target` is a mod number, a mod page address or an
+ * installed mod's folder name: {"mod_id":N,"steps":[...],"others":[...],"complete":bool,"cycle":bool}. NULL or "" checks
+ * the installed mods instead, from stored data with no network call: {"mods":[{"folder","mod_id","missing":[...]}]}. */
+DESMM_API int desmm_requirements(desmm_manager* m, const char* target, char** out_json);
+
 #ifdef __cplusplus
 }
 #endif

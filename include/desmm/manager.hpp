@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,7 @@
 #include "desmm/process_lock.hpp"
 #include "desmm/profile.hpp"
 #include "desmm/progress.hpp"
+#include "desmm/requirements.hpp"
 #include "desmm/restore.hpp"
 #include "desmm/runner.hpp"
 #include "desmm/sources.hpp"
@@ -218,6 +220,25 @@ struct CatalogInstallRequest {
     bool with_requirements = true;       // install what the mod needs, in the same operation
 };
 
+struct NexusFilePick {
+    int64_t file_id = 0;
+    bool extra = false;               // an optional file: its own folder "<mod> - <label>"
+    std::string label;                // the file's title (for an extra's folder name)
+    std::string folder;               // "" = from the mod's name (or the label); set to update an installed folder
+    std::string key;                  // an nxm link's key and expiry (free accounts)
+    int64_t expires = 0;
+};
+
+struct NexusInstallRequest {
+    int64_t mod_id = 0;
+    std::string mod_name;             // the page's title: the main folder's name
+    std::vector<NexusFilePick> files; // the main file first, then extras
+    std::optional<int> archive_variant;
+    bool enable = true;
+    bool replace = false;
+    std::string archive_variant_label;   // an update or a collection: the version inside the archive, by name (see InstallRequest::variant_name)
+};
+
 struct CatalogInstallOutcome {
     enum class Status { Installed, NeedsVariant } status = Status::Installed;
     std::vector<std::string> names;       // the mod folders touched, in install order (requirements first)
@@ -225,6 +246,8 @@ struct CatalogInstallOutcome {
     std::vector<InstallOutcome> installed;
     std::vector<std::string> notes;       // e.g. "the pinned version was not found, the latest was used"
     ArchiveAnalysis needs_variant;        // when status is NeedsVariant: the choices
+    /// Nexus files the API refused (a free account): install_collection leaves them to the caller.
+    std::vector<NexusInstallRequest> needs_website;
 };
 
 struct UpdateInfo {
@@ -265,24 +288,6 @@ struct NexusStatus {
     bool sso_available = false;
 };
 
-struct NexusFilePick {
-    int64_t file_id = 0;
-    bool extra = false;               // an optional file: its own folder "<mod> - <label>"
-    std::string label;                // the file's title (for an extra's folder name)
-    std::string folder;               // "" = from the mod's name (or the label); set to update an installed folder
-    std::string key;                  // an nxm link's key and expiry (free accounts)
-    int64_t expires = 0;
-};
-
-struct NexusInstallRequest {
-    int64_t mod_id = 0;
-    std::string mod_name;             // the page's title: the main folder's name
-    std::vector<NexusFilePick> files; // the main file first, then extras
-    std::optional<int> archive_variant;
-    std::string variant_name;         // see InstallRequest::variant_name
-    bool enable = true;
-    bool replace = false;
-};
 
 struct NexusLinkInfo {
     int64_t mod_id = 0, file_id = 0;
@@ -306,6 +311,9 @@ struct CheckReport {
     }
     size_t count(const std::string& severity) const;
 };
+
+/// The file "Install" takes when none was chosen: the primary main file, else the newest main one.
+const NexusFile* pick_main_file(const NexusFileList& files);
 
 struct PendingReport {
     bool had_pending = false;
@@ -368,6 +376,11 @@ public:
     /// Installs a catalog entry: what it needs first, then the entry (a downloaded release, or a folder built on this PC
     /// for a "generated" one), then the optional extras. One progress bar for the whole thing.
     Result<CatalogInstallOutcome> install_catalog(const CatalogInstallRequest& request, const OpContext& ctx = {});
+    /// What updating a Nexus mod would fetch: the newest file, into the same folder. For the queue, when Nexus only
+    /// gives that file from its page.
+    Result<NexusInstallRequest> nexus_update_request(const std::string& name);
+    /// The order and on / off of a collection's installed mods (the other mods keep their places).
+    Status apply_collection_order(const Collection& collection);
     /// Updates one installed mod to its latest release (the same variant, the same options). Mods with no
     /// catalog / GitHub source cannot be updated: a plain error says so.
     Result<InstallOutcome> update_mod(const std::string& name, bool allow_unverified = false, const OpContext& ctx = {});
@@ -413,6 +426,16 @@ public:
     Result<NexusLinkInfo> link_nexus(const std::string& name, int64_t mod_id, int64_t file_id = 0);
     /// What the file's name says about its Nexus page (0 = nothing), without any network call.
     int64_t nexus_guess_mod(const std::string& name);
+
+    // --- requirements (docs/requirements.md; the download queue is RequirementQueue) ---
+    /// Installed mods that come from a Nexus page, by mod id.
+    Result<std::map<int64_t, InstalledNexusMod>> nexus_installed();
+    /// What `roots` need, in the order to install it. Asks Nexus only about these mods; never fails for being offline.
+    Result<RequirementPlan> plan_requirements(const std::vector<int64_t>& roots, const std::set<int64_t>& skip = {});
+    /// Installed mods that lack a requirement, from stored data only (no network).
+    Result<std::vector<InstalledIssue>> check_requirements();
+    /// Removes a restore point unless it holds an older copy of a mod.
+    Status drop_restore_point_if_unused(const std::string& id);
 
     // --- collections ---
     /// The player's game as a collection: every mod in load order with its version, variant and on/off state.
@@ -475,6 +498,8 @@ private:
     Result<InstallOutcome> install_generated_unlocked(const EntryInstall& what, const OpContext& ctx, double lo, double hi);
     Result<CatalogInstallOutcome> install_catalog_unlocked(const CatalogInstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
+    Status apply_collection_order_unlocked(const CollectionPlan& plan, const std::map<std::string, std::string>* folder_of = nullptr);
+    Result<NexusInstallRequest> nexus_update_request_unlocked(const std::string& name);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
     void plan_pair_unlocked(const std::vector<ModView>& views, MergeReport& report, std::string* signature);

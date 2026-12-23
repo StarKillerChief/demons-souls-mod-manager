@@ -15,6 +15,7 @@
 #include <set>
 #include <sstream>
 
+#include "desmm/nexus.hpp"
 #include "desmm/platform.hpp"
 #include "desmm/util.hpp"
 #include "ui/platform_ui.hpp"
@@ -58,6 +59,32 @@ std::string redact_home(std::string text) {
 }
 
 }  // namespace
+
+// What must not leave this PC in a log or a report: the Nexus key, the account's name and the query of any address
+// (download keys and signed links live there).
+std::string CoreBackend::scrub(std::string text) {
+    std::vector<std::string> secrets;
+    if (IKeyStore* keys = opt_.nexus_keys) {
+        if (auto k = keys->load(); k.ok()) secrets.push_back(k.value());
+    } else if (Manager* m = mgr(nullptr)) {
+        if (auto k = DpapiKeyStore(m->where().manager_dir / "nexus.key").load(); k.ok()) secrets.push_back(k.value());
+    }
+    {
+        std::lock_guard<std::mutex> l(secret_mu_);
+        secrets.insert(secrets.end(), account_names_.begin(), account_names_.end());
+    }
+    for (const std::string& s : secrets) {
+        if (s.size() < 3) continue;
+        for (size_t at = 0; (at = text.find(s, at)) != std::string::npos; at += 3) text.replace(at, s.size(), "***");
+    }
+    for (size_t at = 0; (at = text.find("://", at)) != std::string::npos;) {
+        const size_t end = std::min(text.find_first_of(" \t\r\n\"'<>[]", at + 3), text.size());
+        const size_t q = text.find_first_of("?#", at + 3);
+        if (q < end) text.erase(q, end - q);
+        at += 3;
+    }
+    return text;
+}
 
 CoreBackend::CoreBackend(CoreBackendOptions opt) : opt_(std::move(opt)) {}
 
@@ -142,7 +169,7 @@ void CoreBackend::log(const std::string& line) {
     fs::create_directories(p.parent_path(), ec);
     if (fs::exists(p, ec) && fs::file_size(p, ec) > (1u << 20)) fs::rename(p, p.string() + ".1", ec);   // one old copy, 1 MB each
     std::ofstream f(p, std::ios::app);
-    f << format_stamp(unix_now()) << ' ' << line << '\n';
+    f << format_stamp(unix_now()) << ' ' << scrub(line) << '\n';
 }
 
 // --- setup ----------------------------------------------------------------------------------------------------------
@@ -172,6 +199,7 @@ SetupInfo CoreBackend::setup_info() {
 SetupInfo CoreBackend::choose_program(const std::string& dir) {
     {
         std::lock_guard<std::mutex> l(mu_);
+        queue_.reset();   // it refers to the manager
         mgr_.reset();
         if (!dir.empty()) opt_.locate.program_dir = dir;
     }
@@ -532,6 +560,8 @@ OpResult CoreBackend::update(const std::string& name, bool allow_unverified, con
     if (!res.ok()) {
         OpResult out = to_result(Status(res.error()));
         out.related = res.error().related;
+        if (res.error().code == ErrorCode::NexusNeedsWebsite)   // the queue and its window take it from here
+            if (auto rq = m->nexus_update_request(name); rq.ok()) out.manual.push_back(nexus_ui_request(rq.value()));
         return out;
     }
     log("updated " + res->name);
@@ -702,7 +732,7 @@ OpResult CoreBackend::make_report(const std::string& out_path) {
     if (!mz_zip_writer_init_file(&zip, out.string().c_str(), 0))
         return to_result(Status(make_error(ErrorCode::IoError, out_path, "I could not create the report file there.", "Choose another folder.")));
     auto add = [&](const std::string& name, const std::string& body) {
-        const std::string data = redact_home(body);
+        const std::string data = redact_home(scrub(body));
         mz_zip_writer_add_mem(&zip, name.c_str(), data.data(), data.size(), MZ_DEFAULT_LEVEL);
     };
     auto add_file = [&](const std::string& name, const fs::path& p) {
@@ -777,7 +807,7 @@ FolderListing CoreBackend::list_folder(const std::string& path) {
     return out;
 }
 
-std::string CoreBackend::downloads_dir() { return path_to_utf8(downloads_folder()); }
+std::string CoreBackend::downloads_dir() { return path_to_utf8(opt_.downloads.empty() ? downloads_folder() : opt_.downloads); }
 
 std::vector<LocalFile> CoreBackend::list_downloads(int days) {
     std::vector<LocalFile> out;

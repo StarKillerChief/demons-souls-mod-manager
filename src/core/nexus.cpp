@@ -383,6 +383,7 @@ Result<NexusModDetail> parse_nexus_mod(const std::string& json) {
     if (const Json* mf = d->get("main_file_version"); mf && mf->is_object()) m.info.supports_manager = mf->bool_or("supports_mod_managers");
     if (m.info.mod_id <= 0 || m.info.name.empty()) return bad_answer("mod");
     const std::string raw = d->str("description");
+    m.raw_description = raw.substr(0, 60000);
     m.description = markup_to_text(raw);
     if (m.description.size() > 6000) {
         m.description.resize(6000);
@@ -618,7 +619,10 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
         rq.headers.emplace_back("User-Agent", "DemonsSoulsModManager/" + o_.app_version + " (Windows)");
         rq.headers.emplace_back("Accept", "application/json");
         if (c.method == "POST") rq.headers.emplace_back("Content-Type", "application/json");
-        if (c.send_key && !apikey.empty()) rq.headers.emplace_back("apikey", apikey);
+        if (c.send_key && !apikey.empty()) {
+            rq.headers.emplace_back("apikey", apikey);
+            rq.no_redirect = true;
+        }
         Reply r;
         HttpHead head;
         HttpCallbacks cb;
@@ -660,6 +664,8 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
         }
         if (r.status == 401 || (r.status == 403 && c.send_key && c.need_key && r.body.find("apikey") != std::string::npos))
             return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept your key.", "Sign in again with your personal key.");
+        if (rq.no_redirect && r.status >= 300 && r.status < 400)
+            return stale_or(make_error(ErrorCode::HttpStatus, "nexus", "Nexus sent the request somewhere else, and that is not followed while your key is in it.", "Try again later."));
         if (r.status >= 500) return stale_or(make_error(ErrorCode::HttpStatus, "nexus", "Nexus is having trouble right now (error " + std::to_string(r.status) + ").", "Try again in a few minutes."));
         if (r.status == 200 && cacheable) write_cache(c, r);
         return r;

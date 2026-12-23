@@ -26,6 +26,10 @@ struct UrlPolicy {
 /// Rejects non-HTTPS URLs, embedded credentials, control characters and over-long URLs.
 Status validate_url(std::string_view url, const UrlPolicy& policy);
 
+/// An address as it may appear in an error or a log: without the query and fragment (signed links and download keys
+/// live there), at most 120 characters.
+std::string url_for_messages(std::string_view url);
+
 struct HttpRequest {
     std::string url;
     std::optional<uint64_t> range_from;  // "Range: bytes=N-"
@@ -38,6 +42,9 @@ struct HttpRequest {
     /// request fails with InsecureUrl instead of being sent).
     std::vector<std::pair<std::string, std::string>> headers;
     int timeout_ms = 30000;
+    /// Do not follow any redirect: the 3xx answer is returned as it is. A request with an `apikey` header is never
+    /// redirected, whatever this says (the headers would travel to wherever the redirect points).
+    bool no_redirect = false;
 };
 
 struct HttpHead {

@@ -82,7 +82,7 @@ Result<Downloaded> cache_local_archive(const fs::path& file, const fs::path& cac
 }
 
 Result<Downloaded> download_to_cache(IHttpClient& http, const DownloadRequest& rq, const DownloadOptions& opt, const OpContext& ctx, double lo, double hi) {
-    const std::string label = rq.label.empty() ? rq.url.substr(0, 80) : rq.label;
+    const std::string label = rq.label.empty() ? url_for_messages(rq.url) : rq.label;
     if (auto st = validate_url(rq.url, opt.url_policy); !st.ok()) return st.error();
     const std::string expected = normalize_sha256_hex(rq.sha256);
     if (!rq.sha256.empty() && !is_sha256_hex(rq.sha256))

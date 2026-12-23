@@ -21,6 +21,7 @@
 #include "ui/loc.hpp"
 #include "ui/model.hpp"
 #include "ui/nav.hpp"
+#include "ui/nexus_flow.hpp"
 #include "ui/views.hpp"
 
 namespace Rml {
@@ -84,6 +85,7 @@ struct Platform {
     std::function<std::string()> get_clipboard;                  // the text on the clipboard ("" if none)
     std::function<void()> art_ready;     // the header pictures were just made: load them
     std::function<void()> raise;         // bring the window to the front (a download link arrived from the browser)
+    NexusWindowFactory nexus_window;     // the Nexus download window; null = the browser only
 };
 
 class App {
@@ -261,12 +263,21 @@ private:
     void drag_cancel();
     Rml::Element* element(const char* id) const;
 
+    // --- files Nexus refuses: the queue and the Nexus window (app_nexus_window.cpp) ---
+    bool begin_manual(std::vector<NexusInstallUi> requests, const std::string& name, const std::string& collection_text = {});
+    NexusFlow* nexus_flow();
+    void nexus_flow_ended(NexusFlowEnd end, const QueueState& state);
+    void tick_nexus_flow(double dt);
+
     Backend& be_;
     Localizer& loc_;
     AppSettings settings_;
     Platform plat_;
     AppState state_;
     MainQueue main_;
+    std::shared_ptr<std::atomic<bool>> abort_ = std::make_shared<std::atomic<bool>>(false);
+    std::unique_ptr<NexusFlow> flow_;   // before worker_: the worker stops first
+    double flow_tick_ = 0;
     Worker worker_;
     int busy_ = 0;                    // background tasks in flight (not jobs with progress)
 
