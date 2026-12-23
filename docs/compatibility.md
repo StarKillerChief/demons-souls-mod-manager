@@ -340,7 +340,7 @@ Clicking Install by any route (file, Explore, `nxm://` link, collection, update,
 is no separate button and no question except which version, when there are several. Everything is built and checked in the
 staging folder first; on any failure nothing is installed. `--force` / `allow_incompatible` still installs a package as it is.
 A converted mod is recorded with `adapted: true` and `adapted_for: "0.2.2"` (state.json, `ModView`, JSON, the UI row), and the
-window labels it "Adaptado pelo Mod Manager" (Nexus 32, 44 and 114 already before the download).
+window labels it "Adaptado pelo Mod Manager" (Nexus 32, 44, 114, 122 and 179 already before the download).
 
 | Kind | What is read from the package | What is written |
 |---|---|---|

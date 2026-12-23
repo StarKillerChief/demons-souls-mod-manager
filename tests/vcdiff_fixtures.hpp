@@ -32,7 +32,7 @@ struct VcWindow {
 };
 
 inline std::string vc_header(const std::string& app, uint8_t secondary = 0) {
-    std::string h = {char(0xD6), char(0xC3), char(0xC4), 0};
+    std::string h = {'\xD6', '\xC3', '\xC4', 0};
     uint8_t flags = 0;
     if (secondary) flags |= 1;
     if (!app.empty()) flags |= 4;

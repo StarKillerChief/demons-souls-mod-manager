@@ -80,7 +80,7 @@ std::string upper_utf8(const std::string& s) {
         if (c >= 'a' && c <= 'z') o += char(c - 32);
         else if (c == 0xC3 && i + 1 < s.size()) {
             const unsigned char d = (unsigned char)s[i + 1];
-            o += char(0xC3);
+            o += '\xC3';
             o += (d >= 0xA0 && d <= 0xBE && d != 0xB7) ? char(d - 0x20) : char(d);
             ++i;
         } else o += char(c);

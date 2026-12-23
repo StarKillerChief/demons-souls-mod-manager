@@ -389,6 +389,7 @@ DESMM_API int desmm_install_catalog(desmm_manager* h, const char* request_json, 
 DESMM_API int desmm_check_updates(desmm_manager* h, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) { return emit_result(out, m.check_updates(make_ctx(cb, user, cancel))); });
 }
+extern "C++" {   // returns a C++ type: not part of the C ABI
 namespace {
 desmm::Json nexus_status_json(const desmm::NexusStatus& s) {
     desmm::Json j = desmm::Json::object_();
@@ -407,6 +408,7 @@ desmm::Json nexus_status_json(const desmm::NexusStatus& s) {
     return j;
 }
 }  // namespace
+}  // extern "C++"
 DESMM_API int desmm_nexus_status(desmm_manager* h, char** out) {
     return with_manager(h, out, [&](desmm::Manager& m) {
         auto s = m.nexus_status();

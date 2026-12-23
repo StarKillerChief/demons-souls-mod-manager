@@ -1064,21 +1064,21 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
                 bool hidden = false;
                 for (Rml::Element* p = e; p; p = p->GetParentNode())
                     if (p->GetComputedValues().display() == Rml::Style::Display::None) hidden = true;
-                const float line = e->GetLineHeight();
+                const float height = e->GetLineHeight();
                 const Rml::Vector2f at = e->GetAbsoluteOffset(Rml::BoxArea::Border), size = e->GetBox().GetSize(Rml::BoxArea::Border);
                 if (hidden || size.x <= 0 || size.y <= 0) continue;
                 const float content = e->GetBox().GetSize(Rml::BoxArea::Content).y;
-                const int lines = line > 0 ? std::max(1, int(content / line + 0.5f)) : 1;
+                const int rows = height > 0 ? std::max(1, int(content / height + 0.5f)) : 1;
                 int group = 0;   // labels only clash with labels of the same panel or dialog
                 for (Rml::Element* p = e; p; p = p->GetParentNode())
                     if (p->IsClassSet("row") || p->IsClassSet("card") || p->IsClassSet("crow") || p->GetId() == "side" || p->IsClassSet("side")) {
                         group = int(reinterpret_cast<uintptr_t>(p) % 1000003);
                         break;
                     }
-                char b[256];
-                std::snprintf(b, sizeof b, "%s{\"cls\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"lines\":%d,\"group\":%d,", list.empty() ? "" : ",",
-                              jesc(e->GetClassNames()).c_str(), at.x, at.y, size.x, size.y, lines, group);
-                list += b + std::string("\"text\":\"") + jesc(e->GetInnerRML().substr(0, 80)) + "\"}";
+                char rec[256];
+                std::snprintf(rec, sizeof rec, "%s{\"cls\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"lines\":%d,\"group\":%d,", list.empty() ? "" : ",",
+                              jesc(e->GetClassNames()).c_str(), at.x, at.y, size.x, size.y, rows, group);
+                list += rec + std::string("\"text\":\"") + jesc(e->GetInnerRML().substr(0, 80)) + "\"}";
             }
             extra += ",\"tags\":[" + list + "]";
         } else if (verb == "edges") {
@@ -1763,24 +1763,24 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "drop-review") {   // three files dropped together: new, an update, an older one, and a broken package
                 Modal m;
                 m.kind = ModalKind::DropReview;
-                DropItem a, b, c, d;
-                a.name = "Trilha sonora alternativa";
-                a.status = "new";
-                a.version = "1.0";
-                b.name = "Ajustes da câmera";
-                b.status = "update";
-                b.detail = "1.4";
-                b.version = "1.5";
-                c.name = "Mundo novo";
-                c.status = "newer";
-                c.detail = "0.3";
-                c.version = "0.2";
-                c.checked = false;
-                d.name = "arquivo-estranho.zip";
-                d.status = "invalid";
-                d.detail = "não achei nenhum arquivo de mod dentro dele";
-                d.checked = false;
-                m.drops = {a, b, c, d};
+                DropItem d1, d2, d3, d4;
+                d1.name = "Trilha sonora alternativa";
+                d1.status = "new";
+                d1.version = "1.0";
+                d2.name = "Ajustes da câmera";
+                d2.status = "update";
+                d2.detail = "1.4";
+                d2.version = "1.5";
+                d3.name = "Mundo novo";
+                d3.status = "newer";
+                d3.detail = "0.3";
+                d3.version = "0.2";
+                d3.checked = false;
+                d4.name = "arquivo-estranho.zip";
+                d4.status = "invalid";
+                d4.detail = "não achei nenhum arquivo de mod dentro dele";
+                d4.checked = false;
+                m.drops = {d1, d2, d3, d4};
                 st.modal = m;
             }
             if (screen == "update-centre") {

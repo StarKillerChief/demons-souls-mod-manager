@@ -42,7 +42,7 @@ TEST(vcdiff_copy_add_run_and_names) {
     w.inst += char(0);
     w.inst += th::vint(5);
     w.data += "z";
-    w.inst += char(163);
+    w.inst += '\xA3';
     w.data += "Q";
     w.addr += th::vint(0);
     w.inst += char(1);

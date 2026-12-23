@@ -735,7 +735,7 @@ int main(int argc, char** argv) {
     if (cmd == "install") {
         {
             std::error_code fec;
-            if (std::filesystem::is_directory(std::filesystem::u8path(name_at(1)), fec)) {
+            if (std::filesystem::is_directory(desmm::path_from_utf8(name_at(1)), fec)) {
                 std::fprintf(stderr, "Error: \"%s\" is a folder, and install takes an archive (.zip, .7z, .rar).\n  What to do: compress the folder into a .zip, or copy it into the mods folder yourself. "
                                      "For a DeSPatcher package use: desmm convert <folder>.\n", name_at(1).c_str());
                 return 2;

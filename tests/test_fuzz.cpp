@@ -29,7 +29,7 @@ std::string mutate(std::string s, std::mt19937& r) {
             case 0: if (!s.empty()) s[p] = char(r()); break;
             case 1: s.resize(p); break;
             case 2: s.insert(p, s.substr(at(s.size()), at(64))); break;
-            case 3: if (s.size() >= 4) s.replace(at(s.size() - 3), 4, std::string(4, char(0xFF))); break;
+            case 3: if (s.size() >= 4) s.replace(at(s.size() - 3), 4, std::string(4, '\xFF')); break;
             case 4: if (s.size() >= 4) s.replace(at(s.size() - 3), 4, std::string("\x00\x00\x00\x00", 4)); break;
             case 5: s.erase(p, at(16)); break;
             default: if (!s.empty()) s[p] = char(s[p] + (r() % 2 ? 1 : -1)); break;

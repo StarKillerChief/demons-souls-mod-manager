@@ -10,6 +10,7 @@
 #include "helpers.hpp"
 #include "rando_fixture.hpp"
 #include "testing.hpp"
+#include "ui/compat_ui.hpp"
 #include "vcdiff_fixtures.hpp"
 
 using namespace desmm;
@@ -86,4 +87,10 @@ TEST(safety_the_randomizer_is_not_written_through_a_link) {
     auto r = m->randomizer_apply(RandoCode{kRandoAll, 8});
     CHECK(!r.ok() && r.error().code == ErrorCode::ArchiveUnsafePath);
     CHECK(th::snapshot(elsewhere) == before);
+}
+
+// what the Explore tab says before the download must be what Install really converts
+TEST(compat_the_list_of_mods_adapted_on_install_matches_the_conversions) {
+    for (const int64_t id : {32, 44, 114, 122, 179}) CHECK(desmm::ui::adapts_on_install(id));
+    for (const int64_t id : {1, 8, 22, 192, 200}) CHECK(!desmm::ui::adapts_on_install(id));
 }
