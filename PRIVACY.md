@@ -13,16 +13,20 @@
 | **Name and Premium status** | Read from Nexus to show in the window. Never sent to us, never written to the log. |
 | **Nexus window inside the program** | It is a normal browser page. Its sign-in cookies stay in the program's folder on your PC, as in any browser. |
 
-**Sign out of Nexus** deletes the saved key. You can also revoke the key on your [Nexus API keys page](https://www.nexusmods.com/settings/api-keys).
+**Sign out of Nexus** deletes the saved key and clears the Nexus window's profile, cookies included. You can also revoke the key on your [Nexus API keys page](https://www.nexusmods.com/settings/api-keys).
 
 ## What stays on your PC
 
-Your mod list, order, collections, settings, restore points and a log of what the program did.
+Your mod list, order, collections, settings, restore points and a log of what the program did. Also the mod files it downloaded or installed from (to reinstall and go back), pictures shown in the window, and the Nexus window's profile.
+
+## Your Downloads folder
+
+The program looks in it in two cases: when you open **Install from this computer**, which lists the recent `.zip`, `.7z` and `.rar` files there, and while a download queue is waiting for a file you fetch in your own browser. Nothing from that folder is sent anywhere.
 
 ## What the program connects to
 
 - **Nexus Mods**, to search, show and download mods (`nexusmods.com`, its sign-in page `users.nexusmods.com` and its download servers, `nexus-cdn.com`).
-- **GitHub**, to check for new versions and download mods published there.
+- **GitHub**, to check for new versions, update itself when you ask, and download mods published there.
 - **Catalogs you add yourself**, if you add any.
 
 The Nexus window inside the program uses the WebView2 (Edge) engine that is part of Windows. The Nexus page in it loads whatever Nexus puts on it, as it would in your browser, and the engine itself is Microsoft's, under Microsoft's privacy policy.

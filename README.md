@@ -26,11 +26,14 @@
 
 ## What it does
 
-- **Install from anywhere.** Drop a `.zip`, `.7z` or `.rar` on the window, or browse Nexus Mods inside the program.
-- **See what a mod really changes.** Each one is marked as fine for public online or not, by the same rules the game uses.
+- **Install from anywhere.** Drop a `.zip`, `.7z` or `.rar` on the window, or browse Nexus Mods inside the program. Mods made for another tool are adapted as they install, from your own game, when the Mod Manager knows how.
+- **Fetches what a mod needs.** It tells you before installing, gets it in the right order, and says when Soulbrandt already does the job.
+- **See what a mod really changes.** Each one is marked as fine for the default server or not, by the same rules the game uses.
 - **Settle conflicts at a glance.** When two mods change the same file, you see which one wins and can swap the order.
 - **Undo anything.** A restore point is saved before each change, and removed mods stay in a trash for 7 days.
 - **Share your setup.** One code carries your mods, versions and order. Your friend pastes it and gets the same set.
+- **Shuffle the items.** The built-in Item Randomizer moves treasure, drops and shop wares. It changes gameplay, and it is still being tested in the game.
+- **Keeps itself up to date.** When a new version is out, one click downloads it, checks it and reopens.
 - **Play from the couch.** Every screen works with a controller, the keyboard or the mouse.
 
 <table>
@@ -76,7 +79,7 @@ To use Nexus Mods in the program you need **a Nexus account** (a free one works)
 | Nexus account | How mods install |
 |---|---|
 | **Premium** | One click on **Install** in the program. |
-| **Free** | Files are downloaded one at a time on the Nexus website. Then choose **Install from this computer** in the program and pick the file. |
+| **Free** | The Mod Manager opens each file's page in a Nexus window. You click **Slow download** once per file and it installs by itself. **Install from this computer** takes a file you downloaded yourself. |
 
 This is Nexus's rule for downloads, not a limit of the program. You do not need Premium: order, conflicts, collections and restore points work the same with both.
 
@@ -90,7 +93,7 @@ We read the page of every Demon's Souls mod on Nexus and sorted all 151 by wheth
 
 ## Playing online with mods
 
-**Every mod that works in Soulbrandt can also be used online with friends, in Seamless co-op, as long as everyone in the party uses the same mods.** Mods that change gameplay only turn off the public online.
+**Every mod that works in Soulbrandt can also be used online with friends, in Seamless co-op, as long as everyone in the party uses the same mods.** Mods that change gameplay only turn off the default server.
 
 **Collections make that easy:**
 
@@ -98,13 +101,14 @@ We read the page of every Demon's Souls mod on Nexus and sorted all 151 by wheth
 2. Your friend pastes it into their Mod Manager and sees what will be installed.
 3. The Mod Manager gets the same mods, in the same file versions, and puts them in the same load order.
 
-Nexus Premium accounts download everything at once. Free accounts confirm each download on the Nexus website, then open the code again to apply the order. The code does not turn off other mods your friend already has, so turn off any gameplay mod that is not in the collection.
+Nexus Premium accounts download everything at once. Free accounts click **Slow download** once per file in the Nexus window, and the order is applied at the end. The code does not turn off other mods your friend already has, so turn off any gameplay mod that is not in the collection.
 
 Soulbrandt warns that co-op with mods can still have problems. [More details in the compatibility list](docs/mod-compatibility.md#playing-online-with-mods).
 
 ## Good to know
 
 - **Your game files are never changed.** Mods live in Soulbrandt's own mods folder.
+- **Translation.** The game in Brazilian Portuguese is a separate project: [demons-souls-pt-br](https://github.com/StarKillerChief/demons-souls-pt-br). It installs on its own, without the Mod Manager.
 
 ## For developers
 

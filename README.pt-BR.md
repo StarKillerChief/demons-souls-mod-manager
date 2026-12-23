@@ -26,11 +26,14 @@
 
 ## O que ele faz
 
-- **Instala de qualquer lugar.** Solte um `.zip`, `.7z` ou `.rar` na janela, ou procure no Nexus Mods sem sair do programa.
-- **Mostra o que cada mod muda de verdade.** Cada um vem marcado como liberado ou não para o online público, pelas mesmas regras do jogo.
+- **Instala de qualquer lugar.** Solte um `.zip`, `.7z` ou `.rar` na janela, ou procure no Nexus Mods sem sair do Mod Manager. Mods feitos para outra ferramenta são adaptados na instalação, a partir do seu jogo, quando o Mod Manager sabe fazer.
+- **Busca o que um mod precisa.** Ele avisa antes de instalar, pega na ordem certa e diz quando o Soulbrandt já faz aquilo.
+- **Mostra o que cada mod muda de verdade.** Cada um vem marcado como liberado ou não para o servidor padrão, pelas mesmas regras do jogo.
 - **Resolve conflitos de um jeito simples.** Se dois mods mexem no mesmo arquivo, você vê qual vence e pode trocar a ordem.
 - **Desfaz qualquer coisa.** Antes de cada mudança ele salva um ponto de restauração, e os mods removidos ficam 7 dias na lixeira.
 - **Compartilha o seu jogo.** Um código leva os mods, as versões e a ordem. Seu amigo cola e fica com o mesmo conjunto.
+- **Embaralha os itens.** O Item Randomizer incluído muda tesouros, drops e itens das lojas. Ele muda a jogabilidade e ainda está em teste dentro do jogo.
+- **Se atualiza.** Quando sai uma versão nova, um clique baixa, confere e reabre.
 - **Funciona do sofá.** Dá para usar todas as telas com controle, teclado ou mouse.
 
 <table>
@@ -44,11 +47,11 @@
   </tr>
 </table>
 
-<sub>Os mods que aparecem são páginas reais do Nexus Mods, usadas aqui como exemplo; os nomes e as imagens são dos autores: <a href="https://www.nexusmods.com/demonssouls/mods/11">Boletaria Reborn</a> e <a href="https://www.nexusmods.com/demonssouls/mods/19">Unofficial Patches</a> (Vahellis), <a href="https://www.nexusmods.com/demonssouls/mods/53">Hi-Res Font Update</a> (SJalltheway5, SonofUgly), <a href="https://www.nexusmods.com/demonssouls/mods/141">HD Equipment Textures</a> (Boczekek), <a href="https://www.nexusmods.com/demonssouls/mods/25">Xbox Controller GUI Prompts</a> (RockNRyder), <a href="https://www.nexusmods.com/demonssouls/mods/106">PC Remaster</a> (fromsoftserve) e <a href="https://www.nexusmods.com/demonssouls/mods/142">Demastered</a> (thegreatgramcracker). Eles não fazem parte deste projeto. A janela está com o visual neutro; quando o programa encontra o seu jogo, as molduras e a pedra vêm dos arquivos dele, lidos no seu PC.</sub>
+<sub>Os mods que aparecem são páginas reais do Nexus Mods, usadas aqui como exemplo; os nomes e as imagens são dos autores: <a href="https://www.nexusmods.com/demonssouls/mods/11">Boletaria Reborn</a> e <a href="https://www.nexusmods.com/demonssouls/mods/19">Unofficial Patches</a> (Vahellis), <a href="https://www.nexusmods.com/demonssouls/mods/53">Hi-Res Font Update</a> (SJalltheway5, SonofUgly), <a href="https://www.nexusmods.com/demonssouls/mods/141">HD Equipment Textures</a> (Boczekek), <a href="https://www.nexusmods.com/demonssouls/mods/25">Xbox Controller GUI Prompts</a> (RockNRyder), <a href="https://www.nexusmods.com/demonssouls/mods/106">PC Remaster</a> (fromsoftserve) e <a href="https://www.nexusmods.com/demonssouls/mods/142">Demastered</a> (thegreatgramcracker). Eles não fazem parte deste projeto. A janela está com o visual neutro; quando o Mod Manager encontra o seu jogo, as molduras e a pedra vêm dos arquivos dele, lidos no seu PC.</sub>
 
 ## Download
 
-Ainda não há versão pública: o programa está em testes. Para saber da primeira, use **Watch → Custom → Releases** nesta página.
+Ainda não há versão pública: o Mod Manager está em testes. Para saber da primeira, use **Watch → Custom → Releases** nesta página.
 
 Você vai precisar do Windows 10 ou 11 e do [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt) 0.2.0 ou mais novo, configurado com a sua própria cópia do jogo.
 
@@ -58,29 +61,29 @@ Você vai precisar do Windows 10 ou 11 e do [Soulbrandt](https://github.com/Jona
 
 ## Baixe só por aqui
 
-O único lugar oficial para baixar este programa é a [página de versões deste repositório](https://github.com/StarKillerChief/demons-souls-mod-manager/releases). O código é aberto, então outras pessoas podem publicar cópias modificadas, e não temos como garantir essas cópias. Cada versão mostra o SHA-256 do arquivo, para você conferir se o seu é igual.
+O único lugar oficial para baixar o Mod Manager é a [página de versões deste repositório](https://github.com/StarKillerChief/demons-souls-mod-manager/releases). O código é aberto, então outras pessoas podem publicar cópias modificadas, e não temos como garantir essas cópias. Cada versão mostra o SHA-256 do arquivo, para você conferir se o seu é igual.
 
 ## Como configurar o Nexus Mods
 
-Para usar o Nexus Mods no programa você precisa de **uma conta no Nexus** (a gratuita serve) e, por enquanto, da **sua própria chave pessoal (API Key)**. Você procura e escolhe os mods sem sair do programa.
+Para usar o Nexus Mods no programa você precisa de **uma conta no Nexus** (a gratuita serve) e, por enquanto, da **sua própria chave pessoal (API Key)**. Você procura e escolhe os mods sem sair do Mod Manager.
 
 1. Crie uma conta no [Nexus Mods](https://www.nexusmods.com), se ainda não tiver.
-2. No programa, escolha **Entrar no Nexus**.
+2. No Mod Manager, escolha **Entrar no Nexus**.
 3. Abra a [página de chaves do Nexus](https://www.nexusmods.com/settings/api-keys) e entre na sua conta.
 4. No fim da página, em **Personal API Key**, copie a sua chave. Se não tiver nenhuma, crie ali mesmo.
-5. Cole a chave no programa.
+5. Cole a chave no Mod Manager.
 
 > [!IMPORTANT]
 > A chave funciona como uma senha da sua conta do Nexus. Nunca use a de outra pessoa e nunca mostre a sua em print, mensagem ou relatório de problema. Ela fica criptografada no seu PC e só é enviada ao Nexus. Se ela vazar, cancele nessa mesma página e crie outra.
 
 | Conta no Nexus | Como os mods são instalados |
 |---|---|
-| **Premium** | Um clique em **Instalar**, dentro do programa. |
-| **Gratuita** | Os arquivos são baixados um por um no site do Nexus. Depois, escolha **Instalar do computador** no programa e selecione o arquivo. |
+| **Premium** | Um clique em **Instalar**, dentro do Mod Manager. |
+| **Gratuita** | O Mod Manager abre a página de cada arquivo em uma janela do Nexus. Você clica em **Slow download** uma vez por arquivo e ele instala sozinho. **Instalar do computador** serve para um arquivo que você mesmo baixou. |
 
-Essa é uma regra de download do Nexus, não uma limitação do programa. Você não precisa de Premium: a ordem, os conflitos, as coleções e a restauração funcionam igual nas duas contas.
+Essa é uma regra de download do Nexus, não uma limitação do Mod Manager. Você não precisa de Premium: a ordem, os conflitos, as coleções e a restauração funcionam igual nas duas contas.
 
-**Mais para frente:** o programa ainda não está registrado no Nexus, por isso este é um recurso de teste. Quando o Nexus aprovar, a ideia é entrar pelo próprio site, sem copiar chave nenhuma. A conta no Nexus continua sendo necessária.
+**Mais para frente:** o Mod Manager ainda não está registrado no Nexus, por isso este é um recurso de teste. Quando o Nexus aprovar, a ideia é entrar pelo próprio site, sem copiar chave nenhuma. A conta no Nexus continua sendo necessária.
 
 ## Quais mods funcionam
 
@@ -90,7 +93,7 @@ Lemos a página de cada mod de Demon's Souls no Nexus e separamos os 151 por cha
 
 ## Jogar online com mods
 
-**Todo mod que funciona no Soulbrandt também pode ser usado online com amigos, no Seamless co-op, desde que todos na partida usem os mesmos mods.** Os mods que mudam o gameplay só desligam o online público.
+**Todo mod que funciona no Soulbrandt também pode ser usado online com amigos, no Seamless co-op, desde que todos na partida usem os mesmos mods.** Os mods que mudam a jogabilidade só desligam o servidor padrão.
 
 **As coleções facilitam isso:**
 
@@ -98,14 +101,14 @@ Lemos a página de cada mod de Demon's Souls no Nexus e separamos os 151 por cha
 2. Seu amigo cola no Mod Manager dele e vê o que vai ser instalado.
 3. O Mod Manager pega os mesmos mods, nas mesmas versões de arquivo, e deixa tudo na mesma ordem de carregamento.
 
-Contas Premium do Nexus baixam tudo de uma vez. Contas gratuitas confirmam cada download no site do Nexus e depois abrem o código de novo para aplicar a ordem. O código não desliga outros mods que o seu amigo já tenha, então desliguem qualquer mod de gameplay que não esteja na coleção.
+Contas Premium do Nexus baixam tudo de uma vez. Em contas gratuitas, você clica em **Slow download** uma vez por arquivo na janela do Nexus, e a ordem é aplicada no final. O código não desliga outros mods que o seu amigo já tenha, então desliguem qualquer mod de jogabilidade que não esteja na coleção.
 
 O Soulbrandt avisa que o co-op com mods ainda pode ter problemas. [Mais detalhes na lista de compatibilidade](docs/mod-compatibility.pt-BR.md#jogar-online-com-mods).
 
 ## Bom saber
 
 - **Os arquivos do seu jogo nunca são alterados.** Os mods ficam na pasta de mods do próprio Soulbrandt.
-- **Tradução.** O jogo em português é outro projeto: [demons-souls-pt-br](https://github.com/StarKillerChief/demons-souls-pt-br). Ele instala sozinho, sem precisar do gerenciador.
+- **Tradução.** O jogo em português é outro projeto: [demons-souls-pt-br](https://github.com/StarKillerChief/demons-souls-pt-br). Ele instala sozinho, sem precisar do Mod Manager.
 
 ## Para desenvolvedores
 
