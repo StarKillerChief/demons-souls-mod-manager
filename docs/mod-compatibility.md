@@ -27,7 +27,7 @@ All 151 mods listed on the [Demon's Souls page on Nexus Mods](https://www.nexusm
 | Way to play | Mods that only change looks, sound or text | Mods that change gameplay |
 |---|---|---|
 | **Seamless co-op**, with your friends | Yes | **Yes, if everyone has the same ones** |
-| **Default server**, with everyone on the server | Yes | No. Soulbrandt turns default server off while one is on |
+| **Default server**, with everyone on the server | Yes | No. Soulbrandt turns the default server off while one is on |
 
 **The easy way to match: a collection.** In the Mod Manager, open **Collections** and copy your code. Your friends paste it into their Mod Manager, which gets the same mods, in the same file versions, and puts them in the same load order.
 

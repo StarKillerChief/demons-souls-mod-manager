@@ -25,7 +25,7 @@ Para o Fábio. Você só testa e conta o que viu; não precisa mexer em arquivo 
 ## 3. A lista de arquivos de um mod
 1. Clique num cartão. No painel da direita veja: foto, versão, tamanho, downloads, **Arquivos principais** (escolha um) e **Arquivos opcionais** (marque os que quiser).
 2. Veja a linha **Pelo gerenciador**: diz se a página do mod tem o botão "Mod Manager Download". Hoje o Nexus indica que **nenhum** mod de Demon's Souls tem; anote o que você vê no site.
-- **Bom:** arquivos em `.7z` ou `.rar` aparecem apagados com "ainda não abre aqui" (o programa ainda não abre esses formatos).
+- **Bom:** arquivos `.zip`, `.7z` e `.rar` podem ser instalados; só um arquivo dividido em partes (`.part1.rar`, `.7z.001`) aparece apagado com "ainda não abre aqui".
 
 ## 4. Instalar
 **Se a sua conta for Premium**
@@ -35,7 +35,7 @@ Para o Fábio. Você só testa e conta o que viu; não precisa mexer em arquivo 
 **Se a sua conta for gratuita**
 1. Clique em **Instalar**. Deve aparecer "Este arquivo precisa do site do Nexus".
 2. Clique em **Abrir a página**, baixe o arquivo pelo navegador (botão de download manual).
-3. No programa, **Biblioteca > Instalar de arquivo** (ou arraste o arquivo para a janela).
+3. No programa, **Instalar do computador** (ou arraste o arquivo para a janela).
 4. Depois, selecione o mod na Biblioteca e clique em **Ligar à página do Nexus**. O endereço já vem preenchido pelo nome do arquivo; clique em **Ligar**.
 - **Bom:** o mod passa a mostrar "Nexus" como origem e entra nas atualizações.
 

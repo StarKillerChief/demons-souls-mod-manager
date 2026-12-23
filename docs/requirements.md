@@ -100,7 +100,8 @@ C ABI: `desmm_requirements`.
   size and time, no `.part` / `.crdownload` twin exists and no program holds it open for writing. Then it is copied and
   installed; the download is never moved, changed or deleted. Nexus's `files.json` gives no hash, so none is checked.
 * A right name with the wrong size is reported (`mismatch_path`), never installed. A matching file that was there before
-  the wait is offered (`offered_path`; the page is not opened then). `choose_file` takes any name with the right size.
+  the wait is offered (`offered_path`; the page is not opened then). `choose_file` takes only the download's own name (with
+  a browser's " (1)") and the right size, since another mod's file can weigh the same; the window says why it refused a file.
   There is no timeout. A "Mod Manager Download" link is taken with `accept_link`.
 * A failure stops the queue before the chosen mod; what is done stays. `retry()` or `install_main_anyway()`.
 * `pause()` ("continue later") and `cancel()`; the queue is saved in `<manager>/requirements/queue.json` (no keys), so a
@@ -273,7 +274,7 @@ by item.
 
 * No real Nexus download, key or browser was used; `files.json`'s shape is still the unverified one of `docs/nexus.md`.
 * The file page address in a real browser, and the name the browser gives the saved file (assumed: `files.json`'s
-  `file_name`). If the names differ, "Choose the file" still works.
+  `file_name`). If the names differ, "Choose the file" refuses the file too (there is no hash to tell it apart).
 * How a given browser writes a partial download (the `.part` / `.crdownload` and open-for-writing checks come from
   knowledge of Firefox, Chrome and Edge, tested only with stand-ins).
 * **The window with a free account has not been tried.** The prototype was used with a Premium account only (page load,

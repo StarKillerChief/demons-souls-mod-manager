@@ -289,7 +289,7 @@ struct CatalogVariantRow {
     // Nexus files (a variant is one file of the mod's page):
     int64_t file_id = 0;
     std::string file_name, version;
-    bool unsupported = false;         // a .7z / .rar the manager cannot open yet
+    bool unsupported = false;         // a part of a split archive: the manager cannot open it
 };
 
 struct GenOptionRow {

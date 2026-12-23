@@ -84,7 +84,7 @@ struct NexusFile {
     uint64_t size_bytes = 0;
     uint64_t size_slack = 0;   // 1024 when Nexus gave only a rounded size in KB; 0 when the byte count is exact
     int64_t uploaded = 0;             // unix seconds
-    bool can_open = true;             // .zip / .bmod: false for .7z and .rar (not supported yet)
+    bool can_open = true;             // false only for a part of a split archive (.part1.rar, .7z.001)
     /// "main" (the choices: main files and their updates) or "extra" (optional files and the rest worth showing).
     bool is_main() const { return category == "main" || category == "update"; }
 };
