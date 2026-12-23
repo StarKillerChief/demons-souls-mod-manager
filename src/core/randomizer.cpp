@@ -98,7 +98,7 @@ namespace {
 
 // The boss rewards a script hands out when a boss dies (docs/item-randomizer.md): the lot ids, sorted.
 const int kBossLots[] = {10101, 10110, 10111, 10112, 10230, 10231, 10232, 10450, 10451, 10452, 10550, 10551, 10552, 10630, 10631, 10632};
-// Weapons the game or a quest depends on (Demonbrandt, Storm Ruler, Makoto, Soulbrandt): the lots that hand them out.
+// Weapons the game or a quest depends on: the lots that hand them out (docs/item-randomizer.md).
 const int kKeptWeaponLots[] = {10104, 10217, 10234, 10730};
 constexpr int32_t kWeapon = 0, kArmour = 0x10000000, kRing = 0x20000000, kGoods = 0x40000000;
 
