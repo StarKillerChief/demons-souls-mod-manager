@@ -34,7 +34,7 @@ drops (they are fields of `NpcParam` that are never written), the tutorial.
 
 Random numbers are our own (SplitMix64, rejection sampling, our own Fisher-Yates), with one stream per option, so ticking
 one option does not reshuffle another. Everything is walked in id order. Same code + same game files = byte-identical file
-(tested across two managers, and on the real game: code `3Z0C-1S2X` gives SHA-256 `857137c4...7dd407` on every run).
+(tested across two managers, and on the real game: code `3Z0C-1S2X` gives SHA-256 `fc97ee6f...e32aa7` on every run).
 The GitHub collection code carries only `code=XXXX-XXXX` in the item's existing `options` field with id
 `item-randomizer`; older builds of the manager show it as a mod that is not in any catalog.
 
