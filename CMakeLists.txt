@@ -67,6 +67,7 @@ add_library(desmm_core STATIC
     src/core/catalog_builtin.cpp
     src/core/collection.cpp
     src/core/runner.cpp
+    src/core/updates.cpp
     src/core/art.cpp
     src/core/ui_kit.cpp
 )

@@ -46,6 +46,7 @@ struct HttpHead {
     std::optional<uint64_t> total_length;    // full resource length (from Content-Range on a 206, else content_length)
     uint64_t range_start = 0;                // first byte of the body within the resource
     std::string etag;
+    std::string final_url;                     // where the answer really came from, after redirects ("" = the client cannot say)
     /// Every response header, names lower-cased. Used for rate-limit information; values are never logged.
     std::vector<std::pair<std::string, std::string>> headers;
     /// The first value of `name` (lower case), or "".
