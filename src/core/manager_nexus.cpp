@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "desmm/browser_profile.hpp"
 #include "desmm/manager.hpp"
 #include "desmm/util.hpp"
 #include "desmm/version.hpp"
@@ -107,11 +108,15 @@ Result<NexusStatus> Manager::nexus_sign_in_sso(const std::function<void(const st
 
 Status Manager::nexus_sign_out() {
     NexusClient* c = nullptr;
+    fs::path profile;
     {
         std::lock_guard<std::mutex> lock(mu_);
         c = nexus_client_unlocked();
+        profile = loc_.manager_dir / "nexus-browser";
     }
-    return c->sign_out();
+    const Status out = c->sign_out();
+    (void)forget_browser_profile(profile);   // the sign-in of the download window goes too
+    return out;
 }
 
 Result<NexusSearchPage> Manager::nexus_search(const NexusSearchQuery& q) {

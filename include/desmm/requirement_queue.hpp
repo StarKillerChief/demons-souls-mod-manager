@@ -44,6 +44,8 @@ struct QueueItem {
     std::vector<int64_t> needs;            // direct requirements (mod ids)
     QueueItemState state = QueueItemState::Pending;
     std::string folder;                    // once installed (or the installed one to turn on)
+    std::string target;                    // an update: the installed folder this file replaces
+    std::string variant_label;             // an update: the version inside the archive to take again
     int64_t file_id = 0;                   // 0 = the main file, chosen when it is its turn
     std::string file_name, version;
     uint64_t size_bytes = 0, size_slack = 0;
@@ -67,6 +69,19 @@ struct QueueItem {
     std::string step;                      // "download", "verify", "extract", ...
 };
 
+/// A collection whose files are still being fetched: its order and on / off go in place after the last one.
+struct PendingCollection {
+    std::string text;                                    // the code or file the player used
+    std::vector<std::pair<std::string, bool>> expected;  // the load order as the queue left it (name, on)
+    bool player_changed = false;                         // the player reordered or switched mods meanwhile
+};
+enum class CollectionOrder {
+    None,               // no collection in this queue
+    Applied,
+    KeptPlayerChanges,  // not applied, so that the player's own changes stay: tell the player
+    Failed,             // could not be applied; tried again with the next run
+};
+
 struct QueueState {
     bool active = false;                   // there is a queue
     bool running = false, paused = false, cancelled = false, finished = false;
@@ -77,6 +92,9 @@ struct QueueState {
     int files = 0, mods = 0;               // what is (or would be) queued: files, and the mods they belong to
     int manual_needed = 0;                 // files Nexus has refused so far; known one by one, never guessed
     bool failed = false;
+    std::optional<PendingCollection> collection;
+    CollectionOrder collection_result = CollectionOrder::None;
+    std::string collection_error;          // why, when Failed
     const QueueItem* current() const;
 };
 Json to_json(const QueueState& s);
@@ -96,6 +114,10 @@ struct QueueStart {
     std::optional<NexusInstallRequest> main;
     /// The same for further chosen mods (a collection, or queues merged).
     std::vector<NexusInstallRequest> more;
+    /// The collection this queue completes (its code or file text), if any.
+    std::string collection;
+    /// The pending collection of a queue this one takes over (ignored when `collection` is given).
+    std::optional<PendingCollection> carry;
 };
 
 class RequirementQueue {
@@ -147,6 +169,12 @@ private:
     void install_downloaded(size_t i, const std::filesystem::path& file, const OpContext& ctx);
     void finished_item(size_t i, const std::vector<std::string>& names, const std::vector<std::string>& restore_points);
     void fail_item(size_t i, const Diagnostic& d);
+    bool target_gone(size_t i);            // the folder an update was for has been removed: left out
+    bool take_variant_label(size_t i, const std::vector<ArchiveVariant>& variants);
+    std::vector<std::pair<std::string, bool>> current_order();
+    void note_player_changes();
+    void remember_order();
+    void finish_collection();
     void begin_waiting(size_t i, const NexusFile& f);
     bool ensure_restore_point(const OpContext& ctx, size_t i);
     void place_above_requirements(size_t i, const std::vector<std::string>& names);
@@ -170,6 +198,9 @@ private:
     std::atomic<bool> stop_{false};
     std::vector<QueueItem> items_;
     std::string restore_id_;
+    std::optional<PendingCollection> collection_;
+    CollectionOrder collection_result_ = CollectionOrder::None;
+    std::string collection_error_;
     std::map<std::string, std::pair<uint64_t, int64_t>> seen_;   // what the last poll saw
     std::map<size_t, std::pair<std::string, int64_t>> keys_;     // nxm key and expiry: in memory only
 };

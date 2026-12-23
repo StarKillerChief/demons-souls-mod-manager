@@ -19,7 +19,9 @@ namespace desmm::ui {
 
 /// Queues files the API refused (dependencies first, the chosen mods last). An unfinished queue is merged in, so
 /// "Continue later" followed by another Install loses nothing. Does network calls: not on the UI thread.
-Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted);
+/// `collection` = the code or file text when the request comes from a collection: its order and on / off are put in
+/// place after the last file.
+Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection = {});
 
 enum class NexusFlowEnd {
     Finished,       // everything is installed

@@ -4,6 +4,9 @@
 
 #include <system_error>
 
+#include "desmm/browser_profile.hpp"
+#include "ui/nexus_window_guard.hpp"
+
 #ifdef _WIN32
 #include "ui/nexus_chrome.hpp"
 #ifdef DESMM_HAVE_WEBVIEW2
@@ -17,12 +20,7 @@
 
 namespace desmm::ui {
 
-bool clear_nexus_profile(const std::filesystem::path& profile_dir) {
-    if (profile_dir.empty()) return false;
-    std::error_code ec;
-    std::filesystem::remove_all(profile_dir, ec);
-    return !ec;
-}
+bool clear_nexus_profile(const std::filesystem::path& profile_dir) { return forget_browser_profile(profile_dir); }
 
 #if !defined(_WIN32) || !defined(DESMM_HAVE_WEBVIEW2)
 
@@ -405,6 +403,10 @@ struct Page : std::enable_shared_from_this<Page> {
                                      return S_OK;
                                  }
                                  q->controller = c;
+                                 if (!q->browser_is_signed()) {
+                                     q->fail("the browser that started is not signed by Microsoft");
+                                     return S_OK;
+                                 }
                                  q->wire();
                                  if (q->dead) return S_OK;
                                  q->arrange();
@@ -500,9 +502,33 @@ struct Page : std::enable_shared_from_this<Page> {
         }
     }
 
+    bool refuse(const std::string& why) {
+        if (opt.log) opt.log("not started: " + why);
+        return false;
+    }
+
+    // The browser process that really runs, before any page is asked of it.
+    bool browser_is_signed() {
+        UINT32 id = 0;
+        if (FAILED(web->get_BrowserProcessId(&id)) || !id) return false;
+        const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        if (!process) return false;
+        std::wstring path(32768, L'\0');
+        DWORD size = DWORD(path.size());
+        const bool known = QueryFullProcessImageNameW(process, 0, path.data(), &size);
+        CloseHandle(process);
+        if (!known) return false;
+        path.resize(size);
+        return signed_by_microsoft(path);
+    }
+
     bool create(const NexusView& v) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         if (com == RPC_E_CHANGED_MODE || !webview_runtime_available(opt.runtime_folder)) return false;
+        // a sign-in that "Sign out" could not remove yet goes first
+        std::error_code marked;
+        if (std::filesystem::exists(profile_marker(opt.profile_dir), marked) && !forget_browser_profile(opt.profile_dir, 4)) return refuse("the old sign-in could not be removed");
+        if (const std::string why = webview_refusal(system_webview_probe(opt.profile_dir, opt.runtime_folder)); !why.empty()) return refuse(why);
         static const ATOM atom = [] {
             WNDCLASSEXW c{};
             c.cbSize = sizeof c;

@@ -223,7 +223,9 @@ void App::start_update(const std::string& name, bool allow_unverified) {
     start_job(
         "update", name, [this, name, allow_unverified](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.update(name, allow_unverified, pr, c); },
         [this, name](const OpResult& r) {
-            if (!r.ok && !r.cancelled) {
+            if (!r.ok && !r.cancelled && !r.manual.empty() && begin_manual(r.manual, name)) {
+                // only from its Nexus page: the same queue and window as an install
+            } else if (!r.ok && !r.cancelled) {
                 if (r.error.code == 44) {
                     Modal m;
                     m.kind = ModalKind::Unverified;

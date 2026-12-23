@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // See requirement_queue.hpp and docs/requirements.md.
 #include "desmm/requirement_queue.hpp"
+#include "desmm/collection.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -55,6 +56,8 @@ Json item_json(const QueueItem& i) {
     j.set("state", to_string(i.state));
     j.set("reason", i.state == QueueItemState::NeedsManualDownload ? "needs_manual_download" : "");
     j.set("folder", i.folder);
+    j.set("target", i.target);
+    j.set("variant_label", i.variant_label);
     j.set("file_id", i.file_id);
     j.set("file_name", i.file_name);
     j.set("version", i.version);
@@ -107,6 +110,8 @@ QueueItem item_from(const Json& j) {
         for (const Json& v : n->array) i.needs.push_back(v.integer);
     i.state = state_from(j.str("state"));
     i.folder = j.str("folder");
+    i.target = j.str("target");
+    i.variant_label = j.str("variant_label");
     i.file_id = j.int_or("file_id");
     i.file_name = j.str("file_name");
     i.version = j.str("version");
@@ -203,6 +208,7 @@ void RequirementQueue::tidy_cancelled() {
         active_ = running_ = false;
         items_.clear();
         keys_.clear();
+        collection_.reset();
         save_unlocked();
     }
     if (!unused.empty()) (void)m_.drop_restore_point_if_unused(unused);
@@ -225,13 +231,21 @@ void RequirementQueue::load() {
         if (i.state == QueueItemState::Installing) i.state = QueueItemState::Pending;   // the program closed in the middle
     restore_id_ = j->str("restore_id");
     paused_ = j->bool_or("paused");
+    if (const Json* c = j->get("collection"); c && c->is_object() && !c->str("text").empty()) {
+        PendingCollection p;
+        p.text = c->str("text");
+        p.player_changed = c->bool_or("player_changed");
+        if (const Json* order = c->get("expected"); order && order->is_array())
+            for (const Json& e : order->array) p.expected.emplace_back(e.str("name"), e.bool_or("on"));
+        collection_ = std::move(p);
+    }
     active_ = true;
 }
 
 void RequirementQueue::save_unlocked() {
     std::error_code ec;
     const bool all = std::all_of(items_.begin(), items_.end(), [](const QueueItem& i) { return settled(i.state); });
-    if (!active_ || all) {
+    if (!active_ || (all && !collection_)) {
         fs::remove(o_.file, ec);
         return;
     }
@@ -243,6 +257,20 @@ void RequirementQueue::save_unlocked() {
     Json items = Json::array_();
     for (const QueueItem& i : items_) items.push(item_json(i));
     j.set("items", std::move(items));
+    if (collection_) {
+        Json c = Json::object_();
+        c.set("text", collection_->text);
+        c.set("player_changed", collection_->player_changed);
+        Json order = Json::array_();
+        for (const auto& [name, on] : collection_->expected) {
+            Json e = Json::object_();
+            e.set("name", name);
+            e.set("on", on);
+            order.push(std::move(e));
+        }
+        c.set("expected", std::move(order));
+        j.set("collection", std::move(c));
+    }
     (void)write_file_atomic(o_.file, j.dump());
 }
 
@@ -260,6 +288,9 @@ QueueState RequirementQueue::snapshot_unlocked() const {
     s.cancelled = cancelled_;
     s.items = items_;
     s.restore_id = restore_id_;
+    s.collection = collection_;
+    s.collection_result = collection_result_;
+    s.collection_error = collection_error_;
     s.total = s.files = int(items_.size());
     std::set<int64_t> mods;
     for (const QueueItem& i : items_) {
@@ -297,6 +328,12 @@ std::vector<QueueItem> RequirementQueue::items_of(const RequirementPlan& plan, c
             i.enable = rq.enable;
             if (!p.extra) i.archive_variant = rq.archive_variant;
             if (p.extra) i.enable_only = false;
+            if (!p.folder.empty()) {   // an update of an installed folder
+                i.target = i.folder = p.folder;
+                i.replace = true;
+                i.enable_only = false;
+                i.variant_label = rq.archive_variant_label;
+            }
             items.push_back(std::move(i));
         }
         added.insert(&rq);
@@ -312,7 +349,8 @@ std::vector<QueueItem> RequirementQueue::items_of(const RequirementPlan& plan, c
         i.needs = e.needs;
         const auto it = std::find_if(wanted.begin(), wanted.end(), [&](const NexusInstallRequest* r) { return r->mod_id == e.mod_id; });
         const NexusInstallRequest* rq = it == wanted.end() ? nullptr : *it;
-        if (rq && !rq->files.empty() && !i.enable_only) {
+        const bool update = rq && std::any_of(rq->files.begin(), rq->files.end(), [](const NexusFilePick& p) { return !p.folder.empty(); });
+        if (rq && !rq->files.empty() && (!i.enable_only || update)) {
             if (i.mod_name.empty()) i.mod_name = rq->mod_name;
             add_main_files(i, *rq);
         } else {
@@ -359,6 +397,8 @@ Result<QueueState> RequirementQueue::preview(const RequirementPlan& plan, const 
 }
 
 Status RequirementQueue::start(const RequirementPlan& plan, const QueueStart& how) {
+    std::vector<std::pair<std::string, bool>> order;
+    if (!how.collection.empty()) order = current_order();
     std::unique_lock<Busy> run(run_mu_, std::try_to_lock);
     std::lock_guard<std::mutex> lock(mu_);
     if (!run.owns_lock() || (active_ && current_index() >= 0))
@@ -367,6 +407,10 @@ Status RequirementQueue::start(const RequirementPlan& plan, const QueueStart& ho
     if (items.empty()) return make_error(ErrorCode::InvalidArgument, "queue", "There is nothing to install.", "");
     items_ = std::move(items);
     restore_id_.clear();
+    collection_ = how.carry;
+    if (!how.collection.empty()) collection_ = PendingCollection{how.collection, std::move(order), false};
+    collection_result_ = CollectionOrder::None;
+    collection_error_.clear();
     paused_ = cancelled_ = false;
     stop_ = false;
     active_ = true;
@@ -434,6 +478,103 @@ bool RequirementQueue::ensure_restore_point(const OpContext& ctx, size_t i) {
     return true;
 }
 
+std::vector<std::pair<std::string, bool>> RequirementQueue::current_order() {
+    std::vector<std::pair<std::string, bool>> out;
+    if (auto ov = m_.order(); ov.ok())
+        for (const OrderEntry& e : ov->effective) out.emplace_back(e.name, e.on);
+    return out;
+}
+
+// Mods added or removed do not count: only the order and on / off of the ones that are in both.
+void RequirementQueue::note_player_changes() {
+    std::vector<std::pair<std::string, bool>> expected;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!collection_ || collection_->player_changed) return;
+        expected = collection_->expected;
+    }
+    const auto now = current_order();
+    auto only = [](const std::vector<std::pair<std::string, bool>>& list, const std::vector<std::pair<std::string, bool>>& other) {
+        std::set<std::string> names;
+        for (const auto& e : other) names.insert(e.first);
+        std::vector<std::pair<std::string, bool>> out;
+        for (const auto& e : list)
+            if (names.count(e.first)) out.push_back(e);
+        return out;
+    };
+    if (only(expected, now) == only(now, expected)) return;
+    std::lock_guard<std::mutex> lock(mu_);
+    if (collection_) collection_->player_changed = true;
+    save_unlocked();
+}
+
+void RequirementQueue::remember_order() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!collection_ || collection_->player_changed) return;
+    }
+    auto now = current_order();
+    std::lock_guard<std::mutex> lock(mu_);
+    if (collection_) collection_->expected = std::move(now);
+    save_unlocked();
+}
+
+// After the last file: the collection's order and on / off, unless the player changed them in between.
+void RequirementQueue::finish_collection() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!active_ || cancelled_ || !collection_ || current_index() >= 0) return;
+    }
+    note_player_changes();
+    PendingCollection pending;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!collection_) return;
+        pending = *collection_;
+    }
+    CollectionOrder result = CollectionOrder::KeptPlayerChanges;
+    std::string why;
+    if (!pending.player_changed) {
+        auto c = collection_from_any(pending.text);
+        const Status st = c.ok() ? m_.apply_collection_order(c.value()) : Status(c.error());
+        result = st.ok() ? CollectionOrder::Applied : CollectionOrder::Failed;
+        if (!st.ok()) why = st.error().message;
+    }
+    std::lock_guard<std::mutex> lock(mu_);
+    collection_result_ = result;
+    collection_error_ = why;
+    if (result != CollectionOrder::Failed) collection_.reset();   // else it is kept and tried again
+    save_unlocked();
+}
+
+bool RequirementQueue::target_gone(size_t i) {
+    std::string target;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        target = items_[i].target;
+    }
+    std::error_code ec;
+    if (target.empty() || fs::is_directory(m_.where().mods_dir / path_from_utf8(target), ec)) return false;
+    std::lock_guard<std::mutex> lock(mu_);
+    items_[i].state = QueueItemState::Skipped;   // the player removed the mod: an update does not bring it back
+    save_unlocked();
+    return true;
+}
+
+bool RequirementQueue::take_variant_label(size_t i, const std::vector<ArchiveVariant>& variants) {
+    std::lock_guard<std::mutex> lock(mu_);
+    QueueItem& it = items_[i];
+    if (it.variant_label.empty()) return false;
+    const std::string label = std::move(it.variant_label);
+    it.variant_label.clear();   // once
+    for (const ArchiveVariant& v : variants)
+        if (v.label == label) {
+            it.archive_variant = v.index;
+            return true;
+        }
+    return false;
+}
+
 // A mod overrides what it needs: it goes above its requirements in the load order (the first one wins).
 void RequirementQueue::place_above_requirements(size_t i, const std::vector<std::string>& names) {
     std::vector<int64_t> needs;
@@ -468,8 +609,14 @@ void RequirementQueue::place_above_requirements(size_t i, const std::vector<std:
 void RequirementQueue::finished_item(size_t i, const std::vector<std::string>& names, const std::vector<std::string>& restore_points) {
     for (const std::string& id : restore_points)
         if (!id.empty()) (void)m_.drop_restore_point_if_unused(id);   // the queue has one point for everything
-    place_above_requirements(i, names);
+    bool update = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        update = !items_[i].target.empty();
+    }
+    if (!update) place_above_requirements(i, names);   // an update stays where the player has it
     (void)m_.merge_apply();   // as after Install on one mod
+    remember_order();
     std::lock_guard<std::mutex> lock(mu_);
     QueueItem& it = items_[i];
     it.state = QueueItemState::Done;
@@ -553,6 +700,8 @@ void RequirementQueue::begin_waiting(size_t i, const NexusFile& f) {
 }
 
 void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
+    note_player_changes();
+    if (target_gone(i)) return;
     QueueItem item;
     std::pair<std::string, int64_t> key;
     {
@@ -602,6 +751,7 @@ void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
     p.label = !item.label.empty() ? item.label : file.name;
     p.key = key.first;
     p.expires = key.second;
+    p.folder = item.target;
     rq.files.push_back(p);
     auto r = m_.install_nexus(rq, watch(ctx, i));   // the same path as Install on one mod: the API first, always
     if (!r.ok()) {
@@ -609,6 +759,7 @@ void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
         return fail_item(i, r.error());
     }
     if (r->status == CatalogInstallOutcome::Status::NeedsVariant) {
+        if (take_variant_label(i, r->needs_variant.variants)) return install_item(i, ctx);
         std::lock_guard<std::mutex> lock(mu_);
         items_[i].state = QueueItemState::NeedsVariant;
         items_[i].variants.clear();
@@ -623,6 +774,8 @@ void RequirementQueue::install_item(size_t i, const OpContext& ctx) {
 
 // The player's own download: read and copied by the normal archive install, never moved, changed or deleted.
 void RequirementQueue::install_downloaded(size_t i, const fs::path& file, const OpContext& ctx) {
+    note_player_changes();
+    if (target_gone(i)) return;
     QueueItem item;
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -639,7 +792,7 @@ void RequirementQueue::install_downloaded(size_t i, const fs::path& file, const 
     if (!item.replace && fs::exists(m_.where().mods_dir / path_from_utf8(folder), ec)) folder = sanitize_mod_name(folder + " (Nexus " + std::to_string(item.file_id) + ")");
     InstallRequest ir;
     ir.archive = file;
-    ir.name = folder;
+    ir.name = item.target.empty() ? folder : item.target;
     ir.variant = item.archive_variant;
     ir.enable = item.enable;
     ir.replace = item.replace;
@@ -655,6 +808,7 @@ void RequirementQueue::install_downloaded(size_t i, const fs::path& file, const 
     auto r = m_.install_archive(ir, watch(ctx, i));
     if (!r.ok()) return fail_item(i, r.error());
     if (r->status == InstallOutcome::Status::NeedsVariant) {
+        if (take_variant_label(i, r->analysis.variants)) return install_downloaded(i, file, ctx);
         std::lock_guard<std::mutex> lock(mu_);
         items_[i].state = QueueItemState::NeedsVariant;
         items_[i].variants.clear();
@@ -684,6 +838,7 @@ void RequirementQueue::drive(const OpContext& ctx) {
         running_ = false;
         save_unlocked();
     }
+    finish_collection();
     tidy_cancelled();   // so that what is returned is already clean
 }
 

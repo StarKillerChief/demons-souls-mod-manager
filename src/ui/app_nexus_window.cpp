@@ -8,10 +8,9 @@ namespace desmm::ui {
 
 bool App::begin_manual(std::vector<NexusInstallUi> requests, const std::string& name, const std::string& collection_text) {
     if (requests.empty() || !be_.manual_queue()) return false;
-    manual_collection_ = collection_text;
     start_job(
         "catalog", name,
-        [this, requests = std::move(requests)](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.queue_manual(requests, pr, c); },
+        [this, requests = std::move(requests), collection_text](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.queue_manual(requests, collection_text, pr, c); },
         [this](const OpResult& res) {
             refresh_library();
             if (res.cancelled) return;
@@ -53,21 +52,19 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
         case NexusFlowEnd::Finished: {
             if (state_.modal.kind == ModalKind::NexusSite) close_modal();
             state_.ex.waiting.clear();
-            set_toast(loc_.tr("nxw.done"));
-            const std::string text = std::move(manual_collection_);
-            manual_collection_.clear();
             refresh_library();
             check_updates_async(true);
-            if (text.empty()) return;
-            // the same collection once more: nothing left to download, so this only puts its order and on / off in place
-            start_job(
-                "collection", loc_.tr("nxw.job_order"),
-                [this, text](const ProgressFn& pr, const std::atomic<bool>* cancel) { return be_.collection_install(text, true, pr, cancel); },
-                [this](const OpResult& r) {
-                    if (!r.ok && !r.cancelled) show_error(r.error);
-                    refresh_library();
-                },
-                "nexus-window-order", false);
+            // the queue has already put a collection in order, or left it as the player changed it
+            if (s.collection_result == CollectionOrder::KeptPlayerChanges) {
+                set_toast(loc_.tr("nxw.order_kept"));
+                toast_left_ = 30;
+            } else if (s.collection_result == CollectionOrder::Failed) {
+                ErrorInfo e;
+                e.message = s.collection_error;
+                show_error(e);
+            } else {
+                set_toast(loc_.tr("nxw.done"));
+            }
             return;
         }
         case NexusFlowEnd::Later:

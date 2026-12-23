@@ -197,6 +197,9 @@ struct NexusInstallUi {
     bool replace = false;
     std::optional<int> archive_variant;
     bool enable = true;
+    // an update: the installed folders the files replace ("" = a new install) and the version inside the archive before
+    std::string main_folder, main_label, variant_label;
+    std::vector<std::string> extra_folders;
 };
 
 struct OpResult {
@@ -488,7 +491,7 @@ public:
     // --- files Nexus refuses (a free account): the download queue behind the Nexus window (docs/requirements.md) ---
     virtual RequirementQueue* manual_queue() { return nullptr; }   // null = only the "open the page" message
     virtual std::string manual_dir() { return {}; }                // the manager's folder (received files, browser profile)
-    virtual OpResult queue_manual(const std::vector<NexusInstallUi>&, const ProgressFn&, const std::atomic<bool>*) { return {}; }
+    virtual OpResult queue_manual(const std::vector<NexusInstallUi>&, const std::string& /*collection*/, const ProgressFn&, const std::atomic<bool>*) { return {}; }
     virtual void log_line(const std::string&) {}
 
     /// Where the header paintings live (<data>\mods-manager\art), may not exist.

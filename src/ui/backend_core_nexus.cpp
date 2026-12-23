@@ -85,9 +85,12 @@ NexusInstallRequest request_of(const NexusInstallUi& rq) {
     r.replace = rq.replace;
     r.enable = rq.enable;
     r.archive_variant = rq.archive_variant;
+    r.archive_variant_label = rq.variant_label;
     if (rq.main_file > 0) {
         NexusFilePick p;
         p.file_id = rq.main_file;
+        p.folder = rq.main_folder;
+        p.label = rq.main_label;
         r.files.push_back(p);
     }
     for (size_t i = 0; i < rq.extra_files.size(); ++i) {
@@ -95,12 +98,35 @@ NexusInstallRequest request_of(const NexusInstallUi& rq) {
         p.file_id = rq.extra_files[i];
         p.extra = true;
         if (i < rq.extra_labels.size()) p.label = rq.extra_labels[i];
+        if (i < rq.extra_folders.size()) p.folder = rq.extra_folders[i];
         r.files.push_back(p);
     }
     return r;
 }
 
 }  // namespace
+
+NexusInstallUi nexus_ui_request(const NexusInstallRequest& n) {
+    NexusInstallUi u;
+    u.mod_id = n.mod_id;
+    u.mod_name = n.mod_name;
+    u.enable = n.enable;
+    u.replace = n.replace;
+    u.archive_variant = n.archive_variant;
+    u.variant_label = n.archive_variant_label;
+    for (const NexusFilePick& p : n.files) {
+        if (!p.extra) {
+            u.main_file = p.file_id;
+            u.main_folder = p.folder;
+            u.main_label = p.label;
+        } else {
+            u.extra_files.push_back(p.file_id);
+            u.extra_labels.push_back(p.label);
+            u.extra_folders.push_back(p.folder);
+        }
+    }
+    return u;
+}
 
 NexusAccount CoreBackend::account_of(Manager* m) {
     NexusAccount a;
@@ -109,6 +135,10 @@ NexusAccount CoreBackend::account_of(Manager* m) {
         a.signed_in = st->signed_in;
         a.user_known = st->user_known;
         a.name = st->user.name;
+        if (!a.name.empty()) {
+            std::lock_guard<std::mutex> l(secret_mu_);
+            account_names_.insert(a.name);
+        }
         a.premium = st->user.premium;
         a.supporter = st->user.supporter;
         a.sso_available = st->sso_available;
@@ -363,14 +393,14 @@ std::string CoreBackend::manual_dir() {
     return m ? path_to_utf8(m->where().manager_dir) : std::string();
 }
 
-OpResult CoreBackend::queue_manual(const std::vector<NexusInstallUi>& requests, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+OpResult CoreBackend::queue_manual(const std::vector<NexusInstallUi>& requests, const std::string& collection, const ProgressFn& progress, const std::atomic<bool>* cancel) {
     ErrorInfo err;
     Manager* m = mgr(&err);
     RequirementQueue* q = manual_queue();
     if (!m || !q) return fail_with(err);
     std::vector<NexusInstallRequest> wanted;
     for (const NexusInstallUi& u : requests) wanted.push_back(request_of(u));
-    if (auto st = queue_manual_downloads(*m, *q, std::move(wanted)); !st.ok()) return to_result(st);
+    if (auto st = queue_manual_downloads(*m, *q, std::move(wanted), collection); !st.ok()) return to_result(st);
     (void)q->run(make_ctx(progress, cancel));   // whatever the API does serve is installed here
     auto_merge(m);
     return {};

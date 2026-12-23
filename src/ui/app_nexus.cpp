@@ -665,6 +665,10 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "nxlogout") {
+        if (flow_) {   // the window first: its browser holds the profile that signing out deletes (the queue is kept)
+            if (RequirementQueue* q = be_.manual_queue(); q && flow_->active()) q->pause();
+            flow_.reset();
+        }
         ++busy_;
         auto acc = std::make_shared<NexusAccount>();
         auto res = std::make_shared<OpResult>();

@@ -278,7 +278,6 @@ private:
     std::shared_ptr<std::atomic<bool>> abort_ = std::make_shared<std::atomic<bool>>(false);
     std::unique_ptr<NexusFlow> flow_;   // before worker_: the worker stops first
     double flow_tick_ = 0;
-    std::string manual_collection_;     // a collection to put in order once its files are in
     Worker worker_;
     int busy_ = 0;                    // background tasks in flight (not jobs with progress)
 

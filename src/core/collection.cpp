@@ -266,6 +266,13 @@ std::string collection_to_code(const Collection& c) {
     return out.size() <= kMaxCodeLength ? out : std::string();
 }
 
+Result<Collection> collection_from_any(const std::string& text) {
+    size_t i = 0;
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+    if (i < text.size() && text[i] == '{') return collection_from_file_text(text);
+    return collection_from_code(text);
+}
+
 Result<Collection> collection_from_code(const std::string& code) {
     const Diagnostic bad = make_error(ErrorCode::InvalidArgument, "collection", "This collection code could not be read. It may have lost a character when it was copied.",
                                       "Ask for the code again, or use the collection file.");

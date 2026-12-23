@@ -32,8 +32,19 @@ public:
     std::vector<int64_t> link_asks;    // the order download links were asked for
 
     std::set<int64_t> two_files;       // mods that also have an optional file
+    std::set<int64_t> variants;        // their archive holds two versions to choose from
+    std::set<int64_t> bad;             // their file is not an archive: it downloads fine and cannot be installed
+    std::set<int64_t> newer;           // a newer main file replaces the old one (file id mod * 10 + 5)
+    std::string account = "SecretPlayerName";
     // file ids are mod * 10 (main) and mod * 10 + 1 (optional)
     std::string zip_of_file(int64_t f) const {
+        if (bad.count(f / 10)) {   // the right size, so it is accepted as the file, and no archive
+            const std::string good = th::build_zip({th::file("param/file" + std::to_string(f) + "/data.param", "content of " + std::to_string(f) + std::string(size_t(150 + f % 100), 'x'))});
+            return std::string(good.size(), '?');
+        }
+        if (variants.count(f / 10))
+            return th::build_zip({th::file("Option A/menu/a" + std::to_string(f) + ".tpf", "A"), th::file("Option A/menu/common.tpf", "common"),
+                                  th::file("Option B/menu/b" + std::to_string(f) + ".tpf", "B"), th::file("Option B/menu/common.tpf", "common")});
         return th::build_zip({th::file("param/file" + std::to_string(f) + "/data.param", "content of " + std::to_string(f) + std::string(size_t(150 + f % 100), 'x'))});
     }
     std::string zip_of(int64_t mod) const { return zip_of_file(mod * 10); }
@@ -62,6 +73,15 @@ public:
             }
             return answer(cb, 200, R"({"data":{"legacyMods":{"nodes":[)" + nodes + "]}}}");
         }
+        if (u.find("/users/validate.json") != std::string::npos)   // the real answer carries the key and the mail address too
+            return answer(cb, 200, R"({"user_id":7,"key":"TESTKEY-0123456789-abcdefghijklmnop","name":")" + account +
+                                       R"(","email":"secret.mail@example.test","is_premium":)" + (premium ? "true" : "false") + R"(,"is_supporter":false})");
+        if (u.find("/v3/mods/search") != std::string::npos) {
+            std::string list;
+            for (const auto& [id, m] : mods)
+                list += std::string(list.empty() ? "" : ",") + R"({"game_scoped_id":")" + std::to_string(id) + R"(","name":")" + m.name + R"(","author":{"name":"Someone"}})";
+            return answer(cb, 200, R"({"data":{"mods":[)" + list + "]}}");
+        }
         if (u.find("/v3/games/demonssouls/mods/") != std::string::npos) {
             const int64_t id = number_after(u, "/mods/");
             auto m = mods.find(id);
@@ -71,8 +91,12 @@ public:
         if (u.find("/files.json") != std::string::npos) {
             const int64_t id = number_after(u, "/mods/");
             if (!mods.count(id)) return answer(cb, 404, "{}");
-            return answer(cb, 200, R"({"files":[{"file_id":)" + std::to_string(id * 10) + R"(,"name":"Main file","version":"1.0","category_name":"MAIN","is_primary":true,"file_name":")" + file_name(id) +
-                                       R"(","size_in_bytes":)" + std::to_string(zip_of(id).size()) + "}" + extra_json(id) + R"(],"file_updates":[]})");
+            const bool update = newer.count(id) > 0;
+            const int64_t main = id * 10 + (update ? 5 : 0);
+            const std::string updates = update ? R"({"old_file_id":)" + std::to_string(id * 10) + R"(,"new_file_id":)" + std::to_string(main) + "}" : "";
+            return answer(cb, 200, R"({"files":[{"file_id":)" + std::to_string(main) + R"(,"name":"Main file","version":")" + (update ? "2.0" : "1.0") +
+                                       R"(","category_name":"MAIN","is_primary":true,"file_name":")" + file_name(id) + R"(","size_in_bytes":)" + std::to_string(zip_of_file(main).size()) + "}" +
+                                       extra_json(id) + R"(],"file_updates":[)" + updates + "]}");
         }
         if (u.find("/download_link.json") != std::string::npos) {
             const int64_t id = number_after(u, "/mods/");

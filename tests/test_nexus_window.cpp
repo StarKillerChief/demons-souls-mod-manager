@@ -633,4 +633,289 @@ TEST(nexus_window_app_takes_a_collection_through_the_window) {
     CHECK(!win.open);
     CHECK_EQ(p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));   // the collection's order
 }
+
+// ------------------------------------------------------------------------------- versions, failures, updates, collections
+
+TEST(nexus_window_asks_which_version_and_installs_it) {
+    FlowRig t;
+    t.r.mod(300);
+    t.r.net.refuse.insert(300);
+    t.r.net.variants.insert(300);
+    t.want(300);
+    CHECK(t.deliver(300));
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::NeedsVariant}));
+    CHECK(!t.win.open);
+    const QueueState s = t.q->state();
+    CHECK(s.items[0].state == QueueItemState::NeedsVariant && s.items[0].variants.size() == 2);
+    CHECK(t.r.order().empty());
+    t.flow->choose_variant(s.items[0].variants[1].first);
+    CHECK(t.ends.back() == NexusFlowEnd::Finished);
+    CHECK(fs::exists(t.r.env.mods() / "Mod 300" / "menu" / "b3000.tpf"));
+    CHECK(!fs::exists(t.r.env.mods() / "Mod 300" / "menu" / "a3000.tpf"));
+    CHECK(!fs::exists(t.received() / path_from_utf8(t.r.net.file_name(300))));
+}
+
+TEST(nexus_window_reports_an_install_that_failed_and_keeps_the_queue) {
+    FlowRig t;
+    t.r.mod(300);
+    t.r.net.refuse.insert(300);
+    t.r.net.bad.insert(300);
+    t.want(300);
+    CHECK(t.deliver(300));
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Failed}));
+    CHECK(!t.win.open && !t.flow->active());
+    const QueueState s = t.q->state();
+    CHECK(s.failed && s.items[0].state == QueueItemState::Failed && !s.items[0].message.empty());
+    CHECK(t.r.order().empty());
+    CHECK(fs::exists(t.r.m->where().manager_dir / "requirements" / "queue.json"));
+    // the file is right the next time: another try opens the page again and installs
+    t.r.net.bad.clear();
+    t.win.pages.clear();
+    t.flow->resume();
+    CHECK_EQ(t.win.pages, std::vector<std::string>({page_of(300)}));
+    CHECK(t.deliver(300));
+    CHECK(t.ends.back() == NexusFlowEnd::Finished);
+    CHECK_EQ(t.r.order().size(), size_t(1));
+}
+
+#ifdef DESMM_TEST_HAS_UI
+namespace {
+
+// The program's controller over the fake Nexus, with a recorder for the window. Signed in with a free account.
+struct AppRig {
+    Rig p;
+    std::unique_ptr<CoreBackend> be;
+    Localizer loc = strings();
+    FakeWindow::Seen win;
+    std::string clipboard;
+    std::vector<std::string> browser;
+    std::unique_ptr<App> app;
+
+    CoreBackendOptions options() {
+        CoreBackendOptions bo;
+        bo.locate = p.env.options().locate;   // the same records as p.m
+        bo.http = &p.net;
+        bo.nexus_keys = &p.keys;
+        bo.downloads = p.downloads();
+        bo.nxm_root = "Software\\DesmmTestNoSuchKey";
+        bo.open_url = [this](const std::string& u) { browser.push_back(u); };
+        return bo;
+    }
+    void open() {
+        app.reset();
+        be = std::make_unique<CoreBackend>(options());
+        Platform plat;
+        plat.get_clipboard = [this] { return clipboard; };
+        plat.nexus_window = [this](INexusWindowEvents& e) {
+            win.events = &e;
+            return std::make_unique<FakeWindow>(win);
+        };
+        app = std::make_unique<App>(*be, loc, AppSettings{}, plat, true);
+        settle();
+    }
+    void settle() {
+        for (int i = 0; i < 40; ++i) app->update(0.5);
+    }
+    void act(const std::string& a) {
+        app->dispatch(a);
+        settle();
+    }
+    bool deliver(int64_t mod, int64_t file_id) {
+        if (!win.events) return false;
+        const std::string name = p.net.file_name(mod), data = p.net.zip_of_file(file_id);
+        fs::path to;
+        if (!win.events->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()), &to)) return false;
+        th::write_file(to, data);
+        win.events->on_download_done(to);
+        settle();
+        return true;
+    }
+    std::string page(int64_t mod, int64_t file_id) const { return "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(mod) + "?tab=files&file_id=" + std::to_string(file_id); }
+};
+
+}  // namespace
+
+TEST(nexus_window_app_the_install_button_of_one_mod) {
+    AppRig a;
+    a.p.chain();
+    a.p.net.refuse = {101, 102, 103};
+    a.open();
+    a.act("go|explore");
+    a.act("sel|nexus-101");
+    a.act("cinst|nexus-101");
+    a.act("cinst|nexus-101");   // the first click may only fetch the page's details
+    CHECK(a.win.open);
+    CHECK_EQ(a.win.pages, std::vector<std::string>({page_of(103)}));   // what it needs first
+    CHECK(a.deliver(103, 1030));
+    CHECK(a.deliver(102, 1020));
+    CHECK(a.deliver(101, 1010));
+    CHECK(!a.win.open);
+    CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 102", "Mod 103"}));
+}
+
+TEST(nexus_window_app_takes_an_update_through_the_same_queue) {
+    AppRig a;
+    a.p.mod(101);
+    a.p.net.premium = true;
+    NexusInstallRequest rq;
+    rq.mod_id = 101;
+    rq.mod_name = "Mod 101";
+    rq.files = {pick(1010)};
+    CHECK_OK(a.p.m->install_nexus(rq));
+    a.p.mod(103);
+    rq.mod_id = 103;
+    rq.mod_name = "Mod 103";
+    rq.files = {pick(1030)};
+    CHECK_OK(a.p.m->install_nexus(rq));
+    CHECK_OK(a.p.m->set_enabled("Mod 101", false));
+    const auto before = a.p.order();
+    // the account is free now, and both have a newer file
+    a.p.net.premium = false;
+    a.p.net.refuse = {101, 103};
+    a.p.net.newer = {101, 103};
+    {   // the file lists seen at install time are old news by now
+        std::vector<fs::path> caches;
+        std::error_code e;
+        for (fs::recursive_directory_iterator it(a.p.env.root.path(), e), end; !e && it != end; it.increment(e))
+            if (it->is_directory() && it->path().filename() == "api") caches.push_back(it->path());
+        CHECK(!caches.empty());
+        for (const fs::path& c : caches) fs::remove_all(c, e);
+    }
+    a.open();
+    a.act("upd|Mod 101");
+    CHECK(a.win.open);
+    CHECK_EQ(a.win.pages, std::vector<std::string>({a.page(101, 1015)}));
+    a.act("upd|Mod 103");   // a second one joins the queue
+    CHECK(a.deliver(101, 1015));
+    CHECK(a.deliver(103, 1035));
+    CHECK(!a.win.open);
+    CHECK(a.browser.empty());
+    CHECK_EQ(a.p.order(), before);   // the same folders, places and on / off
+    CHECK(fs::exists(a.p.env.mods() / "Mod 101" / "param" / "file1015" / "data.param"));
+    CHECK(!fs::exists(a.p.env.mods() / "Mod 101" / "param" / "file1010"));
+    CHECK(fs::exists(a.p.env.mods() / "Mod 103" / "param" / "file1035" / "data.param"));
+}
+
+TEST(nexus_window_app_sign_out_closes_the_window_and_forgets_its_profile) {
+    AppRig a;
+    a.p.mod(101);
+    a.p.net.refuse = {101};
+    a.open();
+    a.act("go|explore");
+    a.act("sel|nexus-101");
+    a.act("cinst|nexus-101");
+    a.act("cinst|nexus-101");
+    CHECK(a.win.open);
+    const fs::path profile = a.p.m->where().manager_dir / "nexus-browser";
+    th::write_file(profile / "EBWebView" / "Cookies", "session");
+    a.act("nxlogout");
+    CHECK(!a.win.open);
+    CHECK(!fs::exists(profile));
+    CHECK(a.p.keys.load()->empty());
+    CHECK(fs::exists(a.p.m->where().manager_dir / "requirements" / "queue.json"));   // what was asked for is kept
+}
+
+namespace {
+
+// A collection of Mod 101 above Mod 103, as another player would share it.
+std::string shared_collection() {
+    Rig author;
+    author.net.premium = true;
+    for (int64_t id : {103, 101}) {
+        author.mod(id);
+        NexusInstallRequest rq;
+        rq.mod_id = id;
+        rq.mod_name = "Mod " + std::to_string(id);
+        rq.files = {pick(id * 10)};
+        CHECK_OK(author.m->install_nexus(rq));
+    }
+    CHECK_OK(author.m->move("Mod 101", MoveSpec{MoveSpec::Kind::ToIndex, 0}));
+    auto c = author.m->export_collection("Mine", "me");
+    CHECK_OK(c);
+    return collection_to_code(c.value());
+}
+
+}  // namespace
+
+TEST(nexus_window_collection_order_is_applied_after_a_restart) {
+    const std::string code = shared_collection();
+    for (const bool player_changes : {false, true}) {
+        Rig p;
+        p.mod(101);
+        p.mod(103);
+        p.mod(200);
+        p.net.premium = true;
+        NexusInstallRequest mine;   // the player's own mod
+        mine.mod_id = 200;
+        mine.mod_name = "Mod 200";
+        mine.files = {pick(2000)};
+        CHECK_OK(p.m->install_nexus(mine));
+        p.net.premium = false;
+        p.net.refuse = {101};
+        auto first = p.m->install_collection(collection_from_code(code).value(), true);
+        CHECK_OK(first);
+        QueueOptions o;
+        o.downloads_dir = p.downloads();
+        {
+            RequirementQueue q(*p.m, o);
+            CHECK_OK(queue_manual_downloads(*p.m, q, first->needs_website, code));
+            CHECK(q.run().needs_website);
+            q.pause();
+        }   // the program is closed here
+        if (player_changes) CHECK_OK(p.m->set_enabled("Mod 103", false));
+        RequirementQueue q(*p.m, o);
+        CHECK(q.state().collection && q.state().collection->text == code);
+        (void)q.resume();
+        p.arrive(101);
+        (void)q.poll();
+        const QueueState done = q.poll();
+        CHECK(done.finished);
+        CHECK(!fs::exists(p.m->where().manager_dir / "requirements" / "queue.json"));
+        if (player_changes) {
+            CHECK(done.collection_result == CollectionOrder::KeptPlayerChanges);
+            CHECK(p.order()[1] == "Mod 103 (off)" || p.order()[0] == "Mod 103 (off)");   // still off
+        } else {
+            CHECK(done.collection_result == CollectionOrder::Applied);
+            const auto order = p.order();
+            CHECK(std::find(order.begin(), order.end(), "Mod 101") < std::find(order.begin(), order.end(), "Mod 103"));
+        }
+    }
+}
+
+TEST(nexus_window_collection_order_survives_closing_between_the_last_file_and_the_order) {
+    const std::string code = shared_collection();
+    Rig p;
+    p.mod(101);
+    p.mod(103);
+    p.net.refuse = {101};
+    auto first = p.m->install_collection(collection_from_code(code).value(), true);
+    CHECK_OK(first);
+    QueueOptions o;
+    o.downloads_dir = p.downloads();
+    {
+        RequirementQueue q(*p.m, o);
+        CHECK_OK(queue_manual_downloads(*p.m, q, first->needs_website, code));
+        (void)q.run();
+    }
+    // every item is in, as if the program stopped before the order was put in place
+    const fs::path file = p.m->where().manager_dir / "requirements" / "queue.json";
+    std::string saved = th::read_file(file);
+    for (size_t at; (at = saved.find("\"needs_manual_download\"")) != std::string::npos;) saved.replace(at, 23, "\"done\"");
+    th::write_file(file, saved);
+    NexusInstallRequest rq;
+    rq.mod_id = 101;
+    rq.mod_name = "Mod 101";
+    rq.files = {pick(1010)};
+    p.net.premium = true;
+    CHECK_OK(p.m->install_nexus(rq));
+    const auto wrong = p.order();
+    RequirementQueue q(*p.m, o);
+    CHECK(q.state().finished);
+    const QueueState done = q.run();
+    CHECK(done.collection_result == CollectionOrder::Applied);
+    CHECK_EQ(p.order(), std::vector<std::string>({"Mod 101", "Mod 103"}));
+    CHECK(wrong != p.order());
+    CHECK(!fs::exists(file));
+}
+#endif
 #endif

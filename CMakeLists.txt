@@ -37,6 +37,7 @@ add_library(desmm_core STATIC
     src/core/platform.cpp
     src/core/http.cpp
     src/core/http_winhttp.cpp
+    src/core/browser_profile.cpp
     src/core/locator.cpp
     src/core/load_order.cpp
     src/core/profile.cpp
@@ -141,6 +142,7 @@ add_library(desmm_ui_support STATIC
     src/ui/image_decode.cpp
     # the Nexus download window: its rules and flow (no window needed) and, on Windows, its drawing and WebView2
     src/ui/nexus_window_logic.cpp
+    src/ui/nexus_window_guard.cpp
     src/ui/nexus_flow.cpp
     src/ui/nexus_chrome.cpp
     src/ui/nexus_window_win32.cpp
@@ -161,7 +163,7 @@ target_link_libraries(desmm_ui_support PUBLIC desmm_webp)
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
 if(WIN32)
-    target_link_libraries(desmm_ui_support PUBLIC gdi32 user32 ole32 dwmapi)
+    target_link_libraries(desmm_ui_support PUBLIC gdi32 user32 ole32 dwmapi shell32 advapi32 wintrust crypt32)
 endif()
 if(DESMM_WEBVIEW2_OK)
     target_link_libraries(desmm_ui_support PRIVATE desmm_webview2)
@@ -255,6 +257,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_nexus_ui.cpp
         tests/test_requirements.cpp
         tests/test_nexus_window.cpp
+        tests/test_safety.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(TARGET desmm_ui_lib)
@@ -262,7 +265,7 @@ if(DESMM_BUILD_TESTS)
         target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_HAS_UI)
     endif()
     if(WIN32)
-        target_link_libraries(desmm_tests PRIVATE ws2_32)   # the local page of the Nexus window test
+        target_link_libraries(desmm_tests PRIVATE ws2_32)   # the local servers of the window and safety tests
     endif()
     if(DESMM_ARCHIVE_DEPS_OK)
         target_link_libraries(desmm_tests PRIVATE desmm_archive_writer)   # the 7-Zip writer: the tests build .7z files themselves

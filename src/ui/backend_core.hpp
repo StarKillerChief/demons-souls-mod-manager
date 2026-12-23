@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 
 #include "desmm/manager.hpp"
@@ -25,12 +26,16 @@ struct CoreBackendOptions {
     std::vector<std::string> default_catalog_urls;
     // Nexus (docs/nexus.md)
     IKeyStore* nexus_keys = nullptr;              // null = the key encrypted with DPAPI in the manager's folder
+    std::function<void(const std::string&)> open_url;   // tests; null = the real browser
     std::string nexus_sso_slug;                   // issued by Nexus; empty = signing in through the website is off
     std::string nxm_root = "Software\\Classes";   // below HKCU: tests and the end-to-end check use a throw-away path
     std::filesystem::path exe_path;               // this program (what the nxm:// handler runs)
     NxmInbox* inbox = nullptr;                    // links handed over by a second copy of the program
     std::filesystem::path downloads;              // where the browser saves; empty = the user's Downloads folder
 };
+
+/// A Nexus request of the core as the screens carry it.
+NexusInstallUi nexus_ui_request(const NexusInstallRequest& request);
 
 class CoreBackend final : public Backend {
 public:
@@ -93,7 +98,7 @@ public:
     std::vector<std::string> take_nxm_links() override;
     RequirementQueue* manual_queue() override;
     std::string manual_dir() override;
-    OpResult queue_manual(const std::vector<NexusInstallUi>& requests, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult queue_manual(const std::vector<NexusInstallUi>& requests, const std::string& collection, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     void log_line(const std::string& line) override { log(line); }
     std::string art_dir() override;
     std::string program_version() override;
@@ -105,12 +110,15 @@ private:
     ErrorInfo to_error(const Diagnostic& d);
     OpContext make_ctx(const ProgressFn& p, const std::atomic<bool>* cancel);
     void log(const std::string& line);
+    std::string scrub(std::string text);   // the key, the account name and address queries, before a log or a report
     void auto_merge(Manager* m);   // after every change to the mods: build, refresh or remove the combined texture pack (no question asked)
     NexusAccount account_of(Manager* m);
     std::filesystem::path log_path();
 
     CoreBackendOptions opt_;
     std::mutex mu_;
+    std::mutex secret_mu_;
+    std::set<std::string> account_names_;
     std::unique_ptr<Manager> mgr_;
     std::unique_ptr<RequirementQueue> queue_;   // after mgr_: destroyed first
     Diagnostic open_error_;

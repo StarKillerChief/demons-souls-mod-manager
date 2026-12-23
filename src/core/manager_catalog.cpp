@@ -683,6 +683,37 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
     return out;
 }
 
+Result<NexusInstallRequest> Manager::nexus_update_request_unlocked(const std::string& name) {
+    auto it = state_.mods.find(name);
+    if (it == state_.mods.end() || it->second.source.kind != "nexus" || it->second.source.nexus_mod_id <= 0)
+        return make_error(ErrorCode::Unsupported, name, "\"" + name + "\" was not installed from Nexus.", "");
+    const ModMeta meta = it->second;
+    INexusSource* nx = nexus_unlocked();
+    if (!nx->available()) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.");
+    auto list = nx->files(meta.source.nexus_mod_id);
+    if (!list.ok()) return list.error();
+    const NexusFile* latest = nexus_latest_file(list.value(), meta);
+    if (!latest) return make_error(ErrorCode::NotFound, name, "The file is no longer listed on the mod's Nexus page.", "Open the page.", {nexus_mod_page(meta.source.nexus_mod_id)});
+    NexusInstallRequest rq;
+    rq.mod_id = meta.source.nexus_mod_id;
+    rq.mod_name = name;
+    rq.replace = true;
+    if (meta.variant >= 0 && size_t(meta.variant) < meta.variants.size()) rq.archive_variant_label = meta.variants[size_t(meta.variant)].label;
+    NexusFilePick pick;
+    pick.file_id = latest->file_id;
+    pick.extra = !meta.source.extra.empty();
+    pick.label = latest->name;
+    pick.folder = name;
+    rq.files.push_back(pick);
+    return rq;
+}
+
+Result<NexusInstallRequest> Manager::nexus_update_request(const std::string& name) {
+    std::lock_guard<std::mutex> lock(mu_);
+    (void)apply_pending_unlocked();
+    return nexus_update_request_unlocked(name);
+}
+
 Result<InstallOutcome> Manager::update_mod(const std::string& name, bool allow_unverified, const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
     ProcessLock plock_;
@@ -694,27 +725,13 @@ Result<InstallOutcome> Manager::update_mod(const std::string& name, bool allow_u
     if (it != state_.mods.end() && it->second.source.kind == "nexus" && it->second.source.nexus_mod_id > 0) {
         const ModMeta nmeta = it->second;
         if (auto st = refuse_while_running("updating \"" + name + "\""); !st.ok()) return st.error();
-        INexusSource* nx = nexus_unlocked();
-        if (!nx->available()) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.");
-        auto list = nx->files(nmeta.source.nexus_mod_id);
-        if (!list.ok()) return list.error();
-        const NexusFile* latest = nexus_latest_file(list.value(), nmeta);
-        if (!latest) return make_error(ErrorCode::NotFound, name, "The file is no longer listed on the mod's Nexus page.", "Open the page.", {nexus_mod_page(nmeta.source.nexus_mod_id)});
-        NexusInstallRequest rq;
-        rq.mod_id = nmeta.source.nexus_mod_id;
-        rq.mod_name = name;
-        rq.replace = true;
-        NexusFilePick pick;
-        pick.file_id = latest->file_id;
-        pick.extra = !nmeta.source.extra.empty();
-        pick.label = latest->name;
-        pick.folder = name;
-        rq.files.push_back(pick);
+        auto built = nexus_update_request_unlocked(name);
+        if (!built.ok()) return built.error();
+        NexusInstallRequest rq = built.value();
         auto r = install_nexus_unlocked(rq, ctx, 0, 100);
-        if (r.ok() && r->status == CatalogInstallOutcome::Status::NeedsVariant && nmeta.variant >= 0 && size_t(nmeta.variant) < nmeta.variants.size()) {
-            const std::string label = nmeta.variants[size_t(nmeta.variant)].label;
+        if (r.ok() && r->status == CatalogInstallOutcome::Status::NeedsVariant && !rq.archive_variant_label.empty()) {
             for (const ArchiveVariant& v : r->needs_variant.variants)
-                if (v.label == label) {
+                if (v.label == rq.archive_variant_label) {
                     rq.archive_variant = v.index;
                     r = install_nexus_unlocked(rq, ctx, 0, 100);
                     break;
@@ -871,6 +888,48 @@ Result<CollectionPlan> Manager::plan_collection_unlocked(const Collection& colle
     return plan;
 }
 
+Status Manager::apply_collection_order_unlocked(const CollectionPlan& plan_in) {
+    const CollectionPlan* plan = &plan_in;
+    // on / off and the order of the collection's mods (the other mods keep their places)
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    std::vector<OrderEntry> next = ov->effective;
+    std::vector<std::string> wanted;   // folder names, in the collection's order
+    std::map<std::string, bool> on;
+    const CatalogData& cat = *catalog_;
+    for (const PlanItem& p : plan->items) {
+        if (p.state == "unknown" || p.state == "unavailable") continue;
+        std::string folder = p.name;
+        if (p.state == "install")
+            if (const CatalogEntry* e = cat.find(p.item.id)) folder = e->folder_name();
+        bool exists = false;
+        for (const OrderEntry& e : next)
+            if (e.name == folder) exists = true;
+        if (!exists) continue;
+        wanted.push_back(folder);
+        on[folder] = p.item.on;
+    }
+    std::vector<size_t> slots;
+    for (size_t i = 0; i < next.size(); ++i)
+        if (on.count(next[i].name)) slots.push_back(i);
+    for (size_t k = 0; k < slots.size() && k < wanted.size(); ++k) next[slots[k]] = OrderEntry{wanted[k], on[wanted[k]]};
+    bool queued = false;
+    if (auto c = commit_order(next, &queued); !c.ok()) return c.error();
+    return ok_status();
+}
+
+Status Manager::apply_collection_order(const Collection& collection) {
+    std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
+    (void)apply_pending_unlocked();
+    auto plan = plan_collection_unlocked(collection);   // after the installs: every mod reads as present, under its folder
+    if (!plan.ok()) return plan.error();
+    return apply_collection_order_unlocked(plan.value());
+}
+
 Result<CatalogInstallOutcome> Manager::install_collection(const Collection& collection, bool allow_unverified, const OpContext& ctx_in) {
     std::lock_guard<std::mutex> lock(mu_);
     ProcessLock plock_;
@@ -944,31 +1003,7 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
         for (auto& s : r->notes) out.notes.push_back(s);
         for (auto& s : r->installed) out.installed.push_back(std::move(s));
     }
-    // on / off and the order of the collection's mods (the other mods keep their places)
-    auto ov = order_unlocked();
-    if (!ov.ok()) return ov.error();
-    std::vector<OrderEntry> next = ov->effective;
-    std::vector<std::string> wanted;   // folder names, in the collection's order
-    std::map<std::string, bool> on;
-    const CatalogData& cat = *catalog_;
-    for (const PlanItem& p : plan->items) {
-        if (p.state == "unknown" || p.state == "unavailable") continue;
-        std::string folder = p.name;
-        if (p.state == "install")
-            if (const CatalogEntry* e = cat.find(p.item.id)) folder = e->folder_name();
-        bool exists = false;
-        for (const OrderEntry& e : next)
-            if (e.name == folder) exists = true;
-        if (!exists) continue;
-        wanted.push_back(folder);
-        on[folder] = p.item.on;
-    }
-    std::vector<size_t> slots;
-    for (size_t i = 0; i < next.size(); ++i)
-        if (on.count(next[i].name)) slots.push_back(i);
-    for (size_t k = 0; k < slots.size() && k < wanted.size(); ++k) next[slots[k]] = OrderEntry{wanted[k], on[wanted[k]]};
-    bool queued = false;
-    if (auto c = commit_order(next, &queued); !c.ok()) return c.error();
+    if (auto st = apply_collection_order_unlocked(plan.value()); !st.ok()) return st.error();
     ctx_in.report_step("finish", 100, 100, 1, 1, collection.name);
     return out;
 }

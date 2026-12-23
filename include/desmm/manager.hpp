@@ -215,6 +215,7 @@ struct NexusInstallRequest {
     std::optional<int> archive_variant;
     bool enable = true;
     bool replace = false;
+    std::string archive_variant_label;   // an update: the version inside the archive that was installed before
 };
 
 struct CatalogInstallOutcome {
@@ -353,6 +354,11 @@ public:
     /// Installs a catalog entry: what it needs first, then the entry (a downloaded release, or a folder built on this PC
     /// for a "generated" one), then the optional extras. One progress bar for the whole thing.
     Result<CatalogInstallOutcome> install_catalog(const CatalogInstallRequest& request, const OpContext& ctx = {});
+    /// What updating a Nexus mod would fetch: the newest file, into the same folder. For the queue, when Nexus only
+    /// gives that file from its page.
+    Result<NexusInstallRequest> nexus_update_request(const std::string& name);
+    /// The order and on / off of a collection's installed mods (the other mods keep their places).
+    Status apply_collection_order(const Collection& collection);
     /// Updates one installed mod to its latest release (the same variant, the same options). Mods with no
     /// catalog / GitHub source cannot be updated: a plain error says so.
     Result<InstallOutcome> update_mod(const std::string& name, bool allow_unverified = false, const OpContext& ctx = {});
@@ -469,6 +475,8 @@ private:
     Result<InstallOutcome> install_generated_unlocked(const EntryInstall& what, const OpContext& ctx, double lo, double hi);
     Result<CatalogInstallOutcome> install_catalog_unlocked(const CatalogInstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
+    Status apply_collection_order_unlocked(const CollectionPlan& plan);
+    Result<NexusInstallRequest> nexus_update_request_unlocked(const std::string& name);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
     void tidy_after_op();

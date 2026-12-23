@@ -21,9 +21,11 @@ bool NexusView::operator==(const NexusView& o) const {
            open_browser == o.open_browser && later == o.later && premium == o.premium;
 }
 
-Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted) {
-    const QueueState old = queue.state();
+Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection) {
+    QueueState old = queue.state();
     if (old.running) return make_error(ErrorCode::AlreadyExists, "queue", "Another installation is still going on.", "Wait for it to finish.");
+    if (old.active && old.finished && old.collection) old = queue.run();   // the files are in, the order is not yet
+    std::optional<PendingCollection> carry = old.collection;
     if (old.active && !old.finished) {
         // what the player asked for before and did not get yet goes into the new queue
         std::map<int64_t, NexusInstallRequest> before;
@@ -40,17 +42,31 @@ Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::ve
                 r.replace = i.replace;
             }
             if (i.archive_variant) r.archive_variant = i.archive_variant;
+            if (!i.variant_label.empty()) r.archive_variant_label = i.variant_label;
             if (i.file_id > 0) {
                 NexusFilePick p;
                 p.file_id = i.file_id;
                 p.extra = i.is_extra;
                 p.label = i.label;
+                p.folder = i.target;
                 r.files.push_back(p);
             }
         }
         std::vector<NexusInstallRequest> merged;
         for (int64_t id : order)
             if (std::none_of(wanted.begin(), wanted.end(), [&](const NexusInstallRequest& w) { return w.mod_id == id; })) merged.push_back(before[id]);
+        // The same mod asked for again: the new choice replaces the old one, except where they are different installed
+        // folders (two files of one mod being updated, or an update beside a new file).
+        for (NexusInstallRequest& w : wanted) {
+            const auto was = before.find(w.mod_id);
+            if (was == before.end()) continue;
+            const bool all_updates = std::all_of(w.files.begin(), w.files.end(), [](const NexusFilePick& p) { return !p.folder.empty(); });
+            for (const NexusFilePick& o : was->second.files) {
+                const bool keep = o.folder.empty() ? all_updates
+                                                   : std::none_of(w.files.begin(), w.files.end(), [&](const NexusFilePick& p) { return p.folder == o.folder; });
+                if (keep) w.files.push_back(o);
+            }
+        }
         merged.insert(merged.end(), wanted.begin(), wanted.end());
         wanted = std::move(merged);
         queue.cancel();   // what is installed stays
@@ -61,6 +77,8 @@ Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::ve
     if (!plan.ok()) return plan.error();
     QueueStart how;
     how.more = std::move(wanted);
+    how.collection = collection;   // a new collection replaces a pending one: it is the newer wish
+    how.carry = std::move(carry);
     return queue.start(plan.value(), how);
 }
 

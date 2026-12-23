@@ -767,5 +767,5 @@
  "nxw.interrupted": "The download stopped before the end. Click again on the page.",
  "nxw.done": "Everything is installed.",
  "nxw.kept": "Saved for later. Click Install again to go on.",
- "nxw.job_order": "Putting the collection in order"
+ "nxw.order_kept": "Everything is installed. You changed the order, or turned mods on or off, while it was waiting, so the collection's order was not applied. Open the collection again to apply it."
 }
