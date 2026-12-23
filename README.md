@@ -56,6 +56,10 @@ You will need Windows 10 or 11 and [Soulbrandt](https://github.com/JonathanDC64/
 
 **We have no server and collect nothing about you.** Your Nexus key stays encrypted on your PC and is sent only to Nexus; we never receive it. The code is open for anyone to check. [Read the details](PRIVACY.md).
 
+## Download only from here
+
+The only official place to get this program is the [Releases page of this repository](https://github.com/StarKillerChief/demons-souls-mod-manager/releases). The code is open, so other people can publish changed copies, and we cannot vouch for those. Each release lists the SHA-256 of its file, so you can check that yours is the same.
+
 ## Setting up Nexus Mods
 
 To use Nexus Mods in the program you need **a Nexus account** (a free one works) and, for now, **your own personal API key**. You find and choose mods without leaving the program.
