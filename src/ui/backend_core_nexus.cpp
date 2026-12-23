@@ -6,6 +6,7 @@
 #include "desmm/nexus.hpp"
 #include "desmm/util.hpp"
 #include "ui/backend_core.hpp"
+#include "ui/nexus_flow.hpp"
 #include "ui/platform_ui.hpp"
 
 namespace fs = std::filesystem;
@@ -75,6 +76,28 @@ std::string cut_text(const std::string& s, size_t n) {
     std::string o = s.substr(0, n);
     while (!o.empty() && (static_cast<unsigned char>(o.back()) & 0xC0) == 0x80) o.pop_back();
     return o + "...";
+}
+
+NexusInstallRequest request_of(const NexusInstallUi& rq) {
+    NexusInstallRequest r;
+    r.mod_id = rq.mod_id;
+    r.mod_name = rq.mod_name;
+    r.replace = rq.replace;
+    r.enable = rq.enable;
+    r.archive_variant = rq.archive_variant;
+    if (rq.main_file > 0) {
+        NexusFilePick p;
+        p.file_id = rq.main_file;
+        r.files.push_back(p);
+    }
+    for (size_t i = 0; i < rq.extra_files.size(); ++i) {
+        NexusFilePick p;
+        p.file_id = rq.extra_files[i];
+        p.extra = true;
+        if (i < rq.extra_labels.size()) p.label = rq.extra_labels[i];
+        r.files.push_back(p);
+    }
+    return r;
 }
 
 }  // namespace
@@ -290,23 +313,7 @@ OpResult CoreBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& 
     ErrorInfo err;
     Manager* m = mgr(&err);
     if (!m) return fail_with(err);
-    NexusInstallRequest r;
-    r.mod_id = rq.mod_id;
-    r.mod_name = rq.mod_name;
-    r.replace = rq.replace;
-    r.archive_variant = rq.archive_variant;
-    if (rq.main_file > 0) {
-        NexusFilePick p;
-        p.file_id = rq.main_file;
-        r.files.push_back(p);
-    }
-    for (size_t i = 0; i < rq.extra_files.size(); ++i) {
-        NexusFilePick p;
-        p.file_id = rq.extra_files[i];
-        p.extra = true;
-        if (i < rq.extra_labels.size()) p.label = rq.extra_labels[i];
-        r.files.push_back(p);
-    }
+    const NexusInstallRequest r = request_of(rq);
     auto res = m->install_nexus(r, make_ctx(progress, cancel));
     if (!res.ok()) {
         OpResult out = to_result(Status(res.error()));
@@ -336,6 +343,37 @@ OpResult CoreBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& 
         }
     log("installed from Nexus: mod " + std::to_string(rq.mod_id));
     return out;
+}
+
+RequirementQueue* CoreBackend::manual_queue() {
+    Manager* m = mgr(nullptr);
+    if (!m) return nullptr;
+    const std::string downloads = downloads_dir();
+    std::lock_guard<std::mutex> l(mu_);
+    if (!queue_) {
+        QueueOptions o;
+        o.downloads_dir = path_from_utf8(downloads);   // "Open in my browser" saves there; only watched while a file is awaited
+        queue_ = std::make_unique<RequirementQueue>(*m, std::move(o));   // the window (or its fallback) opens the pages
+    }
+    return queue_.get();
+}
+
+std::string CoreBackend::manual_dir() {
+    Manager* m = mgr(nullptr);
+    return m ? path_to_utf8(m->where().manager_dir) : std::string();
+}
+
+OpResult CoreBackend::queue_manual(const std::vector<NexusInstallUi>& requests, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    RequirementQueue* q = manual_queue();
+    if (!m || !q) return fail_with(err);
+    std::vector<NexusInstallRequest> wanted;
+    for (const NexusInstallUi& u : requests) wanted.push_back(request_of(u));
+    if (auto st = queue_manual_downloads(*m, *q, std::move(wanted)); !st.ok()) return to_result(st);
+    (void)q->run(make_ctx(progress, cancel));   // whatever the API does serve is installed here
+    auto_merge(m);
+    return {};
 }
 
 OpResult CoreBackend::install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) {

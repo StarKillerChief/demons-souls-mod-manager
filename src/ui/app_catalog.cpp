@@ -295,8 +295,10 @@ void App::start_collection_install(bool allow_unverified) {
                     show_error(r.error, {}, {}, {}, r.related);
                 }
             } else if (r.ok) {
-                set_toast(loc_.tr("coll.done", {name}));
-                plan_collection_from(text, state_.coll.plan_source, true);   // the same list again: every row now reads "already installed"
+                if (r.manual.empty() || !begin_manual(r.manual, name, text)) {
+                    set_toast(loc_.tr("coll.done", {name}));
+                    plan_collection_from(text, state_.coll.plan_source, true);   // the same list again: every row now reads "already installed"
+                }
             }
             refresh_library();
         });

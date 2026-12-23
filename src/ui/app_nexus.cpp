@@ -299,7 +299,7 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
     const std::string name = r->name;
     start_job(
         "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
-        [this, id, name](const OpResult& res) {
+        [this, id, name, rq](const OpResult& res) {
             if (res.cancelled) {
                 refresh_library();
                 return;
@@ -315,7 +315,7 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
                 return;
             }
             if (!res.ok) {
-                nexus_failed(res, id, name);
+                if (res.error.code != 50 || !begin_manual({rq}, name)) nexus_failed(res, id, name);
                 refresh_library();
                 return;
             }
@@ -361,11 +361,31 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
     const std::string row_name = r->name;
     start_job(
         "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
-        [this, id, vid, key, name, row_name](const OpResult& res) {
+        [this, id, vid, key, name, row_name, rq](const OpResult& res) {
             if (res.cancelled) {
                 state_.ex.rec_queue.erase(id);
                 refresh_library();
                 return;
+            }
+            if (!res.ok && res.error.code == 50) {   // the window takes this file and the ones that were to follow it
+                NexusInstallUi all = rq;
+                if (auto q = state_.ex.rec_queue.find(id); q != state_.ex.rec_queue.end())
+                    if (const CatalogRow* row = find_catalog_row(state_.ex, id))
+                        for (const std::string& next : q->second)
+                            for (const auto& x : row->variants)
+                                if (x.id == next) {
+                                    if (x.optional) {
+                                        all.extra_files.push_back(x.file_id);
+                                        all.extra_labels.push_back(x.label);
+                                    } else if (all.main_file == 0) {
+                                        all.main_file = x.file_id;
+                                    }
+                                }
+                if (begin_manual({all}, row_name)) {
+                    state_.ex.rec_queue.erase(id);
+                    refresh_library();
+                    return;
+                }
             }
             if (!res.ok) {
                 state_.ex.rec_queue.erase(id);
@@ -422,6 +442,7 @@ void App::nexus_failed(const OpResult& res, const std::string& row_id, const std
 
 void App::on_nxm_link(const std::string& link) {
     if (state_.screen == Screen::Setup) return;
+    if (flow_ && flow_->offer_link(link)) return;   // the file the download window is waiting for
     if (plat_.raise) plat_.raise();
     start_job(
         "catalog", loc_.tr("nx.job.link"), [this, link](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus_link(link, pr, c); },

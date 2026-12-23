@@ -134,7 +134,10 @@ App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platfo
     };
 }
 
-App::~App() { detach(); }
+App::~App() {
+    *abort_ = true;
+    detach();
+}
 
 void App::detach() {
     if (ctx_ && doc_ && listener_) {
@@ -1232,6 +1235,12 @@ void App::do_action(const std::string& act) {
         return rebuild_regions();
     }
     if (k == "vok") {
+        if (state_.modal.arg == "queue|") {   // a file of the download queue that holds several versions
+            const int pick = state_.modal.pick;
+            close_modal();
+            if (NexusFlow* f = nexus_flow()) f->choose_variant(pick);
+            return;
+        }
         if (state_.modal.arg.rfind("cat|", 0) == 0) {   // a catalog download that holds several versions inside
             const std::string id = state_.modal.arg.substr(4);
             const int pick = state_.modal.pick;
@@ -1348,6 +1357,7 @@ void App::do_action(const std::string& act) {
         auto take = [this](const std::string& dir) {
             if (dir.empty()) return;
             main_.push([this, dir] {
+                flow_.reset();   // the download queue belongs to the folder being left
                 ++busy_;
                 auto si = std::make_shared<SetupInfo>();
                 worker_.submit([this, dir, si] {
@@ -1373,6 +1383,7 @@ void App::do_action(const std::string& act) {
         if (i >= state_.setup.copies.size()) return;
         const std::string dir = state_.setup.copies[i].dir;
         if (dir == state_.setup.program_dir) return;
+        flow_.reset();   // the download queue belongs to the folder being left
         ++busy_;
         auto si = std::make_shared<SetupInfo>();
         worker_.submit([this, dir, si] {
@@ -1386,6 +1397,7 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "setup_retry") {
+        flow_.reset();   // the download queue belongs to the folder being left
         ++busy_;
         auto si = std::make_shared<SetupInfo>();
         worker_.submit([this, si] {
@@ -1615,6 +1627,7 @@ bool App::update(double dt) {
     if (drop_review_due_ && !state_.dragging && state_.modal.kind == ModalKind::None) review_drops();
     const int ran = main_.drain();
     if (ran) dirty_ = true;
+    tick_nexus_flow(dt);
     poll_in_ -= dt;
     if (poll_in_ <= 0 && state_.screen != Screen::Setup) {
         poll_in_ = 2.5;
@@ -1653,6 +1666,7 @@ int App::next_wake_ms() const {
     if (pulsing) return 33;
     int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
     if (state_.screen == Screen::Setup) ms = -1;
+    if (flow_ && flow_->active()) ms = ms < 0 ? 300 : std::min(ms, 300);
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
     if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
     // the fog drifts a few pixels a second: ten frames a second look smooth and keep an idle window cheap on a weak PC

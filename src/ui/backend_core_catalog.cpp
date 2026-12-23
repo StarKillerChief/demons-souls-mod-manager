@@ -191,6 +191,21 @@ OpResult CoreBackend::collection_install(const std::string& text, bool allow_unv
     OpResult out;
     out.names = r->names;
     out.notes = r->notes;
+    for (const NexusInstallRequest& n : r->needs_website) {
+        NexusInstallUi u;
+        u.mod_id = n.mod_id;
+        u.mod_name = n.mod_name;
+        u.enable = n.enable;
+        for (const NexusFilePick& p : n.files) {
+            if (!p.extra) {
+                u.main_file = p.file_id;
+            } else {
+                u.extra_files.push_back(p.file_id);
+                u.extra_labels.push_back(p.label);
+            }
+        }
+        out.manual.push_back(std::move(u));
+    }
     for (const auto& i : r->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
     auto_merge(m);
     if (!out.names.empty()) out.name = out.names.front();

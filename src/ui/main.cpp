@@ -33,6 +33,7 @@
 #include "ui/backdrop_painter.hpp"
 #include "ui/backend_core.hpp"
 #include "ui/backend_fixture.hpp"
+#include "ui/nexus_window_win32.hpp"
 #include "ui/fake_net.hpp"
 #include "ui/hero_painter.hpp"
 #include "ui/platform_ui.hpp"
@@ -1164,6 +1165,44 @@ int run_bench(App& app, FramePainter& painter, SDL_Renderer* renderer, int W, in
     return 0;
 }
 
+// --screen nexus-window-signin|waiting|downloading|next: the Nexus window's own parts, drawn with made-up data (the page area is
+// a placeholder; no window, no browser).
+int snapshot_nexus_window(const Args& a, const fs::path& assets, const std::string& screen, const std::string& out, int W, int H, float scale) {
+    Localizer loc;
+    loc.set_fallback("en");
+    loc.load_dir(assets / "lang");
+    loc.set_language(a.get("--lang", "pt-BR") == "en" ? "en" : "pt-BR");
+    const bool pt = loc.language() == "pt-BR";
+    const std::string state = screen.substr(std::string("nexus-window-").size());
+    QueueState s;
+    s.active = true;
+    s.items.resize(2);
+    s.items[0].mod_id = 8;
+    s.items[0].mod_name = pt ? "Mod necessário B" : "Required mod B";
+    s.items[1].mod_id = 179;
+    s.items[1].mod_name = pt ? "Nome do mod" : "Mod name";
+    s.items[1].is_main = true;
+    for (QueueItem& i : s.items) i.state = QueueItemState::NeedsManualDownload;
+    if (state == "next") s.items[0].state = QueueItemState::Done;
+    s.total = 2;
+    s.done = state == "next" ? 1 : 0;
+    s.step = s.done + 1;
+    NexusFlowDeps d;
+    d.loc = &loc;
+    NexusFlow flow(std::move(d));
+    flow.set_signing_in(state == "signin");
+    if (state == "downloading") flow.set_download(12u * 1048576u, 19 * 1048576);
+    const std::string note = pt ? "(página do Nexus)\nAparece aqui como o Nexus envia. O Mod Manager não muda nem clica em nada."
+                                : "(the Nexus page)\nShown here as Nexus sends it. The Mod Manager changes and clicks nothing.";
+    const ChromeImage img = render_nexus_chrome(flow.view(s), state == "signin" ? "https://users.nexusmods.com" : "https://www.nexusmods.com", W, H, scale,
+                                                assets / "fonts", note);
+    SDL_Surface* surf = img.rgba.empty() ? nullptr : SDL_CreateSurfaceFrom(img.width, img.height, SDL_PIXELFORMAT_RGBA32, const_cast<uint8_t*>(img.rgba.data()), img.width * 4);
+    const bool saved = surf && save_surface(surf, out);
+    if (surf) SDL_DestroySurface(surf);
+    std::printf("{\"screen\": \"%s\", \"fits\": %s}\n", screen.c_str(), img.fits ? "true" : "false");
+    return saved ? 0 : 3;
+}
+
 int run_snapshot(const Args& a, const fs::path& assets) {
     // "his-<screen>": the same screen on a library like the owner's (long names, conflicts, merged textures, many restore points)
     const bool his = a.get("--screen", "library").rfind("his-", 0) == 0;
@@ -1173,6 +1212,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
     if (a.has("--size")) std::sscanf(a.get("--size").c_str(), "%dx%d", &W, &H);
     // --scale N: the Windows display scale (1, 1.25, 1.5 ...): the interface is laid out in W/N x H/N density-independent pixels, as in the real window
     const float snap_scale = std::max(0.5f, std::min(4.f, float(std::atof(a.get("--scale", "1").c_str()))));
+    if (screen.rfind("nexus-window-", 0) == 0) return snapshot_nexus_window(a, assets, screen, out, W, H, snap_scale);
 
     // Rendering: a hidden window with the same SDL renderer the real window uses (Direct3D 11 on a normal PC), drawn to an
     // off-screen texture and read back; nothing is ever shown on screen. DESMM_SNAPSHOT_RENDERER=software (or a machine with
@@ -1894,6 +1934,14 @@ int main(int argc, char** argv) {
     plat.raise = [window] {
         SDL_RestoreWindow(window);
         SDL_RaiseWindow(window);
+    };
+    // the window for the files Nexus only gives from its own page; its sign-in lives in the manager's folder, apart from Edge
+    plat.nexus_window = [&backend, assets](INexusWindowEvents& events) {
+        NexusWindowOptions o;
+        o.profile_dir = path_from_utf8(backend.manual_dir()) / "nexus-browser";
+        o.fonts_dir = assets / "fonts";
+        o.log = [&backend](const std::string& line) { backend.log_line("nexus window: " + line); };
+        return make_webview_window(events, std::move(o));
     };
     std::atomic<bool> reload_hero{false};
     plat.art_ready = [&reload_hero, wake_event] {

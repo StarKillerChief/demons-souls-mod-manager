@@ -139,7 +139,16 @@ add_library(desmm_ui_support STATIC
     src/ui/backend_fixture.cpp
     src/ui/backend_fixture_nexus.cpp
     src/ui/image_decode.cpp
+    # the Nexus download window: its rules and flow (no window needed) and, on Windows, its drawing and WebView2
+    src/ui/nexus_window_logic.cpp
+    src/ui/nexus_flow.cpp
+    src/ui/nexus_chrome.cpp
+    src/ui/nexus_window_win32.cpp
 )
+set(DESMM_WEBVIEW2_DIR "C:/BoletariaWork/deps/webview2" CACHE PATH "Folder with the pinned WebView2 SDK package (cmake/WebView2Pins.cmake)")
+if(WIN32)
+    include(cmake/WebView2.cmake)
+endif()
 # libwebp (BSD-3-Clause), decoder only: Nexus serves every picture as WebP
 file(GLOB DESMM_WEBP_SRC CONFIGURE_DEPENDS third_party/libwebp/src/dec/*.c third_party/libwebp/src/dsp/*.c third_party/libwebp/src/utils/*.c)
 add_library(desmm_webp STATIC ${DESMM_WEBP_SRC})
@@ -151,6 +160,13 @@ target_include_directories(desmm_ui_support PRIVATE third_party/stb)
 target_link_libraries(desmm_ui_support PUBLIC desmm_webp)
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
+if(WIN32)
+    target_link_libraries(desmm_ui_support PUBLIC gdi32 user32 ole32 dwmapi)
+endif()
+if(DESMM_WEBVIEW2_OK)
+    target_link_libraries(desmm_ui_support PRIVATE desmm_webview2)
+    target_compile_definitions(desmm_ui_support PUBLIC DESMM_HAVE_WEBVIEW2)
+endif()
 target_compile_features(desmm_ui_support PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(desmm_ui_support PRIVATE /W4 /permissive- /utf-8)
@@ -177,6 +193,7 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/app.cpp
         src/ui/app_catalog.cpp
         src/ui/app_nexus.cpp
+        src/ui/app_nexus_window.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
         src/ui/backdrop_painter.cpp
@@ -237,10 +254,15 @@ if(DESMM_BUILD_TESTS)
         tests/test_nexus.cpp
         tests/test_nexus_ui.cpp
         tests/test_requirements.cpp
+        tests/test_nexus_window.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(TARGET desmm_ui_lib)
         target_link_libraries(desmm_tests PRIVATE desmm_ui_lib)   # the window controller itself (no window): the Collections tests drive App::dispatch
+        target_compile_definitions(desmm_tests PRIVATE DESMM_TEST_HAS_UI)
+    endif()
+    if(WIN32)
+        target_link_libraries(desmm_tests PRIVATE ws2_32)   # the local page of the Nexus window test
     endif()
     if(DESMM_ARCHIVE_DEPS_OK)
         target_link_libraries(desmm_tests PRIVATE desmm_archive_writer)   # the 7-Zip writer: the tests build .7z files themselves

@@ -168,6 +168,7 @@ SetupInfo CoreBackend::setup_info() {
 SetupInfo CoreBackend::choose_program(const std::string& dir) {
     {
         std::lock_guard<std::mutex> l(mu_);
+        queue_.reset();   // it refers to the manager
         mgr_.reset();
         if (!dir.empty()) opt_.locate.program_dir = dir;
     }
@@ -739,7 +740,7 @@ FolderListing CoreBackend::list_folder(const std::string& path) {
     return out;
 }
 
-std::string CoreBackend::downloads_dir() { return path_to_utf8(downloads_folder()); }
+std::string CoreBackend::downloads_dir() { return path_to_utf8(opt_.downloads.empty() ? downloads_folder() : opt_.downloads); }
 
 std::vector<LocalFile> CoreBackend::list_downloads(int days) {
     std::vector<LocalFile> out;
