@@ -499,6 +499,12 @@ Result<CheckReport> Manager::check() {
         if (auto mp = merge_plan_unlocked(full.value(), nullptr); mp.ok()) {
             for (const HiddenContent& h : mp->hidden)
                 add("warning", h.combinable ? "conflict.hidden_textures" : "conflict.hidden_files", h.loser, h.message, h.message_pt);
+            if (mp->pair.state == "combined") {
+                if (mp->merged_mod_present && mp->up_to_date) add("info", "pair.combined", mp->pair.archstones + ", " + mp->pair.ruler, kPairNoteEn, kPairNotePt);
+                else if (!mp->merged_mod_present)
+                    add("warning", "pair.pending", mp->pair.archstones + ", " + mp->pair.ruler, "These two mods can work together. Run \"merge\" to combine them.",
+                        "Esses dois mods podem funcionar juntos. Rode \"merge\" para combin\xC3\xA1-los.");
+            }
             if (mp->merged_mod_present && !mp->up_to_date)
                 add("warning", "merge.stale", kMergedModName, "The combined textures do not match the mods any more. Run \"merge\" to rebuild them.",
                     "As texturas combinadas n\xC3\xA3o batem mais com os mods (algum mudou). Combine de novo para refazer.");

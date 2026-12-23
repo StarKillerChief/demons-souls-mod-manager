@@ -280,9 +280,9 @@ void print_merge(const Json& j) {
     const Json* o = j.get("report") ? j.get("report") : &j;
     if (j.get("action")) {
         const std::string act = j.str("action");
-        if (act == "built") std::printf("Built \"%s\" with %zu texture pack(s): each mod keeps its textures.\n", j.str("mod").c_str(), j.get("files") ? j.get("files")->array.size() : size_t(0));
-        else if (act == "removed") std::printf("Removed \"%s\": no texture pack needs combining any more.\n", j.str("mod").c_str());
-        else std::printf("Nothing to do: %s\n", o->bool_or("up_to_date") ? "the combined textures are up to date, or none are needed." : "see the plan below.");
+        if (act == "built") std::printf("Built \"%s\" with %zu combined file(s): each mod keeps its changes.\n", j.str("mod").c_str(), j.get("files") ? j.get("files")->array.size() : size_t(0));
+        else if (act == "removed") std::printf("Removed \"%s\": nothing needs combining any more.\n", j.str("mod").c_str());
+        else std::printf("Nothing to do: %s\n", o->bool_or("up_to_date") ? "the combined files are up to date, or none are needed." : "see the plan below.");
     }
     if (const Json* items = o->get("items"))
         for (const Json& i : items->array) {

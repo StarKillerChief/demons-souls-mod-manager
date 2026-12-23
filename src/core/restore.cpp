@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "desmm/merge.hpp"
 #include "desmm/restore.hpp"
 
 #include <algorithm>
@@ -325,6 +326,7 @@ Result<RestoreReport> RestoreStore::apply(const std::string& id, int64_t now, co
         }
         auto src = find_source(w.name, w.tree_hash);
         if (!src.ok()) {
+            if (w.name == kMergedModName) continue;   // made from the other mods: built again, not restored
             missing.push_back(w.name);
             continue;
         }

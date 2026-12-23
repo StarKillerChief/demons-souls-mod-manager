@@ -192,9 +192,14 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     auto cf = m->conflicts(true);
     // the same remarks the check makes about mods that hide each other's files (hidden textures / files, a stale combined pack)
     std::map<std::string, std::vector<ModHint>> hints;
+    bool pair_on = false;
     if (auto mp = m->merge_plan(); mp.ok()) {
         for (const HiddenContent& h : mp->hidden)
             hints[h.loser].push_back({"warning", h.combinable ? "conflict.hidden_textures" : "conflict.hidden_files", h.message_pt.empty() ? h.message : h.message_pt, h.message});
+        if (mp->pair.state == "combined" && mp->merged_mod_present && mp->up_to_date) {
+            pair_on = true;
+            for (const std::string& n : {mp->pair.archstones, mp->pair.ruler, std::string(kMergedModName)}) hints[n].push_back({"info", "pair.combined", kPairNotePt, kPairNoteEn});
+        }
         if (mp->merged_mod_present && !mp->up_to_date)
             hints[kMergedModName].push_back({"warning", "merge.stale",
                 "As texturas combinadas n\xC3\xA3o batem mais com os mods (algum mudou). Elas s\xC3\xA3o refeitas na pr\xC3\xB3xima altera\xC3\xA7\xC3\xA3o.",
@@ -261,6 +266,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.swatch = swatch_of(r.name);
         r.made_by_manager = r.name == kMergedModName;
         if (auto ht = hints.find(r.name); ht != hints.end()) r.hints = ht->second;
+        r.merged_pair = pair_on && r.name == kMergedModName;
         if (v.info.usable() && v.info.unread_files > 0) {
             std::string en, pt;
             for (const UnreadGroup& g : v.info.unread) {

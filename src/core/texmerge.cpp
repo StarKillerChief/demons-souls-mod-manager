@@ -31,7 +31,8 @@ Diagnostic bad(const std::string& what) { return make_error(ErrorCode::InvalidAr
 
 // A raw deflate chunk that must give `expect` bytes; some writers leave extra bytes at the end, which the game ignores.
 bool inflate_chunk(const char* src, size_t n, std::string& out, size_t expect) {
-    std::string tmp(expect + 4096, '\0');
+    // some community tools pack the last chunk as a whole 64 KB block; the header says how much of it counts
+    std::string tmp(std::max<size_t>(expect, 0x10000) + 4096, '\0');
     const size_t got = tinfl_decompress_mem_to_mem(tmp.data(), tmp.size(), src, n, 0);
     if (got == size_t(-1) || got < expect) return false;
     out.assign(tmp, 0, expect);

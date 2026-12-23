@@ -44,6 +44,7 @@ add_library(desmm_core STATIC
     src/core/compat.cpp
     src/core/despatcher.cpp
     src/core/convert.cpp
+    src/core/pair.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
     src/core/merge.cpp

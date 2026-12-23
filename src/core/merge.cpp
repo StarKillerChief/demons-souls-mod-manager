@@ -5,11 +5,13 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 
 #include "desmm/json.hpp"
 #include "desmm/manager.hpp"
 #include "desmm/merge.hpp"
+#include "desmm/sha256.hpp"
 #include "desmm/texmerge.hpp"
 #include "desmm/util.hpp"
 
@@ -75,7 +77,177 @@ std::string area_en(const std::string& path) { return "in " + path.substr(0, pat
 
 bool is_merged_mod(const ModInfo& m) { return m.has_feature("desmm_merge"); }
 
+const ModFile* file_in(const ModInfo& m, const std::string& low) {
+    for (const ModFile& f : m.file_list)
+        if (ascii_lower(f.rel) == low) return &f;
+    return nullptr;
+}
+
+// every file of a release is in the mod, byte for byte
+bool is_release(const ModInfo& m, const FileSums& sums, std::map<std::string, std::string>& seen) {
+    if (sums.empty()) return false;
+    for (const auto& [rel, sum] : sums) {
+        const ModFile* f = file_in(m, rel);
+        if (!f) return false;
+        const std::string path = path_to_utf8(m.root / path_from_utf8(f->rel));
+        auto it = seen.find(path);
+        if (it == seen.end()) {
+            auto bytes = read_text_file(path_from_utf8(path), 64u << 20);
+            it = seen.emplace(path, bytes.ok() ? sha256_hex(bytes.value()) : std::string()).first;
+        }
+        if (it->second != sum) return false;
+    }
+    return true;
+}
+
 }  // namespace
+
+// Better Archstones and Storm Ruler Anywhere, both on: which versions, and can they be made to work together? Reads only.
+void Manager::plan_pair_unlocked(const std::vector<ModView>& views, MergeReport& rep, std::string* signature) {
+    const PairRecipe& rc = opt_.pair_recipe ? *opt_.pair_recipe : builtin_pair_recipe();
+    std::map<std::string, std::string> seen;
+    const ModView *ba = nullptr, *sr = nullptr;
+    std::string version;
+    for (const ModView& v : views) {
+        const ModInfo& m = v.info;
+        if (!m.usable() || !m.enabled || is_merged_mod(m)) continue;
+        if (!sr && is_release(m, rc.ruler, seen)) {
+            sr = &v;
+            continue;
+        }
+        for (const auto& [name, sums] : rc.archstones)
+            if (!ba && is_release(m, sums, seen)) ba = &v, version = name;
+    }
+    if (!ba || !sr) return;
+    PairState& p = rep.pair;
+    p.archstones = ba->info.name;
+    p.ruler = sr->info.name;
+    p.version = version;
+    p.state = "cannot";
+    const bool own = rc.authors_own.count(version) > 0;
+    if (!own && !rc.mergeable.count(version)) {
+        p.why = "version";
+        return;
+    }
+    std::error_code ec;
+    std::set<std::string> files;
+    for (const auto& [rel, sum] : rc.archstones.at(version)) files.insert(rel);
+    if (!own) {
+        for (const std::string& rel : rc.unlock_files) files.insert(rel);
+        for (const std::string& rel : files)
+            if (!rc.archstones.at(version).count(rel) && (loc_.game_usrdir.empty() || !fs::is_regular_file(loc_.game_usrdir / path_from_utf8(rel.substr(0, rel.size() - 5)), ec))) {
+                p.why = "game";
+                return;
+            }
+    }
+    // a file a third mod wins is left to it: that conflict shows as any other
+    std::set<std::string> taken;
+    for (const ModView& v : views) {
+        if (is_merged_mod(v.info) || !v.info.usable() || !v.info.enabled) continue;
+        if (&v == ba || &v == sr) break;   // the views are in load order: everything from here on is below the pair
+        for (const std::string& rel : files)
+            if (file_in(v.info, rel)) taken.insert(rel);
+    }
+    for (const std::string& rel : files)
+        if (!taken.count(rel)) p.files.push_back(rel);
+    if (p.files.empty()) {
+        p.state.clear();
+        return;
+    }
+    p.state = "combined";
+    for (const std::string& rel : p.files) {
+        *signature += "pair|" + rel + "|" + version + "|";
+        for (const ModView* v : {ba, sr})
+            if (const ModFile* f = file_in(v->info, rel)) *signature += v->info.name + "=" + sig_of(v->info.root / path_from_utf8(f->rel)) + ";";
+            else *signature += v->info.name + "=;";
+        *signature += "\n";
+    }
+    // building needs the kept download; a combination already made for exactly these files does not
+    const auto cached = ba->meta.archive_sha256.empty() ? fs::path() : archive_cache_path(loc_.manager_dir / "cache", ba->meta.archive_sha256);
+    if (!own && (cached.empty() || !fs::exists(cached, ec))) {
+        std::string have;
+        for (const ModView& v : views)
+            if (is_merged_mod(v.info))
+                if (auto marker = read_text_file(v.info.folder / kMergeMarker, 1u << 20); marker.ok())
+                    if (auto j = Json::parse(marker.value()); j.ok()) have = j->str("signature");
+        if (have.find(*signature) == std::string::npos) {
+            p.state = "cannot";
+            p.why = "no_copy";
+            p.files.clear();
+            signature->clear();
+        }
+    }
+}
+
+Status Manager::build_pair_unlocked(const std::vector<ModView>& views, const PairState& pair, MergeWork& work, const OpContext& ctx) {
+    const PairRecipe& rc = opt_.pair_recipe ? *opt_.pair_recipe : builtin_pair_recipe();
+    const ModView *ba = nullptr, *sr = nullptr;
+    for (const ModView& v : views) {
+        if (v.info.name == pair.archstones) ba = &v;
+        if (v.info.name == pair.ruler) sr = &v;
+    }
+    if (!ba || !sr) return make_error(ErrorCode::NotFound, pair.archstones, "The mods to combine are not there.", "");
+    auto read = [](const fs::path& f) { return read_text_file(f, 64u << 20); };
+    auto of = [&](const ModView& v, const std::string& rel) {
+        const ModFile* f = file_in(v.info, rel);
+        return f ? v.info.root / path_from_utf8(f->rel) : fs::path();
+    };
+    if (rc.authors_own.count(pair.version)) {   // the ruler mod's own files are exactly this version plus the ruler
+        for (const std::string& rel : pair.files) {
+            auto b = read(of(*sr, rel));
+            if (!b.ok()) return b.error();
+            work.packs.push_back({rel, rel, std::move(b.value())});
+        }
+        return ok_status();
+    }
+    // the version the ruler mod was made from, built again from the Better Archstones download the manager kept
+    std::error_code ec;
+    const fs::path cached = archive_cache_path(loc_.manager_dir / "cache", ba->meta.archive_sha256);
+    auto an = ArchiveAnalysis{};
+    ZipArchive zip;
+    if (auto a = analyze_unlocked(cached, &zip); a.ok()) an = std::move(a.value());
+    else return a.error();
+    size_t base_index = an.conversion.variants.size();
+    for (size_t i = 0; i < an.conversion.variants.size(); ++i)
+        if (an.conversion.variants[i].name == rc.base_version) base_index = i;
+    if (base_index == an.conversion.variants.size()) return make_error(ErrorCode::NotFound, pair.archstones, "The kept download does not have the version the two mods share.", "");
+    const fs::path base_dir = staging_dir() / path_from_utf8("pair-base-" + std::to_string(now()));
+    fs::create_directories(staging_dir(), ec);
+    struct Tidy {
+        fs::path p;
+        ~Tidy() { remove_all_quiet(p); }
+    } tidy{base_dir};
+    if (auto st = build_conversion(zip, an.conversion, base_index, loc_.game_usrdir, base_dir, staging_dir() / path_from_utf8("pair-src-" + std::to_string(now())), pair.archstones, ctx); !st.ok())
+        return st;
+
+    // the shared script every map has: its base is the same in all of the base version's maps
+    std::map<std::string, std::string> script_bases;
+    for (const auto& [rel, sum] : rc.archstones.at(rc.base_version)) {
+        auto b = read(base_dir / path_from_utf8(rel));
+        if (!b.ok()) return b.error();
+        auto plain = dcx_decode(b.value());
+        if (!plain.ok()) return plain.error();
+        auto entries = bnd3_read(plain.value());
+        if (!entries.ok()) return entries.error();
+        for (Bnd3File& e : entries.value())
+            if (ascii_lower(e.name).find("global_event.lua") != std::string::npos) script_bases.emplace(e.name, std::move(e.data));
+        if (!script_bases.empty()) break;
+    }
+    for (const std::string& rel : pair.files) {
+        const fs::path disc = loc_.game_usrdir / path_from_utf8(rel.substr(0, rel.size() - 5));   // the game's own unlocked twin of the .sdat
+        const fs::path mine = of(*ba, rel), theirs = of(*sr, rel);
+        auto ours = read(mine.empty() ? disc : mine);
+        auto base = read(fs::exists(base_dir / path_from_utf8(rel), ec) ? base_dir / path_from_utf8(rel) : disc);
+        auto ruler = read(theirs);
+        if (!ours.ok()) return ours.error();
+        if (!base.ok()) return base.error();
+        if (!ruler.ok()) return ruler.error();
+        auto made = combine_script_archive(base.value(), ours.value(), ruler.value(), script_bases, rc.unlock_lines);
+        if (!made.ok()) return made.error();
+        work.packs.push_back({rel, rel, std::move(made.value())});
+    }
+    return ok_status();
+}
 
 Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work) {
     MergeReport rep;
@@ -119,9 +291,14 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
     std::map<std::pair<std::string, std::string>, Group> groups;   // (winner, loser) of combinable cases, then the others
     std::map<std::pair<std::string, std::string>, Group> others;
     std::string signature;
+    std::string pair_signature;
+    plan_pair_unlocked(views, rep, &pair_signature);
+    const std::set<std::string> paired(rep.pair.files.begin(), rep.pair.files.end());
 
     for (const FileConflict& fc : idx.files) {
         if (fc.merged) continue;
+        // the two mods the manager makes work together: nothing of theirs is lost to each other in these files
+        if (rep.pair.state == "combined" && paired.count(fc.path)) continue;
         std::vector<const ModInfo*> prov;
         for (const std::string& n : fc.providers)
             if (auto it = by_name.find(n); it != by_name.end()) prov.push_back(it->second);
@@ -214,6 +391,8 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
         }
     }
 
+    signature += pair_signature;
+
     // the combined mod: is it what the mods need now?
     const bool need = !signature.empty();
     bool fresh = true;
@@ -273,6 +452,7 @@ Result<MergeReport> Manager::merge_plan() {
 Result<MergeOutcome> Manager::merge_apply(const OpContext& ctx) {
     MergeOutcome out;
     std::string remove_name;
+    std::optional<Diagnostic> failed;
     {
         std::lock_guard<std::mutex> lock(mu_);
         ProcessLock plock_;
@@ -287,11 +467,20 @@ Result<MergeOutcome> Manager::merge_apply(const OpContext& ctx) {
         if (!plan.ok()) return plan.error();
         out.report = plan.value();
         out.mod = kMergedModName;
-        if (work.packs.empty()) {
+        if (plan->pair.state == "combined" && !(plan->merged_mod_present && plan->up_to_date))
+            if (auto st = build_pair_unlocked(views.value(), plan->pair, work, ctx); !st.ok()) {
+                // never leave a combination made for other versions on top of these ones
+                if (!plan->merged_mod_present) return st.error();
+                failed = st.error();
+                work.packs.clear();
+            }
+        const bool pair_kept = plan->pair.state == "combined" && plan->merged_mod_present && plan->up_to_date;
+        if (failed || (work.packs.empty() && !pair_kept)) {
             if (plan->merged_mod_present) remove_name = kMergedModName;
             else return out;
         } else if (plan->merged_mod_present && plan->up_to_date) {
             for (const auto& p : work.packs) out.files.push_back(p.path);
+            if (pair_kept) out.files.insert(out.files.end(), plan->pair.files.begin(), plan->pair.files.end());
             return out;
         } else {
             if (auto ov = order_unlocked(); ov.ok()) {
@@ -353,6 +542,7 @@ Result<MergeOutcome> Manager::merge_apply(const OpContext& ctx) {
         last_uninstall_point_.clear();
         out.action = MergeOutcome::Action::Removed;
     }
+    if (failed) return *failed;
     return out;
 }
 

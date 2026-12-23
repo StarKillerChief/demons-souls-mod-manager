@@ -65,6 +65,8 @@ struct ManagerOptions {
     std::string app_version = "0.1.0";
     bool apply_pending_on_open = true;
     int lock_wait_ms = 30000;               // how long a change waits for another process (UI / CLI) to finish its own
+    /// Test seam: the built-in Better Archstones + Storm Ruler Anywhere recipe when null (pair.hpp).
+    std::shared_ptr<const PairRecipe> pair_recipe;
     /// Test seam: called at named points of risky operations ("swap"); returning true makes that step fail.
     std::function<bool(const std::string& point)> fault;
 };
@@ -463,6 +465,8 @@ private:
     Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
+    void plan_pair_unlocked(const std::vector<ModView>& views, MergeReport& report, std::string* signature);
+    Status build_pair_unlocked(const std::vector<ModView>& views, const PairState& pair, MergeWork& work, const OpContext& ctx);
     void tidy_after_op();
     /// Takes the cross-process lock for a change (waiting up to opt_.lock_wait_ms) and re-reads state.json if another
     /// process changed it. On failure `why` is a plain-language "another copy of the manager is busy".

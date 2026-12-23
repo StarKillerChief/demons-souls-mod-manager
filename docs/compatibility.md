@@ -363,3 +363,34 @@ Real downloads on this PC (sandbox, game folder read only):
   the pair is harmless. Seen from the docs and our classifier, not in game.
 * Better Archstones: the author's zip is no longer on this PC. The test used a package rebuilt from the earlier dry-run
   outputs (which matched the author's checksums).
+
+## 12. Better Archstones together with Storm Ruler Anywhere
+
+Built in (`include/desmm/pair.hpp`, `src/core/pair.cpp`): with both on, the manager puts one combined mod on top (the folder the
+combined textures already use; the window calls it "Compatibility patch") and shows the note "Better Archstones and Storm Ruler
+Anywhere change the same files. The Mod Manager made them work together." on both mods.
+
+What the files are (decompressed and compared): the scripts are Lua source. Storm Ruler Anywhere's one version,
+`warpmod_b_cheat_ruler`, is Better Archstones `warpmod_b_cheat` plus the ruler lines (only `global_event.lua`,
+`m01_00_00_00.lua` and `m02_00_00_00.lua` differ).
+
+| Better Archstones version | What happens |
+|---|---|
+| `warpmod_b_cheat` | the ruler mod's own files, byte for byte |
+| `warpmod_b_nocheat`, `warpmod_a` | that version plus only the lines the ruler mod **adds**, script by script |
+| `warpmod_b+_cheat`, `warpmod_b+_nocheat` | not combined: these versions use the same action button (49999) as the ruler. The ordinary conflict display |
+
+A player without the cheat never gets its unlocks: replaced lines are not carried (the only one is a typo fix inside the cheat
+code), and the line `proxy:SetEventFlag( 8030 , true );` the ruler mod adds to `m01` (flag 8030 opens the archstones) is
+dropped. For the same reason `m01` and `m08`, which Better Archstones does not ship, are combined too. An added block whose
+neighbours are not in the player's version cannot be placed, and nothing is built.
+
+Only known releases are combined: every file is matched by SHA-256, so an edited or newer mod is an ordinary conflict until the
+table is updated. The `b_cheat` base needed by the other versions is rebuilt from the kept Better Archstones download; if that
+is gone before the patch was first made, there is no patch. The combined mod follows on/off, update, uninstall, order, version
+and restore points (it is rebuilt, never restored from a copy). A third mod above both keeps its file and shows as a conflict.
+A collection carries the chosen version, so the receiver gets the same files. In the window this happens by itself; in the CLI,
+run `merge` (and `check` says so).
+
+Tested with the real downloads in a sandbox (game folder read only; Better Archstones as the rebuilt package of section 11).
+**Not yet seen in game.**

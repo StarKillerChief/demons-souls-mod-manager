@@ -4,6 +4,9 @@
 
 #include "desmm/convert.hpp"
 #include "desmm/despatcher.hpp"
+#include "desmm/merge.hpp"
+#include "desmm/pair.hpp"
+#include "desmm/texmerge.hpp"
 #include "desmm/sha256.hpp"
 #include "helpers.hpp"
 
@@ -222,4 +225,239 @@ TEST(conversion_copy_list_is_read_as_data_with_strict_limits) {
     CHECK(!parse_copy_list(many).ok());
     // such a package is a script package like any other: blocked, nothing built
     CHECK_EQ(int(fails_with(copy_package(".\\parts\r\n..\\..\\x\r\ngameparam.parambnd.mod gameparam.parambnd\r\n"))), int(ErrorCode::ModIncompatible));
+}
+
+// ------------------------------------------------------------------------------------- Better Archstones + Storm Ruler Anywhere
+
+namespace {
+
+std::string be32s(uint32_t v) { return {char(v >> 24), char(v >> 16), char(v >> 8), char(v)}; }
+
+// a script archive laid out like the game's: 24-byte entries, names, then the files on 16-byte lines
+std::string bnd(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string names;
+    std::vector<uint32_t> name_at;
+    const size_t names_from = 32 + files.size() * 24;
+    for (const auto& f : files) {
+        name_at.push_back(uint32_t(names_from + names.size()));
+        names += f.first + '\0';
+    }
+    std::string table, data;
+    const size_t data_from = (names_from + names.size() + 15) / 16 * 16;
+    for (size_t i = 0; i < files.size(); ++i) {
+        data.resize((data.size() + 15) / 16 * 16, '\0');
+        const uint32_t n = uint32_t(files[i].second.size());
+        table += std::string("\x02\0\0\0", 4) + be32s(n) + be32s(uint32_t(data_from + data.size())) + be32s(uint32_t(i)) + be32s(name_at[i]) + be32s(n);
+        data += files[i].second;
+    }
+    std::string out = std::string("BND307D7R6\0\0", 12) + std::string("\x2e\x01\x01\0", 4) + be32s(uint32_t(files.size())) + be32s(uint32_t(data_from)) + std::string(8, '\0') + table + names;
+    out.resize(data_from, '\0');
+    return out + data;
+}
+
+const std::string kShared = "function Start()\r\n  OnEvent()\r\nend\r\n";
+const std::string kSharedRuler = "function Start()\r\n  AcquireRuler()\r\n  OnEvent()\r\nend\r\nfunction AcquireRuler()\r\nend\r\n";
+const std::string kSharedCheat = kShared + "function Warp()\r\nend\r\n";
+const std::string kSharedCheatRuler = "function Start()\r\n  AcquireRuler()\r\n  OnEvent()\r\nend\r\nfunction Warp()\r\nend\r\nfunction AcquireRuler()\r\nend\r\n";
+std::string map_script(const std::string& warp, bool unlock = false) { return std::string("function Init()\r\n  Stone()\r\n") + warp + (unlock ? "  proxy:SetEventFlag( 8030 , true );\r\n" : "") + "end\r\n"; }
+
+std::string archive(const std::string& shared, const std::string& map) { return dcx_encode_edge(bnd({{"x\\global_event.lua", shared}, {"x\\map.lua", map}})); }
+
+struct Pair {
+    Env env;
+    th::TempDir game;
+    std::shared_ptr<PairRecipe> recipe = std::make_shared<PairRecipe>();
+    std::unique_ptr<Manager> m;
+    fs::path ba_zip, ruler_zip;
+    std::string m01 = archive(kShared, map_script("")), m02 = archive(kShared, map_script(""));
+    std::string nocheat = archive(kShared, map_script("  Gated()\r\n")), cheat = archive(kSharedCheat, map_script("  Free()\r\n")), other = archive(kShared, map_script("  Other()\r\n"));
+    std::string ruler01 = archive(kSharedCheatRuler, map_script("  Rule()\r\n", true)), ruler02 = archive(kSharedCheatRuler, "function Init()\r\n  Rule()\r\n  Stone()\r\n  Free()\r\nend\r\n");
+
+    static constexpr const char* k1 = "script/m01.luabnd.dcx.sdat";
+    static constexpr const char* k2 = "script/m02.luabnd.dcx.sdat";
+
+    static std::vector<th::ZEntry> version(const std::string& v, const std::string& before, const std::string& after) {
+        const std::string json = "{\"files\":{\"script\":{\"m02.luabnd.dcx.sdat\":" + pair_of(before, after) + "}}}";
+        return {file("mods/" + v + "/data.json", json, true), file("mods/" + v + "/script---m02.luabnd.dcx.sdat.patch", whole_patch(before, after), true)};
+    }
+
+    Pair() {
+        const fs::path usr = game.path() / "PS3_GAME/USRDIR";
+        put(usr, "font/a.ccm", "f");
+        put(usr, "msg/na_english/item.msgbnd.dcx", "items");
+        for (const auto& [name, bytes] : {std::pair<const char*, const std::string*>{"m01", &m01}, {"m02", &m02}}) {
+            put(usr, std::string("script/") + name + ".luabnd.dcx", *bytes);
+            put(usr, std::string("script/") + name + ".luabnd.dcx.sdat", *bytes);
+        }
+        std::vector<th::ZEntry> e{file("DeSPatcher.exe", "MZ")};
+        for (const auto& [v, bytes] : {std::pair<const char*, const std::string*>{"warpmod_b_cheat", &cheat}, {"warpmod_b_nocheat", &nocheat}, {"warpmod_b+_cheat", &other}})
+            for (auto& z : version(v, m02, *bytes)) e.push_back(z);
+        ba_zip = zip_in(env, "Better Archstones", e);
+        ruler_zip = zip_in(env, "Storm Ruler Anywhere", {file("script/m01.luabnd.dcx.sdat", ruler01, true), file("script/m02.luabnd.dcx.sdat", ruler02, true)});
+        recipe->archstones = {{"warpmod_b_cheat", {{k2, sha256_hex(cheat)}}}, {"warpmod_b_nocheat", {{k2, sha256_hex(nocheat)}}}, {"warpmod_b+_cheat", {{k2, sha256_hex(other)}}}};
+        recipe->ruler = {{k1, sha256_hex(ruler01)}, {k2, sha256_hex(ruler02)}};
+        recipe->base_version = "warpmod_b_cheat";
+        recipe->authors_own = {"warpmod_b_cheat"};
+        recipe->mergeable = {"warpmod_b_nocheat"};
+        recipe->unlock_files = {k1};
+        recipe->unlock_lines = {"proxy:SetEventFlag( 8030 , true );"};
+        ManagerOptions o = env.options();
+        o.locate.game_dir = path_to_utf8(game.path());
+        o.pair_recipe = recipe;
+        m = std::move(Manager::open(o).value());
+    }
+    void install(const fs::path& zip, const std::string& version_name = "") {
+        InstallRequest rq = rq_of(zip);
+        rq.variant_name = version_name;
+        rq.enable = true;
+        auto r = m->install_archive(rq);
+        CHECK_OK(r);
+    }
+    MergeOutcome apply() {
+        auto r = m->merge_apply();
+        CHECK_OK(r);
+        return r.ok() ? r.value() : MergeOutcome{};
+    }
+    fs::path combined() const { return env.mods() / path_from_utf8(kMergedModName); }
+    std::string script(const std::string& rel, size_t entry) const {
+        auto plain = dcx_decode(th::read_file(combined() / path_from_utf8(rel)));
+        if (!plain.ok()) return "";
+        auto files = bnd3_read(plain.value());
+        return files.ok() && entry < files->size() ? files->at(entry).data : "";
+    }
+};
+
+bool has_text(const std::string& s, const char* t) { return s.find(t) != std::string::npos; }
+
+}  // namespace
+
+TEST(pair_line_merge_adds_only_what_the_other_side_adds) {
+    const std::string base = "a\nb\nc\n";
+    auto r = merge_added_lines(base, "a\nmine\nb\nc\n", "a\nb\nnew\nc\nBASE\n", {});
+    CHECK_OK(r);
+    CHECK_EQ(r.value(), std::string("a\nmine\nb\nnew\nc\nBASE\n"));
+    // a changed line is not an addition
+    CHECK_EQ(merge_added_lines(base, "a\nb\nc\n", "a\nB!\nc\n", {}).value(), std::string("a\nb\nc\n"));
+    CHECK_EQ(merge_added_lines(base, base, "a\n drop me \nb\nc\n", {"drop me"}).value(), base);
+    // the place is gone from my version: no guess
+    CHECK(!merge_added_lines(base, "a\nx\nc\n", "a\nb\nnew\nc\n", {}).ok());
+    const std::string arch = bnd({{"a", "one"}, {"b", "two two two two two"}});
+    CHECK_EQ(bnd3_replace(arch, bnd3_read(arch).value()).value(), arch);
+    CHECK(!bnd3_read("BND3 short").ok());
+}
+
+TEST(pair_no_cheat_gets_the_ruler_lines_and_none_of_the_unlocks) {
+    Pair p;
+    p.install(p.ba_zip, "warpmod_b_nocheat");
+    CHECK(p.apply().action == MergeOutcome::Action::Nothing);   // alone: nothing to do
+    p.install(p.ruler_zip);
+    const MergeOutcome o = p.apply();
+    CHECK(o.action == MergeOutcome::Action::Built);
+    CHECK_EQ(o.files.size(), size_t(2));
+    const std::string shared = p.script(Pair::k2, 0), map2 = p.script(Pair::k2, 1), map1 = p.script(Pair::k1, 1);
+    CHECK(has_text(shared, "AcquireRuler") && !has_text(shared, "Warp"));
+    CHECK(has_text(map2, "Gated()") && has_text(map2, "Rule()") && !has_text(map2, "Free()"));
+    CHECK(has_text(map1, "Rule()") && !has_text(map1, "8030"));
+    CHECK(!has_text(p.script(Pair::k1, 0), "Warp"));
+    // no conflict is left to show for these files, and the note is there
+    const ConflictIndex after = p.m->conflicts(true).value();
+    for (const FileConflict& c : after.files) CHECK(c.merged);
+    bool note = false;
+    const CheckReport report = p.m->check().value();
+    for (const auto& c : report.issues) {
+        CHECK(c.code.rfind("conflict.hidden", 0) != 0);
+        note = note || (c.code == "pair.combined" && c.message_pt == kPairNotePt);
+    }
+    CHECK(note);
+    CHECK(p.apply().action == MergeOutcome::Action::Nothing);   // up to date
+}
+
+TEST(pair_the_cheat_version_gets_the_ruler_authors_own_files) {
+    Pair p;
+    p.install(p.ruler_zip);   // the other order of installing
+    p.install(p.ba_zip, "warpmod_b_cheat");
+    CHECK(p.apply().action == MergeOutcome::Action::Built);
+    CHECK_EQ(th::read_file(p.combined() / Pair::k2), p.ruler02);
+    CHECK(!fs::exists(p.combined() / Pair::k1));   // only the ruler has that one: nothing to combine
+}
+
+TEST(pair_follows_on_off_update_remove_order_version_and_undo) {
+    Pair p;
+    p.install(p.ba_zip, "warpmod_b_nocheat");
+    p.install(p.ruler_zip);
+    p.apply();
+    const std::string nocheat2 = th::read_file(p.combined() / Pair::k2);
+
+    CHECK_OK(p.m->set_enabled("Storm Ruler Anywhere", false));
+    CHECK(p.apply().action == MergeOutcome::Action::Removed);
+    CHECK(!fs::exists(p.combined()));
+    CHECK_OK(p.m->set_enabled("Storm Ruler Anywhere", true));
+    CHECK(p.apply().action == MergeOutcome::Action::Built);
+
+    CHECK_OK(p.m->set_enabled("Better Archstones", false));
+    CHECK(p.apply().action == MergeOutcome::Action::Removed);
+    CHECK_OK(p.m->set_enabled("Better Archstones", true));
+    p.apply();
+
+    // another version: rebuilt; one that cannot be combined: removed, and the conflict shows as usual
+    CHECK_OK(p.m->switch_variant("Better Archstones", 0));   // warpmod_b+_cheat sorts first
+    CHECK_EQ(p.m->state()->mods.at("Better Archstones").source.options, std::string("convert=warpmod_b+_cheat"));
+    CHECK(p.apply().action == MergeOutcome::Action::Removed);
+    bool shown = false;
+    const ConflictIndex plain = p.m->conflicts(true).value();
+    for (const FileConflict& c : plain.files) shown = shown || !c.merged;
+    CHECK(shown);
+    CHECK_OK(p.m->switch_variant("Better Archstones", 1));
+    CHECK(p.apply().action == MergeOutcome::Action::Built);
+    CHECK_EQ(th::read_file(p.combined() / Pair::k2), p.ruler02);
+    CHECK_OK(p.m->switch_variant("Better Archstones", 2));
+    CHECK(p.apply().action == MergeOutcome::Action::Built);
+    CHECK_EQ(th::read_file(p.combined() / Pair::k2), nocheat2);
+
+    // order between the two does not matter; an update that changes a file is no longer a known release
+    CHECK_OK(p.m->move("Better Archstones", MoveSpec{MoveSpec::Kind::Top}));
+    p.apply();
+    CHECK(fs::exists(p.combined()));
+    CHECK_EQ(p.m->list().value().front().info.name, std::string(kMergedModName));
+    th::write_file(p.env.mods() / "Storm Ruler Anywhere" / Pair::k2, "a newer release");
+    CHECK(p.apply().action == MergeOutcome::Action::Removed);
+    CHECK_OK(p.m->reinstall("Storm Ruler Anywhere"));
+    CHECK(p.apply().action == MergeOutcome::Action::Built);
+
+    auto point = p.m->create_restore_point("both on");
+    CHECK_OK(point);
+    CHECK_OK(p.m->uninstall("Storm Ruler Anywhere"));
+    CHECK(p.apply().action == MergeOutcome::Action::Removed);
+    CHECK_OK(p.m->apply_restore_point(point->id));
+    p.apply();
+    CHECK(fs::exists(p.combined() / Pair::k2));
+}
+
+TEST(pair_a_third_mod_above_keeps_its_file_and_a_lost_download_falls_back) {
+    Pair p;
+    p.install(p.ba_zip, "warpmod_b_nocheat");
+    p.install(p.ruler_zip);
+    p.install(zip_in(p.env, "Third", {file("script/m02.luabnd.dcx.sdat", "third mod script", true)}));
+    CHECK_OK(p.m->move("Third", MoveSpec{MoveSpec::Kind::Top}));
+    MergeOutcome o = p.apply();
+    CHECK_EQ(o.files.size(), size_t(1));
+    CHECK(!fs::exists(p.combined() / Pair::k2));
+    bool third = false;
+    const CheckReport report = p.m->check().value();
+    for (const auto& c : report.issues) third = third || (c.code.rfind("conflict.hidden", 0) == 0 && has_text(c.message, "Third"));
+    CHECK(third);
+    CHECK_OK(p.m->uninstall("Third"));
+    p.apply();
+    CHECK(fs::exists(p.combined() / Pair::k2));
+    // without the kept download the other version cannot be rebuilt: plain conflict, no half made patch
+    fs::rename(p.env.manager() / "cache" / "archives", p.env.manager() / "cache" / "gone");
+    CHECK(p.apply().action == MergeOutcome::Action::Nothing);   // already made: it stays
+    CHECK(fs::exists(p.combined() / Pair::k2));
+    fs::rename(p.env.manager() / "cache" / "gone", p.env.manager() / "cache" / "archives");
+    CHECK_OK(p.m->set_enabled("Storm Ruler Anywhere", false));
+    p.apply();
+    fs::remove_all(p.env.manager() / "cache" / "archives");
+    CHECK_OK(p.m->set_enabled("Storm Ruler Anywhere", true));
+    CHECK(p.apply().action == MergeOutcome::Action::Nothing);
+    CHECK_EQ(int(p.m->merge_plan().value().pair.why == "no_copy"), 1);
 }

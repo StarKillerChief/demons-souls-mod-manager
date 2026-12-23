@@ -649,13 +649,13 @@ std::string row_hint(const AppState& s, const Localizer& loc, const ModRow& m) {
 // The combined texture pack the manager makes: pinned above the mods it joins, so no order arrows, no switch, no number.
 std::string merged_row_html(const AppState& s, const Localizer& loc, const ModRow& m, bool sel) {
     (void)s;
-    std::string h = std::string("<div class=\"row merged") + (sel ? " sel" : "") + "\" data-act=\"sel|" + html_escape(m.name) + "\" data-nav=\"list\" data-key=\"row|" + html_escape(m.name) + "\" data-mod=\"" + html_escape(m.name) + "\" data-hint=\"" + html_escape(loc.tr("merged.why")) + "\">";
+    std::string h = std::string("<div class=\"row merged") + (sel ? " sel" : "") + "\" data-act=\"sel|" + html_escape(m.name) + "\" data-nav=\"list\" data-key=\"row|" + html_escape(m.name) + "\" data-mod=\"" + html_escape(m.name) + "\" data-hint=\"" + html_escape(loc.tr(m.merged_pair ? "merged.pair.why" : "merged.why")) + "\">";
     h += "<div class=\"ord\"></div><div class=\"num\">" + ico("lock") + "</div>";
     h += "<div class=\"thumb mgd\"><span class=\"ph\">+</span></div>";
-    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(loc.tr("merged.short")) + "</div><div class=\"rmeta\"><span class=\"tag\">" + html_escape(loc.tr("merged.tag")) + "</span>";
+    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(loc.tr(m.merged_pair ? "merged.pair.short" : "merged.short")) + "</div><div class=\"rmeta\"><span class=\"tag\">" + html_escape(loc.tr("merged.tag")) + "</span>";
     for (const auto& hn : m.hints)
         if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
-    h += "<span class=\"muted\">" + html_escape(loc.tr("merged.why1")) + "</span></div></div><div class=\"swgap\"></div></div>";
+    h += "<span class=\"muted\">" + html_escape(loc.tr(m.merged_pair ? "merged.pair.why1" : "merged.why1")) + "</span></div></div><div class=\"swgap\"></div></div>";
     return h;
 }
 
@@ -717,9 +717,9 @@ std::string hints_html(const Localizer& loc, const ModRow& m) {
 
 std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) {
     if (m.made_by_manager) {
-        std::string g = "<div class=\"phead\"><div class=\"pthumb mgd\"><span class=\"ph\">+</span></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(loc.tr("merged.short")) +
+        std::string g = "<div class=\"phead\"><div class=\"pthumb mgd\"><span class=\"ph\">+</span></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(loc.tr(m.merged_pair ? "merged.pair.short" : "merged.short")) +
                         "</h2><div class=\"by\">" + html_escape(loc.tr("merged.tag")) + "</div></div></div>";
-        g += "<p>" + html_escape(loc.tr("merged.why")) + "</p><div class=\"muted small tight\">" + html_escape(loc.tr("merged.detail")) + "</div>";
+        g += "<p>" + html_escape(loc.tr(m.merged_pair ? "merged.pair.why" : "merged.why")) + "</p><div class=\"muted small tight\">" + html_escape(loc.tr("merged.detail")) + "</div>";
         g += hints_html(loc, m);
         g += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder")));
         return g;
@@ -878,7 +878,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     std::vector<std::string> offline_names, offline_why;
     for (const auto& m : s.lib.mods) {
         if (m.on) ++on;
-        if (m.on && !m.online && m.problem.empty()) {
+        if (m.on && !m.online && m.problem.empty() && !m.made_by_manager) {   // its sources are named already
             offline_names.push_back(m.name);
             for (const auto& w : m.why_offline)
                 if (std::find(offline_why.begin(), offline_why.end(), w) == offline_why.end()) offline_why.push_back(w);

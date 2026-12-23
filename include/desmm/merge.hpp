@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "desmm/pair.hpp"
+
 namespace desmm {
 
 struct MergeWork;
@@ -49,6 +51,7 @@ struct MergeReport {
     bool merged_mod_on = false;
     bool up_to_date = true;              // the merged mod (if any) matches what the mods have now
     std::vector<std::string> notes;
+    PairState pair;                      // Better Archstones + Storm Ruler Anywhere (pair.hpp)
 };
 
 struct MergeOutcome {

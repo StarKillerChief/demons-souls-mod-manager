@@ -10,6 +10,8 @@
 #include "desmm/desmm.h"
 #include "desmm/json.hpp"
 #include "desmm/nexus.hpp"
+#include "desmm/despatcher.hpp"
+#include "desmm/sha256.hpp"
 #include "helpers.hpp"
 #include "mock_net.hpp"
 
@@ -497,9 +499,10 @@ struct Nx {
     std::string zip2 = th::build_zip({file("menu/b.tpf", "sky pack")});
     std::string zip11 = th::build_zip({file("menu/a.tpf", "fog v1.1")});
 
-    explicit Nx(bool signed_in = true) {
+    explicit Nx(bool signed_in = true, const std::string& game_dir = std::string()) {
         if (signed_in) keys.save(kKey);
         ManagerOptions o = env.options();
+        if (!game_dir.empty()) o.locate.game_dir = game_dir;
         o.http = &http;
         o.nexus_keys = &keys;
         o.nexus_sleep = [this](int ms) { sleeps.push_back(ms); };
@@ -857,6 +860,44 @@ TEST(nexus_collection_order_and_on_off_use_the_folder_the_install_made_when_the_
     CHECK(at_new < at_other);              // the collection's order: the new mod first, although it was installed last
     CHECK(!new_on);
     CHECK(other_on);
+}
+
+TEST(nexus_collection_gives_a_friend_the_same_converted_version) {
+    th::TempDir game;
+    const fs::path usr = game.path() / "PS3_GAME" / "USRDIR";
+    th::put(usr, "font/a.ccm", "f");
+    th::put(usr, "msg/na_english/item.msgbnd.dcx", "items");
+    th::put(usr, "sfx/fx.ffxbnd.dcx", "effects");
+    auto patch = [](const std::string& before, const std::string& after) {
+        const std::string a = hex_encode(before), b = hex_encode(after);
+        return "@@ -1," + std::to_string(a.size()) + " +1," + std::to_string(b.size()) + " @@\r\n-" + a + "\r\n+" + b + "\r\n";
+    };
+    std::vector<th::ZEntry> entries;
+    for (const std::string v : {"alpha", "beta"}) {
+        const std::string after = "new effects " + v;
+        entries.push_back(file("mods/" + v + "/data.json", "{\"files\":{\"sfx\":{\"fx.ffxbnd.dcx\":[\"" + sha256_hex("effects") + "\",\"" + sha256_hex(after) + "\"]}}}", true));
+        entries.push_back(file("mods/" + v + "/sfx---fx.ffxbnd.dcx.patch", patch("effects", after), true));
+    }
+    const std::string zip = th::build_zip(entries);
+    auto serve = [&](Nx& n) {
+        n.http.routes[files_url(91)] = {Route{200, files_json({{1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, zip.size()}})}};
+        n.http.routes[cdn_url(91, 1001)] = {Route{200, zip}};
+    };
+    Nx t(true, path_to_utf8(game.path()));
+    serve(t);
+    NexusInstallRequest rq = t.request(false);
+    rq.variant_name = "beta";
+    CHECK_OK(t.m->install_nexus(rq));
+    auto c = t.m->export_collection("My game", "me");
+    CHECK_OK(c);
+    Nx a(true, path_to_utf8(game.path()));
+    serve(a);
+    auto cc = collection_from_code(collection_to_code(c.value()));
+    CHECK_OK(cc);
+    auto done = a.m->install_collection(cc.value());
+    CHECK_OK(done);
+    CHECK_EQ(th::read_file(a.env.mods() / "Cool Fog/sfx/fx.ffxbnd.dcx"), std::string("new effects beta"));
+    CHECK(a.m->state().value().mods.at("Cool Fog").adapted);
 }
 
 TEST(nexus_a_catalog_entry_from_nexus_installs_through_the_client) {
