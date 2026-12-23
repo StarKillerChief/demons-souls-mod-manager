@@ -798,6 +798,7 @@
   "rnd.done.card.title": "Start a new character to get everything",
   "rnd.done.card.body": "In a game already started, what you picked up stays with you. Only what is left changes.",
   "rnd.others": "{0} also changes the game's items. Both stay: where they change the same thing, the one higher in the list wins.",
+  "rnd.above": "Higher in the list than the Item Randomizer and also changing the game's items: {0}. Where they change the same thing, the higher one wins, and the check that the game can be finished no longer holds. Move the Item Randomizer to the top.",
   "rnd.spoiler": "See where each item is (spoiler)",
   "rnd.change": "Change options",
   "rnd.again": "Randomize again",

@@ -367,6 +367,9 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         }
         out.mods.push_back(std::move(r));
     }
+    for (ModRow& r : out.mods)
+        if (!r.rando_code.empty())
+            if (auto s = m->randomizer_state(); s.ok()) r.rando_above = s->above;
     return true;
 }
 

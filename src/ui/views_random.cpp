@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "ui/views_random.hpp"
 
+#include <algorithm>
 #include <vector>
 
 #include "desmm/randomizer.hpp"
@@ -36,6 +37,16 @@ std::string parts_text(const Localizer& loc, unsigned options) {
 
 std::string card(const Localizer& loc, const char* kind, const std::string& title_key, const std::string& body_key) {
     return std::string("<div class=\"rcard ") + kind + "\"><b>" + t(loc, title_key) + "</b><br/>" + t(loc, body_key) + "</div>";
+}
+
+std::string joined(const std::vector<std::string>& names) {
+    std::string out;
+    for (size_t i = 0; i < names.size(); ++i) out += (i ? ", " : "") + names[i];
+    return out;
+}
+
+std::string above_card(const Localizer& loc, const std::vector<std::string>& above) {
+    return above.empty() ? std::string() : "<div class=\"rcard warn\">" + html_escape(loc.tr("rnd.above", {joined(above)})) + "</div>";
 }
 
 std::string code_row(const Localizer& loc, const std::string& code, const char* nav) {
@@ -78,11 +89,13 @@ std::string done_html(const AppState& s, const Localizer& loc) {
     std::string h = "<h3>" + t(loc, "rnd.done.title") + "</h3><p class=\"small\">" + t(loc, s.modal.note.empty() ? "rnd.done.on" : s.modal.note) + "</p>" + code_row(loc, s.modal.arg, "modal");
     h += "<div class=\"kv rkv\"><div>" + t(loc, "rnd.kv.what") + "</div><div>" + html_escape(parts_text(loc, options)) + "</div><div>" + t(loc, "rnd.opt.keys") + "</div><div>" +
          t(loc, (options & kRandoKeys) ? "rnd.keys.moved" : "rnd.keys.same") + "</div></div>";
-    if (!s.rando.others.empty()) {
-        std::string names;
-        for (size_t i = 0; i < s.rando.others.size(); ++i) names += (i ? ", " : "") + s.rando.others[i];
-        h += "<div class=\"rcard info\">" + html_escape(loc.tr("rnd.others", {names})) + "</div>";
-    }
+    std::vector<std::string> above, others;
+    for (const ModRow& m : s.lib.mods)
+        if (!m.rando_code.empty()) above = m.rando_above;
+    for (const std::string& n : s.rando.others)
+        if (std::find(above.begin(), above.end(), n) == above.end()) others.push_back(n);
+    h += above_card(loc, above);
+    if (!others.empty()) h += "<div class=\"rcard info\">" + html_escape(loc.tr("rnd.others", {joined(others)})) + "</div>";
     h += card(loc, "warn", "rnd.done.card.title", (options & kRandoKeys) ? "rnd.newchar.keys" : "rnd.done.card.body");
     h += "<div class=\"mb\">" + btn("primary", "close", "modal", t(loc, "close")) + btn("sec", "rndspoil", "modal", t(loc, "rnd.spoiler")) + "</div>";
     return h;
@@ -143,6 +156,7 @@ std::string random_side_html(const AppState&, const Localizer& loc, const ModRow
     if (options & kRandoKeys) h += "<div>" + t(loc, "rnd.opt.keys") + "</div><div>" + t(loc, "rnd.keys.moved") + "</div>";
     h += "<div>" + t(loc, "rnd.kv.server") + "</div><div><span class=\"warnc\">" + t(loc, "rnd.kv.server.v") + "</span></div>";
     h += "<div>Seamless co-op</div><div><span class=\"okc\">" + t(loc, "rnd.kv.coop.v") + "</span></div></div>";
+    h += above_card(loc, m.rando_above);
     if (options & kRandoKeys) h += "<div class=\"rcard warn\">" + t(loc, "rnd.keys.warn") + "</div>";
     else h += "<div class=\"rcard info\">" + t(loc, "rnd.off.note") + "</div>";
     h += "<div class=\"rbtns\">" + btn("sec", "rndspoil", "side", t(loc, "rnd.spoiler")) + btn("sec danger", "rm|" + m.name, "side", ico("trash") + t(loc, "uninstall")) + "</div>";

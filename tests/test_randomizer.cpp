@@ -333,6 +333,49 @@ TEST(randomizer_reports_a_second_item_table_mod_and_leaves_it_alone) {
     CHECK(snapshot(env.mods() / "Other Params") == before);
 }
 
+TEST(randomizer_starts_at_the_top_keeps_the_players_place_and_names_what_is_above) {
+    Env env;
+    rf::make_game(env.root / "disc");
+    ManagerOptions o = env.options();
+    o.locate.game_dir = path_to_utf8(env.root / "disc");
+    rf::Tables t = rf::tables();
+    rf::be32(t.lots[1000], 8, 159);   // one item row changed
+    put(env.mods() / "Other Params", kRandomizerParamFile, dcx_encode_edge(rf::parambnd(t)));
+    rf::Tables weights = rf::tables();
+    rf::be32(weights.weapons[10000], 0, 1);   // no item, shop or class row
+    put(env.mods() / "Weights Only", kRandomizerParamFile, dcx_encode_edge(rf::parambnd(weights)));
+    put(env.mods() / "Menu Only", "menu/own.tpf.dcx", "made up");
+    auto opened = Manager::open(o);
+    CHECK_OK(opened);
+    if (!opened.ok()) return;
+    Manager& m = *opened.value();
+    for (const char* n : {"Other Params", "Weights Only", "Menu Only"}) CHECK_OK(m.set_enabled(n, true));
+    auto first = [&] { return m.order()->effective.at(0).name; };
+
+    auto a = m.randomizer_apply({kRandoMap, 3});
+    CHECK_OK(a);
+    CHECK_EQ(first(), std::string(kRandomizerModName));
+    CHECK(m.randomizer_state()->above.empty());
+
+    CHECK_OK(m.move(kRandomizerModName, MoveSpec{MoveSpec::Kind::Bottom, 0}));
+    const std::vector<std::string> expected{"Other Params"};
+    CHECK(m.randomizer_state()->above == expected);
+    CHECK_OK(m.randomizer_apply({kRandoAll, 4}));   // a re-roll with other options
+    CHECK_EQ(m.order()->effective.back().name, std::string(kRandomizerModName));
+    CHECK(m.randomizer_state()->above == expected);
+
+    CHECK_OK(m.set_enabled("Other Params", false));
+    CHECK(m.randomizer_state()->above.empty());
+    CHECK_OK(m.set_enabled("Other Params", true));
+    CHECK_OK(m.set_enabled(kRandomizerModName, false));
+    CHECK(m.randomizer_state()->above.empty());   // off: nothing wins over it
+
+    // uninstalled and built again: a new one, so the top
+    CHECK_OK(m.uninstall(kRandomizerModName));
+    CHECK_OK(m.randomizer_apply({kRandoMap, 5}));
+    CHECK_EQ(first(), std::string(kRandomizerModName));
+}
+
 TEST(randomizer_travels_in_a_collection_as_its_code) {
     Env a, b;
     rf::make_game(a.root / "disc");

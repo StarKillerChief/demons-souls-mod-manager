@@ -136,6 +136,7 @@ struct InstallRequest {
     std::string reason;               // restore point reason override ("update"); default install / update
     std::filesystem::path staged_folder;   // instead of an archive: a folder already built on this PC (same volume as the mods folder); it is moved into place
     bool adapted = false;                  // the folder is a conversion made by the manager (recorded with kAdaptedFor)
+    bool new_at_top = false;               // a mod that was not installed goes to the top of the order, not the bottom
 };
 
 /// The Soulbrandt version the manager's conversions are made and tested for.
@@ -316,6 +317,7 @@ struct RandoState {
     bool foreign = false;     // a folder with that name is there, but it is not ours: nothing may replace it
     RandoCode code;
     std::string code_text;
+    std::vector<std::string> above;   // enabled mods higher in the order that change item, shop or starting-gear rows: they win
 };
 struct RandoOutcome {
     InstallOutcome install;

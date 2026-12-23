@@ -13,6 +13,9 @@ import argparse, json, os, subprocess, sys
 import numpy as np
 from PIL import Image
 
+for _s in (sys.stdout, sys.stderr):   # the texts checked are not limited to the console's code page
+    _s.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--exe", default=r"C:\BoletariaWork\build\desmm-ux3\Release\desmm-ui.exe")
 ap.add_argument("--out", default="contrast-out")
@@ -29,7 +32,7 @@ SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus
            "restore", "about", "drop-review", "modal-pcpick", "setup", "setup-notfound", "toast-warn", "modal-options", "update-centre", "modal-uninstall",
            "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "nexus-login", "nexus-account",
            "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report",
-           "random", "random-custom", "random-done", "random-library", "random-spoiler"]
+           "random", "random-custom", "random-done", "random-library", "random-spoiler", "random-above", "random-above-done"]
 if args.screens:
     SCREENS = [s for s in args.screens.split(",") if s]
 

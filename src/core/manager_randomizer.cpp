@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The item randomizer inside the manager: an ordinary installed mod (restore points, on/off, uninstall), built here.
 #include "desmm/manager.hpp"
+#include "desmm/texmerge.hpp"
 #include "desmm/util.hpp"
 
 namespace fs = std::filesystem;
@@ -8,9 +9,11 @@ namespace fs = std::filesystem;
 namespace desmm {
 namespace {
 
+const char* const kItemTableFiles[] = {"param/gameparam/gameparamna.parambnd.dcx", "param/gameparam/gameparamna.parambnd", "param/gameparam/gameparam.parambnd.dcx",
+                                       "param/gameparam/gameparam.parambnd"};
+
 bool item_table_file(const std::string& lower) {
-    for (const char* p : {"param/gameparam/gameparamna.parambnd.dcx", "param/gameparam/gameparamna.parambnd", "param/gameparam/gameparam.parambnd.dcx",
-                          "param/gameparam/gameparam.parambnd"})
+    for (const char* p : kItemTableFiles)
         if (lower == p) return true;
     return false;
 }
@@ -29,9 +32,36 @@ RandoState Manager::randomizer_state_unlocked() {
         s.installed = true;
         s.code = code.value();
         s.code_text = rando_code_text(s.code);
-        if (auto ov = order_unlocked(); ov.ok())
-            for (const OrderEntry& e : ov->profile_effective ? *ov->profile_effective : ov->effective)
-                if (e.name == n) s.enabled = e.on;
+        if (auto ov = order_unlocked(); ov.ok()) {
+            std::vector<std::string> higher;
+            for (const OrderEntry& e : ov->profile_effective ? *ov->profile_effective : ov->effective) {
+                if (e.name == n) {
+                    s.enabled = e.on;
+                    break;
+                }
+                if (e.on) higher.push_back(e.name);
+            }
+            if (!s.enabled || higher.empty()) continue;
+            // the game's own table, to see whether the mods above change any of its item rows
+            auto disc_file = read_text_file(loc_.game_usrdir / path_from_utf8(kRandomizerParamFile));
+            if (!disc_file.ok()) continue;
+            auto plain = dcx_decode(disc_file.value());
+            if (!plain.ok()) continue;
+            RandoGame disc;
+            disc.archive = std::move(plain.value());
+            for (const std::string& h : higher) {
+                const auto out_of_folder = ov->profile_folders.find(h);
+                const fs::path root = out_of_folder != ov->profile_folders.end() ? out_of_folder->second : loc_.mods_dir / path_from_utf8(h);
+                for (const char* rel : kItemTableFiles) {
+                    auto bytes = read_text_file(root / path_from_utf8(rel));
+                    if (!bytes.ok()) continue;
+                    // a file that cannot be compared is still named
+                    if (auto o = rando_overlap(disc, RandoLayout{}, bytes.value()); o.ok() && o->touches == 0) continue;
+                    s.above.push_back(h);
+                    break;
+                }
+            }
+        }
     }
     return s;
 }
@@ -85,6 +115,7 @@ Result<RandoOutcome> Manager::randomizer_apply_unlocked(const RandoCode& code, b
     rq.name = kRandomizerModName;
     rq.enable = enable;
     rq.replace = true;
+    rq.new_at_top = true;   // its completability check only holds while its rows win; later changes keep the player's position
     rq.allow_incompatible = true;
     rq.source.kind = "randomizer";
     rq.source.options = "code=" + out.code_text;

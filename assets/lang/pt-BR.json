@@ -798,6 +798,7 @@
   "rnd.done.card.title": "Comece um personagem novo para aproveitar tudo",
   "rnd.done.card.body": "Em um jogo já começado, o que você já pegou continua com você. Só o que falta pegar muda.",
   "rnd.others": "{0} também muda os itens do jogo. Os dois continuam: onde mudam a mesma coisa, vale o que está mais acima na lista.",
+  "rnd.above": "Acima do Item Randomizer na lista e também mudando os itens do jogo: {0}. Onde mudam a mesma coisa, vale o que está acima, e a garantia de que dá para terminar o jogo deixa de valer. Coloque o Item Randomizer no topo.",
   "rnd.spoiler": "Ver onde está cada item (spoiler)",
   "rnd.change": "Mudar opções",
   "rnd.again": "Randomizar / Embaralhar de novo",

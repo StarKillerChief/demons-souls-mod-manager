@@ -112,7 +112,7 @@ endif()
 # --- CLI ----------------------------------------------------------------------------------------------------------
 add_executable(desmm_cli src/cli/main.cpp)
 set_target_properties(desmm_cli PROPERTIES OUTPUT_NAME desmm)
-target_link_libraries(desmm_cli PRIVATE desmm_capi)
+target_link_libraries(desmm_cli PRIVATE desmm_capi desmm_core)
 if(WIN32)
     target_link_libraries(desmm_cli PRIVATE shell32)
 endif()

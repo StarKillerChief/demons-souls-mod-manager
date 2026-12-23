@@ -102,7 +102,9 @@ places hold. A player can then get an item twice or never. Collected items are n
 Soulbrandt 0.2.2 merges parameter files row by row and value by value against the disc (its docs/143 4d). The randomizer
 therefore builds from the **disc** file and leaves other mods' files alone. After building, the manager compares the
 enabled mods that carry a gameparam archive and names those that change item, shop or starting-equipment rows. Where both
-change one value, the mod higher in the order wins (the randomizer is added at the bottom). On an older Soulbrandt without
+change one value, the mod higher in the order wins. A new Item Randomizer is therefore added at the **top** of the order,
+since the completability check only holds while its rows win; a re-roll or new options keep the position the player chose.
+When an enabled mod above it changes any of those rows, the done dialog and the side panel say so. On an older Soulbrandt without
 merging, only one of the two files would be read; the manager targets 0.2.2 and does not check for this.
 
 ## Not proven
@@ -118,6 +120,23 @@ merging, only one of the two files would be read; the manager targets 0.2.2 and 
 * Whether a boss reward other than its own soul has any side effect (spells are unlocked by holding a soul, by any route:
   `IsInventoryEquip` in m01).
 * Other releases (BLES00932, Japanese, Asian, PSN) are refused: their files have not been examined.
+
+## Command line (for in-game tests)
+
+`desmm.exe` has a `randomizer` command that calls the core directly (the C ABI has no entry for it). The usual `--game`,
+`--mods`, `--data`, `--program` and `--no-env` options apply; `--game` takes the disc folder.
+
+    desmm randomizer options
+    desmm randomizer code --parts full --seed 12345
+    desmm randomizer code XXXX-XXXX
+    desmm --game <disc> --mods <mods> randomizer install --parts map,enemies --seed 7 [--off]
+    desmm --game <disc> --mods <mods> randomizer install XXXX-XXXX
+    desmm --game <disc> --mods <mods> randomizer spoiler spoiler.tsv [XXXX-XXXX]
+    desmm --game <disc> --mods <mods> randomizer status
+    desmm --mods <mods> uninstall "Item Randomizer"
+
+The spoiler file is UTF-8, tab separated (`kind`, `where`, `item`, `instead of`, `merchant`). With a code it needs no
+installed mod; without one it lists the installed one.
 
 ## In-game test plan (later)
 

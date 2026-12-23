@@ -101,6 +101,7 @@ struct ModRow {
     bool made_by_manager = false;     // the "Merged textures" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
     std::string rando_code;           // the Item Randomizer this manager made: its code ("" = any other mod)
+    std::vector<std::string> rando_above;   // on the randomizer's row: mods higher in the order that change the same item tables
 };
 
 struct PluginRow {
