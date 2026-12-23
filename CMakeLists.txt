@@ -236,6 +236,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_catalog.cpp
         tests/test_nexus.cpp
         tests/test_nexus_ui.cpp
+        tests/test_requirements.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(TARGET desmm_ui_lib)
