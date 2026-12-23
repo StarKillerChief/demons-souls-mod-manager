@@ -2,6 +2,7 @@
 // Conversions done inside Install (docs/compatibility.md section 11). Made-up bytes only.
 #include <atomic>
 
+#include "desmm/platform.hpp"
 #include "desmm/delta.hpp"
 #include "desmm/convert.hpp"
 #include "desmm/despatcher.hpp"
@@ -524,6 +525,7 @@ const ui::ModRow* row_named(const ui::LibraryView& v, const std::string& name) {
 }  // namespace
 
 TEST(pair_the_window_shows_only_the_note_and_counts_only_the_players_mods) {
+    const ScopedProcessProbe no_game([](const std::string&) { return false; });   // whatever runs on this PC
     Pair p;
     p.install(p.ba_zip, "warpmod_b_nocheat");
     p.install(p.ruler_zip);

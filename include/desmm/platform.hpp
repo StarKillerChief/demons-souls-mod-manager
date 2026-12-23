@@ -3,6 +3,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -27,6 +28,19 @@ std::string local_appdata_dir();
 bool is_process_running(const std::string& image_name);
 /// Full path of a running process's image, if one runs and the path can be read (does not start or touch it).
 std::optional<std::string> running_process_path(const std::string& image_name);
+
+/// Stands in for the two functions above while it lives, so a test does not depend on what runs on this PC (a game that is
+/// open). `running` answers for both; a program it reports has no readable path. The programs never make one.
+class ScopedProcessProbe {
+public:
+    explicit ScopedProcessProbe(std::function<bool(const std::string& image_name)> running);
+    ~ScopedProcessProbe();
+    ScopedProcessProbe(const ScopedProcessProbe&) = delete;
+    ScopedProcessProbe& operator=(const ScopedProcessProbe&) = delete;
+
+private:
+    std::function<bool(const std::string&)> before_;
+};
 
 /// The ProductVersion / FileVersion string from an executable's version resource ("" when none). Reads the file only.
 std::string exe_product_version(const std::filesystem::path& exe);

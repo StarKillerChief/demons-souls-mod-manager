@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <set>
 
+#include "desmm/platform.hpp"
 #include "desmm/desmm.h"
 #include "desmm/json.hpp"
 #include "desmm/locator.hpp"
@@ -424,6 +425,7 @@ TEST(abi_open_where_list_enable_move_and_errors_as_json) {
 }
 
 TEST(abi_install_with_progress_variants_and_cancel) {
+    const ScopedProcessProbe no_game([](const std::string&) { return false; });   // whatever runs on this PC
     Env env;
     th::write_zip(env.root / "dl/Pick.zip", {file("One/menu/a.tpf", "1"), file("Two/menu/b.tpf", "2")});
     th::write_zip(env.root / "dl/Plain.zip", {file("menu/p.tpf", std::string(2 << 20, 'p'))});
@@ -593,4 +595,20 @@ TEST(mod_title_of_a_downloaded_file_drops_what_nexus_added) {
         {"backup-2024-01-05", "backup-2024-01-05"},
     };
     for (const auto& [file, title] : cases) CHECK_EQ(mod_title_of_file(file), std::string(title));
+}
+
+// the one test of the real detector: it asks about this very program and about one that does not exist, so what the game is
+// doing does not matter
+TEST(platform_the_real_process_detector_finds_a_running_program_and_no_other) {
+    CHECK(is_process_running("desmm_tests.exe"));
+    CHECK(is_process_running("DESMM_Tests.EXE"));
+    CHECK(!is_process_running("desmm-no-such-program.exe"));
+    const auto path = running_process_path("desmm_tests.exe");
+    CHECK(path.has_value());
+    CHECK(path && ascii_lower(*path).find("desmm_tests.exe") != std::string::npos);
+    {
+        const ScopedProcessProbe only_this([](const std::string& n) { return n == "made-up.exe"; });
+        CHECK(is_process_running("made-up.exe") && !is_process_running("desmm_tests.exe") && !running_process_path("desmm_tests.exe"));
+    }
+    CHECK(is_process_running("desmm_tests.exe"));
 }

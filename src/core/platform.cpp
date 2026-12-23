@@ -3,6 +3,7 @@
 
 #include <cstdlib>
 #include <cwchar>
+#include <mutex>
 
 #include "desmm/util.hpp"
 
@@ -19,6 +20,27 @@
 namespace fs = std::filesystem;
 
 namespace desmm {
+
+namespace {
+std::mutex g_probe_mutex;
+std::function<bool(const std::string&)> g_probe;   // set by ScopedProcessProbe (tests) only
+
+std::function<bool(const std::string&)> process_probe() {
+    std::lock_guard<std::mutex> lock(g_probe_mutex);
+    return g_probe;
+}
+}  // namespace
+
+ScopedProcessProbe::ScopedProcessProbe(std::function<bool(const std::string&)> running) {
+    std::lock_guard<std::mutex> lock(g_probe_mutex);
+    before_ = g_probe;
+    g_probe = std::move(running);
+}
+
+ScopedProcessProbe::~ScopedProcessProbe() {
+    std::lock_guard<std::mutex> lock(g_probe_mutex);
+    g_probe = std::move(before_);
+}
 
 #ifdef _WIN32
 namespace {
@@ -67,6 +89,7 @@ std::string env_get(const char* name) {
 }
 
 bool is_process_running(const std::string& image_name) {
+    if (const auto probe = process_probe()) return probe(image_name);
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return false;
     PROCESSENTRY32W pe{};
@@ -81,6 +104,7 @@ bool is_process_running(const std::string& image_name) {
 }
 
 std::optional<std::string> running_process_path(const std::string& image_name) {
+    if (process_probe()) return std::nullopt;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return std::nullopt;
     PROCESSENTRY32W pe{};
@@ -139,7 +163,10 @@ bool flush_file_to_disk(const fs::path& file) {
     return ok;
 }
 std::string env_get(const char* name) { const char* v = std::getenv(name); return v ? v : ""; }
-bool is_process_running(const std::string&) { return false; }
+bool is_process_running(const std::string& image_name) {
+    const auto probe = process_probe();
+    return probe && probe(image_name);
+}
 std::optional<std::string> running_process_path(const std::string&) { return std::nullopt; }
 std::string exe_product_version(const fs::path&) { return {}; }
 fs::path this_executable_dir() { return {}; }

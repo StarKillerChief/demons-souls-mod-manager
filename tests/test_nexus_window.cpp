@@ -15,6 +15,7 @@
 #include <chrono>
 #include <thread>
 
+#include "desmm/platform.hpp"
 #include "desmm/collection.hpp"
 #include "fake_nexus.hpp"
 #include "ui/nexus_flow.hpp"
@@ -574,6 +575,7 @@ TEST(nexus_window_real_webview_against_a_local_page) {
 
 #if defined(_WIN32) && defined(DESMM_TEST_HAS_UI)
 TEST(nexus_window_app_takes_a_collection_through_the_window) {
+    const ScopedProcessProbe no_game([](const std::string&) { return false; });   // whatever runs on this PC
     Rig author;
     author.net.premium = true;
     author.mod(101);
@@ -683,6 +685,7 @@ namespace {
 
 // The program's controller over the fake Nexus, with a recorder for the window. Signed in with a free account.
 struct AppRig {
+    const ScopedProcessProbe no_game{[](const std::string&) { return false; }};   // whatever runs on this PC
     Rig p;
     std::unique_ptr<CoreBackend> be;
     Localizer loc = strings();
