@@ -187,6 +187,7 @@ OpResult CoreBackend::collection_install(const std::string& text, bool allow_unv
     for (const NexusInstallRequest& n : r->needs_website) out.manual.push_back(nexus_ui_request(n));
     for (const auto& i : r->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
     auto_merge(m);
+    remember_collection(collection_to_file_text(c.value()));
     if (!out.names.empty()) out.name = out.names.front();
     log("installed a collection: " + c->name);
     return out;

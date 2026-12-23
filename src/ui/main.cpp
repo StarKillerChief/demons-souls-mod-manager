@@ -38,6 +38,9 @@
 #include "ui/hero_painter.hpp"
 #include "ui/platform_ui.hpp"
 #include "ui/render_sdl.hpp"
+#include "ui/update_service.hpp"
+#include "desmm/platform.hpp"
+#include "desmm/updates.hpp"
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
@@ -158,6 +161,56 @@ void ensure_kit(const fs::path& usrdir, const fs::path& kit_dir, bool force_fall
     if (!r.ok()) std::fprintf(stderr, "the interface pictures could not be made: %s\n", r.error().message.c_str());
 }
 
+// --- the program's own update (docs/architecture.md, "Updates") ------------------------------------------------------------
+
+/// The fixture's answers for the pictures and the navigation checks: "--updates soulbrandt=0.3,manager=0.2,installed=0.3,adapted,ptbr,hold,fail=space".
+struct FakeUpdates {
+    std::string installed;
+    bool adapted = false, ptbr = false, hold = false, labels = false;
+    void parse(const std::string& spec, FixtureUpdates& out) {
+        std::stringstream ss(spec);
+        std::string item;
+        while (std::getline(ss, item, ',')) {
+            const size_t eq = item.find('=');
+            const std::string key = item.substr(0, eq), value = eq == std::string::npos ? std::string() : item.substr(eq + 1);
+            if (key == "soulbrandt") {
+                out.answer.game_version = value;
+                out.answer.game_page = "https://github.com/JonathanDC64/Soulbrandt/releases/tag/v" + value;
+            } else if (key == "manager") {
+                out.answer.manager_version = value;
+                out.answer.manager_size = 14u << 20;
+                out.answer.notes_pt = {"Better Archstones e Storm Ruler Anywhere funcionam juntos", "Unisex Armor instala com um clique"};
+                out.answer.notes_en = {"Better Archstones and Storm Ruler Anywhere work together", "Unisex Armor installs in one click"};
+                out.answer.manager_page = "https://github.com/StarKillerChief/demons-souls-mod-manager/releases/tag/v" + value;
+            } else if (key == "installed") installed = value;
+            else if (key == "adapted") adapted = true;
+            else if (key == "ptbr") ptbr = true;
+            else if (key == "labels") labels = true;
+            else if (key == "hold") hold = out.hold = true;
+            else if (key == "fail") {
+                using F = updates::Fail;
+                out.prepare_result.fail = value == "space" ? F::Space : value == "readonly" ? F::ReadOnly : value == "hash" ? F::Damaged : value == "busy" ? F::Busy : value == "package" ? F::Package : F::Network;
+            }
+        }
+    }
+};
+
+/// The arguments the program is started with again: what it had, without the one-time ones.
+std::vector<std::string> relaunch_args(const std::vector<std::string>& all) {
+    std::vector<std::string> out;
+    for (size_t i = 1; i < all.size(); ++i) {
+        const std::string& v = all[i];
+        if (v == "--after-update" || v == "--update-failed") continue;
+        if (v == "--nxm") {
+            ++i;
+            continue;
+        }
+        if (v.rfind("nxm:", 0) == 0) continue;
+        out.push_back(v);
+    }
+    return out;
+}
+
 // --- RmlUi system interface ---------------------------------------------------------------------------------------------
 
 class LogSystem : public SystemInterface_SDL {
@@ -210,6 +263,7 @@ Key to_key(SDL_Keycode k) {
         case SDLK_F: return Key::F;
         case SDLK_O: return Key::O;
         case SDLK_V: return Key::V;
+        case SDLK_U: return Key::U;
         default: return Key::Other;
     }
 }
@@ -901,7 +955,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_Keycode> kc = {
                 {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Enter", SDLK_RETURN}, {"Esc", SDLK_ESCAPE},
                 {"Space", SDLK_SPACE}, {"Backspace", SDLK_BACKSPACE}, {"Tab", SDLK_TAB}, {"PageUp", SDLK_PAGEUP}, {"PageDown", SDLK_PAGEDOWN},
-                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"V", SDLK_V}, {"Delete", SDLK_DELETE}};
+                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"V", SDLK_V}, {"U", SDLK_U}, {"Delete", SDLK_DELETE}};
             std::string k = arg;
             SDL_Keymod mod = SDL_KMOD_NONE;
             if (k.rfind("Shift+", 0) == 0) mod = SDL_KMOD_LSHIFT, k = k.substr(6);
@@ -1002,6 +1056,31 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
                 list += std::string(shown++ ? "," : "") + describe_element(found[i], env.W, env.H);
             }
             extra += ",\"probe\":[" + list + "]";
+        } else if (verb == "tagcheck") {   // every visible label: its box in pixels and how many text lines it takes (tools/tag_check.py)
+            Rml::ElementList found;
+            if (app.document()) app.document()->QuerySelectorAll(found, ".tag, .net, .rsrc, .vr, .nm, .switch, .feat, .src");
+            std::string list;
+            for (Rml::Element* e : found) {
+                bool hidden = false;
+                for (Rml::Element* p = e; p; p = p->GetParentNode())
+                    if (p->GetComputedValues().display() == Rml::Style::Display::None) hidden = true;
+                const float line = e->GetLineHeight();
+                const Rml::Vector2f at = e->GetAbsoluteOffset(Rml::BoxArea::Border), size = e->GetBox().GetSize(Rml::BoxArea::Border);
+                if (hidden || size.x <= 0 || size.y <= 0) continue;
+                const float content = e->GetBox().GetSize(Rml::BoxArea::Content).y;
+                const int lines = line > 0 ? std::max(1, int(content / line + 0.5f)) : 1;
+                int group = 0;   // labels only clash with labels of the same panel or dialog
+                for (Rml::Element* p = e; p; p = p->GetParentNode())
+                    if (p->IsClassSet("row") || p->IsClassSet("card") || p->IsClassSet("crow") || p->GetId() == "side" || p->IsClassSet("side")) {
+                        group = int(reinterpret_cast<uintptr_t>(p) % 1000003);
+                        break;
+                    }
+                char b[256];
+                std::snprintf(b, sizeof b, "%s{\"cls\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"lines\":%d,\"group\":%d,", list.empty() ? "" : ",",
+                              jesc(e->GetClassNames()).c_str(), at.x, at.y, size.x, size.y, lines, group);
+                list += b + std::string("\"text\":\"") + jesc(e->GetInnerRML().substr(0, 80)) + "\"}";
+            }
+            extra += ",\"tags\":[" + list + "]";
         } else if (verb == "edges") {
             // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
             // real d-pad press of the virtual pad moves it; the focus the screen had is put back at the end
@@ -1380,6 +1459,42 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             plat.raise = [&hooks] { hooks.events.push_back("raise"); };
         }
         App app(backend, loc, settings, plat, true);
+        // newer versions: a test server on this machine (the end-to-end check) or made-up answers
+        std::unique_ptr<UpdateService> upd;
+        const std::string upd_server = a.get("--update-test-server");
+        bool updated = a.has("--after-update"), undone = a.has("--update-failed");
+        if (real && updates::valid_test_base(upd_server)) {
+            const fs::path dir = desmm::this_executable_dir();
+            const auto how = updates::recover_on_start(dir, kAppVersion, updated, undone);
+            if (how == updates::Startup::Wait) return 0;
+            updated = updated || how == updates::Startup::Updated;
+            undone = undone || how == updates::Startup::Recovered || how == updates::Startup::Failed;
+            CoreUpdatesOptions uo;
+            uo.current_version = kAppVersion;
+            uo.program_dir = dir;
+            uo.exe = dir / "desmm-ui.exe";
+            uo.server.test_base = upd_server;
+            const std::string shot = a.get("--update-shot", out);
+            uo.relaunch = {"--snapshot", shot, "--update-shot", shot, "--real", "--mods", a.get("--mods"), "--data", a.get("--data"), "--program", a.get("--program"),
+                           "--update-test-server", upd_server, "--kit-dir", path_to_utf8(kit), "--lang", lang, "--screen", "library", "--size", "1280x720"};
+            uo.log = [](const std::string& line) { std::fprintf(stderr, "%s\n", line.c_str()); };
+            upd = std::make_unique<CoreUpdates>(std::move(uo));
+        } else if (fixture && a.has("--updates")) {
+            auto fake = std::make_unique<FixtureUpdates>();
+            FakeUpdates spec;
+            spec.parse(a.get("--updates"), *fake);
+            if (!spec.installed.empty()) {
+                SetupInfo si = fixture->setup_info();
+                si.version = spec.installed;
+                fixture->set_setup_override(si);
+            }
+            if (spec.adapted) fixture->set_adapted();
+            if (spec.ptbr) fixture->set_translation();
+            if (spec.labels) fixture->set_labels();
+            app.set_hold_self_update(spec.hold);
+            upd = std::move(fake);
+        }
+        if (upd) app.set_updates(upd.get());
         if (!app.attach(ctx, (assets / "ui").generic_string())) {
             std::fprintf(stderr, "cannot load assets/ui/main.rml from %s\n", assets.string().c_str());
             rc = 4;
@@ -1394,6 +1509,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             app.set_art_present(fs::exists(kit / "logo.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
             for (int i = 0; i < 4; ++i) app.update(0);
+            if (updated || undone) app.show_update_result(updated);
 
             AppState& st = app.mutable_state();
             auto settle = [&] {
@@ -1746,6 +1862,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 }
             } else {
             SDL_Surface* frame = grab();
+            if (frame && a.has("--after-update") && updates::valid_test_base(upd_server)) updates::mark_started(desmm::this_executable_dir(), kAppVersion);
             if (!frame) {
                 std::fprintf(stderr, "cannot read the frame back: %s\n", SDL_GetError());
                 rc = 5;
@@ -1795,13 +1912,23 @@ int run_snapshot(const Args& a, const fs::path& assets) {
 
 int main(int argc, char** argv) {
     desmm::restrict_dll_search();
-    const Args args = parse_args(utf8_args(argc, argv));
+    const std::vector<std::string> argv8 = utf8_args(argc, argv);
+    const Args args = parse_args(argv8);
+    // updater.exe: a copy of this program that replaces it once it has closed. No window, no assets.
+    if (args.has("--apply-update")) return run_updater(path_from_utf8(args.get("--apply-update")), std::strtoul(args.get("--wait-pid", "0").c_str(), nullptr, 10));
     const fs::path assets = find_assets(args);
 
     if (args.has("--snapshot")) {
         desmm::never_open_dialogs();   // a snapshot or test-hook run must never leave a dialog on the desktop
         return run_snapshot(args, assets);
     }
+
+    // an update that was interrupted is finished or undone before anything else is read
+    const fs::path program_dir = desmm::this_executable_dir();
+    const auto recovery = updates::recover_on_start(program_dir, kAppVersion, args.has("--after-update"), args.has("--update-failed"));
+    if (recovery == updates::Startup::Wait) return 0;   // being replaced right now
+    const bool updated = args.has("--after-update") || recovery == updates::Startup::Updated;
+    const bool undone = !updated && (args.has("--update-failed") || recovery == updates::Startup::Recovered || recovery == updates::Startup::Failed);
 
     // The mailbox between two copies of the program: a link from the browser starts a second copy, which hands it to the
     // first and leaves. Test runs name their own folder and event so they never touch the real ones.
@@ -1968,7 +2095,20 @@ int main(int argc, char** argv) {
     if (is_software(renderer)) app.set_fog_interval_ms(200);   // and the fog moves at 5 frames a second there
     std::error_code kec;
     app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
+    CoreUpdatesOptions uo;
+    uo.current_version = kAppVersion;
+    uo.program_dir = program_dir;
+#ifdef _WIN32
+    uo.exe = bo.exe_path;
+#endif
+    if (const std::string s = args.get("--update-test-server"); updates::valid_test_base(s)) uo.server.test_base = s;   // loopback only
+    uo.relaunch = relaunch_args(argv8);
+    CoreUpdates self_update(std::move(uo));
+    app.set_updates(&self_update);
     app.start();
+    if (updated || undone) app.show_update_result(updated);
+    bool confirm_start = args.has("--after-update");
+    double tidy_at = now_seconds() + 10;
     // a second copy hands links over through the mailbox; the event wakes this loop (links left by an earlier crash too)
     inbox.listen([nxm_event] {
         SDL_Event e{};
@@ -2067,7 +2207,13 @@ int main(int argc, char** argv) {
             painter.paint(pw, ph, scale, ui_dirty);
             SDL_RenderPresent(renderer);
             repaint = false;
+            if (confirm_start) {   // the window is up and drawn: the updater may keep this version
+                confirm_start = false;
+                updates::mark_started(program_dir, kAppVersion);
+                tidy_at = now + 10;
+            }
         }
+        if (tidy_at > 0 && now > tidy_at && !app.state().upd.busy) tidy_at = updates::clean_up(program_dir) ? 0 : now + 10;
     }
 
     app.cancel_all_jobs();

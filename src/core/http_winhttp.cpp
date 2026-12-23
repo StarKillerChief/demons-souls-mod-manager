@@ -102,6 +102,19 @@ public:
         DWORD status = 0, sz = sizeof status;
         WinHttpQueryHeaders(req.h, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
         head.status = int(status);
+        {   // after redirects: a caller that only trusts certain hosts checks this before reading the body
+            DWORD len = 0;
+            WinHttpQueryOption(req.h, WINHTTP_OPTION_URL, nullptr, &len);
+            if (len > 1) {
+                std::wstring w(len / sizeof(wchar_t) + 1, L'\0');
+                if (WinHttpQueryOption(req.h, WINHTTP_OPTION_URL, w.data(), &len)) {
+                    w.resize(wcslen(w.c_str()));
+                    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), nullptr, 0, nullptr, nullptr);
+                    head.final_url.assign(size_t(n), '\0');
+                    WideCharToMultiByte(CP_UTF8, 0, w.data(), int(w.size()), head.final_url.data(), n, nullptr, nullptr);
+                }
+            }
+        }
         const std::wstring cl = query_header(req.h, WINHTTP_QUERY_CONTENT_LENGTH);
         if (!cl.empty()) head.content_length = _wcstoui64(cl.c_str(), nullptr, 10);
         head.total_length = head.content_length;

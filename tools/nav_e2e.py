@@ -909,7 +909,86 @@ def t15(size):
     check(T, size, "equal", "cards do Explorar: todos com a mesma largura (inclusive os da última linha)", len(cards) >= 2 and widths[-1] - widths[0] <= 1, "%d cards, larguras %s" % (len(cards), widths[:4]), shot=shot_of(r[-1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15)]
+# --------------------------------------------------------------------------------------------------------------------
+# T-16..T-18 newer versions, the playing-with-friends banner and reporting from a mod
+# --------------------------------------------------------------------------------------------------------------------
+BOTH = "installed=0.2.2,soulbrandt=0.3,manager=0.2"
+
+
+def probed(step, cls=None):
+    return [p for p in step.get("probe", []) if cls is None or cls in p.get("class", "").split()]
+
+
+def inside(rect, size):
+    w, h, _ = parse_size(size)
+    x, y, rw, rh = rect
+    return x >= 0 and y >= 0 and x + rw <= w + 1 and y + rh <= h + 1
+
+
+def t16(size):
+    T = "T-16"
+    st = run(T, size, "notices", "library", ["probe #upnotes .upn, #ctxbar .btn, #upnotes .kc, #upnotes .upt", "probe #ctxtext", "navdump", "edges"], extra=["--updates", BOTH])
+    parts = probed(st[1])
+    rows = probed(st[1], "upn")
+    check(T, size, "two", "os dois avisos aparecem juntos", len(rows) == 2, "%d" % len(rows), shot=shot_of(st[1]))
+    cut = [p.get("label", "") for p in parts if p.get("visible_frac", 0) < 0.999 or not inside(p["rect"], size)]
+    check(T, size, "cut", "nada dos avisos fica cortado", not cut, ", ".join(cut), shot=shot_of(st[1]))
+    over = len(rows) == 2 and rects_overlap(rows[0]["rect"], rows[1]["rect"])
+    text = probed(st[2])
+    shown = [t for t in text if t.get("visible_frac", 0) > 0]
+    for t in shown:
+        over = over or any(rects_overlap(t["rect"], r["rect"]) for r in rows)
+    check(T, size, "overlap", "avisos e legenda não se sobrepõem", not over, shot=shot_of(st[2]))
+    nav = navdump_of(st)
+    edges = edges_of(st)
+    start = next((n for n in nav if n.startswith("row|")), "")
+    reach = bfs(edges, start) if start else {}
+    for n in ("ctx|gameupd", "ctx|selfupd"):
+        check(T, size, "reach-" + n, "o controle alcança " + n, n in nav and n in reach, str(n in nav), shot=shot_of(st[3]))
+    st = run(T, size, "keys", "library", ["key U", "key Esc", "pad back", "pad b", "click-id ctx|selfupd", "key Esc", "click-id ctx|gameupd", "key Esc"], extra=["--updates", BOTH])
+    opened = st[1]["modal"]
+    check(T, size, "u", "U abre a confirmação, sem atualizar direto", opened != 0 and st[2]["modal"] == 0, str(opened), shot=shot_of(st[1]))
+    check(T, size, "view", "View/Back abre a mesma confirmação e não a janela de instalar", st[3]["modal"] == opened and not st[3]["events"] and st[4]["modal"] == 0, str(st[3]["events"]), shot=shot_of(st[3]))
+    check(T, size, "button", "o botão Atualizar abre a mesma confirmação", st[5]["modal"] == opened, str(st[5]["modal"]), shot=shot_of(st[5]))
+    check(T, size, "game", "o botão Ver abre o aviso do Soulbrandt (outro diálogo)", st[7]["modal"] not in (0, opened), str(st[7]["modal"]), shot=shot_of(st[7]))
+    st = run(T, size, "noupdate", "library", ["key U", "pad back"], extra=["--updates", "installed=0.2.2"])
+    check(T, size, "u-off", "sem atualização, U não faz nada", st[1]["modal"] == 0, str(st[1]["modal"]), shot=shot_of(st[1]))
+    st = run(T, size, "typing", "explore", ["click-id filters|input", "type u", "key U"], extra=["--updates", BOTH])
+    check(T, size, "u-typing", "U digitado num campo de texto não abre nada", st[-1]["modal"] == 0, "%s %s %s" % (st[1]["focus"], st[1]["rml_focus"], st[-1]["modal"]), shot=shot_of(st[-1]))
+
+
+def t17(size):
+    T = "T-17"
+    st = run(T, size, "banner", "library", ["probe .coopb", "move-id row|Tradu\u00e7\u00e3o PT-BR", "wheel 30", "probe .coopb", "click-id main|coopshare"], extra=["--updates", BOTH])
+    a, b = probed(st[1]), probed(st[4])
+    ok = bool(a) and bool(b) and a[0]["rect"] == b[0]["rect"] and a[0]["visible_frac"] >= 0.999
+    check(T, size, "fixed", "a faixa fica no lugar enquanto a lista rola", ok, str([x["rect"] for x in a + b]), shot=shot_of(st[4]))
+    check(T, size, "share", "Compartilhar coleção abre Coleções com o código pronto", st[5]["screen"].startswith("coll"), st[5]["screen"], shot=shot_of(st[5]))
+    st = run(T, size, "nomods", "empty", ["probe .coopb"])
+    check(T, size, "none", "sem mods não há faixa", not probed(st[1]), shot=shot_of(st[1]))
+
+
+def t18(size):
+    T = "T-18"
+    extra = ["--updates", "installed=0.3,adapted"]
+    st = run(T, size, "find", "library", ["navdump"], extra=extra)
+    row = next((n for n in navdump_of(st) if n.startswith("row|") and "reflexo" in n), "")
+    name = row.split("|", 1)[1] if "|" in row else ""
+    btn = "side|report|" + name
+    st = run(T, size, "report", "library", ["probe .adcard, .adreport", "focus-id " + btn, "key Enter", "probe .rmods, .rtick", "click-id modal|reportok", "click-id modal|repissue"], do=["sel|" + name], extra=extra)
+    card = {p["class"].split()[-1]: p["rect"] for p in probed(st[1])}
+    widths = [p["rect"][2] for p in probed(st[1])]
+    check(T, size, "width", "o botão de relatar tem a largura do cartão", len(widths) == 2 and abs(widths[0] - widths[1]) <= 3, str(widths), shot=shot_of(st[1]))
+    check(T, size, "code", "o diálogo mostra que os mods vão junto", bool(probed(st[4], "rmods")), shot=shot_of(st[4]))
+    url = st[-1].get("url", "")
+    ok = url.startswith("https://github.com/") and "DES-" in url and len(url) <= 2000 and "Users" not in url and "4821" in url
+    check(T, size, "issue", "a issue leva o código, o link do Nexus e nenhum caminho", ok, "%d %s" % (len(url), url[:90]), shot=shot_of(st[-1]))
+    st = run(T, size, "unticked", "library", ["click-id foot|report", "click-id modal|repinc", "click-id modal|reportok", "click-id modal|repissue"], extra=extra)
+    url = st[-1].get("url", "")
+    check(T, size, "untick", "desmarcado, a issue vai sem o código", url.startswith("https://github.com/") and "DES-" not in url, url[:90], shot=shot_of(st[-1]))
+
+
+TESTS = [("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15)]
 
 
 def contact_sheet(test, size, shots):

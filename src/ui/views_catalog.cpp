@@ -2,6 +2,7 @@
 // The Explore tab (cards, filters, the side panel with the variation picker), the Collections tab and the modals that
 // belong to them. Every visible text goes through the Localizer.
 #include "ui/views_catalog.hpp"
+#include "ui/views_updates.hpp"
 
 #include <algorithm>
 #include <ctime>
@@ -326,10 +327,14 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const bool by_new = s.ex.sort == "recent" && !c.created.empty();
     const std::string when = format_date(by_new ? c.created : (c.updated.empty() ? c.created : c.updated), s.lang);
     if (!when.empty()) ca += " · " + html_escape(loc.tr(by_new ? "ex.published" : "ex.updated_on", {when}));
-    if (c.online == "look") ca += " · <span class=\"okc\">" + html_escape(loc.tr("ex.online.short")) + "</span>";
-    else if (c.online == "gameplay") ca += " · <span class=\"warnc\">" + html_escape(loc.tr("ex.offline.short")) + "</span>";
+    // the online state on its own line, orb and words together, never broken in the middle of the author line
+    std::string net;
+    if (c.online == "look" || c.online == "gameplay") {
+        const bool look = c.online == "look";
+        net = std::string("<div class=\"cstat\"><span class=\"net ") + (look ? "on" : "off") + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(look ? "ex.online.short" : "ex.offline.short")) + "</span></span></div>";
+    }
     return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
-           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
+           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div>" + net + "<div class=\"cd\">" +
            html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
 }
 
@@ -572,6 +577,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     h += kv_cell(loc.tr("nx.kv.downloads"), html_escape(c.downloads ? format_count(c.downloads, s.lang) : "—"));
     h += kv_cell(loc.tr("ex.kv.category"), html_escape(category_label(loc, c.category)));
     h += kv_cell(loc.tr("kv.online"), online_text(loc, c.online));
+    h += kv_cell(loc.tr("kv.coop"), "<span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span>");
     h += kv_cell(loc.tr("nx.kv.updated"), html_escape(format_date(c.updated.empty() ? c.created : c.updated, s.lang).empty() ? "—" : format_date(c.updated.empty() ? c.created : c.updated, s.lang)));
     h += "</div>";
     // 7 · the long text
@@ -593,6 +599,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     if (c.size) h += "<div>" + html_escape(loc.tr("ex.kv.size")) + "</div><div>" + html_escape(human_size(c.size)) + "</div>";
     h += "<div>" + html_escape(loc.tr("ex.kv.category")) + "</div><div>" + html_escape(category_label(loc, c.category)) + "</div>";
     h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + online_text(loc, c.online) + "</div>";
+    h += "<div>" + html_escape(loc.tr("kv.coop")) + "</div><div><span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span></div>";
     if (!c.requires_names.empty()) {
         std::string names;
         for (size_t i = 0; i < c.requires_names.size(); ++i) names += (i ? ", " : "") + c.requires_names[i];
@@ -693,6 +700,7 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
         h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + html_escape(category_label(loc, c)) + "</span>";
     h += "</div>";
     // the sources line went from above the list to its end: two rows of filters, and the cards get the height
+    h += untested_line_html(s, loc);
     h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"grid\" id=\"catgrid\">" + explore_grid_html(s, loc) + "</div><div class=\"srcline muted small\">" + html_escape(loc.tr("ex.source_line")) + "</div></div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const CatalogRow* sel = find_catalog_row(ex, ex.sel);
     if (!sel) {
@@ -782,10 +790,11 @@ std::string share_tab(const AppState& s, const Localizer& loc) {
         h += "<h2 class=\"ch\">" + html_escape(plural(loc, "coll.mine", mine.size())) + "</h2><div class=\"scroll clist\" id=\"listscroll\">";
         for (size_t i = 0; i < mine.size(); ++i)
             h += coll_row(loc, i, mine[i]->name, mine[i]->version, mine[i]->on ? "" : "off", mine[i]->on ? "" : loc.tr("coll.row.off"), "");
-        h += "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.generate.note")) + "</p>";
+        h += "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.coop")) + " " + html_escape(loc.tr("coll.generate.note")) + "</p>";
         return h;
     }
     h += "<h2 class=\"ch\">" + html_escape(loc.tr("coll.ready")) + "</h2>";
+    h += "<p class=\"cp2\">" + html_escape(loc.tr("coll.coop")) + "</p>";
     if (!cs.share_code.empty()) {
         h += "<div class=\"codebox one\" id=\"sharecode\" data-act=\"ccopy|box\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("hint.ccopy")) + "\">" + html_escape(code_line(cs.share_code)) + "</div>" + char_count_line(loc, cs.share_code);
         h += "<div class=\"cbtns\">" + btn(cs.copied_left > 0 ? "primary done" : "primary", "ccopy", "main", html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + btn("", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + "</div>";

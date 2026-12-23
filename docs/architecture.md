@@ -319,6 +319,42 @@ the UX coordinator's navigation test requests (T-01..T-10) into checks over thes
 bugs are expected failures with the bug's id. CTest runs it at the default size with the look-alike art
 (`desmm_nav_e2e`).
 
+## Updates (`desmm/updates.hpp`, `src/core/updates.cpp`, `src/ui/update_service.*`)
+
+Two different things, told apart in the window: a newer **Soulbrandt** (we only say so; it updates itself when opened) and a
+newer **Mod Manager** (which replaces itself). Both are looked for at start, in the background, and with the "Updates"
+button. Offline, or any odd answer, is silence.
+
+* Soulbrandt: the newest stable release tagged `v*` of `JonathanDC64/Soulbrandt`; other tags and pre-releases are ignored.
+  `kSoulbrandtTested` is the one constant to raise after testing a newer version.
+* Mod Manager: the newest stable release of `StarKillerChief/demons-souls-mod-manager` that carries `desmm-update.json`
+  (`schema` 1, `version`, `file`, `size`, `sha256`, `notes.en`, `notes.pt-BR`) and is newer than the running one. Never a
+  downgrade. HTTPS, GitHub hosts only (redirects included), the repository fixed in the build.
+* **What the hash does and does not do.** The SHA-256 comes from the same release as the file: it catches a damaged or cut
+  download. It does **not** protect against a hijacked account or release. Signing the program would.
+
+Replacing the program: the package is downloaded, checked and unpacked under `<program>\.update`; a copy of the running
+program (`updater.exe`) waits for the window to close, copies the old files aside, renames the new ones over them (the
+program's own `.exe` last), starts the new program and waits for it to say its window is up; if it does not within a minute,
+the old files are put back and the old program is opened again. An interrupted swap is finished or undone at the next start.
+Only files that are in the package are touched, and a package holding settings, the Nexus key, mods, `load_order.txt` or
+`state.json` is refused. A folder that cannot be written is said so, with the release page; administrator rights are never
+asked for. One known gap: if the power is lost while the updater waits for a new version that then cannot start at all,
+nothing runs to undo it.
+
+To make a release: `python tools/package_release.py --build <build>/Release --version 0.2 --notes notes.json --out <dir>`,
+then publish both files as assets of the stable tag `v0.2` (and raise the version in `CMakeLists.txt` and `kAppVersion`
+first). Checks: `tools/update_e2e.py` drives the real program on sandbox copies against a server on 127.0.0.1
+(`--update-test-server`, accepted for loopback only); `tests/test_updates.cpp` covers the rest.
+
+## Problem reports
+
+The report carries the code of the current mod set (`desmm/report_set.hpp`): the name and code of a collection the player
+installed or saved to a file while it still matches what is on (kept in `recent-collections.json` of the manager's folder,
+not shown in Collections), else a code made for the report. It goes into the `.zip` and the prefilled issue unless the
+player unticks it. The address is capped at 2000 characters; a longer list travels on the clipboard and in the `.zip`.
+Nothing is sent by itself, and no local path or user name goes into the address.
+
 ## Tests
 
 `tools\build.bat debug test` configures, builds and runs `desmm_tests` (about 260 tests, synthetic files only, in

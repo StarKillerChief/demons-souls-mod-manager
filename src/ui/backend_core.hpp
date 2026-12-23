@@ -74,7 +74,9 @@ public:
     bool restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) override;
     OpResult restore_create(const std::string& label, const ProgressFn& progress) override;
     OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
-    OpResult make_report(const std::string& out_path) override;
+    OpResult make_report(const std::string& out_path, const std::string& mods_in_use = {}) override;
+    bool report_set(ReportSet& out) override;
+    void remember_collection(const std::string& file_text) override;
     OpResult launch_game() override;
     void open_mods_folder() override;
     std::vector<LocalFile> list_downloads(int days) override;

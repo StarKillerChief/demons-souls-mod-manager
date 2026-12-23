@@ -291,6 +291,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.options = v.meta.source.options;
         r.extra = v.meta.source.extra;
         r.nexus_file_id = v.meta.source.nexus_file_id;
+        r.nexus_mod_id = v.meta.source.nexus_mod_id;
         r.adapted = v.adapted;
         r.adapted_for = v.adapted_for;
         r.color = v.meta.color;
@@ -678,7 +679,22 @@ OpResult CoreBackend::restore_apply(const std::string& id, const ProgressFn& pro
 
 // --- report -----------------------------------------------------------------------------------------------------------
 
-OpResult CoreBackend::make_report(const std::string& out_path) {
+bool CoreBackend::report_set(ReportSet& out) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    auto c = m->export_collection("My game", std::string());
+    Collection current;
+    if (c.ok()) current = std::move(c.value());   // an error here means there are no mods
+    out = make_report_set(std::move(current), read_recent_collections(path_to_utf8(m->where().manager_dir / "recent-collections.json")));
+    return true;
+}
+
+void CoreBackend::remember_collection(const std::string& file_text) {
+    if (Manager* m = mgr(nullptr)) remember_recent_collection(path_to_utf8(m->where().manager_dir / "recent-collections.json"), file_text);
+}
+
+OpResult CoreBackend::make_report(const std::string& out_path, const std::string& mods_in_use) {
     ErrorInfo err;
     Manager* m = mgr(&err);
     if (!m) return {false, false, err};
@@ -741,6 +757,7 @@ OpResult CoreBackend::make_report(const std::string& out_path) {
     };
     add("report.txt", info.str());
     add("mods.txt", mods.str());
+    if (!mods_in_use.empty()) add("collection-code.txt", mods_in_use);
     add("conflicts.txt", conflicts.str());
     add("check.txt", check.str());
     add_file("load_order.txt", L.mods_dir / kOrderFileName);

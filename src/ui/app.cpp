@@ -3,6 +3,7 @@
 #include "ui/compat_ui.hpp"
 #include "desmm/version.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_updates.hpp"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
@@ -220,6 +221,7 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("wtitle")) set_inner(t, view_titlebar_title(loc_));
     set_inner(element("brand"), view_brand(state_, loc_));
     set_inner(element("gamepill"), view_gamepill(state_, loc_));
+    set_inner(element("upnotes"), update_notices_html(state_, loc_));
     set_inner(element("navhost"), view_nav(state_, loc_));
     set_inner(element("play"), view_play(state_, loc_));
     set_inner(element("screen"), view_screen(state_, loc_));
@@ -360,6 +362,7 @@ void App::rebuild_nav() {
         if (!groups.count(group)) {
             GroupOptions o;
             o.remember = group == "list";
+            o.own_first = group == "list";
             nav_.add_group(group, o);
             groups.insert(group);
         }
@@ -498,10 +501,30 @@ void App::refresh_ctx(Rml::Element* hover) {
         }
         text = loc_.tr(state_.modal.kind != ModalKind::None ? "ctx.modal" : key);
     }
-    if (text == ctx_text_) return;
+    if (text == ctx_text_) {
+        fit_ctx();
+        return;
+    }
     ctx_text_ = text;
     set_inner(element("ctxtext"), html_escape(text));
+    fit_ctx();
     dirty_ = true;
+}
+
+// The line under the header with update notices: they never overlap or get cut. The profile name goes first, then (with both
+// notices) the game's pill, and the caption when it would not fit whole.
+void App::fit_ctx() {
+    Rml::Element* win = element("win");
+    Rml::Element* text = element("ctxtext");
+    if (!win || !text || !ctx_) return;
+    const bool game = game_update_available(state_) && state_.screen != Screen::Setup;
+    const bool mm = manager_update_available(state_) && state_.screen != Screen::Setup;
+    win->SetClass("un1", game || mm);
+    win->SetClass("un2", game && mm);
+    win->SetClass("un3", false);
+    if (!game && !mm) return;
+    ctx_->Update();
+    if (text->GetScrollWidth() > text->GetClientWidth() + 1.f) win->SetClass("un3", true);
 }
 
 void App::sync_prompt_style() {
@@ -545,6 +568,7 @@ void App::start() {
     rebuild();
     refresh_library();
     check_updates_async();
+    check_releases_async();
     refresh_nexus_account(false);   // who is signed in (no network: only the saved key's presence)
     maybe_prepare_art();
 }
@@ -746,6 +770,7 @@ Job* App::find_job(int id) {
 
 void App::start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
                     std::function<void(const OpResult&)> done, const std::string& key, bool generated) {
+    if (state_.upd.busy) return set_toast(loc_.tr("up.busy"));   // the program is about to be replaced
     Job job;
     job.id = state_.next_job++;
     job.kind = kind;
@@ -953,6 +978,7 @@ void App::poll_game() {
 
 void App::set_toast(const std::string& t) {
     state_.toast = t;
+    state_.toast_check = false;
     toast_left_ = 6.0 + double(t.size() > 60 ? (t.size() - 60) / 40 : 0);   // longer messages stay a little longer
     if (doc_) {
         set_inner(element("foot"), view_foot(state_, loc_));
@@ -1019,6 +1045,7 @@ void App::do_action(const std::string& act) {
     const std::string a1 = p.size() > 1 ? p[1] : std::string();
     const std::string a2 = p.size() > 2 ? p[2] : std::string();
     if (do_catalog_action(p)) return;
+    if (do_update_action(p)) return;
 
     // --- test hooks: only reachable from the snapshot driver's --do list ---
     if (k == "testinstall") return begin_install(a1);
@@ -1139,7 +1166,8 @@ void App::do_action(const std::string& act) {
     if (k == "updcentre") {
         Modal m;
         m.kind = ModalKind::UpdateCentre;
-        return open_modal(std::move(m));
+        open_modal(std::move(m));
+        return check_releases_async();
     }
     if (k == "unotes") {
         if (!state_.upd_notes_open.erase(a1)) state_.upd_notes_open.insert(a1);
@@ -1420,6 +1448,7 @@ void App::do_action(const std::string& act) {
         rebuild_regions(false);
         refresh_library();
         check_updates_async();
+        check_releases_async();
         maybe_prepare_art();
         return;
     }
@@ -1491,7 +1520,10 @@ void App::do_action(const std::string& act) {
     if (k == "report") {
         Modal m;
         m.kind = ModalKind::Report;
-        return open_modal(std::move(m));
+        m.install_name = a1;   // "report|<mod>": the problem is with that mod
+        state_.rep = ReportState{};
+        open_modal(std::move(m));
+        return load_report_mods();
     }
     if (k == "reportok") {   // write the report straight into Downloads: no Windows dialog; the modal then says where it went
         const std::string dir = be_.downloads_dir();
@@ -1508,13 +1540,16 @@ void App::do_action(const std::string& act) {
         const std::string path = dir + "/desmm-relatorio-" + stamp + ".zip";
         ++busy_;
         auto res = std::make_shared<OpResult>();
-        worker_.submit([this, path, res] {
-            *res = be_.make_report(path);
-            main_.push([this, res, path] {
+        const std::string about = state_.modal.install_name;
+        const std::string code = report_code_text();
+        worker_.submit([this, path, res, about, code] {
+            *res = be_.make_report(path, code);
+            main_.push([this, res, path, about] {
                 --busy_;
                 if (!res->ok) return show_error(res->error);
                 Modal m;
                 m.kind = ModalKind::Report;
+                m.install_name = about;
                 m.arg = path;
                 open_modal(std::move(m));
             });
@@ -1532,24 +1567,7 @@ void App::do_action(const std::string& act) {
         }
         return;
     }
-    if (k == "repissue") {   // a prefilled new issue in the browser; nothing is uploaded: the person attaches the zip themselves
-        const std::string file = state_.modal.arg.substr(state_.modal.arg.find_last_of("/\\") == std::string::npos ? 0 : state_.modal.arg.find_last_of("/\\") + 1);
-        auto enc = [](const std::string& t) {
-            std::string o;
-            for (unsigned char ch : t) {
-                if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') o += char(ch);
-                else {
-                    char b[4];
-                    std::snprintf(b, sizeof b, "%%%02X", ch);
-                    o += b;
-                }
-            }
-            return o;
-        };
-        const std::string body = loc_.tr("rep.issue.body", {file});
-        be_.open_url("https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title=" + enc(loc_.tr("rep.issue.title")) + "&body=" + enc(body));
-        return;
-    }
+    if (k == "repissue") return open_report_issue();
     if (k == "repother") {   // the old way, when the folder cannot be written or the person wants it elsewhere
         close_modal();
         if (plat_.pick_save_zip) plat_.pick_save_zip("desmm-report.zip", [this](const std::string& path) {
@@ -2051,7 +2069,8 @@ void App::handle_ui_action(UiAction a) {
                 focus_node(panel_origin_);   // from the panel back to the card it was opened from
                 break;
             }
-            if (in_modal) close_modal();
+            if (in_modal && state_.modal.kind == ModalKind::SelfUpdating) do_action("selfcancel");
+            else if (in_modal) close_modal();
             else if (state_.screen == Screen::Explore || state_.screen == Screen::Collections || state_.screen == Screen::Restore) go("lib");
             break;
         case UiAction::TabPrev:
@@ -2074,8 +2093,11 @@ void App::handle_ui_action(UiAction a) {
             if (in_modal) break;
             if (state_.screen == Screen::Setup && state_.setup.mods_supported) do_action("setup_continue");
             break;
-        case UiAction::Select:    // View / Share: install from the computer, from any tab
-            if (!in_modal && state_.screen != Screen::Setup) do_action("pcpick");
+        case UiAction::Select:    // View / Share: the program's update while there is one, else install from the computer
+            if (!in_modal && state_.screen != Screen::Setup) do_action(manager_update_available(state_) ? "selfupd" : "pcpick");
+            break;
+        case UiAction::Update:    // U
+            if (!in_modal && state_.screen != Screen::Setup && manager_update_available(state_)) do_action("selfupd");
             break;
         case UiAction::PageUp:
         case UiAction::PageDown:

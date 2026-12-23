@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ui/model.hpp"
+#include "ui/update_service.hpp"
 
 namespace desmm::ui {
 
@@ -38,6 +39,10 @@ enum class ModalKind {
     NexusLink,        // link a hand-installed mod to its Nexus page (arg = mod folder)
     DropReview,       // files dropped on the window: "Install these mods?" with a status for each (drops)
     UpdateCentre,     // every update found: per-mod changelog, Update all, what cannot be updated and why
+    SoulbrandtUpdate, // a newer Soulbrandt is published: what that means, and "open Soulbrandt" (it updates itself)
+    SelfUpdate,       // a newer version of this program: confirm
+    SelfUpdating,     // downloading and checking it
+    SelfUpdateFailed, // why not; nothing was changed
 };
 
 /// One file of the drop review.
@@ -136,7 +141,29 @@ struct CollectionsState {
     bool done = false;                  // the collection was installed (the rows show the new state)
 };
 
+/// Newer versions of Soulbrandt and of this program.
+struct UpdatesState {
+    ReleaseCheck rel;                   // the last answer
+    std::string current;                // this program's version
+    bool checking = false;
+    bool busy = false;                  // this program's update is running: nothing else may start
+    std::string phase;                  // download | verify | extract
+    uint64_t done = 0, total = 0;
+    updates::Fail fail = updates::Fail::None;
+    std::shared_ptr<std::atomic<bool>> cancel;
+};
+
+/// The mod set a problem report carries.
+struct ReportState {
+    ReportSet mods;
+    bool loaded = false;
+    bool include = true;                // the player may leave it out of the issue
+};
+
 struct AppState {
+    ReportState rep;
+    UpdatesState upd;
+    bool toast_check = false;           // the footer message carries a check mark
     Screen screen = Screen::Library;
     bool show_stepper = false;          // first run: "1 Find the game / 2 Your mods"
     bool found_notice = false;          // "I found N mods that were already in the folder"

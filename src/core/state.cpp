@@ -58,6 +58,8 @@ std::string state_to_json(const ManagerState& st) {
         j.set("color", m.color);
         j.set("group", m.group);
         j.set("ignored_update_version", m.ignored_update_version);
+        if (m.adapted) j.set("adapted", true);
+        if (!m.adapted_for.empty()) j.set("adapted_for", m.adapted_for);
         j.set("installed_at", m.installed_at);
         j.set("archive_sha256", m.archive_sha256);
         j.set("variant", m.variant);
@@ -70,10 +72,6 @@ std::string state_to_json(const ManagerState& st) {
             vs.push(std::move(vj));
         }
         j.set("variants", std::move(vs));
-        if (m.adapted) {
-            j.set("adapted", true);
-            j.set("adapted_for", m.adapted_for);
-        }
         mods.set(name, std::move(j));
     }
     root.set("mods", std::move(mods));

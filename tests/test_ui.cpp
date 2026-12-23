@@ -65,7 +65,7 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
     std::set<std::string> used;
     const std::regex quoted(R"RE("([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)")RE");
     const std::regex bare(R"RE("(about|cancel|canonline|close|count|details|files|images|notes|fixit|instfile|more|newgroup|openfolder|play|profile|report|soon|understood|uninstall|updall|tryagain)")RE");
-    for (const char* f : {"views.cpp", "app.cpp", "views_catalog.cpp", "app_catalog.cpp", "app_nexus.cpp"}) {
+    for (const char* f : {"views.cpp", "app.cpp", "views_catalog.cpp", "app_catalog.cpp", "app_nexus.cpp", "views_updates.cpp", "app_updates.cpp"}) {
         const std::string text = slurp(source_dir() / "src" / "ui" / f);
         for (auto it = std::sregex_iterator(text.begin(), text.end(), quoted); it != std::sregex_iterator(); ++it) used.insert((*it)[1]);
         for (auto it = std::sregex_iterator(text.begin(), text.end(), bare); it != std::sregex_iterator(); ++it) used.insert((*it)[1]);
@@ -82,7 +82,7 @@ TEST(ui_every_string_key_used_in_the_code_exists) {
         // Only dotted keys under the known prefixes are string keys; others are unrelated literals (like "kv.version" is).
         static const std::set<std::string> prefixes = {"tab", "step", "err", "rp", "diff", "toast", "tag", "kv", "var", "upd", "files", "notes", "vm", "rpn", "rpa", "ng", "rep", "about",
                                                        "found", "first", "open", "setup", "empty", "explore", "drop", "tray", "attn", "rm", "pill", "when", "group", "list", "offline", "src",
-                                                       "brand", "app", "img", "problem", "profile", "foot", "ex", "gen", "cat", "coll", "req", "unv", "csrc", "art", "nx", "nxa", "nxh", "nxl", "nxs", "time"};
+                                                       "brand", "app", "img", "up", "coop", "libsrv", "hint", "problem", "profile", "foot", "ex", "gen", "cat", "coll", "req", "unv", "csrc", "art", "nx", "nxa", "nxh", "nxl", "nxs", "time"};
         const std::string head = k.substr(0, k.find('.'));
         if (k.find('.') != std::string::npos && prefixes.count(head)) CHECK(ok);
     }
@@ -117,6 +117,24 @@ TEST(ui_nav_moves_spatially_and_remembers) {
     CHECK_EQ(g.focused(), std::string("a2"));
     CHECK(g.move(Dir::Right));
     CHECK_EQ(g.focused(), std::string("b1"));
+}
+
+TEST(ui_nav_list_keeps_down_until_its_last_row) {
+    NavGraph g;
+    g.begin_rebuild();
+    g.add_group("list", {true, false, true});
+    g.add_group("main");
+    g.add_node("r1", "list", {0, 0, 400, 100});
+    g.add_node("r2", "list", {0, 100, 400, 100});
+    g.add_node("r3", "list", {0, 200, 400, 100});   // scrolled under the fixed foot
+    g.add_node("share", "main", {250, 180, 120, 30});
+    g.end_rebuild();
+    CHECK(g.focus("r2"));
+    CHECK(g.move(Dir::Down));
+    CHECK_EQ(g.focused(), std::string("r3"));
+    CHECK(g.focus("share"));
+    CHECK(g.move(Dir::Up));
+    CHECK(g.focused() != std::string("share"));
 }
 
 TEST(ui_nav_modal_traps_focus_and_restores) {
@@ -259,7 +277,11 @@ TEST(views_offline_mod_warns_and_empty_library_shows_the_three_steps) {
     m.online = false;
     s.lib.mods = {m};
     s.sel = "Weapons";
-    CHECK(view_screen(s, l).find("joga <b>offline</b>") != std::string::npos);
+    CHECK(view_screen(s, l).find("online s\xC3\xB3 no Seamless co-op") != std::string::npos);
+    CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") != std::string::npos);
+    CHECK(view_screen(s, l).find("N\xC3\xA3o, muda a jogabilidade") != std::string::npos);
+    s.lib.mods.front().on = false;   // nothing that changes gameplay is on: the look-only wording again
+    CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") == std::string::npos);
     s.lib.mods.clear();
     const std::string e = view_screen(s, l);
     CHECK(e.find("Nenhum mod instalado ainda") != std::string::npos);
@@ -829,11 +851,10 @@ TEST(ui_select_and_start_are_drawn_as_plates_and_the_coop_wording_is_true_to_the
     s.prompt = "ps";
     s.lib.mods.clear();
     CHECK(view_foot(s, l).find(">Y<") == std::string::npos);
-    const std::string body = l.tr("offline.body", {"X"});
-    CHECK(body.find("todos precisam ter os mesmos mods") != std::string::npos);
-    CHECK(body.find("funciona com qualquer mod") == std::string::npos);
+    const std::string body = l.tr("coop.body");
+    CHECK(body.find("se todo mundo tiver <b>os mesmos mods</b>") != std::string::npos);   // never "works with any mod" without the condition
+    CHECK(body.find("Seamless co-op") != std::string::npos);
     CHECK(l.tr("offline.maps.note").find("objetos novos") != std::string::npos);
-    CHECK(l.tr("offline.body", {"X"}).find("muda a jogabilidade") == std::string::npos);
 }
 
 TEST(restore_rows_are_in_portuguese_and_the_merges_steps_read_as_one_row) {
@@ -874,12 +895,27 @@ TEST(the_combined_pack_has_a_short_plain_name_everywhere) {
     CHECK(l.tr("merged.short") != "merged.short");
 }
 
-TEST(the_offline_notice_is_short_and_names_the_mods) {
+TEST(the_library_says_what_stays_online_and_how_to_play_with_friends) {
     Localizer l = load_loc();
-    const std::string t = l.tr("offline.body", {"X, Y"});
-    CHECK(t.find("X, Y") != std::string::npos);
-    CHECK(t.size() < 220);
-    CHECK(t.find("{0}") == std::string::npos);
+    AppState s;
+    s.screen = Screen::Library;
+    ModRow m;
+    m.name = "Looks";
+    m.on = true;
+    m.online = true;
+    s.lib.mods = {m};
+    s.sel = "Looks";
+    std::string h = view_screen(s, l);
+    CHECK(h.find("servidor padr\xC3\xA3o liberado") != std::string::npos);
+    CHECK(h.find("data-act=\"coopshare\"") != std::string::npos);
+    CHECK(h.find("Servidor padr\xC3\xA3o") != std::string::npos);
+    CHECK(h.find("Sim, online, se todos tiverem o mod") != std::string::npos);
+    CHECK(h.find("co-op cont") == std::string::npos);
+    s.lib.mods.front().online = false;
+    h = view_screen(s, l);
+    CHECK(h.find("S\xC3\xB3 no Seamless co-op") != std::string::npos);
+    s.lib.mods.clear();
+    CHECK(view_screen(s, l).find("coopshare") == std::string::npos);   // nothing to share: no banner
 }
 
 // --- the English UI never shows Portuguese from the data layer -----------------------------------------------------------------
