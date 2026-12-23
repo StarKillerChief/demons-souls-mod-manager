@@ -695,7 +695,6 @@
  "err.title.mod": "{0} não foi instalado",
  "err.report": "Gerar relatório",
  "err.next": "Se não resolver, gere um relatório e mande para quem mantém o programa.",
- "compat.convert.soon": "Em breve o gerenciador vai montar este mod a partir do seu jogo, sem rodar o programa dele. Por enquanto ele não é instalado.",
  "compat.tag.block": "Não instala aqui",
  "compat.blocked": "Não dá para instalar este arquivo. {0}",
  "err.incompatible": "O Soulbrandt não consegue carregar este mod do jeito que ele vem. {0} Nada foi instalado.",
@@ -737,5 +736,16 @@
  "area.script": "Scripts do jogo",
  "area.event": "Eventos",
  "area.other": "Outros",
- "kv.technical": "Detalhes técnicos"
+ "kv.technical": "Detalhes técnicos",
+ "tag.adapted": "Adaptado pelo Mod Manager",
+ "adapted.done": "Este mod não funciona no Soulbrandt do jeito que vem. O Mod Manager já fez a adaptação na instalação.",
+ "adapted.will": "Este mod não funciona no Soulbrandt do jeito que vem. O Mod Manager vai fazer a adaptação na instalação.",
+ "compat.convert.auto": "O Mod Manager faz a adaptação quando você instala, a partir do seu jogo e sem rodar o programa dele.",
+ "err.convert_damaged": "O download deste mod está com defeito ou não é o que o gerenciador esperava, então nada foi instalado. Baixe de novo.",
+ "step.convert": "Adaptando o mod a partir do seu jogo…",
+ "variant.warpmod_a": "Viajar só dentro do mesmo mundo",
+ "variant.warpmod_b_nocheat": "Viajar para qualquer archstone liberada",
+ "variant.warpmod_b_cheat": "Qualquer archstone, todos os mundos abertos desde o começo (trapaça)",
+ "variant.warpmod_b+_nocheat": "Qualquer archstone liberada + usar a arma esquerda com as duas mãos",
+ "variant.warpmod_b+_cheat": "Mundos abertos desde o começo (trapaça) + arma esquerda com as duas mãos"
 }

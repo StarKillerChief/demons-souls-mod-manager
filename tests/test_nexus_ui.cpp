@@ -586,10 +586,21 @@ TEST(ui_explore_filters_read_the_analysis_not_keywords) {
     s.ex.sel = "nexus-93";
     s.ex.hide_programs = false;
     const std::string h = explore_html(s, l);
+    // a DeSPatcher mod is not stopped before the download: Install looks inside and adapts it when it can
     CHECK(has(h, "DeSPatcher"));
-    CHECK(has(h, "Não instala aqui"));
-    CHECK(!has(h, "nxf|nexus-93|f931"));
-    CHECK(!has(h, "nxrec|nexus-93"));
+    CHECK(has(h, "tenta fazer a adaptação"));
+    CHECK(!has(h, "Não instala aqui"));
+    CHECK(has(h, "nxf|nexus-93|f931") || has(h, "nxrec|nexus-93"));
+    // the known ones say it in their own words, before and after
+    CatalogRow ba = nx_row(32, "Better Archstones (exemplo)");
+    ba.description = "Needs DeSPatcher.exe\tNeeds DeSPatcher.exe";
+    s.ex.nexus_rows = {ba};
+    s.ex.sel = "nexus-32";
+    s.ex.hide_programs = true;
+    CHECK(visible_catalog_rows(s).size() == 1);
+    const std::string k = explore_html(s, l);
+    CHECK(has(k, "Adaptado pelo Mod Manager"));
+    CHECK(has(k, "vai fazer a adaptação na instalação"));
 }
 
 TEST(ui_a_blocked_package_gets_a_plain_explanation_and_no_install_button) {
@@ -604,7 +615,7 @@ TEST(ui_a_blocked_package_gets_a_plain_explanation_and_no_install_button) {
         CHECK(has(t, std::string(lang) == "en" ? "installer" : "roda fora do jogo"));
         CHECK(has(t, std::string(lang) == "en" ? "Nothing was installed" : "Nada foi instalado"));
     }
-    // a convertible mod says support is coming and has no convert button
+    // a convertible mod says Install adapts it, and has no separate convert button
     Localizer l = loc_of();
     AppState s;
     s.screen = Screen::Library;
@@ -625,7 +636,7 @@ TEST(ui_a_blocked_package_gets_a_plain_explanation_and_no_install_button) {
     const std::string h = view_screen(s, l);
     CHECK(has(h, "feito para o programa DeSPatcher"));
     CHECK(!has(h, "Arrume as pastas") && !has(h, "arrume as pastas"));
-    CHECK(has(h, "Em breve o gerenciador vai montar"));
+    CHECK(has(h, "O Mod Manager faz a adaptação"));
     CHECK(!has(h, "Montar a partir do seu jogo"));
 }
 

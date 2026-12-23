@@ -12,6 +12,10 @@ namespace desmm::ui {
 
 CompatInfo compat_info_of(const desmm::CompatReport& report);
 
+/// Nexus mods the manager is known to adapt while installing them (Better Archstones, Storm Ruler Anywhere, Unisex Armor
+/// Simplified): their cards and panels say so before the download instead of "needs a program".
+bool adapts_on_install(int64_t nexus_mod_id);
+
 /// The text-only check of a catalog entry (Nexus page), before any download. `file` narrows the file names to that one file.
 /// Cached by entry: the cards ask on every redraw.
 const CompatInfo& compat_of_row(const CatalogRow& row);

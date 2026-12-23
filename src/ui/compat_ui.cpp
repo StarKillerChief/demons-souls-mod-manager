@@ -60,17 +60,19 @@ namespace {
 CompatInfo analyse_meta(const desmm::CompatMeta& m) {
     const desmm::CompatReport rep = desmm::analyze_compat_meta(m);
     CompatInfo c = compat_info_of(rep);
-    // sure enough to stop before the download: a Block finding, or a name that says DeSPatcher outright
+    // sure enough to stop before the download: a Block finding (a DeSPatcher mod is downloaded and looked at: the manager may build it)
     for (const desmm::CompatFinding& f : rep.findings)
-        if (f.action == desmm::CompatAction::Block || (f.kind == desmm::CompatKind::DesPatcher && f.confidence == desmm::Confidence::High)) c.pre_block = true;
+        if (f.action == desmm::CompatAction::Block) c.pre_block = true;
     return c;
 }
 
 }  // namespace
 
+bool adapts_on_install(int64_t id) { return id == 32 || id == 44 || id == 114; }
+
 const CompatInfo& compat_of_row(const CatalogRow& row) {
     static const CompatInfo none;
-    if (row.kind != "nexus") return none;   // the catalog's own entries are made for Soulbrandt
+    if (row.kind != "nexus" || adapts_on_install(row.nexus_mod_id)) return none;   // the catalog's own entries are made for Soulbrandt
     struct Entry { size_t key = 0; CompatInfo info; };
     static std::unordered_map<std::string, Entry> cache;
     const size_t key = row.details.size() * 131 + row.variants.size() * 17 + row.name.size() + (row.detail_loaded ? 1 : 0);
@@ -82,7 +84,10 @@ const CompatInfo& compat_of_row(const CatalogRow& row) {
     return cache[row.id] = std::move(e), cache[row.id].info;
 }
 
-CompatInfo compat_of_file(const CatalogRow& row, const CatalogVariantRow& file) { return analyse_meta(meta_of(row, &file)); }
+CompatInfo compat_of_file(const CatalogRow& row, const CatalogVariantRow& file) {
+    if (adapts_on_install(row.nexus_mod_id)) return {};
+    return analyse_meta(meta_of(row, &file));
+}
 
 std::string compat_note_text(const CompatNote& n, const std::string& lang) {
     if (lang.compare(0, 2, "pt") == 0 && !n.message_pt.empty()) return n.message_pt;

@@ -42,7 +42,8 @@ Result<std::string> hex_decode(const std::string& text);
 // --- the package ---------------------------------------------------------------------------------------------------------------
 
 struct DesPatcherTarget {
-    int map = 0;                 // 2 for m02
+    int map = 0;                 // 2 for m02 (-1: the second layout, which names files)
+    std::string source_sha256;   // second layout: what the player's file must be before patching
     std::string patch_rel;       // "mods/warpmod_a/m02.patch", relative to the package folder; "" when the patch file is missing
     std::string target_rel;      // "script/m02.luabnd.dcx.sdat", below the game's USRDIR
     std::string expected_sha256; // the author's checksum of the result ("" = none given)

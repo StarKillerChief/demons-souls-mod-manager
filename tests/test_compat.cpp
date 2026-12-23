@@ -242,7 +242,7 @@ TEST(despatcher_package_is_found_by_its_files) {
     CHECK(r.blocks_install());
     CHECK(!r.has_game_files);
     CHECK(r.find(CompatKind::ExternalProgram) == nullptr);   // the program is part of the DeSPatcher finding, not a second problem
-    CHECK(!f->button_pt.empty());
+    CHECK(f->button_pt.empty());   // no button: Install does it
     CHECK(f->message_pt.find("DeSPatcher") != std::string::npos);
     CHECK(!f->evidence.empty());
 }
@@ -467,7 +467,7 @@ TEST(analyze_and_install_stop_a_despatcher_zip_and_install_nothing) {
     rq.archive = zip;
     const auto before = th::snapshot(env.mods());
     auto r = m.install_archive(rq);
-    CHECK_ERR(r, ErrorCode::ModIncompatible);
+    CHECK_ERR(r, ErrorCode::GameFilesMissing);   // Install would build it, and this setup has no game folder: nothing is installed
     CHECK(before == th::snapshot(env.mods()));
     CHECK(th::mods_entries(env.mods()).empty() || th::mods_entries(env.mods()) == std::vector<std::string>{"load_order.txt"});
     // the player insisting installs it as the loose files it is (the old, no-check behaviour)

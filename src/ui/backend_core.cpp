@@ -408,6 +408,7 @@ AnalysisResult CoreBackend::analyze(const std::string& archive_path) {
     for (const auto& v : an->variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
     std::error_code ec;
     out.compat = compat_info_of(an->compat);
+    if (!an->conversion.kind.empty()) out.compat.blocks = false;   // Install builds it: nothing to stop
     out.already_installed = !out.suggested_name.empty() && fs::is_directory(m->where().mods_dir / path_from_utf8(out.suggested_name), ec);
     return out;
 }

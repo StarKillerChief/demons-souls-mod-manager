@@ -7,6 +7,7 @@
 #include <set>
 
 #include "desmm/json.hpp"
+#include "desmm/classify.hpp"
 #include "desmm/sha256.hpp"
 #include "desmm/util.hpp"
 
@@ -163,12 +164,50 @@ std::string despatcher_target_rel(int map) {
 
 namespace {
 
+bool safe_target_name(const std::string& n) {
+    const std::string low = ascii_lower(n);
+    if (n.empty() || n.size() > 100 || n.front() == '.') return false;
+    for (const unsigned char ch : n)
+        if (!(std::isalnum(ch) || ch == '_' || ch == '-' || ch == '.') || ch >= 128) return false;
+    for (const char* e : {".sdat", ".dcx", ".luabnd", ".ffxbnd", ".parambnd", ".msgbnd", ".partsbnd", ".lua", ".param", ".fmg", ".emevd", ".msb"}) {
+        const std::string x(e);
+        if (low.size() > x.size() && low.compare(low.size() - x.size(), x.size(), x) == 0) return true;
+    }
+    return false;
+}
+
 bool read_variant(const fs::path& package, const fs::path& vdir, const std::string& rel, DesPatcherVariant* out) {
     auto txt = read_text_file(vdir / "data.json", 1u << 20);
     if (!txt.ok()) return false;
     auto js = Json::parse(txt.value());
     if (!js.ok() || !js->is_object()) return false;
     const Json* hashes = js->get("hashes");
+    if (const Json* files = js->get("files"); !hashes && files && files->is_object() && !files->object.empty()) {
+        // the second layout: "files": { "<game folder>": { "<file>": [sha256 before, sha256 after] } }, patches "<folder>---<file>.patch"
+        out->folder_rel = rel;
+        out->name = path_to_utf8(vdir.filename());
+        out->description = js->str("description");
+        for (const auto& [dir, list] : files->object) {
+            if (!list.is_object() || !is_game_folder(ascii_lower(dir))) return false;
+            for (const auto& [file, pair] : list.object) {
+                if (!safe_target_name(file) || !pair.is_array() || pair.array.size() != 2 || !pair.array[0].is_string() || !pair.array[1].is_string() ||
+                    !is_sha256_hex(pair.array[0].string) || !is_sha256_hex(pair.array[1].string))
+                    return false;
+                DesPatcherTarget t;
+                t.map = -1;
+                t.target_rel = ascii_lower(dir) + "/" + file;
+                t.source_sha256 = ascii_lower(pair.array[0].string);
+                t.expected_sha256 = ascii_lower(pair.array[1].string);
+                const std::string nm = dir + "---" + file + ".patch";
+                std::error_code ec;
+                if (!fs::is_regular_file(vdir / path_from_utf8(nm), ec)) return false;   // half a mod is not installed
+                t.patch_rel = rel + "/" + nm;
+                out->targets.push_back(std::move(t));
+            }
+        }
+        std::sort(out->targets.begin(), out->targets.end(), [](const DesPatcherTarget& a, const DesPatcherTarget& b) { return a.target_rel < b.target_rel; });
+        return !out->targets.empty();
+    }
     if (!hashes || !hashes->is_object() || hashes->object.empty()) return false;
     out->folder_rel = rel;
     out->name = path_to_utf8(vdir.filename());
@@ -296,7 +335,13 @@ Result<ConvertedVariant> convert_despatcher_variant(const fs::path& package_fold
                                    "Check the game folder the manager uses, or that the game was set up completely."));
         auto bytes = read_text_file(src, kMaxTargetBytes);   // binary read; the name is historical
         if (!bytes.ok()) return fail(bytes.error());
+        if (!t.source_sha256.empty() && sha256_hex(bytes.value()) != t.source_sha256)
+            return fail(make_error(ErrorCode::ConvertMismatch, t.target_rel,
+                                   "Your copy of " + t.target_rel + " is not the version this mod was made for (the region or the game update may differ). Your game was not changed.",
+                                   "Use the version of the mod made for your copy of the game."));
         auto applied = apply_dmp_strict(hex_encode(bytes.value()), hunks.value());
+        if (!applied.ok() && !t.source_sha256.empty())   // the file is the right one, so the patch is not
+            return fail(make_error(ErrorCode::ConvertDamaged, t.patch_rel, "A patch file of this mod is damaged. Nothing was installed.", "Download the mod again."));
         if (!applied.ok())
             return fail(make_error(ErrorCode::ConvertMismatch, t.target_rel,
                                    "Your copy of " + t.target_rel + " is not the version this mod was made for (the region or the game update may differ). Your game was not changed.",
@@ -309,7 +354,7 @@ Result<ConvertedVariant> convert_despatcher_variant(const fs::path& package_fold
         f.sha256 = sha256_hex(result.value());
         if (!t.expected_sha256.empty()) {
             if (f.sha256 != t.expected_sha256)
-                return fail(make_error(ErrorCode::ConvertMismatch, t.target_rel,
+                return fail(make_error(t.source_sha256.empty() ? ErrorCode::ConvertMismatch : ErrorCode::ConvertDamaged, t.target_rel,
                                        "The file built for " + t.target_rel + " does not match the checksum the mod's author gave. Nothing was installed.",
                                        "Download the mod again; if it keeps happening, tell the author."));
             f.checked_against_author = true;

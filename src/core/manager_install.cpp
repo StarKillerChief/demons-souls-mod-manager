@@ -117,6 +117,33 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
         if (probes.ok()) ci.probes = std::move(probes.value());
         a.compat = analyze_compat(ci);
     }
+    // a package the manager builds from the player's own game: its versions are the choices
+    if (a.compat.worst == CompatAction::Convert) {
+        std::map<std::string, std::string> probes;
+        if (auto p = zip.read_files(compat_probe_paths([&] {
+                std::vector<CompatFile> f;
+                for (size_t i = 0; i < paths.size(); ++i) f.push_back({paths[i], sizes[i]});
+                return f;
+            }()), compat_probe_limit()); p.ok())
+            probes = std::move(p.value());
+        a.conversion = find_conversion(paths, sizes, probes);
+        if (!a.conversion.kind.empty()) {
+            a.variants.clear();
+            for (size_t i = 0; i < a.conversion.variants.size(); ++i) {
+                const ConversionVariant& cv = a.conversion.variants[i];
+                ArchiveVariant v;
+                v.index = int(i);
+                v.path = cv.dir;
+                v.label = cv.name.empty() ? a.suggested_name : cv.name;
+                v.files = cv.files;
+                v.bytes = cv.bytes;
+                v.kind = Kind::Gameplay;
+                a.variants.push_back(std::move(v));
+            }
+            a.loose = false;
+            a.needs_choice = a.variants.size() > 1;
+        }
+    }
     // an archive of only a patch file, a changed program or a plugin is a valid mod, not "loose files"
     if (a.loose && std::all_of(a.variants.begin(), a.variants.end(), [](const ArchiveVariant& v) { return v.files == 0 && v.extras > 0; })) a.loose = false;
     for (const ArchiveVariant& v : a.variants) {
@@ -270,19 +297,24 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (!an.ok()) return an.error();
     InstallOutcome out;
     out.analysis = an.value();
-    if (!staged && an->compat.blocks_install() && !rq.allow_incompatible) {
+    const bool convert = !staged && !an->conversion.kind.empty() && !rq.allow_incompatible;
+    if (!staged && !convert && an->compat.blocks_install() && !rq.allow_incompatible) {
         const CompatFinding& f = an->compat.findings.front();
         return make_error(ErrorCode::ModIncompatible, rq.name.empty() ? an->suggested_name : rq.name,
                           "Soulbrandt cannot load this package as it is: " + f.reason,
-                          f.action == CompatAction::Convert ? "The manager can build it from your own game files (convert)." : "Open the mod's page and follow the author's own instructions.",
+                          "Open the mod's page and follow the author's own instructions.",
                           {f.message_pt});   // related[0]: the plain PT-BR sentence for the window
     }
-    if (an->needs_choice && !rq.variant) {
+    std::optional<int> wanted = rq.variant;
+    if (!wanted && !rq.variant_name.empty())
+        for (const ArchiveVariant& v : an->variants)
+            if (ascii_lower(v.label) == ascii_lower(rq.variant_name)) wanted = v.index;
+    if (an->needs_choice && !wanted) {
         out.status = InstallOutcome::Status::NeedsVariant;
         out.name = rq.name.empty() ? an->suggested_name : rq.name;
         return out;
     }
-    int variant = rq.variant.value_or(0);
+    int variant = wanted.value_or(0);
     if (variant < 0 || size_t(variant) >= an->variants.size())
         return make_error(ErrorCode::VariantInvalid, std::to_string(variant), "That version is not one of the archive's " + std::to_string(an->variants.size()) + " choices.", "Pick one from the list.");
     const ArchiveVariant& chosen = an->variants[size_t(variant)];
@@ -317,25 +349,41 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         }
     }
 
+    // 3b. a package built from the player's own game: everything is made (and checked) before anything of the mods folder changes
+    fs::path built;
+    if (convert) {
+        built = staging_dir() / path_from_utf8("convert-" + std::to_string(now()));
+        std::error_code made;
+        fs::create_directories(staging_dir(), made);
+        if (auto st = build_conversion(zip, an->conversion, size_t(variant), loc_.game_usrdir, built, staging_dir() / path_from_utf8("convert-src-" + std::to_string(now())), name,
+                                       slice(whole, 15, 60));
+            !st.ok())
+            return st.error();
+    }
+    const bool ready = staged || convert;   // the files are in a folder already: nothing to extract
+
     // 4. a restore point of the folder as it is
     const std::string reason = !rq.reason.empty() ? rq.reason : (exists ? "update" : "install");
     const std::string label = reason == "variant" ? "Before changing the version of " + name
                               : reason == "reinstall" ? "Before reinstalling " + name
                               : std::string(exists ? "Before updating " : "Before installing ") + name;
     auto rp = restore_->create(reason, label, now(), slice(whole, 15, 30));
-    if (!rp.ok()) return rp.error();
+    if (!rp.ok()) {
+        if (convert) remove_all_quiet(built);
+        return rp.error();
+    }
     RestorePoint point = rp.value();
     const fs::path staging_root = staging_dir();
-    fs::path staging = staged ? rq.staged_folder : staging_root / path_from_utf8(name + "-" + std::to_string(now()));
+    fs::path staging = convert ? built : staged ? rq.staged_folder : staging_root / path_from_utf8(name + "-" + std::to_string(now()));
     auto abort_with = [&](Diagnostic d) -> Result<InstallOutcome> {
         remove_all_quiet(staging);
         if (point.displaced.empty()) restore_->remove(point.id);   // nothing was changed: the point is not needed
         return d;
     };
-    if (!staged) remove_all_quiet(staging);
+    if (!ready) remove_all_quiet(staging);
 
     // 5. extract into the staging folder (same volume as the mods folder, outside it)
-    if (staged) {
+    if (ready) {
         size_t files = 0;
         for (auto it = fs::recursive_directory_iterator(staging, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
             if (it->is_regular_file(ec)) ++files;
@@ -376,10 +424,11 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         meta.source = rq.source.kind == "unknown" && rq.source.url.empty() ? ModSource{"file", "", "", "", path_to_utf8(rq.archive.filename()), 0, 0} : rq.source;
         meta.version = rq.version;
         meta.installed_at = format_stamp(now());
-        meta.adapted = rq.adapted;
-        meta.adapted_for = rq.adapted ? kAdaptedFor : "";
+        meta.adapted = rq.adapted || convert;
+        meta.adapted_for = meta.adapted ? kAdaptedFor : "";
     }
     meta.archive_sha256 = sha;
+    if (convert && an->needs_choice) meta.source.options = "convert=" + chosen.label;   // collections and updates keep the choice by name
     meta.variant = an->needs_choice ? variant : -1;
     meta.variants.clear();
     if (an->needs_choice)
@@ -566,7 +615,7 @@ Result<InstallOutcome> Manager::reinstall(const std::string& name, const OpConte
         if (meta.variant >= 0) rq.variant = meta.variant;
         rq.replace = true;
         rq.reason = "reinstall";
-        rq.allow_incompatible = true;   // it is installed already: the player's call
+        rq.allow_incompatible = !meta.adapted;   // it is installed already: the player's call (a converted one is converted again)
         rq.source = meta.source;
         rq.version = meta.version;
         return install_unlocked(rq, ctx, 0, 100);

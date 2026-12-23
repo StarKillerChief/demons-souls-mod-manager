@@ -318,6 +318,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     std::string badges = "<span class=\"src\">" + html_escape(source_label_of(loc, c.source)) + "</span>";
     const std::string badge = pick_text(c.badge, s.lang);
     if (!badge.empty()) badges += "<span class=\"feat\">" + html_escape(badge) + "</span>";
+    if (nexus && adapts_on_install(c.nexus_mod_id)) badges += "<span class=\"feat\">" + html_escape(loc.tr("tag.adapted")) + "</span>";
     if (plat == "maybe") badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.maybe_ps5")) + "</span>";
     else if (plat == "ps5") badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.ps5")) + "</span>";
     else if (main_variants(c) > 1 && !nexus) badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.variants_n", {std::to_string(main_variants(c))})) + "</span>";
@@ -532,10 +533,11 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
     if (long_desc) h += "<div class=\"rmore\"><span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span></div>";
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
+    if (adapts_on_install(c.nexus_mod_id)) {
+        const bool have = installed_files(s, c) > 0;
+        h += notice("info", "i", "<span class=\"small\"><b>" + html_escape(loc.tr("tag.adapted")) + ".</b> " + html_escape(loc.tr(have ? "adapted.done" : "adapted.will")) + "</span>");
+    }
     h += compat_notices_html(loc, s.lang, cp);
-    if (cp.pre_block && cp.find("despatcher"))
-        h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.prog.needs")) + "</div><div class=\"reqrow\"><b>DeSPatcher (" + html_escape(loc.tr("ex.prog.external")) + ")</b> <span class=\"tag off\">" +
-             html_escape(loc.tr("ex.prog.unsupported")) + "</span><div class=\"fd\">" + html_escape(loc.tr("ex.prog.detail")) + "</div></div>";
     const bool blocked = cp.pre_block;
     // 4 · the files (a download started for the whole page, e.g. from an nxm link, shows its progress first)
     if (job && job->key == c.id) h += install_progress_html(s, loc, *job, false);

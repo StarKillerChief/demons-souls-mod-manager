@@ -43,6 +43,7 @@ add_library(desmm_core STATIC
     src/core/classify.cpp
     src/core/compat.cpp
     src/core/despatcher.cpp
+    src/core/convert.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
     src/core/merge.cpp
@@ -213,6 +214,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_ui_kit.cpp
         tests/test_classify.cpp
         tests/test_compat.cpp
+        tests/test_convert.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
         tests/test_merge.cpp

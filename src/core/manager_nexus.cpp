@@ -223,6 +223,9 @@ Result<InstallOutcome> Manager::install_nexus_file_unlocked(const NexusInstallRe
     ir.archive = dl->path;
     ir.name = folder;
     ir.variant = rq.archive_variant;
+    ir.variant_name = rq.variant_name;
+    if (auto it = state_.mods.find(folder); ir.variant_name.empty() && it != state_.mods.end() && it->second.source.options.compare(0, 8, "convert=") == 0)
+        ir.variant_name = it->second.source.options.substr(8);   // an update builds the version the player chose before
     ir.enable = rq.enable;
     ir.replace = rq.replace;
     ir.source.kind = "nexus";

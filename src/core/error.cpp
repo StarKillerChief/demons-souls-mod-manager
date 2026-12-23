@@ -8,6 +8,7 @@ const char* code_name(ErrorCode c) {
         case ErrorCode::Ok: return "ok";
         case ErrorCode::ModIncompatible: return "mod.incompatible";
         case ErrorCode::ConvertMismatch: return "convert.mismatch";
+        case ErrorCode::ConvertDamaged: return "convert.damaged";
         case ErrorCode::InvalidArgument: return "invalid_argument";
         case ErrorCode::IoError: return "io_error";
         case ErrorCode::NotFound: return "not_found";

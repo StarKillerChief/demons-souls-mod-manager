@@ -695,7 +695,6 @@
  "err.title.mod": "{0} was not installed",
  "err.report": "Make a report",
  "err.next": "If this does not help, make a report and send it to the people who keep this program.",
- "compat.convert.soon": "Soon the manager will build this mod from your own game, without running its program. For now it is not installed.",
  "compat.tag.block": "Does not install here",
  "compat.blocked": "This file cannot be installed here. {0}",
  "err.incompatible": "Soulbrandt cannot load this mod the way it comes. {0} Nothing was installed.",
@@ -737,5 +736,16 @@
  "area.script": "Game scripts",
  "area.event": "Events",
  "area.other": "Other",
- "kv.technical": "Technical details"
+ "kv.technical": "Technical details",
+ "tag.adapted": "Adapted by the Mod Manager",
+ "adapted.done": "This mod does not work in Soulbrandt as it comes. The Mod Manager adapted it when it was installed.",
+ "adapted.will": "This mod does not work in Soulbrandt as it comes. The Mod Manager will adapt it when you install it.",
+ "compat.convert.auto": "The Mod Manager adapts it when you install it, from your own game and without running its program.",
+ "err.convert_damaged": "This mod's download is damaged or not what the manager expects, so nothing was installed. Download it again.",
+ "step.convert": "Adapting the mod from your game…",
+ "variant.warpmod_a": "Travel within the same world only",
+ "variant.warpmod_b_nocheat": "Travel to any unlocked archstone",
+ "variant.warpmod_b_cheat": "Any archstone, all worlds open from the start (cheat)",
+ "variant.warpmod_b+_nocheat": "Any unlocked archstone + two-hand the left weapon",
+ "variant.warpmod_b+_cheat": "All worlds open from the start (cheat) + two-hand the left weapon"
 }

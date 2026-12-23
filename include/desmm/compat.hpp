@@ -17,6 +17,7 @@ namespace desmm {
 
 enum class CompatKind {
     DesPatcher,       // DeSPatcher program + data.json + mNN.patch (Better Archstones): Convert
+    CopyList,         // a script's list of copies + *.mod files (Unisex Armor Simplified): Convert
     ExternalProgram,  // an installer or tool (.exe, .bat, .msi ...) that has to be run: Block
     ReshadePreset,    // ReShade preset (.ini with Techniques=) or effect files (.fx): needs ReShade, a separate program
     DllInjector,      // ReShade's own DLL or another DLL that pretends to be a Windows library (dxgi.dll ...)

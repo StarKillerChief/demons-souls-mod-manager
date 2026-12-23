@@ -331,3 +331,35 @@ static objects" safely:
 
 A collection install now records the folder each install really made, so order and on/off also apply to a Nexus mod whose
 name had characters a folder cannot have.
+
+## 11. Conversions done inside Install
+
+Clicking Install by any route (file, Explore, `nxm://` link, collection, update, reinstall, version switch) goes through
+`install_unlocked`. When the analysis says **Convert**, the manager builds the mod itself (`include/desmm/convert.hpp`): there
+is no separate button and no question except which version, when there are several. Everything is built and checked in the
+staging folder first; on any failure nothing is installed. `--force` / `allow_incompatible` still installs a package as it is.
+A converted mod is recorded with `adapted: true` and `adapted_for: "0.2.2"` (state.json, `ModView`, JSON, the UI row), and the
+window labels it "Adaptado pelo Mod Manager" (Nexus 32, 44 and 114 already before the download).
+
+| Kind | What is read from the package | What is written |
+|---|---|---|
+| `despatcher`, layout 1 (`hashes`, `mNN.patch`) | the chosen version's `data.json` and patches | `script/mNN.luabnd.dcx.sdat`, result checked against the author's SHA-256 |
+| `despatcher`, layout 2 (`files`, `<dir>---<file>.patch`) | the same | each listed file; the player's file must have the "before" SHA-256 and the result the "after" one |
+| `copy_list` (Unisex Armor Simplified) | `filelist-*.txt` and the `*.mod` files | copies of the player's files under new names, plus the package's param and text files |
+
+Rules of the copy list (`parse_copy_list`): a line with a backslash changes folder relative to the one before; only `parts/`,
+`param/` and `msg/` can be written; only the game's archive kinds are named; no absolute path, drive letter, `..` out of the
+game folders, or target twice; at most 32 KB and 600 lines, 32 MB per copied file and 512 MB in all. A package is recognised
+only when its list passes and every `X.mod` it names is there. Other script packages stay blocked. No program of a package is
+ever written to disk, let alone run: only the data files are read out of the archive.
+
+Real downloads on this PC (sandbox, game folder read only):
+
+* DeSPatcher 44 (Storm Ruler Anywhere): the 8 "before" hashes equal the disc's files, the same diff-match-patch text, and all
+  8 results match the author's "after" hashes. They are EDGE DCX, the form of the disc's `sfx` file, and for the scripts the
+  form section 6 showed Soulbrandt reading under the `.sdat` name.
+* Unisex Armor Simplified: 153 files. The plain `gameparam*.parambnd` beside the `.dcx` are listed by `check` as not used by
+  the game (section 8), and Soulbrandt's param merge (docs/143 4d) compares each path with the disc's own file on its own, so
+  the pair is harmless. Seen from the docs and our classifier, not in game.
+* Better Archstones: the author's zip is no longer on this PC. The test used a package rebuilt from the earlier dry-run
+  outputs (which matched the author's checksums).

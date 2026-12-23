@@ -826,7 +826,6 @@ void App::begin_install(const std::string& path, bool replace) {
                 e.subject = an->suggested_name;
                 e.detail_pt = compat_headline(an->compat, "pt-BR");
                 e.message = compat_headline(an->compat, "en");
-                if (an->compat.convertible) e.hint = "convert";
                 show_error(e, an->suggested_name);
                 return;
             }

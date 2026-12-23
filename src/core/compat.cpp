@@ -8,6 +8,7 @@
 #include <set>
 
 #include "desmm/classify.hpp"
+#include "desmm/convert.hpp"
 #include "desmm/json.hpp"
 #include "desmm/roots.hpp"
 #include "desmm/util.hpp"
@@ -21,6 +22,7 @@ namespace desmm {
 const char* compat_kind_code(CompatKind k) {
     switch (k) {
         case CompatKind::DesPatcher: return "despatcher";
+        case CompatKind::CopyList: return "copy_list";
         case CompatKind::ExternalProgram: return "external_program";
         case CompatKind::ReshadePreset: return "reshade_preset";
         case CompatKind::DllInjector: return "dll_injector";
@@ -199,7 +201,7 @@ std::vector<std::string> compat_probe_paths(const std::vector<CompatFile>& files
         const std::string low = ascii_lower(f.rel);
         const std::string b = base_of(low);
         if (f.size > compat_probe_limit() || is_junk_path(low)) continue;
-        const bool want = b == "data.json" || b == "param.sfo" || b == "patch.yml" || ends_with(b, "_patch.yml") || (ends_with(b, ".yml") && low.find("patches/") != std::string::npos) || ends_with(b, ".ini") || b == "readme.txt";
+        const bool want = b == "data.json" || b == "param.sfo" || b == "patch.yml" || ends_with(b, "_patch.yml") || (ends_with(b, ".yml") && low.find("patches/") != std::string::npos) || ends_with(b, ".ini") || b == "readme.txt" || (b.compare(0, 8, "filelist") == 0 && ends_with(b, ".txt"));
         if (want && out.size() < 40) out.push_back(f.rel);
     }
     return out;
@@ -314,12 +316,43 @@ CompatReport analyze_compat(const CompatInput& in) {
             CompatFinding f = make(CompatKind::DesPatcher, strong ? CompatAction::Convert : CompatAction::Block, exe_present && strong ? Confidence::High : Confidence::Medium,
                                    "A DeSPatcher package: data.json with SHA-256 'hashes', mNN.patch diff-match-patch patches" + std::string(exe_present ? ", and the DeSPatcher program" : "") +
                                        ". It changes the player's script/mNN.luabnd.dcx.sdat files; nothing in it is laid out like the game's files.",
-                                   strong ? "Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O gerenciador pode montar o mod a partir do seu jogo, sem rodar o programa."
+                                   strong ? "Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O Mod Manager faz a adaptação na instalação, sem rodar o programa."
                                           : "Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa, e não dá para montá-lo aqui.",
-                                   strong ? "Montar a partir do seu jogo" : "Abrir página do mod", true);
+                                   strong ? "" : "Abrir página do mod", true);
             if (exe_present) add_evidence(f, exe_name);
             for (const std::string& v : variants) add_evidence(f, v == "." ? "data.json" : v + "/data.json");
             rep.findings.push_back(std::move(f));
+        }
+    }
+
+    // --- a list of copies (filelist-*.txt + *.mod, with a .bat that would run it): built by the manager, the script is never run ---
+    bool copy_list_part = false, copy_list_bad = false;
+    {
+        bool has_bat = false, has_mod = false, has_list = false;
+        std::vector<std::string> names;
+        for (size_t i = 0; i < L.low.size(); ++i) {
+            const std::string b = base_of(L.low[i]);
+            names.push_back(L.rel[i]);
+            has_bat |= ext_of(b) == ".bat";
+            has_mod |= ext_of(b) == ".mod";
+            has_list |= b.compare(0, 8, "filelist") == 0 && ext_of(b) == ".txt";
+        }
+        if (has_bat && has_mod && has_list) {
+            const std::string list = find_copy_list(names, in.probes);
+            if (!list.empty() && !rep.has_game_files) {
+                copy_list_part = true;
+                CompatFinding f;
+                f.kind = CompatKind::CopyList;
+                f.action = CompatAction::Convert;
+                f.confidence = Confidence::High;
+                f.needs_external_program = true;
+                f.reason = "A package that a script installs by copying the player's own files under new names (a filelist-*.txt and *.mod files). The manager does the copies itself.";
+                f.message_pt = "Este mod vem como um script que copia arquivos do seu jogo. O Mod Manager faz essas c\xC3\xB3pias na instala\xC3\xA7\xC3\xA3o, sem rodar o script.";
+                add_evidence(f, list);
+                rep.findings.push_back(std::move(f));
+            } else {
+                copy_list_bad = list.empty();
+            }
         }
     }
 
@@ -483,6 +516,7 @@ CompatReport analyze_compat(const CompatInput& in) {
             if (ext_of(base_of(ascii_lower(ev))) != ".py") only_scripts = false;
         if (only_scripts) exe_has = false;
     }
+    if (copy_list_part) exe_has = false;   // its .bat is what the manager does in its place
     if (exe_has) {
         const bool block = !rep.has_game_files;
         CompatFinding f = exe_f;
@@ -654,8 +688,8 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
         if (strong || weak) {
             CompatFinding f = make(CompatKind::DesPatcher, CompatAction::Warn, strong ? Confidence::High : Confidence::Medium,
                                    "The page names DeSPatcher: the mod is a patch for that program, not game files.",
-                                   "Este mod parece ser feito para o programa DeSPatcher, que o Soulbrandt não usa. O gerenciador poderá montá-lo a partir do seu jogo depois do download.",
-                                   "Ver detalhes", true);
+                                   "Este mod parece ser feito para o programa DeSPatcher, que o Soulbrandt não usa. O Mod Manager tenta fazer a adaptação na instalação.",
+                                   "", true);
             add_evidence(f, strong ? "name, file names or category mention DeSPatcher" : "the description mentions DeSPatcher");
             rep.findings.push_back(std::move(f));
         }

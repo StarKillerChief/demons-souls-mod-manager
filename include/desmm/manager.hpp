@@ -19,6 +19,7 @@
 #include "desmm/catalog.hpp"
 #include "desmm/classify.hpp"
 #include "desmm/compat.hpp"
+#include "desmm/convert.hpp"
 #include "desmm/despatcher.hpp"
 #include "desmm/collection.hpp"
 #include "desmm/conflicts.hpp"
@@ -116,12 +117,14 @@ struct ArchiveAnalysis {
     size_t files = 0;
     uint64_t bytes = 0;
     CompatReport compat;           // what Soulbrandt cannot load in this package and what to tell the player (docs/compatibility.md)
+    Conversion conversion;         // kind != "": Install builds the mod from the player's own game; `variants` are then its versions
 };
 
 struct InstallRequest {
     std::filesystem::path archive;
     std::string name;                 // folder name; empty = from the archive's file name
     std::optional<int> variant;       // required when the archive has several
+    std::string variant_name;         // or its label (used when `variant` is not set): an update or a collection keeps the choice by name
     bool enable = false;              // a mod from a file lands off; a catalog's lands on
     bool replace = false;             // the mod exists: replace it (an update)
     bool allow_incompatible = false;  // install a package the compatibility analysis would block (the player insisted)
@@ -264,6 +267,7 @@ struct NexusInstallRequest {
     std::string mod_name;             // the page's title: the main folder's name
     std::vector<NexusFilePick> files; // the main file first, then extras
     std::optional<int> archive_variant;
+    std::string variant_name;         // see InstallRequest::variant_name
     bool enable = true;
     bool replace = false;
 };

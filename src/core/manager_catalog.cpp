@@ -893,6 +893,7 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
             nr.mod_id = std::atoll(p.item.id.c_str() + 6);
             nr.mod_name = p.name;
             nr.enable = p.item.on;
+            if (p.item.options.compare(0, 8, "convert=") == 0) nr.variant_name = p.item.options.substr(8);
             const double na = 100.0 * double(i) / double(n), nb = 100.0 * double(i + 1) / double(n);
             auto fl = nexus_unlocked()->files(nr.mod_id);
             if (!fl.ok()) return fl.error();

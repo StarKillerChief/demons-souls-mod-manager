@@ -129,11 +129,15 @@ std::string compat_notices_html(const Localizer& loc, const std::string& lang, c
         if (n.action == "info" && n.kind == "rpcs3_patch") continue;   // good news, not a warning
         const bool strong = n.action == "block" || n.action == "convert" || (n.action == "warn" && n.confidence != "low");
         std::string body = "<span class=\"small\">" + html_escape(compat_note_text(n, lang)) + "</span>";
-        if (n.action == "convert") body += "<div class=\"small muted\">" + html_escape(loc.tr("compat.convert.soon")) + "</div>";
+        if (n.action == "convert") body += "<div class=\"small muted\">" + html_escape(loc.tr("compat.convert.auto")) + "</div>";
         h += notice(strong ? "warn" : "info", strong ? "!" : "i", body);
         ++shown;
     }
     return h;
+}
+
+std::string variant_name(const Localizer& loc, const std::string& label) {
+    return loc.has("variant." + label) ? loc.tr("variant." + label) : label;
 }
 
 std::string ico(const std::string& name) { return "<span class=\"ic ic-" + name + "\"></span>"; }
@@ -307,6 +311,7 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
             return loc.tr("err.incompatible", {e.message});
         }
         case 81: key = "err.convert_mismatch"; break;
+        case 82: key = "err.convert_damaged"; break;
         case 70: key = "err.generated"; break;
         case 71: key = "err.game_files"; break;
         case 60: key = "err.rp_missing"; break;
@@ -683,8 +688,9 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
         if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
     if (m.just_updated) h += "<span class=\"tag on\">" + html_escape(loc.tr("tag.updated")) + " " + ico("check") + "</span>";
     if (m.variants.size() > 1 && m.variant >= 0 && size_t(m.variant) < m.variants.size())
-        h += "<span class=\"tag\">" + html_escape(loc.tr("tag.variant", {m.variants[size_t(m.variant)]})) + "</span>";
+        h += "<span class=\"tag\">" + html_escape(loc.tr("tag.variant", {variant_name(loc, m.variants[size_t(m.variant)])})) + "</span>";
     if (m.queued) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.queued")) + "</span>";
+    if (m.adapted) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.adapted")) + "</span>";
     h += "</div>";
     for (const auto& j : s.jobs)
         if (j.mod == m.name && (j.kind == "update" || j.kind == "switch" || j.kind == "reinstall" || j.kind == "uninstall" || j.kind == "fix"))
@@ -746,8 +752,9 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             std::string extra;
             if (m.can_fix) extra = btn("small", "fix|" + m.name, "side", html_escape(loc.tr("fixit")));
             h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.title")) + "</b> " + html_escape(problem_text(loc, m)), extra);
-            if (m.compat.convertible) h += "<div class=\"small muted tight\">" + html_escape(loc.tr("compat.convert.soon")) + "</div>";
+            if (m.compat.convertible) h += "<div class=\"small muted tight\">" + html_escape(loc.tr("compat.convert.auto")) + "</div>";
         }
+        if (m.adapted) h += notice("info", "i", "<span class=\"small\"><b>" + html_escape(loc.tr("tag.adapted")) + ".</b> " + html_escape(loc.tr("adapted.done")) + "</span>");
         h += hints_html(loc, m);
         h += "<div class=\"kv\"><div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(m.version.empty() ? loc.tr("kv.noversion") : m.version);
         if (!m.update.empty()) h += " <span class=\"goldhi\">→ " + html_escape(m.update) + "</span>";
@@ -818,7 +825,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             } else {
                 for (size_t i = 0; i < m.variants.size(); ++i) {
                     const bool cur = int(i) == m.variant;
-                    h += std::string("<div class=\"opt") + (cur ? " cur" : "") + "\" data-act=\"var|" + html_escape(m.name) + "|" + std::to_string(i) + "\" data-nav=\"side\"><span class=\"rad\"></span><div><b>" + html_escape(m.variants[i]) + "</b>" +
+                    h += std::string("<div class=\"opt") + (cur ? " cur" : "") + "\" data-act=\"var|" + html_escape(m.name) + "|" + std::to_string(i) + "\" data-nav=\"side\"><span class=\"rad\"></span><div><b>" + html_escape(variant_name(loc, m.variants[i])) + "</b>" +
                          (cur ? " <span class=\"tag on\">" + html_escape(loc.tr("var.inuse")) + "</span>" : "") + "</div></div>";
                 }
                 h += "<div class=\"muted small\">" + html_escape(loc.tr("var.note", {std::to_string(m.variants.size())})) + "</div>";
@@ -1028,13 +1035,13 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string h = "<h3>" + html_escape(loc.tr("vm.title", {std::to_string(m.variants.size())})) + "</h3><p>" + loc.tr("vm.body", {html_escape(m.install_name)}) + "</p>";
             h += "<div class=\"sect\">" + html_escape_up(loc.tr("vm.pick")) + "</div>";
             for (const auto& v : m.variants)
-                h += std::string("<div class=\"opt") + (m.pick == v.index ? " cur" : "") + "\" data-act=\"vpick|" + std::to_string(v.index) + "\" data-nav=\"modal\"><span class=\"rad\"></span><div><b>" + html_escape(v.label) + "</b> " +
+                h += std::string("<div class=\"opt") + (m.pick == v.index ? " cur" : "") + "\" data-act=\"vpick|" + std::to_string(v.index) + "\" data-nav=\"modal\"><span class=\"rad\"></span><div><b>" + html_escape(variant_name(loc, v.label)) + "</b> " +
                      (v.online ? "<span class=\"tag on\">" + html_escape(loc.tr("tag.online")) + "</span>" : "<span class=\"tag off\">" + html_escape(loc.tr("tag.offline")) + "</span>") + "<div>" +
-                     html_escape(plural(loc, "vm.files", v.files, {human_size(v.bytes)})) + "</div></div></div>";
+                     html_escape(plural(loc, "vm.files", v.files, {human_size(v.bytes)})) + "</div></div></div>";   // (converted: files it makes)
             std::string chosen;
             for (const auto& v : m.variants)
                 if (v.index == m.pick) chosen = v.label;
-            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "vok", "modal", ico("down") + html_escape(loc.tr("vm.install", {chosen}))));
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "vok", "modal", ico("down") + html_escape(loc.tr("vm.install", {variant_name(loc, chosen)}))));
         }
         case ModalKind::RestoreNew:
             return "<h3>" + html_escape(loc.tr("rpn.title")) + "</h3><p>" + html_escape(loc.tr("rpn.body")) + "</p><input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +
@@ -1156,7 +1163,6 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             if (!m.error_mod.empty()) title = loc.tr("err.title.mod", {m.error_mod});   // which mod it is about
             std::string body;
             body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
-            if (m.error.code == 80 && m.error.hint.find("convert") != std::string::npos) body += "<p class=\"small muted\">" + html_escape(loc.tr("compat.convert.soon")) + "</p>";
             body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
             if (!m.error.message.empty() && m.error.code != 80) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
