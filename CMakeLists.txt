@@ -45,6 +45,9 @@ add_library(desmm_core STATIC
     src/core/despatcher.cpp
     src/core/convert.cpp
     src/core/vcdiff.cpp
+    src/core/adapt.cpp
+    src/core/param.cpp
+    src/core/recipes.cpp
     src/core/pair.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
@@ -221,6 +224,8 @@ if(DESMM_BUILD_TESTS)
         tests/test_compat.cpp
         tests/test_convert.cpp
         tests/test_vcdiff.cpp
+        tests/test_adapt.cpp
+        tests/test_recipes.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
         tests/test_merge.cpp

@@ -30,6 +30,8 @@ enum class CompatKind {
     Rpcs3Patch,       // patch.yml: supported by Soulbrandt 0.2.2 (4c), reported as information
     OtherRegion,      // made for another game version (BLES00932, BCJS30022 ...)
     Ps5Remake,        // for Bluepoint's PS5 remake, not the PS3 game
+    DataPatch,        // VCDIFF / xdelta3 patches of game files (adapt.hpp): Convert
+    LockedFiles,      // files locked for the PS3 that can be left out (adapt.hpp): Convert
 };
 
 enum class CompatAction { Info = 0, Warn = 1, Convert = 2, Block = 3 };   // ordered: a bigger value is a stronger answer

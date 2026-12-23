@@ -35,6 +35,8 @@ const char* compat_kind_code(CompatKind k) {
         case CompatKind::Rpcs3Patch: return "rpcs3_patch";
         case CompatKind::OtherRegion: return "other_region";
         case CompatKind::Ps5Remake: return "ps5_remake";
+        case CompatKind::DataPatch: return "data_patch";
+        case CompatKind::LockedFiles: return "locked_files";
     }
     return "";
 }
