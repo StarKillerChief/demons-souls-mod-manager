@@ -230,7 +230,8 @@ TEST(views_library_shows_conflict_tags_and_groups) {
     a.name = "A";
     a.on = true;
     a.group = "Visual";
-    a.win = 2;
+    a.win = 40;   // files; the tag counts mods
+    a.win_mods = 2;
     b.name = "B";
     b.on = true;
     b.group = "Visual";
@@ -256,7 +257,7 @@ TEST(views_offline_mod_warns_and_empty_library_shows_the_three_steps) {
     m.online = false;
     s.lib.mods = {m};
     s.sel = "Weapons";
-    CHECK(view_screen(s, l).find("offline</b> enquanto") != std::string::npos);
+    CHECK(view_screen(s, l).find("joga <b>offline</b>") != std::string::npos);
     s.lib.mods.clear();
     const std::string e = view_screen(s, l);
     CHECK(e.find("Nenhum mod instalado ainda") != std::string::npos);
@@ -722,9 +723,51 @@ TEST(ui_select_and_start_are_drawn_as_plates_and_the_coop_wording_is_true_to_the
     s.prompt = "ps";
     s.lib.mods.clear();
     CHECK(view_foot(s, l).find(">Y<") == std::string::npos);
-    const std::string body = l.tr("offline.body", {"", "X"});
+    const std::string body = l.tr("offline.body", {"X"});
     CHECK(body.find("todos precisam ter os mesmos mods") != std::string::npos);
     CHECK(body.find("funciona com qualquer mod") == std::string::npos);
-    CHECK(l.tr("offline.why.maps").find("objetos novos") != std::string::npos);
-    CHECK(l.tr("offline.body", {"", "X"}).find("muda a jogabilidade") == std::string::npos);
+    CHECK(l.tr("offline.maps.note").find("objetos novos") != std::string::npos);
+    CHECK(l.tr("offline.body", {"X"}).find("muda a jogabilidade") == std::string::npos);
+}
+
+TEST(restore_rows_are_in_portuguese_and_the_merges_steps_read_as_one_row) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Restore;
+    const int64_t now = int64_t(std::time(nullptr));
+    auto mk = [&](const char* id, const char* label, const char* reason, int64_t t) {
+        RestoreRow r;
+        r.id = id;
+        r.label = label;
+        r.reason = reason;
+        r.created_unix = t;
+        r.automatic = true;
+        return r;
+    };
+    for (int i = 0; i < 5; ++i) s.restore.push_back(mk(("m" + std::to_string(i)).c_str(), "Before installing Merged textures (made by the manager)", "merge", (now / 60) * 60 - 1800 + 20 + i));   // inside one minute, whatever the clock says
+    s.restore.push_back(mk("a", "Before installing Weapons", "install", now - 7200));
+    const std::string html = view_screen(s, l);
+    CHECK(html.find("Before ") == std::string::npos);                       // nothing of the stored English shows
+    CHECK(html.find("Merged textures") == std::string::npos);               // and neither does the merged pack's folder name
+    CHECK(html.find("Antes de instalar") != std::string::npos);
+    CHECK(html.find("5 pontos") != std::string::npos);                      // five in one minute: one row
+    size_t rows = 0;
+    for (size_t at = html.find("class=\"rp"); at != std::string::npos; at = html.find("class=\"rp", at + 1)) ++rows;
+    CHECK(rows <= 4);                                                       // the rows (and their inner parts), not seven
+    CHECK_EQ(s.restore.size(), size_t(6));                                  // nothing was deleted
+}
+
+TEST(the_combined_pack_has_a_short_plain_name_everywhere) {
+    Localizer l = load_loc();
+    CHECK(l.tr("merged.short") == "Texturas combinadas");
+    l.set_language("en");
+    CHECK(l.tr("merged.short") != "merged.short");
+}
+
+TEST(the_offline_notice_is_short_and_names_the_mods) {
+    Localizer l = load_loc();
+    const std::string t = l.tr("offline.body", {"X, Y"});
+    CHECK(t.find("X, Y") != std::string::npos);
+    CHECK(t.size() < 220);
+    CHECK(t.find("{0}") == std::string::npos);
 }

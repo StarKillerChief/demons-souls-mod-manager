@@ -50,6 +50,8 @@ private:
     SDL_Texture* period_b_ = nullptr;
     int cw_ = 0, ch_ = 0;
     void drop_cache();
+    void veil(float w, float h);
+    static constexpr Uint8 kVeilAlpha = 175;
     bool build_cache(int w, int h);
     double phase_a_ = 0.2;   // in window widths: fog_a's left edge is at -phase_a (the old still place, -20 %)
     double phase_b_ = 0.4;   // fog_b's left edge is at -1 + phase_b (the old still place, -60 %)

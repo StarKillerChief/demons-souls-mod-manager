@@ -349,6 +349,8 @@ Result<MergeOutcome> Manager::merge_apply(const OpContext& ctx) {
     }
     if (!remove_name.empty()) {
         if (auto st = uninstall(remove_name, ctx); !st.ok()) return st.error();
+        if (!last_uninstall_point_.empty()) (void)restore_->remove(last_uninstall_point_);   // removing the combined mod is the manager's own tidy-up, not a player action
+        last_uninstall_point_.clear();
         out.action = MergeOutcome::Action::Removed;
     }
     return out;

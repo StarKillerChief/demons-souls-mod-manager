@@ -417,6 +417,10 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     }
     out.enabled = on;
     out.restore_id = point.id;
+    if (rq.reason == "merge") {   // the combined textures are rebuilt by the manager on its own: a player action gets one point, and this is not one
+        restore_->remove(point.id);
+        out.restore_id.clear();
+    }
     out.info = classify_mod(target, so);
     out.info.enabled = on;
     tidy_after_op();
@@ -605,6 +609,7 @@ Status Manager::uninstall(const std::string& name, const OpContext& ctx) {
     auto rp = restore_->create("uninstall", "Before removing " + exact, now(), slice(ctx, 0, 40));
     if (!rp.ok()) return rp.error();
     RestorePoint point = rp.value();
+    last_uninstall_point_ = point.id;
     auto tree = hashes_->tree(loc_.mods_dir / path_from_utf8(exact), exact, {});
     if (!tree.ok()) {
         restore_->remove(point.id);

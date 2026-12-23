@@ -218,3 +218,29 @@ TEST(a_game_folder_without_the_menu_pack_gives_the_look_alike_and_the_red_tint_i
     CHECK(red.px[0] > red.px[1] + 60);
     CHECK_EQ(red.ch, 4);
 }
+
+TEST(the_pane_frame_has_one_uniform_dark_fill_up_to_the_moulding) {
+    // The panes used to show a lighter translucent rectangle inside a black band (a step on every side). The fill is now one tone,
+    // opaque enough that the fog never shows through it, from the moulding inwards.
+    TempDir t;
+    auto r = build_ui_kit({}, t.path() / "kit");
+    CHECK(r.ok());
+    const Image sheet = load_png(t.path() / "kit" / "sheet.png");
+    const KitSprite* d = nullptr;
+    for (const auto& s : kit_sprites())
+        if (std::string(s.name) == "dlg") d = &s;
+    CHECK(d != nullptr);
+    const int k = kKitSheetScale, mid = d->w / 2;
+    const uint8_t* ref = sheet.at((d->x + mid) * k, (d->y + mid) * k);
+    CHECK(ref[3] >= 230);
+    CHECK(ref[0] < 24 && ref[1] < 24 && ref[2] < 24);
+    // along the middle row and column, from 20 px inside the edge to the centre: the same pixel
+    for (int i = 20; i <= mid; ++i) {
+        const uint8_t* a = sheet.at((d->x + i) * k, (d->y + mid) * k);
+        const uint8_t* b = sheet.at((d->x + mid) * k, (d->y + i) * k);
+        for (int c = 0; c < 4; ++c) {
+            CHECK_EQ(a[c], ref[c]);
+            CHECK_EQ(b[c], ref[c]);
+        }
+    }
+}

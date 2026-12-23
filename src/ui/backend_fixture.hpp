@@ -12,7 +12,7 @@ namespace desmm::ui {
 
 // Program: what Soulbrandt 0.2.2 added (changed programs, patches, plugins, open formats, new worlds).
 // Profile: the same, with a me3 mod profile deciding (the list is read only).
-enum class Fixture { Library, Found, Empty, FirstDone, Open, Program, Profile, Merged };
+enum class Fixture { Library, Found, Empty, FirstDone, Open, Program, Profile, Merged, His };
 
 class FixtureBackend final : public Backend {
 public:

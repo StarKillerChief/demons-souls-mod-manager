@@ -107,3 +107,9 @@ The clouds got more opaque (maxima 205 and 160 of 255, were 140 and 104) and cro
 texture slide, so the cost is the same.
 
 Measured 2026-12-21 (`tools/bench_idle.py`, owner's PC, Direct3D 11, library screen, 30 s runs; the PC never got quiet enough (load 16-27 % from other programs) to finish the software-renderer rows, so those were not re-measured): 1280x720 all CPUs fog on 0.73 % / off 0.26 %; 1280x720 4 CPUs 0.94 % / 0.26 %; 1920x1080 all CPUs fog on 1.30 %; widgets drawn 12 times in 30 s (305-310 frames) as before. Before this wave: 0.94-0.99 % fog on. The change is within noise; the fog costs about 0.5-1 % of one core over fog off. The pause switch is now also in the footer ("Névoa: ligada / pausada"), and the Windows rule still wins.
+
+## Wave 5: the darkening veil
+
+`BackdropPainter` now draws one more full-window rectangle (black, alpha 175) over the colour, smoke and fog layers. It is inside the
+same backdrop pass as the fog, so a fog frame is still the backdrop plus one blit of the cached interface; the widgets are not drawn again.
+One filled rectangle is a fraction of the cost of one fog layer (no texture read); `desmm_bench_idle` keeps the 2 % limit.

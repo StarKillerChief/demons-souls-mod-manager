@@ -290,6 +290,12 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
                 r.merged = int(it->merged);
                 r.lose = int(it->loses.size());
                 r.win = int(it->wins.size());
+                std::set<std::string> beaten;   // the tag says how many MODS it goes in front of, not how many files
+                for (const auto& f : cf->files)
+                    if (!f.merged && f.winner == r.name)
+                        for (const auto& pv : f.providers)
+                            if (pv != r.name) beaten.insert(pv);
+                r.win_mods = int(beaten.size());
                 if (!it->loses.empty()) r.lose_to = it->loses.front().winner;
             }
         }

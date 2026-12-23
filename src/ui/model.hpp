@@ -70,6 +70,7 @@ struct ModRow {
     std::string update;               // a newer version, "" when none
     bool just_updated = false;
     int lose = 0, win = 0;            // contested files lost / won
+    int win_mods = 0;                 // how many different mods this one goes in front of (what the list says; "win" counts files)
     std::string lose_to;              // the first mod that wins one of its files (for "Move above it")
     std::string note, color, group;
     std::string options;              // generated mods: "fonts=novas"

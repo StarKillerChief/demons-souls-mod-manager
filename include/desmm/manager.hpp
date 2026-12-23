@@ -338,6 +338,8 @@ public:
     /// notes and colour stay as they are; a restore point is made first. Never touches the network when the kept archive is there.
     Result<InstallOutcome> reinstall(const std::string& name, const OpContext& ctx = {});
     Status uninstall(const std::string& name, const OpContext& ctx = {});
+    /// The restore point the last uninstall made (the automatic merge drops its own, see merge.cpp).
+    std::string last_uninstall_point_;
     Status fix(const std::string& name, const OpContext& ctx = {});
 
     /// Installs a catalog entry: what it needs first, then the entry (a downloaded release, or a folder built on this PC

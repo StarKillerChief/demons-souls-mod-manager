@@ -64,3 +64,26 @@ The textures are small (PlayStation 3 menu art). The kit is therefore cut, smoot
 into squares) and enlarged to 2x with a Catmull-Rom filter before it is written: `sheet.png`, `band.png` and `redband.png` are twice the size of the numbers in the tables and
 the stylesheet says `resolution: 2x` (RmlUi draws them at half size, so a 100 % window shows the same size as before and a 125-200 % window has real pixels to show).
 Fallback kit: the same sizes, drawn by us.
+
+## Legibility (wave 5)
+
+Rule: **no text stands directly on the animated fog.** Every piece of text sits on a pane (the `dlg` frame), a dark chip
+(`#0b0a09ee`, used by the tags, the hint lines, the loose paragraphs of the Collections page) or the title/footer bands.
+
+- The fog is darkened by a black veil (`BackdropPainter::kVeilAlpha`, 175 of 255) drawn over the backdrop; the motion and speed are unchanged.
+  The veil is part of the cached backdrop pass, so it adds no widget redraw (see `performance.md`).
+- The pane fill (`dlg` sprite) is one tone, `(12, 11, 15)` at alpha 238, from the moulding inwards. The game's own frame has a black band
+  inside the moulding and our fill used to be a lighter translucent rectangle inside it: a step on every side. The kit builder turns every
+  dark pixel of the cut into the fill tone (`kKitVersion` 6). `the_pane_frame_has_one_uniform_dark_fill_up_to_the_moulding` checks it.
+- Panes and side columns have 30/26/26/32 dp of padding, so content (the Library's rows included) stays clear of the moulding.
+- Dim greys were raised (`#857b66` -> `#a8a088` and the like); the status colours (green/amber/red-ish) were raised for use on a dark chip.
+
+### Automated check: `tools/contrast_check.py`
+
+For every screen (the `--screen` names of the snapshot tool), size and kit, it runs the app with an input script:
+`textdump` (every visible text node with its box and colour), `hidetext` (the same picture without any glyph) and 7 x `fogadv 7`
+(the fog advanced by 7 s each; 8 phases cover most of both fog periods). For each text box it takes the 95th percentile of the BRIGHTEST
+luminance any phase showed there, and compares it with the text colour: WCAG 2.2 SC 1.4.3, 4.5:1, or 3:1 for large text (24 dp, or bold 18.66 dp).
+Disabled and locked controls are exempt and listed. Exit code 1 when anything is below its threshold.
+
+    python tools/contrast_check.py --out DIR --sizes 1808x1017@1.5,1280x720@1 --kit-game "<USRDIR>" --json DIR\result.json

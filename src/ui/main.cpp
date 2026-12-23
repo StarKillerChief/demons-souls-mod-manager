@@ -569,6 +569,69 @@ std::string describe_element(Rml::Element* e, int W, int H) {
     return o;
 }
 
+/// Every piece of visible text with its box, colour, size and the opacity it is drawn with (for tools/contrast_check.py: the contrast of the
+/// text against the brightest background it can get). `px` is in layout pixels (dp x scale).
+std::string utf8_cut(const std::string& s, size_t n) {   // at most n bytes, never inside a character
+    if (s.size() <= n) return s;
+    size_t k = n;
+    while (k > 0 && (static_cast<unsigned char>(s[k]) & 0xC0) == 0x80) --k;
+    return s.substr(0, k);
+}
+
+std::string text_dump(Rml::Context* ctx, Rml::Element* root, int W, int H) {
+    std::string out;
+    int n = 0;
+    std::function<void(Rml::Element*)> walk = [&](Rml::Element* e) {
+        bool own = false;
+        std::string text;
+        Rml::ElementText* first_text = nullptr;
+        for (int i = 0; i < e->GetNumChildren(true); ++i)
+            if (auto* t = dynamic_cast<Rml::ElementText*>(e->GetChild(i))) {
+                own = true;
+                text += t->GetText();
+                if (!first_text) first_text = t;
+            }
+        if (own && e->IsVisible(true)) {
+            size_t b = text.find_first_not_of(" \t\r\n");
+            if (b != std::string::npos) {
+                BoxF full, seen;
+                element_boxes(first_text ? static_cast<Rml::Element*>(first_text) : e, W, H, full, seen);   // the text's own box (its lines), not the block it sits in
+                if (area(full) < 4.f) element_boxes(e, W, H, full, seen);
+                {   // the content box: the element's own border and padding (a button's outline) are not the ground its letters are read on
+                    const Rml::Vector2f co = e->GetAbsoluteOffset(Rml::BoxArea::Content), cs = e->GetBox().GetSize(Rml::BoxArea::Content);
+                    BoxF c{std::max(co.x, seen.x0), std::max(co.y, seen.y0), std::min(co.x + cs.x, seen.x1), std::min(co.y + cs.y, seen.y1)};
+                    if (area(c) >= 4.f) seen = c;
+                    // an icon (a badge, an orb) in front of the words is not their ground: the words are measured to the right of the last such child
+                    for (int i = 0; i < e->GetNumChildren(); ++i) {
+                        Rml::Element* ch = e->GetChild(i);
+                        if (dynamic_cast<Rml::ElementText*>(ch)) continue;
+                        const Rml::Vector2f o = ch->GetAbsoluteOffset(Rml::BoxArea::Border), z = ch->GetBox().GetSize(Rml::BoxArea::Border);
+                        if (z.x > 0 && o.x + z.x > seen.x0 && o.x + z.x < seen.x1 - 4.f && o.x < seen.x0 + (seen.x1 - seen.x0) * 0.5f) seen.x0 = o.x + z.x;
+                    }
+                }
+                std::string by_;
+                if (area(full) > 0 && area(seen) >= 0.9f * area(full) && unobscured_points(e, seen, by_) >= 3) {
+                    const auto& cv = e->GetComputedValues();
+                    const auto c = cv.color();
+                    float op = 1.f;
+                    for (Rml::Element* p = e; p; p = p->GetParentNode()) op *= p->GetComputedValues().opacity();
+                    char buf[320];
+                    std::snprintf(buf, sizeof buf, "{\"rect\":[%.0f,%.0f,%.0f,%.0f],\"color\":[%d,%d,%d,%d],\"px\":%.1f,\"bold\":%s,\"opacity\":%.2f,", seen.x0, seen.y0, seen.x1 - seen.x0, seen.y1 - seen.y0,
+                                  int(c.red), int(c.green), int(c.blue), int(c.alpha), cv.font_size(), cv.font_weight() == Rml::Style::FontWeight::Bold ? "true" : "false", op);
+                    std::string cls;
+                    for (Rml::Element* p = e; p && cls.size() < 80; p = p->GetParentNode())
+                        if (!p->GetClassNames().empty() || !p->GetId().empty()) cls += p->GetTagName() + (p->GetId().empty() ? "" : "#" + p->GetId()) + (p->GetClassNames().empty() ? "" : "." + p->GetClassNames()) + " < ";
+                    out += std::string(n++ ? "," : "") + buf + "\"text\":\"" + jesc(utf8_cut(text.substr(b), 40)) + "\",\"cls\":\"" + jesc(cls) + "\"}";
+                }
+            }
+        }
+        for (int i = 0; i < e->GetNumChildren(); ++i) walk(e->GetChild(i));
+    };
+    (void)ctx;
+    walk(root);
+    return "[" + out + "]";
+}
+
 const char* screen_name(Screen s) {
     switch (s) {
         case Screen::Setup: return "setup";
@@ -621,6 +684,7 @@ struct ScriptEnv {
     std::function<SDL_Surface*()> grab;   // draws the frame off screen and returns a new surface (caller frees)
     ScriptHooks& hooks;
     std::function<std::string()> last_url;
+    std::function<void(double)> fog_advance;   // moves the fog by so many seconds (the contrast check samples several positions)
 };
 
 int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::path& shots, const std::string& prefix, const std::string& first_pad) {
@@ -870,6 +934,19 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             ev.wheel.mouse_x = mx;
             ev.wheel.mouse_y = my;
             send(ev);
+        } else if (verb == "textdump") {
+            extra += ",\"texts\":" + text_dump(env.ctx, env.app.document(), env.W, env.H);
+        } else if (verb == "hidetext") {   // the same screen without any glyph: what the text is drawn on
+            std::function<void(Rml::Element*)> hide = [&](Rml::Element* e) {
+                e->SetProperty("color", "#00000000");
+                for (int i = 0; i < e->GetNumChildren(); ++i) hide(e->GetChild(i));
+            };
+            if (env.app.document()) hide(env.app.document());
+            env.ctx->Update();
+            env.settle();
+        } else if (verb == "fogadv") {
+            if (env.fog_advance) env.fog_advance(std::atof(arg.c_str()));
+            env.settle();
         } else if (verb == "wait") {
             const double secs = std::atof(arg.c_str());
             for (double t = 0; t < secs; t += 1.0 / 30.0) app.update(1.0 / 30.0);
@@ -1059,7 +1136,9 @@ int run_bench(App& app, FramePainter& painter, SDL_Renderer* renderer, int W, in
 }
 
 int run_snapshot(const Args& a, const fs::path& assets) {
-    const std::string screen = a.get("--screen", "library");
+    // "his-<screen>": the same screen on a library like the owner's (long names, conflicts, merged textures, many restore points)
+    const bool his = a.get("--screen", "library").rfind("his-", 0) == 0;
+    const std::string screen = his ? a.get("--screen").substr(4) : a.get("--screen", "library");
     const std::string out = a.get("--snapshot");
     int W = kDefaultW, H = kDefaultH;
     if (a.has("--size")) std::sscanf(a.get("--size").c_str(), "%dx%d", &W, &H);
@@ -1131,6 +1210,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         else if (screen == "program" || screen == "program-detail") fx = Fixture::Program;
         else if (screen == "profile") fx = Fixture::Profile;
         else if (screen == "merged") fx = Fixture::Merged;
+        if (his) fx = Fixture::His;
         // --real: the real core on test folders (--mods / --data / --program), for end-to-end checks; never the player's data
         // unless the caller points it there.
         std::unique_ptr<Backend> owned;
@@ -1232,6 +1312,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             BackdropPainter backdrop(renderer);
             backdrop.set_cached(is_software(renderer));
             backdrop.load(kit);
+            if (a.has("--fog-t")) backdrop.advance(std::atof(a.get("--fog-t").c_str()), true);   // the contrast check looks at several fog positions
             std::error_code kec;
             app.set_art_present(fs::exists(kit / "logo.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
@@ -1554,7 +1635,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 } else {
                     SDL_Window* input_win = hidden ? hidden : SDL_CreateWindow("snapshot-input", W, H, SDL_WINDOW_HIDDEN);
                     const fs::path shots = a.has("--shots") ? path_from_utf8(a.get("--shots")) : path_from_utf8(out).parent_path();
-                    ScriptEnv env{app, ctx, input_win, renderer, W, H, settle, grab, hooks, [fixture]() { return fixture ? fixture->last_url : std::string(); }};
+                    ScriptEnv env{app, ctx, input_win, renderer, W, H, settle, grab, hooks, [fixture]() { return fixture ? fixture->last_url : std::string(); }, [&backdrop](double t) { backdrop.advance(t, true); }};
                     rc = run_input_script(env, a.get("--input-script"), shots, a.get("--shot-prefix", "step"), a.get("--pad", "xbox"));
                     if (input_win != hidden) SDL_DestroyWindow(input_win);
                 }

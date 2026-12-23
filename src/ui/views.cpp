@@ -6,6 +6,7 @@
 #include "ui/views_detail.hpp"
 #include "ui/views_catalog.hpp"
 #include "desmm/locator.hpp"
+#include "desmm/merge.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -237,23 +238,22 @@ std::string when_text(const Localizer& loc, int64_t created, int64_t now) {
     return buf;
 }
 
+/// A mod's name as the player reads it: the one mod the manager makes itself has a name of its own in the player's language.
+std::string display_name(const Localizer& loc, const std::string& name) { return name == kMergedModName ? loc.tr("merged.short") : name; }
+
+/// The label of a restore point in the player's language. The core writes English labels ("Before installing X"); they are recognised by
+/// their start, whatever the point's reason is (the automatic texture merge used its own reason, which showed the English text).
 std::string restore_label(const Localizer& loc, const RestoreRow& r) {
-    auto after = [&](const char* prefix) -> std::string {
-        const std::string p = prefix;
-        return r.label.compare(0, p.size(), p) == 0 ? r.label.substr(p.size()) : std::string();
-    };
-    if (!r.automatic) return r.label;
-    if (r.reason == "install") if (auto n = after("Before installing "); !n.empty()) return loc.tr("rp.auto.install", {n});
-    if (r.reason == "update") if (auto n = after("Before updating "); !n.empty()) return loc.tr("rp.auto.update", {n});
-    if (r.reason == "uninstall") if (auto n = after("Before removing "); !n.empty()) return loc.tr("rp.auto.uninstall", {n});
-    if (r.reason == "variant") if (auto n = after("Before changing the version of "); !n.empty()) return loc.tr("rp.auto.variant", {n});
-    if (r.reason == "reinstall") if (auto n = after("Before reinstalling "); !n.empty()) return loc.tr("rp.auto.reinstall", {n});
-    if (r.reason == "fix") if (auto n = after("Before fixing "); !n.empty()) return loc.tr("rp.auto.fix", {n});
-    if (r.reason == "bisect") return loc.tr("rp.auto.bisect");
-    if (r.reason == "restore") {
-        const std::string q = after("Before restoring ");
-        return loc.tr("rp.auto.restore", {q});
+    struct Rule { const char* prefix; const char* key; };
+    static const Rule rules[] = {{"Before installing ", "rp.auto.install"},   {"Before updating ", "rp.auto.update"},     {"Before removing ", "rp.auto.uninstall"},
+                                 {"Before changing the version of ", "rp.auto.variant"}, {"Before reinstalling ", "rp.auto.reinstall"}, {"Before fixing ", "rp.auto.fix"},
+                                 {"Before restoring ", "rp.auto.restore"}};
+    for (const Rule& u : rules) {
+        const std::string p = u.prefix;
+        if (r.label.compare(0, p.size(), p) == 0 && r.label.size() > p.size()) return loc.tr(u.key, {display_name(loc, r.label.substr(p.size()))});
     }
+    if (r.label.compare(0, 6, "Before") == 0 && r.label.find("looking for the mod") != std::string::npos) return loc.tr("rp.auto.bisect");
+    if (r.label == "Restore point") return loc.tr("rp.manual.default");
     return r.label;
 }
 
@@ -632,7 +632,7 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
 std::string row_hint(const AppState& s, const Localizer& loc, const ModRow& m) {
     (void)s;
     if (!m.problem.empty()) return problem_text(loc, m);
-    return loc.tr(m.online ? "hint.row.online" : "hint.row.offline");
+    return loc.tr(m.online ? "hint.row.online" : "hint.row.offline", {m.name});
 }
 
 // The combined texture pack the manager makes: pinned above the mods it joins, so no order arrows, no switch, no number.
@@ -671,7 +671,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (has_feature(m, "patches") || has_feature(m, "program")) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.program")) + "</span>";
     if (has_feature(m, "plugin")) h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.plugin")) + "</span>";
     if (m.lose > 0) h += "<span class=\"tag cf\">" + html_escape(plural(loc, "tag.loses", size_t(m.lose))) + "</span>";
-    if (m.win > 0) h += "<span class=\"tag\">" + html_escape(plural(loc, "tag.wins", size_t(m.win))) + "</span>";
+    if (m.win_mods > 0) h += "<span class=\"tag\">" + html_escape(plural(loc, "tag.wins", size_t(m.win_mods))) + "</span>";
     if (!m.note.empty()) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.note")) + "</span>";
     for (const auto& hn : m.hints)
         if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
@@ -741,16 +741,25 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
         if (!m.update.empty()) h += " <span class=\"goldhi\">→ " + html_escape(m.update) + "</span>";
         h += "</div>";
         h += "<div>" + html_escape(loc.tr("kv.changes")) + "</div><div>" + html_escape(m.areas.empty() ? std::string("-") : [&] {
+            std::vector<std::string> shown;   // player words, each once ("sfx" and "sound" are both "Sons"; a folder name nobody knows is "Outros")
+            for (const auto& code : m.areas) {
+                const std::string w = loc.has("area." + code) ? loc.tr("area." + code) : loc.tr("area.other");
+                if (std::find(shown.begin(), shown.end(), w) == shown.end()) shown.push_back(w);
+            }
             std::string a;
-            for (size_t i = 0; i < m.areas.size(); ++i) a += (i ? ", " : "") + (loc.has("area." + m.areas[i]) ? loc.tr("area." + m.areas[i]) : m.areas[i]);
+            for (size_t i = 0; i < shown.size(); ++i) a += (i ? ", " : "") + shown[i];
             return a;
         }()) + "</div>";
         h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + (m.online ? "<span class=\"okc\">" + html_escape(loc.tr("kv.online.yes")) + "</span>" : "<span class=\"warnc\">" + html_escape(loc.tr("kv.online.no")) + "</span>") + "</div>";
         if (!m.online) {
-            std::string why;
-            for (const auto& w : m.why_offline)
-                if (loc.has("offline.why." + w)) why += (why.empty() ? "" : " ") + loc.tr("offline.why." + w);
-            if (!why.empty()) h += "<div></div><div class=\"muted small\">" + html_escape(why) + "</div>";
+            std::string what;   // what it touches, once, in one sentence; the maps get their own line (the surprising one)
+            bool maps = false;
+            for (const auto& w : m.why_offline) {
+                if (!loc.has("offline.what." + w)) continue;
+                what += (what.empty() ? "" : ", ") + loc.tr("offline.what." + w);
+                maps = maps || w == "maps";
+            }
+            if (!what.empty()) h += "<div></div><div class=\"muted small\">" + html_escape(loc.tr("offline.touches", {what})) + (maps ? " " + html_escape(loc.tr("offline.maps.note")) : std::string()) + "</div>";
             h += "<div></div><div class=\"muted small\">" + html_escape(loc.tr("kv.online.coop")) + "</div>";
         }
         if (!m.features.empty()) {
@@ -908,10 +917,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         std::string names;
         for (size_t i = 0; i < offline_names.size(); ++i) names += (i ? ", " : "") + offline_names[i];
         // what made it gameplay, in the words of the files (docs/143 section 3); then what stays online and the co-op rule
-        std::string why;
-        for (const auto& w : offline_why)
-            if (loc.has("offline.why." + w)) why += " " + loc.tr("offline.why." + w);
-        h += notice("warn", "!", loc.tr("offline.body", {why, html_escape(names)}));
+        h += notice("warn", "!", loc.tr("offline.body", {html_escape(names)}));
     }
     h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
     std::string last_group = "\x01";
@@ -936,12 +942,28 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
     const int64_t now = int64_t(std::time(nullptr));
     std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + btn("primary", "rpnew", "main", ico("flag") + html_escape(loc.tr("rp.create"))) + "<span class=\"muted small grow\">" + html_escape(loc.tr("rp.intro")) + "</span></div><div class=\"pane\"><div class=\"scroll\" id=\"listscroll\">";
     if (s.restore.empty()) h += "<p class=\"muted\">" + html_escape(loc.tr("rp.none")) + "</p>";
+    // The automatic points that read the same and were made in the same minute (older versions made several for one action) are shown as one
+    // row with a count; nothing is deleted. The row stands for the newest of them.
     for (size_t i = 0; i < s.restore.size(); ++i) {
         const auto& r = s.restore[i];
-        h += std::string("<div class=\"rp") + (int(i) == s.rsel ? " sel" : "") + "\" data-act=\"rsel|" + std::to_string(i) + "\" data-nav=\"list\" data-key=\"rp|" + std::to_string(i) + "\"><div class=\"when\">" + html_escape(when_text(loc, r.created_unix, now)) +
-             "</div><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(restore_label(loc, r)) + "</div><div class=\"rmeta\">" + html_escape(loc.tr("rp.count", {std::to_string(r.on), std::to_string(r.mods)})) + " " +
-             (r.automatic ? "<span class=\"tag\">" + html_escape(loc.tr("rp.auto")) + "</span>" : "<span class=\"tag upd\">" + html_escape(loc.tr("rp.byyou")) + "</span>") + "</div></div>" +
-             btn("small", "rpgo|" + std::to_string(i), "list", ico("undo") + html_escape(loc.tr("rp.go"))) + "</div>";
+        // the points the automatic texture merge made (an older version made one per step, several in one minute) read as one row
+        auto about_merge = [](const RestoreRow& x) { return x.automatic && x.label.find(kMergedModName) != std::string::npos; };
+        const bool merge_row = about_merge(r);
+        const std::string label = merge_row ? loc.tr("rp.merged.group") : restore_label(loc, r), when = when_text(loc, r.created_unix, now);
+        size_t same = 0;
+        if (r.automatic)
+            for (size_t j = i + 1; j < s.restore.size() && s.restore[j].automatic && when_text(loc, s.restore[j].created_unix, now) == when &&
+                                   (merge_row ? about_merge(s.restore[j]) : (!about_merge(s.restore[j]) && restore_label(loc, s.restore[j]) == label));
+                 ++j)
+                ++same;
+        const size_t first = i;
+        i += same;   // the older, identical ones are folded into this row
+        const bool sel = int(first) <= s.rsel && s.rsel <= int(first + same);
+        h += std::string("<div class=\"rp") + (sel ? " sel" : "") + "\" data-act=\"rsel|" + std::to_string(first) + "\" data-nav=\"list\" data-key=\"rp|" + std::to_string(first) + "\"><div class=\"when\">" + html_escape(when) +
+             "</div><div class=\"rinfo\"><div class=\"rname rn2\" title=\"" + html_escape(label) + "\">" + html_escape(label) + "</div><div class=\"rmeta\"><span>" + html_escape(loc.tr("rp.count", {std::to_string(r.on), std::to_string(r.mods)})) + "</span>" +
+             (r.automatic ? "<span class=\"tag\">" + html_escape(loc.tr("rp.auto")) + "</span>" : "<span class=\"tag upd\">" + html_escape(loc.tr("rp.byyou")) + "</span>") +
+             (same ? " <span class=\"tag\">" + html_escape(loc.tr(merge_row ? "rp.same.merge" : "rp.same", {std::to_string(same + 1)})) + "</span>" : std::string()) + "</div></div>" +
+             btn("small", "rpgo|" + std::to_string(first), "list", ico("undo") + html_escape(loc.tr("rp.go"))) + "</div>";
     }
     h += "</div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     if (!s.restore.empty() && size_t(s.rsel) < s.restore.size()) {
@@ -950,7 +972,7 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
         for (const auto& d : s.diff) {
             const char cls = d.sign == '+' ? 'w' : d.sign == '-' ? 'l' : d.sign == '~' ? 'g' : 'm';
             const char* shown = d.sign == '+' ? "+" : d.sign == '-' ? "−" : d.sign == '~' ? "~" : "=";
-            h += std::string("<div><span class=\"") + cls + "\">" + shown + "</span><span class=\"fp\">" + html_escape(d.name) + "</span><span class=\"muted\">" + html_escape(loc.tr(d.detail_key)) + "</span></div>";
+            h += std::string("<div><span class=\"") + cls + "\">" + shown + "</span><span class=\"fp\">" + html_escape(display_name(loc, d.name)) + "</span><span class=\"muted\">" + html_escape(loc.tr(d.detail_key)) + "</span></div>";
         }
         h += "</div>";
     }

@@ -206,6 +206,11 @@ TEST(merge_apply_builds_one_pack_with_both_mods_and_puts_it_on_top) {
     auto o = r.mgr->merge_apply();
     CHECK_OK(o);
     CHECK(o->action == MergeOutcome::Action::Built);
+    {   // the automatic merge makes no restore point of its own (it used to leave one per step and push the real ones out)
+        auto pts = r.mgr->restore_points();
+        CHECK_OK(pts);
+        for (const auto& pt : pts.value()) CHECK(pt.label.find("Merged") == std::string::npos);
+    }
     const fs::path merged = r.env.mods() / kMergedModName / "menu" / "menu.tpf.dcx";
     CHECK(fs::exists(merged));
     auto pack = tpf_read_file(th::read_file(merged));

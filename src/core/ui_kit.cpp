@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 5;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 6;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -256,7 +256,7 @@ Image fallback_frame() {   // 64 x 64, corners 20, thin line, transparent middle
 
 Image fallback_dlg() {   // 80 x 80, heavier ring with knobbed corners, dark opaque middle
     Image im = blank(80, 80);
-    fill_rect(im, 0, 0, 80, 80, 12, 11, 14, 236);
+    fill_rect(im, 0, 0, 80, 80, 12, 11, 15, 238);
     auto ring = [&](int t, int r, int g, int b) {
         for (int i = 0; i < t; ++i) {
             for (int x = 8; x < 72; ++x) {
@@ -719,7 +719,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         const Image* t = tex("Menu03");
         if (!t) return false;
         o = blank(80, 80);
-        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 176);   // about 70 % opaque (the panes it frames were 67 %): the fog drifts under them; modals add an opaque colour of their own
+        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 238);   // nearly opaque: the fog only hints at itself under a pane
         const int c = 30, X = 761, Y = 4, W = 258, H = 138;
         blit(o, 0, 0, *t, X, Y, c, c);
         blit(o, 80 - c, 0, *t, X + W - c, Y, c, c);
@@ -736,6 +736,15 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         side(c, 80 - c, X + 120, Y + H - c, 20, c, false);
         side(0, c, X, Y + 62, c, 20, true);
         side(80 - c, c, X + W - c, Y + 62, c, 20, true);
+        // One uniform fill up to the moulding: the game's frame has a black band inside its border, and the translucent middle was lighter than
+        // that band, so a hard-edged rectangle showed inside every pane (wave 4). Every dark, non-ornament pixel gets the same colour and alpha.
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 80; ++x) {
+                uint8_t* d = o.at(x, y);
+                if (d[3] > 0 && d[0] < 48 && d[1] < 48 && d[2] < 52) {
+                    d[0] = 12; d[1] = 11; d[2] = 15; d[3] = 238;
+                }
+            }
         return true;
     }, fallback_dlg);
 
