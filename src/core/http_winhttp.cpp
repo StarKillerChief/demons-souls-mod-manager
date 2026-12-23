@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "desmm/http.hpp"
+#include "desmm/util.hpp"
 
 namespace desmm {
 namespace {
@@ -44,7 +45,7 @@ std::wstring query_header(HINTERNET req, DWORD level, const wchar_t* name = WINH
 }
 
 Diagnostic net_error(const std::string& url, const std::string& what, DWORD code) {
-    return make_error(ErrorCode::NetworkError, url.substr(0, 120), "The connection failed (" + what + ", error " + std::to_string(code) + ").",
+    return make_error(ErrorCode::NetworkError, url_for_messages(url), "The connection failed (" + what + ", error " + std::to_string(code) + ").",
                       "Check your internet connection and try again.");
 }
 
@@ -59,21 +60,24 @@ public:
         uc.dwStructSize = sizeof uc;
         uc.dwSchemeLength = uc.dwHostNameLength = uc.dwUrlPathLength = uc.dwExtraInfoLength = DWORD(-1);
         if (!WinHttpCrackUrl(wurl.c_str(), DWORD(wurl.size()), 0, &uc))
-            return make_error(ErrorCode::InsecureUrl, rq.url.substr(0, 120), "The address is not valid.", "Use a full https:// address.");
+            return make_error(ErrorCode::InsecureUrl, url_for_messages(rq.url), "The address is not valid.", "Use a full https:// address.");
         const std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
         const std::wstring path = std::wstring(uc.lpszUrlPath, uc.dwUrlPathLength) + std::wstring(uc.lpszExtraInfo, uc.dwExtraInfoLength);
         const bool secure = uc.nScheme == INTERNET_SCHEME_HTTPS;
         Handle con(WinHttpConnect(session_.h, host.c_str(), uc.nPort, 0));
         if (!con.h) return net_error(rq.url, "connect", GetLastError());
         const bool post = rq.method == "POST";
-        if (!post && rq.method != "GET") return make_error(ErrorCode::InvalidArgument, rq.url.substr(0, 120), "The request method is not supported.", "This is a bug in the application.");
+        if (!post && rq.method != "GET") return make_error(ErrorCode::InvalidArgument, url_for_messages(rq.url), "The request method is not supported.", "This is a bug in the application.");
         Handle req(WinHttpOpenRequest(con.h, post ? L"POST" : L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
         if (!req.h) return net_error(rq.url, "request", GetLastError());
         const int t = rq.timeout_ms;
         WinHttpSetTimeouts(req.h, t, t, t, t);
-        // Never follow a redirect from https to http.
-        DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
-        WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy);
+        // Never follow a redirect from https to http; never follow one at all with a key in the headers (WinHTTP would
+        // send our own headers on to the new address).
+        bool keyed = rq.no_redirect;
+        for (const auto& h : rq.headers) keyed = keyed || ascii_lower(h.first) == "apikey";
+        DWORD policy = keyed ? WINHTTP_OPTION_REDIRECT_POLICY_NEVER : WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+        if (!WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy) && keyed) return net_error(rq.url, "redirect policy", GetLastError());
         if (rq.range_from) {
             const std::wstring h = L"Range: bytes=" + std::to_wstring(*rq.range_from) + L"-";
             WinHttpAddRequestHeaders(req.h, h.c_str(), DWORD(-1), WINHTTP_ADDREQ_FLAG_ADD);
@@ -84,7 +88,7 @@ public:
         }
         for (const auto& [name, value] : rq.headers) {
             if (name.empty() || name.find_first_of("\r\n:") != std::string::npos || value.find_first_of("\r\n") != std::string::npos)
-                return make_error(ErrorCode::InsecureUrl, rq.url.substr(0, 120), "A request header is not valid.", "This is a bug in the application.");
+                return make_error(ErrorCode::InsecureUrl, url_for_messages(rq.url), "A request header is not valid.", "This is a bug in the application.");
             const std::wstring h = widen(name) + L": " + widen(value);
             WinHttpAddRequestHeaders(req.h, h.c_str(), DWORD(-1), WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
         }
@@ -147,7 +151,7 @@ public:
             DWORD got = 0;
             if (!WinHttpReadData(req.h, buf.data(), DWORD(buf.size()), &got)) {
                 const DWORD e = GetLastError();
-                return make_error(ErrorCode::NetworkError, rq.url.substr(0, 120), "The connection was lost while downloading (error " + std::to_string(e) + ").",
+                return make_error(ErrorCode::NetworkError, url_for_messages(rq.url), "The connection was lost while downloading (error " + std::to_string(e) + ").",
                                   "Check your internet connection; the download can be resumed.");
             }
             if (got == 0) break;
@@ -155,7 +159,7 @@ public:
             if (cb.on_data && !cb.on_data(buf.data(), got)) return ok_status();
         }
         if (head.content_length && received < *head.content_length)
-            return make_error(ErrorCode::NetworkError, rq.url.substr(0, 120), "The download ended early (" + std::to_string(received) + " of " + std::to_string(*head.content_length) + " bytes).",
+            return make_error(ErrorCode::NetworkError, url_for_messages(rq.url), "The download ended early (" + std::to_string(received) + " of " + std::to_string(*head.content_length) + " bytes).",
                               "The download can be resumed.");
         return ok_status();
     }

@@ -5,9 +5,11 @@
 
 namespace desmm {
 
+std::string url_for_messages(std::string_view url) { return std::string(url.substr(0, url.find_first_of("?#")).substr(0, 120)); }
+
 Status validate_url(std::string_view url, const UrlPolicy& policy) {
     auto bad = [&](const std::string& why, ErrorCode code = ErrorCode::InsecureUrl) {
-        return make_error(code, std::string(url.substr(0, 120)), "The address \"" + std::string(url.substr(0, 120)) + "\" cannot be used: " + why + ".",
+        return make_error(code, url_for_messages(url), "The address \"" + url_for_messages(url) + "\" cannot be used: " + why + ".",
                           "Use an https:// address.");
     };
     if (url.empty() || url.size() > 2048) return bad("it is empty or too long");
