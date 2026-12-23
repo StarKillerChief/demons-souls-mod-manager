@@ -52,6 +52,10 @@ There is no public release yet: the program is being tested. Use **Watch → Cus
 
 You will need Windows 10 or 11 and [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt) 0.2.0 or later, set up with your own copy of the game.
 
+## Open source and private
+
+**We have no server and collect nothing about you.** Your Nexus key stays encrypted on your PC and is sent only to Nexus; we never receive it. The code is open for anyone to check. [Read the details](PRIVACY.md).
+
 ## Setting up Nexus Mods
 
 To use Nexus Mods in the program you need **a Nexus account** (a free one works) and, for now, **your own personal API key**. You find and choose mods without leaving the program.

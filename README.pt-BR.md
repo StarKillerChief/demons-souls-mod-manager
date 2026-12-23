@@ -52,6 +52,10 @@ Ainda não há versão pública: o programa está em testes. Para saber da prime
 
 Você vai precisar do Windows 10 ou 11 e do [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt) 0.2.0 ou mais novo, configurado com a sua própria cópia do jogo.
 
+## Código aberto e privacidade
+
+**Não temos servidor e não coletamos nada sobre você.** Sua chave do Nexus fica criptografada no seu PC e só é enviada ao Nexus; nós nunca a recebemos. O código é aberto para qualquer pessoa conferir. [Veja os detalhes](PRIVACY.pt-BR.md).
+
 ## Como configurar o Nexus Mods
 
 Para usar o Nexus Mods no programa você precisa de **uma conta no Nexus** (a gratuita serve) e, por enquanto, da **sua própria chave pessoal (API Key)**. Você procura e escolhe os mods sem sair do programa.
