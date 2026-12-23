@@ -416,6 +416,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .card .cn { font-size: 20dp; font-weight: bold; line-height: 1.15; color: #e6d9ba; }
 .card .ca { font-size: 13.5dp; color: #a8a088; margin-top: 4dp; }
 .card .cd { display: block; font-size: 13.5dp; color: #b0a58c; line-height: 1.25; margin-top: 4dp; height: 17dp; overflow: hidden; display: none; }
+.card .cstat { display: flex; flex-direction: row; margin-top: 7dp; }
 .card .cf { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-top: 6dp; }
 .card .cf .bar { flex: 1; }
 .card .cf .pct { margin-left: 8dp; }

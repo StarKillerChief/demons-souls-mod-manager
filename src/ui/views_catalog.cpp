@@ -326,10 +326,14 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const bool by_new = s.ex.sort == "recent" && !c.created.empty();
     const std::string when = format_date(by_new ? c.created : (c.updated.empty() ? c.created : c.updated), s.lang);
     if (!when.empty()) ca += " · " + html_escape(loc.tr(by_new ? "ex.published" : "ex.updated_on", {when}));
-    if (c.online == "look") ca += " · <span class=\"okc\">" + html_escape(loc.tr("ex.online.short")) + "</span>";
-    else if (c.online == "gameplay") ca += " · <span class=\"warnc\">" + html_escape(loc.tr("ex.offline.short")) + "</span>";
+    // the online state on its own line, orb and words together, never broken in the middle of the author line
+    std::string net;
+    if (c.online == "look" || c.online == "gameplay") {
+        const bool look = c.online == "look";
+        net = std::string("<div class=\"cstat\"><span class=\"net ") + (look ? "on" : "off") + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(look ? "ex.online.short" : "ex.offline.short")) + "</span></span></div>";
+    }
     return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
-           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div><div class=\"cd\">" +
+           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div>" + net + "<div class=\"cd\">" +
            html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
 }
 
