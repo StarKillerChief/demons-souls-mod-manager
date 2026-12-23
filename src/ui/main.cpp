@@ -1709,6 +1709,13 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             }
             if (screen == "toast-warn")
                 app.show_install_toast(loc.tr("toast.installed", {"Mapa HD"}), {"AVISO: 3 arquivos do pacote n\xC3\xA3o foram lidos pela ferramenta e ficaram de fora.", "ATEN\xC3\x87\xC3\x83O: o arquivo da fonte vem de outra vers\xC3\xA3o do jogo.", "AVISO: um terceiro aviso."});
+            // What an install says it left out or could not see (InstallNote texts, sample names).
+            if (screen == "toast-leftout")
+                app.show_toast(loc.tr("toast.installed", {"Tradu\xC3\xA7\xC3\xA3o de exemplo"}) + "\n" + loc.tr("note.left_out_backup", {"menu_bkp/"}) + "\n" + loc.tr("note.left_out_other", {"Op\xC3\xA7\xC3\xA3o B/"}));
+            if (screen == "toast-locked")
+                app.show_toast(loc.tr("toast.installed", {"Rusted Embers"}) + "\n" + loc.tr("note.locked_left_out", {"m07.chresdbnd.dcx.sdat, c0000.esd.dcx.sdat"}) + "\n" + loc.tr("note.locked_same", {"c0000.esd.dcx.sdat"}) + "\n" + loc.tr("note.locked_lost_area"));
+            if (screen == "toast-nodiff")
+                app.show_toast(loc.tr("toast.installed", {"Gray outline removal"}) + "\n" + loc.tr("note.no_visible_difference"));
             if (screen == "modal-pcpick") {
                 app.dispatch("pcpick");
                 settle();
