@@ -1683,7 +1683,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "collections-import") {
                 // a collection from someone else: one mod is installed, one is to be downloaded, one is Nexus only, one is in no catalog
                 Collection c;
-                c.name = "Visual limpo do Fábio";
+                c.name = "Visual limpo (exemplo)";
                 c.author = "StarKillerChief";
                 c.items = {{"ptbr", "Tradução PT-BR", "v0.1.2", "", {}, "fonts=novas", true, ""},
                            {"fog", "Névoa e luz mais limpas (exemplo)", "1.0", "soft", {}, "", true, ""},

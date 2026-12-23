@@ -548,7 +548,7 @@ TEST(explore_modals_say_what_they_do) {
     m = view_modal(s, l);
     CHECK(m.find("srcrm|1") != std::string::npos);
     CHECK(m.find("C:\\x\\i.json") != std::string::npos);
-    CHECK(m.find("Embutido no programa") != std::string::npos);
+    CHECK(m.find("Embutido no Mod Manager") != std::string::npos);
 }
 
 namespace {

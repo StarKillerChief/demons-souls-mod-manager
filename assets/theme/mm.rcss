@@ -772,7 +772,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .ropt.kb, .rpre.kb, .ropt.on.kb, .rpre.cur.kb { border-color: #e6d7b0; }
 .btn .ic + .ic { margin: 0; }
 .sbtns.rndentry { justify-content: center; }
-.actions .rndentry { white-space: nowrap; }
+.actions .rndentry { white-space: nowrap; margin-left: 12dp; border: 1dp #b4822f; color: #efe3c4; }   /* the gold outline and the gap of the approved mockup */
 .ic-shuffle { decorator: image(../icons/shuffle.png); }
 .ropt .rbox .ic-check { image-color: #efe3c4; }
 

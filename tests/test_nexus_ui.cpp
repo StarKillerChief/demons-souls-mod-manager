@@ -242,7 +242,7 @@ TEST(ui_the_side_panel_follows_the_install_waiting_and_installed_states) {
     AppState s = nx_state();
     s.ex.waiting.insert("nexus-91");
     std::string h = explore_html(s, l);
-    CHECK(has(h, "Esperando você clicar em"));
+    CHECK(has(h, "Esperando o seu clique em"));
     CHECK(has(h, "nxwaitstop|nexus-91"));
     CHECK(!has(h, "cinstgo|nexus-91"));
     s.ex.waiting.clear();
@@ -279,7 +279,7 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     s.nexus.handler_supported = true;
     s.modal.kind = ModalKind::NexusLogin;
     std::string h = view_modal(s, l);
-    CHECK(has(h, "Versão de teste: por enquanto a conexão usa a sua chave pessoal (Personal API Key). O login pelo site chega quando o Nexus aprovar o programa."));
+    CHECK(has(h, "Versão de teste: por enquanto a conexão usa a sua chave pessoal (Personal API Key). O login pelo site chega quando o Nexus aprovar o Mod Manager."));
     CHECK(has(h, "type=\"password\""));                               // typed keys are not shown
     CHECK(has(h, "id=\"modal-input\""));
     CHECK(has(h, "value=\"\""));
@@ -323,13 +323,13 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     CHECK(has(h, "Hoje os links do Nexus abrem em outro programa"));
     s.nexus.handler_other = "\"C:\\Modding\\The Best of Times\\nxmhandler.exe\" \"%1\"";
     h = view_modal(s, l);
-    CHECK(has(h, "Hoje os links do Nexus abrem em Mod Organizer 2 (nxmhandler.exe). Ao ligar, eles passam a abrir neste programa; desligar devolve para Mod Organizer 2 (nxmhandler.exe)."));
+    CHECK(has(h, "Hoje os links do Nexus abrem em Mod Organizer 2 (nxmhandler.exe). Ao ligar, eles passam a abrir no Mod Manager; desligar devolve para Mod Organizer 2 (nxmhandler.exe)."));
     CHECK(has(h, "nxhandler|on"));
     s.nexus.handler_registered = false;
     CHECK(!has(view_modal(s, l), "Hoje os links"));                       // nobody has them: no warning
     CHECK(has(h, "nxhandler|on"));
     s.nexus.handler_supported = false;
-    CHECK(has(view_modal(s, l), "não deixa o programa abrir links"));
+    CHECK(has(view_modal(s, l), "não deixa o Mod Manager abrir links"));
 }
 
 TEST(ui_the_website_download_modal_has_two_honest_variants) {
@@ -347,13 +347,13 @@ TEST(ui_the_website_download_modal_has_two_honest_variants) {
     CHECK(!has(h, "nxinstfile"));
     s.nexus.handler_ours = true;
     CHECK(!has(view_modal(s, l), "nxhandler|on|keep"));
-    CHECK(has(view_modal(s, l), "Este programa abre os links"));
+    CHECK(has(view_modal(s, l), "O Mod Manager abre os links"));
     s.modal.pick = 0;   // no button on the page (what the site reports for Demon's Souls today): page + install from file
     h = view_modal(s, l);
     CHECK(has(h, "nxinstfile"));
     CHECK(has(h, "nxsiteopen|nexus-91"));
     CHECK(!has(h, "nxhandler|on|keep"));
-    CHECK(has(h, "Instalar de arquivo"));
+    CHECK(has(h, "Instalar do computador"));
 }
 
 TEST(ui_the_link_modal_prefills_the_guess_and_shows_problems) {
@@ -748,7 +748,7 @@ TEST(ui_the_combined_texture_pack_is_a_fixed_row_with_the_why_and_no_handles) {
     s.sel = a.name;
     std::string h = view_screen(s, l);
     CHECK(has(h, "Texturas combinadas"));                    // the name in plain PT-BR, not the folder name
-    CHECK(has(h, "feito pelo gerenciador"));
+    CHECK(has(h, "feito pelo Mod Manager"));
     CHECK(has(h, "Junta as texturas de dois mods que mexem no mesmo arquivo."));     // the one-line why
     CHECK(!has(h, "mv|Merged textures"));                                              // no order arrows
     CHECK(!has(h, "tog|Merged textures"));                                             // no switch

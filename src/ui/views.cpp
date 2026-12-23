@@ -1186,7 +1186,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string body;
             body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
             body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
-            if (!m.error.message.empty() && m.error.code != 80) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
+            if (!m.error.message.empty() && m.error.code != 80 && s.lang.compare(0, 2, "en") != 0) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.code", {std::to_string(m.error.code)})) + "</p>";   // the core's sentence is English
+            else if (!m.error.message.empty() && m.error.code != 80) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
             // the next step, as a button, from the cause (BUG-005): wait, try again, or go to the page
             int status = 0;

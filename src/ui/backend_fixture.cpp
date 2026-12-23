@@ -101,7 +101,7 @@ FixtureBackend::FixtureBackend(Fixture f) {
             n.kind = "despatcher";
             n.action = "convert";
             n.confidence = "high";
-            n.message_pt = "Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O gerenciador pode montar o mod a partir do seu jogo, sem rodar o programa.";
+            n.message_pt = "Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O Mod Manager pode montar o mod a partir do seu jogo, sem rodar o programa.";
             n.message_en = "This mod was made for the DeSPatcher program, which Soulbrandt does not use.";
             n.button_pt = "Montar a partir do seu jogo";
             n.needs_program = true;
@@ -133,7 +133,7 @@ FixtureBackend::FixtureBackend(Fixture f) {
         ModRow hd = mod(kHdui, true, "Nexus", "1.3", true, {"menu/menu.tpf.dcx", "menu/icon.tpf.dcx"});
         hd.group = "Visual";
         hd.hints.push_back({"warning", "conflict.hidden_textures",
-                            "Parte do que este mod muda no arquivo menu/menu.tpf.dcx fica escondida por outro mod: 12 textura(s). O gerenciador junta as duas em um mod pr\xC3\xB3prio.",
+                            "Parte do que este mod muda no arquivo menu/menu.tpf.dcx fica escondida por outro mod: 12 textura(s). O Mod Manager junta as duas em um mod pr\xC3\xB3prio.",
                             "Some of this mod's changes in menu/menu.tpf.dcx are hidden by another mod."});
         ModRow ic = mod("Iconos de itens em alta (exemplo)", true, "Arquivo", "2.0", true, {"menu/menu.tpf.dcx", "menu/readme.txt"});
         ic.group = "Visual";

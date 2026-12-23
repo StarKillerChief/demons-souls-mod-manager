@@ -30,7 +30,7 @@ std::string parts_text(const Localizer& loc, unsigned options) {
         if (p.bit != kRandoKeys && (options & p.bit)) words.push_back(loc.tr(std::string("rnd.word.") + p.key));
     if (words.empty()) return loc.tr("rnd.word.none");
     std::string out;
-    for (size_t i = 0; i < words.size(); ++i) out += (i == 0 ? "" : i + 1 == words.size() ? " " + loc.tr("rnd.and") + " " : std::string(", ")) + words[i];
+    for (size_t i = 0; i < words.size(); ++i) out += (i == 0 ? "" : i + 1 == words.size() ? " " + loc.tr("rnd.join_and") + " " : std::string(", ")) + words[i];
     if (!out.empty() && out[0] >= 'a' && out[0] <= 'z') out[0] = char(out[0] - 32);
     return out;
 }
@@ -45,8 +45,12 @@ std::string joined(const std::vector<std::string>& names) {
     return out;
 }
 
+// "A" / "A and B" / "A, B and C", each name in bold. The sentence has one form for one mod and one for several.
 std::string above_card(const Localizer& loc, const std::vector<std::string>& above) {
-    return above.empty() ? std::string() : "<div class=\"rcard warn\">" + html_escape(loc.tr("rnd.above", {joined(above)})) + "</div>";
+    if (above.empty()) return {};
+    std::string names;
+    for (size_t i = 0; i < above.size(); ++i) names += (i == 0 ? "" : i + 1 == above.size() ? loc.tr("rnd.join_and") : ", ") + std::string("<b>") + html_escape(above[i]) + "</b>";
+    return "<div class=\"rcard warn\">" + detail::plural(loc, "rnd.above", above.size(), {names}) + "</div>";
 }
 
 std::string code_row(const Localizer& loc, const std::string& code, const char* nav) {

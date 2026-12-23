@@ -568,8 +568,8 @@ CompatReport analyze_compat(const CompatInput& in) {
         f.needs_external_program = true;
         f.reason = block ? "The package is a program or installer and has no files laid out like the game's. The manager never runs a mod's programs."
                          : "The package has game files and also a program; the manager installs the files and never runs the program.";
-        f.message_pt = block ? "Este mod vem como programa (instalador ou ferramenta) que roda fora do jogo. O gerenciador não executa programas de mods."
-                             : "Este mod traz um programa junto dos arquivos. O gerenciador instala só os arquivos e nunca executa o programa.";
+        f.message_pt = block ? "Este mod vem como programa (instalador ou ferramenta) que roda fora do jogo. O Mod Manager não executa programas de mods."
+                             : "Este mod traz um programa junto dos arquivos. O Mod Manager instala só os arquivos e nunca executa o programa.";
         f.button_pt = block ? "Abrir página do mod" : "";
         rep.findings.push_back(std::move(f));
     }
@@ -581,7 +581,7 @@ CompatReport analyze_compat(const CompatInput& in) {
         f.confidence = Confidence::Medium;
         f.needs_external_program = true;
         f.reason = "A DLL that is ReShade itself or is named like a Windows library (a proxy that the game would load instead of the system's). Soulbrandt loads plugins only from its own profile and with the player's permission.";
-        f.message_pt = "Este mod traz o ReShade ou outra DLL que se injeta no jogo. O Soulbrandt não carrega isso como mod, e o gerenciador não instala programas de terceiros.";
+        f.message_pt = "Este mod traz o ReShade ou outra DLL que se injeta no jogo. O Soulbrandt não carrega isso como mod, e o Mod Manager não instala programas de terceiros.";
         f.button_pt = "Abrir página do mod";
         rep.findings.push_back(std::move(f));
     }
@@ -628,7 +628,7 @@ CompatReport analyze_compat(const CompatInput& in) {
         f.action = CompatAction::Block;
         f.confidence = save_f.evidence.size() && contains(save_f.evidence.front(), "CATEGORY SD") ? Confidence::High : Confidence::Medium;
         f.reason = "A PS3 save (PARAM.SFO of category SD / PARAM.PFD). A save is not a mod and is not read from the mods folder.";
-        f.message_pt = "Isto é um save de PS3, não um mod. O gerenciador não instala saves.";
+        f.message_pt = "Isto é um save de PS3, não um mod. O Mod Manager não instala saves.";
         f.button_pt = "Abrir página do mod";
         rep.findings.push_back(std::move(f));
     }
@@ -753,7 +753,7 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
         const bool weak = contains(text, "despatcher");
         if (strong || weak) {
             CompatFinding f = make(CompatKind::DesPatcher, CompatAction::Warn, strong ? Confidence::High : Confidence::Medium,
-                                   "The page names DeSPatcher: the mod is a patch for that program, not game files.",
+                                   "This mod seems to be made for the DeSPatcher program, which Soulbrandt does not use. The Mod Manager tries to adapt it when you install it.",
                                    "Este mod parece ser feito para o programa DeSPatcher, que o Soulbrandt não usa. O Mod Manager tenta fazer a adaptação na instalação.",
                                    "", true);
             add_evidence(f, strong ? "name, file names or category mention DeSPatcher" : "the description mentions DeSPatcher");
@@ -765,7 +765,7 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
         const std::string f = ascii_lower(f0);
         if (ends_with(f, ".exe") || ends_with(f, ".msi")) {
             CompatFinding f2 = make(CompatKind::ExternalProgram, CompatAction::Block, Confidence::High, "The download is itself a program or installer (" + f0 + ").",
-                                    "Este download é um programa (instalador). O gerenciador não executa programas de mods.", "Abrir página do mod", true);
+                                    "Este download é um programa (instalador). O Mod Manager não executa programas de mods.", "Abrir página do mod", true);
             add_evidence(f2, f0);
             rep.findings.push_back(std::move(f2));
             break;
@@ -774,7 +774,7 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
     if (!contains(head, "despatcher") && (contains(text, "run the exe") || contains(text, "run the installer") || contains(text, "run the .exe") || contains(text, "run setup") || contains(text, "installer.exe") ||
                                           contains(text, "execute o instalador") || contains(text, "run the patcher"))) {
         CompatFinding f = make(CompatKind::ExternalProgram, CompatAction::Warn, Confidence::Low, "The description tells the reader to run a program.",
-                               "A página manda rodar um programa. Pode não funcionar pelo gerenciador.", "Ver detalhes", true);
+                               "A página manda rodar um programa. Pode não funcionar pelo Mod Manager.", "Ver detalhes", true);
         add_evidence(f, "description: run a program");
         rep.findings.push_back(std::move(f));
     }
@@ -819,7 +819,7 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
         if (in_head || in_text) {
             const Confidence c = (in_head && strong_h) ? Confidence::High : in_head ? Confidence::Medium : Confidence::Low;
             CompatFinding f = make(CompatKind::Ps5Remake, c >= Confidence::Medium ? CompatAction::Block : CompatAction::Warn, c,
-                                   in_head ? "The title, file names or category name the PS5 remake." : "The description names the PS5 remake (it may only compare).",
+                                   in_head ? "This mod is for the PS5 remake, not for the PS3 game Soulbrandt runs." : "The page mentions the PS5 remake. Check that the mod is for the PS3 game.",
                                    c >= Confidence::Medium ? "Este mod é para o remake de PS5, não para o jogo de PS3 que o Soulbrandt roda."
                                                            : "A página fala do remake de PS5. Confira se o mod é para o jogo de PS3.",
                                    "Abrir página do mod", false);

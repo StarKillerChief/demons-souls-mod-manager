@@ -390,7 +390,7 @@ The package is a `.bat` with ImageMagick, texconv and WitchyBND. It is never run
 * `Logo_03` (another size than the disc's) and `Logo_04` (not on the US disc) stay the game's.
 * Mod 8 (gray outline removal), which the page asks for, is not needed: its textures are in the package.
 * Look only (the classifier's answer for these file names).
-* Combining: with Soul Value Icons no texture is shared except none. With Royal HUD the grey fix textures and `Menu00` are
+* Combining: with Soul Value Icons no texture is shared. With Royal HUD the grey fix textures and `Menu00` are
   shared and load order decides. Royal HUD draws its own reticle: above this mod, its reticle is the one seen. Below it, the
   combined `Menu00` is Royal HUD's picture with only the modern reticle corner on top (`tpf_merge`).
 
@@ -509,7 +509,7 @@ PT-BR texts, for a future screen (also returned by the ABI):
 | Old Monk drop offline | Item do Velho Monge offline |
 | Primeval Demon always drops its soul | Demônio Primordial sempre solta a alma |
 | Weightless consumables / upgrade materials / arrows and bolts | Consumíveis / materiais de melhoria / flechas e virotes sem peso |
-| Changes jogabilidade: online play is off while it is on | Muda a jogabilidade: o jogo online fica desligado enquanto estiver ativo |
+| Changes gameplay: online play is off while it is on | Muda a jogabilidade: o jogo online fica desligado enquanto estiver ativo |
 
 ## 16. RPCS3 patch files, and Omni-Directional Rolling (192)
 

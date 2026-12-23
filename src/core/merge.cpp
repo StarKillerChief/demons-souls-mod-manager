@@ -429,7 +429,7 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
             if (combinable) {
                 h.message = "\"" + h.winner + "\" hides changes of \"" + h.loser + "\" " + area_e + " (textures: " + join(h.textures, 6) + "). The manager can combine the two.";
                 h.message_pt = "\"" + h.winner + "\" esconde mudan\xC3\xA7" "as de \"" + h.loser + "\" " + area_p + " (texturas: " + join(h.textures, 6) +
-                               "). O gerenciador pode combinar os dois mods para manter as mudan\xC3\xA7" "as de ambos.";
+                               "). O Mod Manager pode combinar os dois mods para manter as mudan\xC3\xA7" "as de ambos.";
             } else {
                 h.message = "\"" + h.winner + "\" hides " + std::to_string(h.count) + " file(s) of \"" + h.loser + "\" (" + join(h.paths, 3) + "): the game uses only the higher mod's copy.";
                 h.message_pt = "\"" + h.winner + "\" esconde " + std::to_string(h.count) + (h.count == 1 ? " arquivo" : " arquivos") + " de \"" + h.loser + "\" (" + join(h.paths, 3) +

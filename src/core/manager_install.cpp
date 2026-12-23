@@ -91,13 +91,13 @@ CompatFinding adaptation_finding(const Conversion& c, const std::vector<std::str
     f.action = c.kind.empty() ? CompatAction::Warn : CompatAction::Convert;
     if (locked) {
         f.reason = "Files locked for the PS3 (NPD), which Soulbrandt does not read. The manager installs the mod without them (docs/compatibility.md section 14).";
-        f.message_pt = "Este mod traz arquivos travados para PS3, que o Soulbrandt n\xC3\xA3o l\xC3\xAA. O gerenciador instala sem eles.";
+        f.message_pt = "Este mod traz arquivos travados para PS3, que o Soulbrandt n\xC3\xA3o l\xC3\xAA. O Mod Manager instala sem eles.";
         for (const std::string& n : c.notes)
             if (n.rfind("lost: ", 0) == 0) f.message_pt += " Fica de fora a \xC3\xA1rea nova atr\xC3\xA1s da sexta Archstone, que continua fechada como no jogo original.";
         f.evidence.assign(c.drop.begin(), c.drop.begin() + std::min<size_t>(c.drop.size(), 6));
     } else if (!c.kind.empty()) {
         f.reason = "xdelta patches of game files. The manager applies them to your own copy, checked by the patch's own checksums (docs/compatibility.md section 13).";
-        f.message_pt = "Este mod traz um patch (xdelta) para um arquivo do jogo. O gerenciador aplica na sua c\xC3\xB3pia e instala o resultado.";
+        f.message_pt = "Este mod traz um patch (xdelta) para um arquivo do jogo. O Mod Manager aplica na sua c\xC3\xB3pia e instala o resultado.";
         if (!unresolved.empty()) f.message_pt += " S\xC3\xB3 parte se aplica: h\xC3\xA1 patches feitos para arquivos diferentes dos seus.";
         for (const ConversionVariant& v : c.variants)
             for (const auto& [patch, target] : v.deltas)
