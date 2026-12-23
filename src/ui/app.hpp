@@ -81,6 +81,7 @@ struct Platform {
     std::function<void(const std::function<void(const std::string&)>& chosen)> pick_json;           // a collection file to open
     std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_json;
     std::function<void(const std::string& text)> set_clipboard;
+    std::function<std::string()> get_clipboard;                  // the text on the clipboard ("" if none)
     std::function<void()> art_ready;     // the header pictures were just made: load them
     std::function<void()> raise;         // bring the window to the front (a download link arrived from the browser)
 };
@@ -220,7 +221,7 @@ private:
     void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name, const std::string& retry = {});
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
-    void plan_collection_from(const std::string& text, const std::string& source);
+    void plan_collection_from(const std::string& text, const std::string& source, bool after_install = false);
     void start_collection_install(bool allow_unverified);
     void open_catalog_sources();
     void maybe_prepare_art();

@@ -447,7 +447,7 @@ void App::refresh_ctx(Rml::Element* hover) {
             case Screen::Setup: key = "ctx.setup"; break;
             case Screen::Library: key = "ctx.lib"; break;
             case Screen::Explore: key = "ctx.explore"; break;
-            case Screen::Collections: key = "ctx.coll"; break;
+            case Screen::Collections: key = state_.coll.tab == "install" ? "ctx.coll.install" : "ctx.coll.share"; break;
             case Screen::Restore: key = "ctx.restore"; break;
         }
         text = loc_.tr(state_.modal.kind != ModalKind::None ? "ctx.modal" : key);
@@ -1851,6 +1851,10 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
         else if (down && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // the same shortcut inside the dialog: look in another folder
         return true;
     }
+    if (ctrl && k == Key::V && state_.screen == Screen::Collections && state_.coll.tab == "install" && state_.modal.kind == ModalKind::None && !text_field_focused()) {
+        if (down) do_action("cpaste");   // Ctrl+V on the install tab pastes the code from the clipboard
+        return true;
+    }
     if (text_field_focused()) {
         // A text field has the keyboard: typing belongs to RmlUi. Only Esc and (in a one-line field) Enter are ours.
         if (!down) return false;
@@ -1868,7 +1872,6 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
         if (k == Key::Enter && ctx_->GetFocusElement()->GetTagName() == "input") {
             if (state_.modal.kind == ModalKind::RestoreNew) do_action("rpok");
             else if (state_.modal.kind == ModalKind::NewGroup) do_action("ngok");
-            else if (state_.modal.kind == ModalKind::CollectionOpen) do_action("copengo");
             else if (state_.modal.kind == ModalKind::CatalogSources) do_action("srcadd");
             else if (state_.modal.kind == ModalKind::NexusLogin) do_action("nxlogingo");
             else if (state_.modal.kind == ModalKind::NexusLink) do_action("nxlinkgo");

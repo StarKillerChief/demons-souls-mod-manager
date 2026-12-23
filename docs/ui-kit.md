@@ -87,3 +87,12 @@ luminance any phase showed there, and compares it with the text colour: WCAG 2.2
 Disabled and locked controls are exempt and listed. Exit code 1 when anything is below its threshold.
 
     python tools/contrast_check.py --out DIR --sizes 1808x1017@1.5,1280x720@1 --kit-game "<USRDIR>" --json DIR\result.json
+
+## Collections page and Explore layout (wave 6)
+
+- Collections is one pane with two tabs ("Compartilhar o meu jogo" / "Instalar a coleção de um amigo"). The tabs are ordinary buttons reached with the arrows or the d-pad; PgUp/PgDn and LB/RB keep switching the main tabs.
+- The code is shown on one line (start + ellipsis) with the real character count. "Copiar código" copies the whole code; the pasted field also shows one line but keeps and parses the full text.
+- Ready-made catalogue collections appear under the paste field only when the catalogue has any (`kShowReadyCollections` in `views_catalog.cpp`).
+- The merged texture pack is never part of an exported collection.
+- Explore: search + sort on the first filter row, toggles + category chips on the second; the sources line sits at the end of the scroll. Cards are `flex 1 1 170dp` (min 170, max 260), three per row while the list is at least about 590 dp wide (about 1146 dp layout width).
+- `tools/contrast_check.py` covers every Collections state (`collections-code|paste|review|bad|installing|installed|empty|import`).

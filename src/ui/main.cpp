@@ -208,6 +208,7 @@ Key to_key(SDL_Keycode k) {
         case SDLK_R: return Key::R;
         case SDLK_F: return Key::F;
         case SDLK_O: return Key::O;
+        case SDLK_V: return Key::V;
         default: return Key::Other;
     }
 }
@@ -460,6 +461,7 @@ bool save_surface(SDL_Surface* s, const std::string& path) { return SDL_SavePNG(
 struct ScriptHooks {
     std::vector<std::string> events;   // dialogs asked for, clipboard, raise ... since the last step
     std::string answer;                // what a dialog answers ("" = cancelled)
+    std::string clip;                  // what the clipboard holds (the script's "setclip")
     std::vector<std::pair<std::function<void(const std::string&)>, std::string>> pending;
 };
 
@@ -898,7 +900,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_Keycode> kc = {
                 {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Enter", SDLK_RETURN}, {"Esc", SDLK_ESCAPE},
                 {"Space", SDLK_SPACE}, {"Backspace", SDLK_BACKSPACE}, {"Tab", SDLK_TAB}, {"PageUp", SDLK_PAGEUP}, {"PageDown", SDLK_PAGEDOWN},
-                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"Delete", SDLK_DELETE}};
+                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"V", SDLK_V}, {"Delete", SDLK_DELETE}};
             std::string k = arg;
             SDL_Keymod mod = SDL_KMOD_NONE;
             if (k.rfind("Shift+", 0) == 0) mod = SDL_KMOD_LSHIFT, k = k.substr(6);
@@ -947,6 +949,8 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
         } else if (verb == "fogadv") {
             if (env.fog_advance) env.fog_advance(std::atof(arg.c_str()));
             env.settle();
+        } else if (verb == "setclip") {   // what the clipboard holds from now on (a code to paste)
+            env.hooks.clip = arg;
         } else if (verb == "wait") {
             const double secs = std::atof(arg.c_str());
             for (double t = 0; t < secs; t += 1.0 / 30.0) app.update(1.0 / 30.0);
@@ -1203,7 +1207,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         Fixture fx = Fixture::Library;
         bool setup_done = true;
         if (screen == "setup" || screen == "setup-old" || screen == "setup-notfound") setup_done = false;
-        if (screen == "empty" || screen == "setup-art") fx = Fixture::Empty;
+        if (screen == "empty" || screen == "setup-art" || screen == "collections-empty") fx = Fixture::Empty;
         else if (screen == "found") fx = Fixture::Found;
         else if (screen == "firstdone") fx = Fixture::FirstDone;
         else if (screen == "open") fx = Fixture::Open;
@@ -1285,6 +1289,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         // --input-script: the dialogs, the clipboard and window requests are only written down (and answered by the script)
         const bool scripted = a.has("--input-script");
         ScriptHooks hooks;
+        if (!scripted) {   // a plain snapshot: the clipboard is just a string (the Collections states copy and paste through it)
+            plat.set_clipboard = [&hooks](const std::string& t) { hooks.clip = t; };
+            plat.get_clipboard = [&hooks] { return hooks.clip; };
+        }
         if (scripted) {
             using Cb = std::function<void(const std::string&)>;
             auto ask = [&hooks](const std::string& what, const Cb& cb) {
@@ -1296,7 +1304,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             plat.pick_json = [ask](const Cb& cb) { ask("pick_json", cb); };
             plat.pick_save_zip = [ask](const std::string& name, const Cb& cb) { ask("pick_save_zip:" + name, cb); };
             plat.pick_save_json = [ask](const std::string& name, const Cb& cb) { ask("pick_save_json:" + name, cb); };
-            plat.set_clipboard = [&hooks](const std::string& t) { hooks.events.push_back("clipboard:" + t.substr(0, 40)); };
+            plat.set_clipboard = [&hooks](const std::string& t) {
+                hooks.events.push_back("clipboard:" + std::to_string(t.size()) + ":" + t.substr(0, 40));
+                hooks.clip = t;
+            };
+            plat.get_clipboard = [&hooks] { return hooks.clip; };
             plat.minimize = [&hooks] { hooks.events.push_back("minimize"); };
             plat.maximize = [&hooks] { hooks.events.push_back("maximize"); };
             plat.close = [&hooks] { hooks.events.push_back("close"); };
@@ -1419,10 +1431,43 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.updates_checked = true;
                 app.dispatch("sel|Correção de reflexo de lente (exemplo)");
             }
-            if (screen == "collections" || screen == "collections-import" || screen == "modal-sources") {
+            const bool coll_screen = screen.rfind("collections", 0) == 0;
+            if (coll_screen || screen == "modal-sources") {
                 app.dispatch("go|coll");
                 settle();
+            }
+            // the page's states: collections (the list of my mods), -code (a code made), -paste (the install tab), -review (a pasted code read back),
+            // -bad (a cut code), -installing, -installed, -empty (nothing to share); -import is a friend's list made up by hand
+            const bool made = screen == "collections-code" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed";
+            if (made || screen == "modal-sources") {
                 app.dispatch("cshare");
+                settle();
+            }
+            if (screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed") {
+                app.dispatch("ccopy");   // the real way a friend gets it: copy here, paste there
+                if (fixture) {            // the friend does not have two of the mods
+                    fixture->remove_mod("Névoa e luz mais limpas (exemplo)");
+                }
+                if (screen == "collections-bad") hooks.clip = hooks.clip.substr(0, hooks.clip.size() * 3 / 5);
+                app.dispatch("ctab|install");
+                app.dispatch("cpaste");
+                settle();
+            }
+            if (screen == "collections-paste") {
+                app.dispatch("ctab|install");
+                settle();
+            }
+            if (screen == "collections-installing") {
+                Job j;
+                j.id = 1;
+                j.kind = "collection";
+                j.mod = "Meu jogo";
+                j.percent = 42;
+                st.jobs.push_back(j);
+            }
+            if (screen == "collections-installed") {
+                app.dispatch("cplango");
+                settle();
             }
             if (screen == "collections-import") {
                 // a collection from someone else: one mod is installed, one is to be downloaded, one is Nexus only, one is in no catalog
@@ -1433,15 +1478,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                            {"fog", "Névoa e luz mais limpas (exemplo)", "1.0", "soft", {}, "", true, ""},
                            {"hdui", "Ícones de interface em HD (exemplo)", "1.3", "", {}, "", true, ""},
                            {"", "Meu ajuste de texturas", "", "", {}, "", false, "https://example.invalid/meu-ajuste"}};
-                PlanView pv;
-                ErrorInfo pe;
-                if (fixture && fixture->collection_plan(collection_to_file_text(c), pv, pe)) {
-                    st.coll.plan = pv;
-                    st.coll.plan_source = "code";
-                    Modal m;
-                    m.kind = ModalKind::CollectionPlan;
-                    st.modal = m;
-                }
+                hooks.clip = collection_to_code(c);
+                app.dispatch("ctab|install");
+                app.dispatch("cpaste");
+                settle();
             }
             if (screen == "modal-sources") {
                 st.ex.sources = {{"https://catalogo.exemplo.invalid/index.json", true}, {"C:\\Users\\Fábio\\mods-teste\\index.json", false}};
@@ -1818,6 +1858,14 @@ int main(int argc, char** argv) {
         SDL_ShowSaveFileDialog(dialog_cb, new Chosen(cb), window, filters, 1, name.c_str());
     };
     plat.set_clipboard = [](const std::string& text) { SDL_SetClipboardText(text.c_str()); };
+    plat.get_clipboard = [] {
+        std::string out;
+        if (char* t = SDL_GetClipboardText()) {
+            out = t;
+            SDL_free(t);
+        }
+        return out;
+    };
     plat.raise = [window] {
         SDL_RestoreWindow(window);
         SDL_RaiseWindow(window);

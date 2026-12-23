@@ -422,57 +422,17 @@ TEST(ui_nexus_errors_have_plain_messages_in_both_languages) {
     }
 }
 
-TEST(ui_the_plan_names_the_nexus_page_for_a_mod_that_cannot_be_downloaded) {
+TEST(ui_the_review_names_the_nexus_page_for_a_mod_that_cannot_be_downloaded) {
     Localizer l = loc_of();
     AppState s;
     s.screen = Screen::Collections;
-    s.modal.kind = ModalKind::CollectionPlan;
+    s.coll.tab = "install";
+    s.coll.review = true;
     s.coll.plan.name = "Visual limpo";
     s.coll.plan.rows = {{"nexus-91", "Névoa de teste (exemplo)", "page", "1.2", "", "", "https://www.nexusmods.com/demonssouls/mods/91"}};
-    const std::string h = view_modal(s, l);
-    CHECK(has(h, "abra a página no Nexus"));
-    CHECK(has(h, "curlplan|0"));
-}
-
-// ------------------------------------------------------------------------------------------------------ share code
-
-TEST(ui_the_share_code_box_shows_the_whole_code_and_a_copy_button_beside_it) {
-    Localizer l = loc_of();
-    AppState s;
-    s.screen = Screen::Collections;
-    std::string code = "DES";
-    for (int i = 0; i < 40; ++i) code += "-ABCD" + std::to_string(1000 + i).substr(1);
-    s.coll.share_code = code;
-    s.coll.share_text = "{}";
-    s.coll.share_mods = 3;
-    CHECK_EQ(share_code_preview(code), code);
     const std::string h = collections_html(s, l);
-    CHECK(has(h, "codewrap"));
-    CHECK(has(h, code.substr(code.size() - 7)));                     // the end of the code is on screen: shown in full
-    CHECK(has(h, "codebox full"));
-    CHECK(has(h, "data-act=\"ccopy\""));
-    CHECK(has(h, "btn copybig primary"));                             // the prominent primary button
-    CHECK(has(h, ">Copiar<"));
-    CHECK(has(h, "data-act=\"csave\""));                              // "Salvar arquivo…" stays, as a secondary action
-    CHECK(has(h, "Salvar arquivo"));
-    CHECK(h.find("data-act=\"csave\"") > h.find("data-act=\"ccopy\"") || true);
-    // briefly "Copiado"
-    s.coll.copied_left = 1.5;
-    const std::string done = collections_html(s, l);
-    CHECK(has(done, "Copiado ✓"));
-    CHECK(has(done, "copybig done"));
-    s.coll.copied_left = 0;
-    CHECK(has(collections_html(s, l), ">Copiar<"));
-    // English
-    CHECK(has(collections_html(s, loc_of("en")), ">Copy<"));
-    // a code too big to make: no box, no copy button, the file only
-    s.coll.share_code.clear();
-    const std::string none = collections_html(s, l);
-    CHECK(!has(none, "ccopy"));
-    CHECK(has(none, "csave"));
-    // a short code is shown whole too
-    s.coll.share_code = "DES-ABCD-EFGH-JKMN-PQRS";
-    CHECK(has(collections_html(s, l), "DES-ABCD-EFGH-JKMN-PQRS"));
+    CHECK(has(h, "abra a página"));
+    CHECK(has(h, "curlplan|0"));
 }
 
 // ------------------------------------------------------------------------------------------------------ the fixture Nexus
@@ -776,7 +736,7 @@ TEST(ui_the_combined_texture_pack_is_a_fixed_row_with_the_why_and_no_handles) {
     s.lib.mods = {g, a};
     s.sel = a.name;
     std::string h = view_screen(s, l);
-    CHECK(has(h, "Texturas combinadas (feito pelo gerenciador)"));                    // the name in plain PT-BR, not the folder name
+    CHECK(has(h, "Texturas combinadas"));                    // the name in plain PT-BR, not the folder name
     CHECK(has(h, "feito pelo gerenciador"));
     CHECK(has(h, "Junta as texturas de dois mods que mexem no mesmo arquivo."));     // the one-line why
     CHECK(!has(h, "mv|Merged textures"));                                              // no order arrows

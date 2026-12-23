@@ -25,7 +25,7 @@ ap.add_argument("--json", default="")
 ap.add_argument("--fixture-index", default="")
 args = ap.parse_args()
 
-SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus-signedout", "explore-variants", "explore-installing", "collections", "collections-import",
+SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus-signedout", "explore-variants", "explore-installing", "collections", "collections-code", "collections-paste", "collections-review", "collections-bad", "collections-installing", "collections-installed", "collections-empty", "collections-import",
            "restore", "about", "drop-review", "modal-pcpick", "setup", "setup-notfound", "toast-warn", "modal-options", "update-centre", "modal-uninstall",
            "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "nexus-login", "nexus-account",
            "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report"]

@@ -229,6 +229,9 @@ if(DESMM_BUILD_TESTS)
         tests/test_nexus_ui.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
+    if(TARGET desmm_ui_lib)
+        target_link_libraries(desmm_tests PRIVATE desmm_ui_lib)   # the window controller itself (no window): the Collections tests drive App::dispatch
+    endif()
     if(DESMM_ARCHIVE_DEPS_OK)
         target_link_libraries(desmm_tests PRIVATE desmm_archive_writer)   # the 7-Zip writer: the tests build .7z files themselves
     endif()

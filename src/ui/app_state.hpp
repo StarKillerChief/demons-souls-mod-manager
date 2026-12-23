@@ -33,8 +33,6 @@ enum class ModalKind {
     Requirements,     // arg = catalog id: it needs other mods; install them together
     Unverified,       // the author published no SHA-256: arg = "catalog" | "update" | "collection", install_name = what
     CatalogSources,   // the list of catalog addresses
-    CollectionOpen,   // type or paste a code, or open a file
-    CollectionPlan,   // what a collection would install
     NexusLogin,       // sign in with the personal key, the nxm:// handler switch
     NexusSite,        // a free account: the file has to be started from the mod's page (arg = row id, input = page address, pick = 1 when the page has the button)
     NexusLink,        // link a hand-installed mod to its Nexus page (arg = mod folder)
@@ -80,8 +78,8 @@ struct Modal {
     std::vector<std::string> error_related;   // Error: links / names the core attached
     std::string error_row;              // Error: the catalog entry it is about ("" = none): "open the page" buttons point at it
     std::string error_retry;            // Error: the action that tries the same thing again ("" = nothing to retry)
-    std::string input;                  // RestoreNew / NewGroup / CollectionOpen / CatalogSources: the typed text
-    std::string note;                   // CollectionOpen: what went wrong with the last attempt
+    std::string input;                  // RestoreNew / NewGroup / CatalogSources: the typed text
+    std::string note;                   // what went wrong with the last attempt (a one-line dialog)
     std::vector<std::string> names;     // FolderPick: the sub-folders
     std::string parent;                 // FolderPick: the folder above ("" = the drives)
     std::vector<DropItem> drops;        // DropReview
@@ -131,6 +129,11 @@ struct CollectionsState {
     PlanView plan;
     std::string plan_source;            // "code" | "file" | "catalog"
     bool plan_loading = false;
+    std::string tab = "share";          // "share" | "install": the two tabs of the page
+    std::string paste;                  // the pasted code, whole (the field shows only its start)
+    std::string error;                  // why the pasted code or file was refused, in plain words ("" = nothing wrong)
+    bool review = false;                // the plan of the pasted collection is on the page, waiting for Install
+    bool done = false;                  // the collection was installed (the rows show the new state)
 };
 
 struct AppState {

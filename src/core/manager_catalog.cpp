@@ -8,6 +8,7 @@
 #include <set>
 
 #include "desmm/manager.hpp"
+#include "desmm/merge.hpp"
 #include "desmm/sha256.hpp"
 #include "desmm/util.hpp"
 #include "desmm/version.hpp"
@@ -786,6 +787,7 @@ Result<Collection> Manager::export_collection(const std::string& name, const std
     std::map<std::string, size_t> by_catalog;   // catalog id -> item index
     for (const ModView& v : views.value()) {
         if (!v.meta.source.extra.empty()) continue;
+        if (v.info.name == kMergedModName) continue;   // the pack the manager builds here is never part of a collection
         CollectionItem it;
         it.id = v.meta.source.catalog;
         it.name = v.info.name;

@@ -617,38 +617,81 @@ def t07(size):
 
 
 def t08(size):
+    """Collections: two tabs in one pane (share / install a friend's). Every state is reachable and usable with the controller; the tabs do not use PgUp/PgDn/LB/RB."""
+    import re
     T = "T-08"
+    # the share tab with the list of my mods
     ed = edges_of(run(T, size, "edges", "collections", ["pad down", "edges"]))
-    s0 = run(T, size, "start", "collections", ["navdump", "pad down", "probe #sharecode"])
+    s0 = run(T, size, "start", "collections", ["navdump", "pad down"])
     start = s0[2]["focus"]
     reach = bfs(ed, start)
-    nd = navdump_of(s0)
-    for nid in ["main|cshare", "main|ccopy", "main|csave", "side|cinstcoll|0", "side|cinstcoll|3"]:
-        check(T, size, "reach-" + nid, "alcança %s" % nid, nid in reach, "")
-    code = s0[-1].get("probe", [])
-    check(T, size, "codebox", "a caixa do código recebe foco", any("sharecode" in (e.get("id") or "") for e in nd.values()),
-          "caixa do código presente: %s, sem data-nav" % bool(code), shot=shot_of(s0[-1]))
+    for nid in ["main|ctab|share", "main|ctab|install", "main|cshare"]:
+        check(T, size, "reach-" + nid, "lista: alcança %s" % nid, nid in reach, "")
+    # tab switching: A on the second tab shows the paste field; LB/RB and PgUp/PgDn still move between the main tabs
+    pt = path_to(ed, start, "main|ctab|install")
+    if pt is not None:
+        sw = run(T, size, "switch", "collections", ["navdump", "pad down"] + as_pad(pt) + ["pad a", "navdump"])
+        nd = navdump_of(sw[-1:])
+        check(T, size, "switch", "A na aba 'Instalar a coleção de um amigo' mostra o campo de colar", "main|cpaste" in nd, ", ".join(sorted(k for k in nd if k.startswith("main|"))), shot=shot_of(sw[-1]))
+    rb = run(T, size, "rb", "collections", ["pad down", "pad rb"])
+    check(T, size, "rb", "RB continua indo para a aba seguinte da janela (Restauração), não troca de aba da página", rb[-1]["screen"] == "restore", rb[-1]["screen"], shot=shot_of(rb[-1]))
+    pg = run(T, size, "pgdn", "collections", ["key Down", "key PageDown"])
+    check(T, size, "pgdn", "PgDn continua indo para a aba seguinte da janela", pg[-1]["screen"] == "restore", pg[-1]["screen"], shot=shot_of(pg[-1]))
+    # the code made: one line, Copy takes the whole code, Save needs no Windows dialog
+    ed = edges_of(run(T, size, "code-edges", "collections-code", ["pad down", "edges"]))
+    s1 = run(T, size, "code", "collections-code", ["navdump", "pad down", "probe .codecount", "probe #sharecode"])
+    start = s1[2]["focus"]
+    reach = bfs(ed, start)
+    for nid in ["main|ccopy", "main|csave", "main|ctab|share", "main|ctab|install"]:
+        check(T, size, "reach-" + nid, "código: alcança %s" % nid, nid in reach, "")
+    cc = s1[-2].get("probe", [])
+    count = int(re.search(r"(\d+) caracteres", cc[0]["label"]).group(1)) if cc and re.search(r"(\d+) caracteres", cc[0]["label"]) else -1
+    box = s1[-1].get("probe", [])
+    check(T, size, "oneline", "o código aparece em uma linha só (caixa baixa) e a contagem é real", bool(box) and box[0]["rect"][3] < 90 and count > 40,
+          "caixa %s, caracteres %s" % (box[0]["rect"] if box else None, count), shot=shot_of(s1[-1]))
     pc = path_to(ed, start, "main|ccopy")
     if pc is not None:
-        cp = run(T, size, "copy", "collections", ["pad down"] + as_pad(pc) + ["pad a"])
-        check(T, size, "copy", "Copiar funciona pelo controle (vai para a área de transferência)", any(e.startswith("clipboard:") for e in cp[-1]["events"]),
-              ", ".join(cp[-1]["events"]), shot=shot_of(cp[-1]))
+        cp = run(T, size, "copy", "collections-code", ["pad down"] + as_pad(pc) + ["pad a"])
+        clip = [e for e in cp[-1]["events"] if e.startswith("clipboard:")]
+        n = int(clip[0].split(":")[1]) if clip else -2
+        check(T, size, "copy", "Copiar leva o código INTEIRO para a área de transferência (mesmo número de caracteres que a tela diz)", n == count, ", ".join(cp[-1]["events"]) + " / tela: %s" % count, shot=shot_of(cp[-1]))
     ps = path_to(ed, start, "main|csave")
     if ps is not None:
-        sv = run(T, size, "save", "collections", ["pad down"] + as_pad(ps) + ["pad a"])
+        sv = run(T, size, "save", "collections-code", ["pad down"] + as_pad(ps) + ["pad a"])
         check(T, size, "save", "'Salvar arquivo...' com controle não depende do diálogo do Windows", not sv[-1]["events"], ", ".join(sv[-1]["events"]))
-    pl = path_to(ed, start, "side|cinstcoll|3")
+    # the install tab: paste, open a file, the ready-made collections (the last one scrolls into view)
+    ed = edges_of(run(T, size, "paste-edges", "collections-paste", ["pad down", "edges"]))
+    s2 = run(T, size, "paste", "collections-paste", ["navdump", "pad down"])
+    start = s2[2]["focus"]
+    reach = bfs(ed, start)
+    for nid in ["main|cpaste", "main|copenfile", "main|cinstcoll|0", "main|cinstcoll|3", "main|ctab|share"]:
+        check(T, size, "reach-" + nid, "colar: alcança %s" % nid, nid in reach, "")
+    pl = path_to(ed, start, "main|cinstcoll|3")
     if pl is not None:
-        sl = run(T, size, "list-scroll", "collections", ["pad down"] + as_pad(pl))
-        check(T, size, "scroll", "a lista da direita rola com o foco (último 'Instalar a coleção' inteiro na tela)", vis(sl[-1]),
-              "ret. %s" % (sl[-1]["focus_el"] or {}).get("rect"), shot=shot_of(sl[-1]))
+        sl = run(T, size, "list-scroll", "collections-paste", ["pad down"] + as_pad(pl))
+        check(T, size, "scroll", "a lista de coleções prontas rola com o foco (último 'Ver coleção' inteiro na tela)", vis(sl[-1]), "ret. %s" % (sl[-1]["focus_el"] or {}).get("rect"), shot=shot_of(sl[-1]))
+    # a pasted code that is refused: the message and a way to paste again
+    ed = edges_of(run(T, size, "bad-edges", "collections-bad", ["pad down", "edges"]))
+    s3 = run(T, size, "bad", "collections-bad", ["navdump", "pad down"])
+    reach = bfs(ed, s3[2]["focus"])
+    for nid in ["main|cpaste", "main|copenfile"]:
+        check(T, size, "reach-bad-" + nid, "código inválido: alcança %s" % nid, nid in reach, "")
+    # the review of a pasted collection: Install, Cancel, the author's pages
+    ed = edges_of(run(T, size, "review-edges", "collections-review", ["pad down", "edges"]))
+    s4 = run(T, size, "review", "collections-review", ["navdump", "pad down"])
+    reach = bfs(ed, s4[2]["focus"])
+    for nid in ["main|cplango", "main|cclear"]:
+        check(T, size, "reach-review-" + nid, "revisão: alcança %s" % nid, nid in reach, "")
     ie = edges_of(run(T, size, "import-edges", "collections-import", ["pad down", "edges"]))
-    im = run(T, size, "import", "collections-import", ["navdump", "pad down"] + ["pad down"] * 5)
+    im = run(T, size, "import", "collections-import", ["navdump", "pad down"])
     ndi = navdump_of(im)
-    want = [n for n in ndi if n.startswith("modal|")]
+    want = [n for n in ndi if n.startswith("main|") and "curlplan" in n or n in ("main|cplango", "main|cclear")]
     ri = bfs(ie, im[2]["focus"])
-    check(T, size, "import-reach", "no import: itens, 'página do autor' e Instalar alcançáveis", all(n in ri for n in want), "faltam: " + ", ".join(n for n in want if n not in ri),
-          shot=shot_of(im[2]))
+    check(T, size, "import-reach", "revisão de uma coleção: 'página do autor', Instalar e Cancelar alcançáveis", all(n in ri for n in want), "faltam: " + ", ".join(n for n in want if n not in ri), shot=shot_of(im[2]))
+    # nothing on: the empty state points to the Library and offers no code
+    em = run(T, size, "empty", "collections-empty", ["navdump", "pad down"])
+    nde = navdump_of(em)
+    check(T, size, "empty", "sem mods ligados: não há 'Gerar código'; há caminho para a Biblioteca", "main|cshare" not in nde and "main|go|lib" in nde, ", ".join(sorted(k for k in nde if k.startswith("main|"))), shot=shot_of(em[-1]))
 
 
 def t09(size):

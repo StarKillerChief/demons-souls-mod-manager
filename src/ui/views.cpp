@@ -641,7 +641,7 @@ std::string merged_row_html(const AppState& s, const Localizer& loc, const ModRo
     std::string h = std::string("<div class=\"row merged") + (sel ? " sel" : "") + "\" data-act=\"sel|" + html_escape(m.name) + "\" data-nav=\"list\" data-key=\"row|" + html_escape(m.name) + "\" data-mod=\"" + html_escape(m.name) + "\" data-hint=\"" + html_escape(loc.tr("merged.why")) + "\">";
     h += "<div class=\"ord\"></div><div class=\"num\">" + ico("lock") + "</div>";
     h += "<div class=\"thumb mgd\"><span class=\"ph\">+</span></div>";
-    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(loc.tr("merged.name")) + "</div><div class=\"rmeta\"><span class=\"tag\">" + html_escape(loc.tr("merged.tag")) + "</span>";
+    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(loc.tr("merged.short")) + "</div><div class=\"rmeta\"><span class=\"tag\">" + html_escape(loc.tr("merged.tag")) + "</span>";
     for (const auto& hn : m.hints)
         if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
     h += "<span class=\"muted\">" + html_escape(loc.tr("merged.why1")) + "</span></div></div><div class=\"swgap\"></div></div>";
@@ -699,7 +699,7 @@ std::string hints_html(const Localizer& loc, const ModRow& m) {
 
 std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) {
     if (m.made_by_manager) {
-        std::string g = "<div class=\"phead\"><div class=\"pthumb mgd\"><span class=\"ph\">+</span></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(loc.tr("merged.name")) +
+        std::string g = "<div class=\"phead\"><div class=\"pthumb mgd\"><span class=\"ph\">+</span></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(loc.tr("merged.short")) +
                         "</h2><div class=\"by\">" + html_escape(loc.tr("merged.tag")) + "</div></div></div>";
         g += "<p>" + html_escape(loc.tr("merged.why")) + "</p><div class=\"muted small tight\">" + html_escape(loc.tr("merged.detail")) + "</div>";
         g += hints_html(loc, m);
@@ -959,11 +959,12 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
         const size_t first = i;
         i += same;   // the older, identical ones are folded into this row
         const bool sel = int(first) <= s.rsel && s.rsel <= int(first + same);
-        h += std::string("<div class=\"rp") + (sel ? " sel" : "") + "\" data-act=\"rsel|" + std::to_string(first) + "\" data-nav=\"list\" data-key=\"rp|" + std::to_string(first) + "\"><div class=\"when\">" + html_escape(when) +
+        const std::string go_to = std::to_string(first + same);   // a folded row stands for the OLDEST of its points: the state before that batch of automatic steps
+        h += std::string("<div class=\"rp") + (sel ? " sel" : "") + "\" data-act=\"rsel|" + go_to + "\" data-nav=\"list\" data-key=\"rp|" + std::to_string(first) + "\"><div class=\"when\">" + html_escape(when) +
              "</div><div class=\"rinfo\"><div class=\"rname rn2\" title=\"" + html_escape(label) + "\">" + html_escape(label) + "</div><div class=\"rmeta\"><span>" + html_escape(loc.tr("rp.count", {std::to_string(r.on), std::to_string(r.mods)})) + "</span>" +
              (r.automatic ? "<span class=\"tag\">" + html_escape(loc.tr("rp.auto")) + "</span>" : "<span class=\"tag upd\">" + html_escape(loc.tr("rp.byyou")) + "</span>") +
              (same ? " <span class=\"tag\">" + html_escape(loc.tr(merge_row ? "rp.same.merge" : "rp.same", {std::to_string(same + 1)})) + "</span>" : std::string()) + "</div></div>" +
-             btn("small", "rpgo|" + std::to_string(first), "list", ico("undo") + html_escape(loc.tr("rp.go"))) + "</div>";
+             btn("small", "rpgo|" + go_to, "list", ico("undo") + html_escape(loc.tr("rp.go"))) + "</div>";
     }
     h += "</div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     if (!s.restore.empty() && size_t(s.rsel) < s.restore.size()) {
@@ -1005,11 +1006,9 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::Requirements:
         case ModalKind::Unverified:
         case ModalKind::CatalogSources:
-        case ModalKind::CollectionOpen:
         case ModalKind::NexusLogin:
         case ModalKind::NexusSite:
-        case ModalKind::NexusLink:
-        case ModalKind::CollectionPlan: return catalog_modal_html(s, loc);
+        case ModalKind::NexusLink: return catalog_modal_html(s, loc);
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));

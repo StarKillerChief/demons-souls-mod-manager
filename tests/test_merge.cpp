@@ -232,6 +232,12 @@ TEST(merge_apply_builds_one_pack_with_both_mods_and_puts_it_on_top) {
     auto cx = r.mgr->conflicts();
     for (const auto& f : cx->files)
         if (f.path == "menu/menu.tpf.dcx") CHECK(f.merged);
+    {   // the pack the manager made is never part of a shared collection
+        auto col = r.mgr->export_collection("x", "");
+        CHECK_OK(col);
+        for (const auto& it : col->items) CHECK(it.name != kMergedModName);
+        CHECK_EQ(col->items.size(), size_t(2));
+    }
     // a second call changes nothing
     auto again = r.mgr->merge_apply();
     CHECK(again->action == MergeOutcome::Action::Nothing);

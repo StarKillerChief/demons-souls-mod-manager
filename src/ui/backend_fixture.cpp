@@ -573,7 +573,7 @@ OpResult FixtureBackend::collection_export(const std::string& name, const std::s
     c.name = name;
     c.author = author;
     for (const auto& m : lib_.mods) {
-        if (!m.extra.empty()) continue;
+        if (!m.extra.empty() || m.made_by_manager) continue;
         CollectionItem it;
         it.id = m.catalog;
         it.name = m.name;
