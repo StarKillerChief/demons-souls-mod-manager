@@ -62,13 +62,15 @@ Rml::TextureHandle SdlRenderInterface::LoadTexture(Rml::Vector2i& dims, const Rm
         if (t) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
         return reinterpret_cast<Rml::TextureHandle>(t);
     }
-    std::string path = source;
+    // the paths come in the system's code page; SDL takes UTF-8 (a folder with accents, such as a user name, broke the icons)
+    std::filesystem::path path = std::filesystem::path(source);
     if (const size_t k = source.rfind("/kit/"); k != std::string::npos) {   // a piece of the interface kit, by name
         const std::string name = source.substr(k + 5);
         if (kit_dir_.empty() || name.empty() || name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos) return {};
-        path = (kit_dir_ / std::filesystem::u8path(name)).string();
+        path = kit_dir_ / std::filesystem::u8path(name);
     }
-    SDL_Surface* png = SDL_LoadPNG(path.c_str());
+    const auto utf8 = path.u8string();
+    SDL_Surface* png = SDL_LoadPNG(reinterpret_cast<const char*>(utf8.c_str()));
     if (!png) return {};
     SDL_Surface* rgba = SDL_ConvertSurface(png, SDL_PIXELFORMAT_RGBA32);
     SDL_DestroySurface(png);
