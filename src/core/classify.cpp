@@ -264,6 +264,17 @@ const char* unread_code(const std::string& low, const GameIndex* game) {
     if (ends_with(low, ".parambnd") && game->has_path(low + ".dcx")) return "uncompressed_copy";
     if (ends_with(low, ".param") && starts_with(low, "param/drawparam/")) return "loose_param";
     if (game->has_path(low)) return nullptr;
+    // A language folder of the European disc, on a disc that has no such language: the program never opens it
+    // (Soulbrandt docs/132: the European disc differs by the program and these language files).
+    for (const char* top : {"msg/", "menu/", "font/"}) {
+        if (!starts_with(low, top)) continue;
+        const std::string rest = low.substr(std::string(top).size());
+        for (const char* lang : {"french", "german", "italian", "spanish", "uk_english", "korean", "tchinese"}) {
+            if (!starts_with(rest, (std::string(lang) + "/").c_str())) continue;
+            const std::string msg = std::string("msg/") + lang + "/";
+            if (!game->has_path(msg + "item.msgbnd.dcx") && !game->has_path(msg + "menu.msgbnd.dcx")) return "other_language";
+        }
+    }
     for (const char* e : {".prev", ".bak", ".old", ".orig", ".backup", ".bkp", "~"})
         if (ends_with(name, e)) return "backup_copy";
     return nullptr;
@@ -271,6 +282,7 @@ const char* unread_code(const std::string& low, const GameIndex* game) {
 
 void note_unread(ModInfo& m, const char* code, const std::string& rel) {
     static const struct { const char* code; const char* en; const char* pt; } kReasons[] = {
+        {"other_language", "a language folder your disc does not have (it is the European disc's); the game never opens it", "pasta de um idioma que o seu disco n\xC3\xA3" "o tem (\xC3\xA9 do disco europeu); o jogo nunca abre"},
         {"backup_copy", "an editor's backup copy", "c\xC3\xB3pia de seguran\xC3\xA7" "a do editor"},
         {"uncompressed_copy", "the game opens the compressed .parambnd.dcx of this file, not this uncompressed copy", "o jogo abre o .parambnd.dcx (compactado) deste arquivo, n\xC3\xA3" "o esta c\xC3\xB3pia sem compactar"},
         {"loose_param", "the game reads the draw parameters from the .parambnd.dcx files, not these loose files", "o jogo l\xC3\xAA" " os par\xC3\xA2" "metros de luz e n\xC3\xA9" "voa dos arquivos .parambnd.dcx, n\xC3\xA3" "o destes arquivos soltos"},
