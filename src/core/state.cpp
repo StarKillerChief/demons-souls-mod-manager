@@ -70,6 +70,10 @@ std::string state_to_json(const ManagerState& st) {
             vs.push(std::move(vj));
         }
         j.set("variants", std::move(vs));
+        if (m.adapted) {
+            j.set("adapted", true);
+            j.set("adapted_for", m.adapted_for);
+        }
         mods.set(name, std::move(j));
     }
     root.set("mods", std::move(mods));
@@ -108,6 +112,8 @@ Result<ManagerState> state_from_json(const std::string& text) {
             m.variant = int(j.int_or("variant", -1));
             if (const Json* vs = j.get("variants"); vs && vs->is_array())
                 for (const Json& v : vs->array) m.variants.push_back({int(v.int_or("index")), v.str("path"), v.str("label")});
+            m.adapted = j.bool_or("adapted");
+            m.adapted_for = j.str("adapted_for");
             st.mods[name] = std::move(m);
         }
     }

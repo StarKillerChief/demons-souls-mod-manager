@@ -615,3 +615,26 @@ TEST(compat_an_rpcs3_patch_named_after_the_game_in_patches_is_a_patch) {
     if (f) CHECK(f->message_pt.find("code cave") != std::string::npos);
     CHECK(!r.blocks_install());
 }
+
+TEST(compat_a_converted_mod_is_recorded_as_adapted_with_the_soulbrandt_version) {
+    Env env;
+    th::TempDir pkg, game;
+    make_package(pkg.path(), "Better Fake", kSrc, false);
+    th::write_file(game.path() / "script/m02.luabnd.dcx.sdat", kSrc);
+    auto& m = env.mgr();
+    ConvertRequest rq;
+    rq.package = pkg.path() / "Better Fake";
+    rq.variant = "warpmod_a";
+    rq.game_usrdir = game.path();
+    auto r = m.convert_mod(rq);
+    CHECK_OK(r);
+    auto list = m.list();
+    CHECK_OK(list);
+    CHECK_EQ(list->size(), size_t(1));
+    CHECK(list->at(0).adapted);
+    CHECK_EQ(list->at(0).adapted_for, std::string("0.2.2"));
+    auto again = state_from_json(state_to_json(m.state().value()));
+    CHECK_OK(again);
+    CHECK(again->mods.begin()->second.adapted);
+    CHECK(!state_from_json("{\"mods\":{\"Old\":{}}}")->mods["Old"].adapted);   // records written before have no such fields
+}

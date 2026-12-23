@@ -79,6 +79,8 @@ struct ModView {
     bool queued = false;          // a change waits for the game to close (effective differs from the file)
     bool from_profile = false;    // the mod profile (soulbrandt.me3) decides on/off and the order, not load_order.txt
     bool outside_mods = false;    // a profile package whose folder is not in the mods folder: shown, but not ours to install or remove
+    bool adapted = false;         // = meta.adapted: the manager converted the download
+    std::string adapted_for;      // = meta.adapted_for: the Soulbrandt version it was made and tested for
 };
 
 struct OrderView {
@@ -127,7 +129,11 @@ struct InstallRequest {
     std::string version;
     std::string reason;               // restore point reason override ("update"); default install / update
     std::filesystem::path staged_folder;   // instead of an archive: a folder already built on this PC (same volume as the mods folder); it is moved into place
+    bool adapted = false;                  // the folder is a conversion made by the manager (recorded with kAdaptedFor)
 };
+
+/// The Soulbrandt version the manager's conversions are made and tested for.
+inline constexpr const char* kAdaptedFor = "0.2.2";
 
 struct InstallOutcome {
     enum class Status { Installed, NeedsVariant } status = Status::Installed;

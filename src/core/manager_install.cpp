@@ -220,6 +220,7 @@ Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpCo
         ir.enable = rq.enable;
         ir.replace = rq.replace;
         ir.allow_incompatible = true;
+        ir.adapted = true;
         auto r = install_unlocked(ir, ctx, lo + (hi - lo) * 0.6, hi);
         if (!r.ok()) {
             remove_all_quiet(built);
@@ -375,6 +376,8 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         meta.source = rq.source.kind == "unknown" && rq.source.url.empty() ? ModSource{"file", "", "", "", path_to_utf8(rq.archive.filename()), 0, 0} : rq.source;
         meta.version = rq.version;
         meta.installed_at = format_stamp(now());
+        meta.adapted = rq.adapted;
+        meta.adapted_for = rq.adapted ? kAdaptedFor : "";
     }
     meta.archive_sha256 = sha;
     meta.variant = an->needs_choice ? variant : -1;

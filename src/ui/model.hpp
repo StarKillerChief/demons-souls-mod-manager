@@ -75,6 +75,8 @@ struct ModRow {
     std::string note, color, group;
     std::string options;              // generated mods: "fonts=novas"
     bool generated = false;           // built on this PC from the player's own game (the PT-BR translation)
+    bool adapted = false;             // converted by the manager so that Soulbrandt loads it (label "Adaptado pelo Mod Manager")
+    std::string adapted_for;          // the Soulbrandt version it was made and tested for ("" = not adapted)
     std::string catalog;              // the catalog entry it came from ("" = not from the catalog)
     std::string extra;                // set when this folder is an optional extra of `catalog`
     int64_t nexus_file_id = 0;        // a Nexus install: the file this folder came from (0 = not from Nexus)

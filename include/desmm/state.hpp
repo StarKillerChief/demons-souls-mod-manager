@@ -44,6 +44,8 @@ struct ModMeta {
     std::string archive_sha256;               // the archive in <manager>/cache/archives, when we kept it
     int variant = -1;                         // the chosen variant, -1 when the archive had only one
     std::vector<VariantRecord> variants;      // all variants of the archive (empty when it had only one)
+    bool adapted = false;                     // the manager converted the download so that Soulbrandt can load it
+    std::string adapted_for;                  // the Soulbrandt version that conversion was made and tested for ("" = not adapted)
 };
 
 struct ManagerState {

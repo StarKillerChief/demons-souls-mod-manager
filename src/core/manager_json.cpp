@@ -159,6 +159,8 @@ Json to_json(const ModMeta& m) {
         vs.push(std::move(x));
     }
     j.set("variants", std::move(vs));
+    j.set("adapted", m.adapted);
+    j.set("adapted_for", m.adapted_for);
     return j;
 }
 
@@ -168,6 +170,8 @@ Json to_json(const ModView& v) {
     j.set("file_enabled", v.file_enabled);
     j.set("queued", v.queued);
     j.set("from_profile", v.from_profile);
+    j.set("adapted", v.adapted);
+    j.set("adapted_for", v.adapted_for);
     j.set("outside_mods", v.outside_mods);
     j.set("adopted", v.adopted);
     j.set("meta", to_json(v.meta));

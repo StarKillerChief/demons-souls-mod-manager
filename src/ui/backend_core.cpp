@@ -231,6 +231,8 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.options = v.meta.source.options;
         r.extra = v.meta.source.extra;
         r.nexus_file_id = v.meta.source.nexus_file_id;
+        r.adapted = v.adapted;
+        r.adapted_for = v.adapted_for;
         r.color = v.meta.color;
         r.group = v.meta.group;
         r.files = v.info.files;

@@ -299,6 +299,8 @@ Result<std::vector<ModView>> Manager::list_unlocked(bool collect_files) {
         v.queued = !by_profile && ov->pending && (f == in_file.end() || f->second.first != e.on || f->second.second != i);
         if (auto it = state_.mods.find(e.name); it != state_.mods.end()) v.meta = it->second;
         else v.adopted = true;
+        v.adapted = v.meta.adapted;
+        v.adapted_for = v.meta.adapted_for;
         out.push_back(std::move(v));
     }
     return out;
