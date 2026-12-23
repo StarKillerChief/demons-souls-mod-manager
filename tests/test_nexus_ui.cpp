@@ -747,9 +747,9 @@ TEST(ui_the_combined_texture_pack_is_a_fixed_row_with_the_why_and_no_handles) {
     s.lib.mods = {g, a};
     s.sel = a.name;
     std::string h = view_screen(s, l);
-    CHECK(has(h, "Texturas combinadas"));                    // the name in plain PT-BR, not the folder name
+    CHECK(has(h, "Mods combinados"));                    // the name in plain PT-BR, not the folder name
     CHECK(has(h, "feito pelo Mod Manager"));
-    CHECK(has(h, "Junta as texturas de dois mods que mexem no mesmo arquivo."));     // the one-line why
+    CHECK(has(h, "Junta o que dois mods mudam no mesmo arquivo."));     // the one-line why
     CHECK(!has(h, "mv|Merged textures"));                                              // no order arrows
     CHECK(!has(h, "tog|Merged textures"));                                             // no switch
     CHECK(has(h, "mv|Mod A|-1"));                                                      // the others keep theirs

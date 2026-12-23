@@ -104,6 +104,12 @@ TEST(adapt_a_locked_copy_of_the_discs_own_file_is_left_out) {
     CHECK_EQ(a->conversion.kind, std::string("locked_files"));
     auto r = m->install_archive(rq_of(zip));
     CHECK_OK(r);
+    std::string codes, lists;
+    for (const InstallNote& n : r->notes) codes += n.code + " ", lists += n.list + " ";
+    CHECK(codes.find("locked_left_out") != std::string::npos);   // the files are named to the player
+    CHECK(codes.find("locked_same") != std::string::npos);      // and that nothing is lost with a copy of the disc's
+    CHECK(codes.find("locked_lost_area") == std::string::npos);
+    CHECK(lists.find("chr/same.esd.dcx.sdat") != std::string::npos);
     const fs::path mod = env.mods() / path_from_utf8(r->name);
     CHECK(!fs::exists(mod / "chr/same.esd.dcx.sdat"));
     CHECK_EQ(th::read_file(mod / "msg/na_english/item.msgbnd.dcx"), std::string("new items"));

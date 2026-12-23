@@ -581,7 +581,7 @@ TEST(collections_two_tabs_and_the_share_states) {
     std::string h = view_screen(s, l);
     CHECK(h.find("ctab|share") != std::string::npos && h.find("ctab|install") != std::string::npos);
     CHECK(h.find("Seus 2 mods, na ordem em que carregam") != std::string::npos);        // the combined pack is not counted
-    CHECK(h.find("Texturas combinadas") == std::string::npos && h.find(desmm::kMergedModName) == std::string::npos);
+    CHECK(h.find("Mods combinados") == std::string::npos && h.find(desmm::kMergedModName) == std::string::npos);
     CHECK(h.find("data-act=\"cshare\"") != std::string::npos && h.find("Gerar código") != std::string::npos);
     CHECK(h.find("código curto") == std::string::npos && h.find("Continuum") == std::string::npos);
     CHECK(h.find("COLEÇÕES</div>") == std::string::npos);                                 // no ready-made list on the share tab
@@ -890,7 +890,7 @@ TEST(restore_rows_are_in_portuguese_and_the_merges_steps_read_as_one_row) {
 
 TEST(the_combined_pack_has_a_short_plain_name_everywhere) {
     Localizer l = load_loc();
-    CHECK(l.tr("merged.short") == "Texturas combinadas");
+    CHECK(l.tr("merged.short") == "Mods combinados");
     l.set_language("en");
     CHECK(l.tr("merged.short") != "merged.short");
 }

@@ -55,9 +55,9 @@ necessarily the first one with the feature.
 | 45 XBOX prompts + fixes | icons; not the fixes and fonts | part | confirmed | docs/138; the mod's page |
 | 46 Spanish HD fonts + Xbox buttons | icons only | part | confirmed | docs/138; the mod's page |
 | 53 Hi-Res font + glyphs | icons; not fonts or outline fix | part | confirmed | docs/138; the mod's page |
-| 8 Gray outline removal | same kind of defect fixed, not compared in game | all | likely | docs/37, "Lines along HUD and menu edges" |
+| 8 Gray outline removal | no visible difference seen in game (menus, HUD, inventory); not blocked | all | likely | our test on 0.2.2; docs/37 |
 
-"docs/..." are Soulbrandt's own documents. None of these was compared in game by us.
+"docs/..." are Soulbrandt's own documents. Of these, only mod 8 was compared in game by us.
 
 Curated requirements: 179 needs 8 (its page says required), **not needed on Soulbrandt 0.2.2 or later**
 (`works_without`): tested in game on 2026-12-23, the Modern reticle variation of 179 works alone, and mod 8 by itself

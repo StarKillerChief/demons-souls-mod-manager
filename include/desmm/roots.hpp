@@ -22,8 +22,8 @@ struct RootSearch {
 };
 
 /// Looks up to five folders deep for a `USRDIR` (a `PS3_GAME\USRDIR`, or one in a wrapper or a version's folder),
-/// else for the shallowest folder holding one of the game's folders. Folders whose names start with Original,
-/// Backup, Vanilla, Uninstall or Unmodded are passed over.
+/// else for the shallowest folder holding one of the game's folders. Folders named as a backup of the game's files
+/// ("Original", "Backup", "Vanilla files": is_backup_folder_name) are passed over; the caller says so to the player.
 RootSearch find_content_roots(const SubdirsFn& subdirs);
 
 /// Sub folders of a real folder.

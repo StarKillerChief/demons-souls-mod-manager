@@ -59,7 +59,9 @@ struct ManagerOptions {
     std::function<void(int ms)> nexus_sleep;                  // tests: record the pauses instead of sleeping
     bool nexus_cache = true;                // saved Nexus answers on disk (<manager>/cache/nexus)
     std::function<int64_t()> clock;         // unix seconds; null = the system clock
-    std::function<bool()> game_running;     // null = look for Soulbrandt.exe's process
+    std::function<bool()> game_running;     // null = look for Soulbrandt.exe's process (and whose folders it uses)
+    /// Test seam: the program paths of the running Soulbrandt processes ("" = the path cannot be read); null = ask the system.
+    std::function<std::vector<std::string>()> game_processes;
     ZipLimits zip_limits;
     UrlPolicy url_policy;
     int download_attempts = 3;
@@ -114,7 +116,27 @@ struct ArchiveVariant {
     Kind kind = Kind::Look; // from the file names alone
 };
 
+/// A folder of the package that holds game files and is not installed. Never dropped without saying so.
+struct LeftOut {
+    std::string folder;    // inside the archive, '/' separated
+    std::string reason;    // "backup" (a copy of the game's own files) | "not_in_version" (not part of any version on offer)
+    size_t files = 0;
+};
+
+/// Gray outline removal (Nexus 8): tried in game on Soulbrandt 0.2.2 with no visible difference. Said, never blocked.
+bool no_visible_difference(const ModMeta& meta);
+inline constexpr const char* kNoDifferenceEn = "No visible difference was seen on Soulbrandt 0.2.2 in the screens we compared.";
+inline constexpr const char* kNoDifferencePt = "N\xC3\xA3o vimos diferen\xC3\xA7" "a vis\xC3\xADvel no Soulbrandt 0.2.2 nas telas que comparamos.";
+
+/// Something about an install the player should read. `code` also names the window's text ("note.<code>"), with `list` as {0}.
+struct InstallNote {
+    std::string code;
+    std::string list;      // names (folders or files), ", " separated; may be empty
+    std::string en, pt;
+};
+
 struct ArchiveAnalysis {
+    std::vector<LeftOut> left_out;
     std::string archive;           // the file name
     std::string suggested_name;    // folder name for the mod
     std::vector<ArchiveVariant> variants;   // one entry when there is nothing to choose
@@ -156,6 +178,7 @@ struct InstallOutcome {
     ModInfo info;                    // the installed folder, classified
     ArchiveAnalysis analysis;        // always filled; for NeedsVariant it lists the choices
     std::vector<std::string> warnings;   // what a build tool asked the player to know ("AVISO"/"ATENCAO" lines), as it printed them
+    std::vector<InstallNote> notes;      // what was left out, what will have no effect
 };
 
 /// Builds a mod from a DeSPatcher-style package and the player's own game files, then installs it (docs/compatibility.md section 5).
@@ -376,7 +399,7 @@ public:
     Result<ConflictIndex> conflicts(bool only_enabled = true);
     /// Where a whole-file overlap hides a lower mod's changes, and what the manager can do about texture packs. Reads only.
     Result<MergeReport> merge_plan();
-    /// Builds (or updates, or removes) the "Merged textures" mod from the plan and puts it above the mods it combines.
+    /// Builds (or updates, or removes) the "Combined mods" mod from the plan and puts it above the mods it combines.
     /// Nothing is written unless a texture pack needs it. Safe to call after every change to the mods.
     Result<MergeOutcome> merge_apply(const OpContext& ctx = {});
 
@@ -505,6 +528,8 @@ private:
     int64_t now() const;
     IHttpClient* http();
     bool running_unlocked() const;
+    /// A "Merged textures" folder of an older version becomes "Combined mods", with its place in the order (merge.cpp).
+    void migrate_merged_unlocked();
     Status save_state_unlocked();
     const GameIndex* game_index();
     Result<OrderView> order_unlocked();

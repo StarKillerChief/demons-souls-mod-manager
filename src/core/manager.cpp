@@ -42,14 +42,53 @@ Result<std::unique_ptr<Manager>> Manager::open(ManagerOptions options) {
         std::lock_guard<std::mutex> lock(m->mu_);
         (void)m->apply_pending_unlocked();   // a failure here is reported again by the next explicit call
     }
+    {
+        std::lock_guard<std::mutex> lock(m->mu_);
+        m->migrate_merged_unlocked();
+    }
     return m;
 }
 
 int64_t Manager::now() const { return opt_.clock ? opt_.clock() : unix_now(); }
 
+namespace {
+bool same_folder(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    if (fs::equivalent(a, b, ec) && !ec) return true;
+    auto plain = [](const fs::path& p) {
+        std::string s = ascii_lower(path_to_utf8(p.lexically_normal()));
+        for (char& c : s)
+            if (c == '\\') c = '/';
+        while (!s.empty() && s.back() == '/') s.pop_back();
+        return s;
+    };
+    return plain(a) == plain(b);
+}
+}  // namespace
+
+bool no_visible_difference(const ModMeta& meta) {
+    return meta.source.nexus_mod_id == 8 || ascii_lower(meta.source.asset).rfind("gray outline removal-8-", 0) == 0;
+}
+
+// Is a running Soulbrandt the one whose mods we manage? Another copy (a test build, a portable one elsewhere) reads its own
+// folders, so its running changes nothing here. When that cannot be told, the answer is yes: a change then waits.
 bool Manager::running_unlocked() const {
     if (opt_.game_running) return opt_.game_running();
-    return is_process_running(loc_.exe_name);
+    const std::vector<std::string> running = opt_.game_processes ? opt_.game_processes() : running_process_paths(loc_.exe_name);
+    for (const std::string& exe : running) {
+        if (exe.empty() || loc_.program_dir.empty()) return true;
+        const fs::path dir = path_from_utf8(exe).parent_path();
+        if (same_folder(dir, loc_.program_dir)) return true;
+        // another copy, but it may share the user's data folder (a copy without portable.txt)
+        LocateOptions other = opt_.locate;
+        other.program_dir = path_to_utf8(dir);
+        other.mods_dir.clear();
+        other.data_dir.clear();
+        other.manager_dir.clear();
+        other.use_environment = other.probe_running_process = other.search_near_executable = false;
+        if (same_folder(locate(other).mods_dir, loc_.mods_dir)) return true;
+    }
+    return false;
 }
 
 bool Manager::game_running() const {
@@ -473,7 +512,10 @@ Result<CheckReport> Manager::check() {
     for (const ModView& v : views.value()) {
         if (!v.info.usable()) {
             add(v.info.enabled ? "warning" : "info", ("mod." + std::string(problem_code(v.info.problem))).c_str(), v.info.name,
-                std::string(problem_label(v.info.problem)) + ": " + v.info.reason);
+                std::string(problem_label(v.info.problem)) + ": " + v.info.reason,
+                v.info.problem == Problem::FixIt && !v.info.needs_compressed.empty()
+                    ? std::string("O jogo nunca abre estes arquivos desse jeito: ele abre s\xC3\xB3 a vers\xC3\xA3o compactada (.dcx). \"Corrigir\" cria essa vers\xC3\xA3o a partir dos arquivos do pr\xC3\xB3prio mod.")
+                    : std::string());
             // why it does not load: a package made for another tool (docs/compatibility.md)
             const CompatReport cr = analyze_compat_folder(v.info.folder);
             for (const CompatFinding& f : cr.findings)
@@ -484,7 +526,16 @@ Result<CheckReport> Manager::check() {
         if (v.info.usable() && v.info.unused_files > 0)
             add("info", "mod.unused_files", v.info.name, "The game never opens " + std::to_string(v.info.unused_files) + " of its files, so they change nothing.",
                 "O jogo nunca abre " + std::to_string(v.info.unused_files) + " arquivo(s) deste mod, ent\xC3\xA3o eles n\xC3\xA3o mudam nada.");
-        if (v.info.usable() && v.info.unread_files > 0) {
+        if (!v.info.needs_compressed.empty() && v.info.problem != Problem::FixIt) {   // all of them: "Fix it" says it
+            std::string names;
+            for (size_t i = 0; i < v.info.needs_compressed.size() && i < 4; ++i) names += (i ? ", " : "") + v.info.needs_compressed[i];
+            add("warning", "mod.uncompressed_only", v.info.name,
+                "The game never opens " + names + " as it is: it opens only the .dcx form, which this mod does not have. \"fix\" makes it from the mod's own files.",
+                "O jogo nunca abre " + names + " desse jeito: ele abre s\xC3\xB3 a vers\xC3\xA3o .dcx, que o mod n\xC3\xA3o traz. \"Corrigir\" cria essa vers\xC3\xA3o a partir dos arquivos do pr\xC3\xB3prio mod.");
+        }
+        if (auto meta = state_.mods.find(v.info.name); meta != state_.mods.end() && no_visible_difference(meta->second))
+            add("info", "mod.no_visible_difference", v.info.name, kNoDifferenceEn, kNoDifferencePt);
+        if (v.info.usable() && v.info.unread_files > v.info.needs_compressed.size()) {
             std::string en, pt;
             for (const UnreadGroup& g : v.info.unread) {
                 en += (en.empty() ? "" : "; ") + std::to_string(g.count) + " (" + g.reason + ")";
@@ -506,8 +557,8 @@ Result<CheckReport> Manager::check() {
                         "Esses dois mods podem funcionar juntos. Rode \"merge\" para combin\xC3\xA1-los.");
             }
             if (mp->merged_mod_present && !mp->up_to_date)
-                add("warning", "merge.stale", kMergedModName, "The combined textures do not match the mods any more. Run \"merge\" to rebuild them.",
-                    "As texturas combinadas n\xC3\xA3o batem mais com os mods (algum mudou). Combine de novo para refazer.");
+                add("warning", "merge.stale", kMergedModName, "The combined mods do not match the mods any more. Run \"merge\" to rebuild them.",
+                    "Os mods combinados n\xC3\xA3o batem mais com os mods (algum mudou). Combine de novo para refazer.");
         }
     }
     if (!gameplay_on.empty()) {

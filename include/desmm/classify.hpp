@@ -38,6 +38,8 @@ bool is_note_file(const std::string& lower_rel);
 bool is_junk_file(const std::string& lower_rel, const std::string& lower_name);
 /// Gameplay (true) or look-only (false), for a path below the content root.
 bool is_gameplay_file(const std::string& rel);
+/// A kind of file the game was seen to open only as "<file>.dcx" (where the disc has both, the plain one is never read).
+bool opens_only_compressed(const std::string& lower_rel);
 /// A changed program: EBOOT.BIN / EBOOT.ELF / EBOOT.SELF, or an xdelta / bsdiff file (docs/143 4g), by lower-case name.
 bool is_program_file_name(const std::string& lower_name);
 /// A program patch file in RPCS3's format: patch.yml, or a name ending in _patch.yml (docs/143 4c).
@@ -57,9 +59,12 @@ public:
     /// The game has exactly this file (any case).
     bool has_path(const std::string& rel) const { return paths_.count(ascii_lower(rel)) != 0; }
     const std::map<std::string, std::vector<std::string>>& by_name() const { return by_name_; }
+    /// The disc folder this list was read from ("" for from_paths).
+    const std::filesystem::path& root() const { return root_; }
 
 private:
     void add(const std::string& rel);
+    std::filesystem::path root_;
     std::map<std::string, std::vector<std::string>> by_name_;   // lower name -> paths in the game's case
     std::set<std::string> paths_, tops_, endings_;              // all lower case
 };
@@ -75,7 +80,7 @@ struct ModFile {
 /// Files of a mod that the game would not use although the game could open that name: shown as "not used by the game"
 /// with a short reason. Informational: they still count as the mod's files for its kind.
 struct UnreadGroup {
-    std::string code;       // "backup_copy" | "uncompressed_copy" | "loose_param" | "other_language"
+    std::string code;       // "backup_copy" | "uncompressed_copy" | "uncompressed_only" | "loose_param" | "other_language"
     std::string reason;     // English, one clause
     std::string reason_pt;  // PT-BR
     size_t count = 0;
@@ -99,6 +104,9 @@ struct ModInfo {
     std::vector<std::string> gameplay_samples, unused_samples, locked_samples;
     std::vector<std::string> variants; // content-root candidates (relative to folder) when problem == TwoVersions
     std::vector<Move> moves;           // when problem == FixIt
+    /// Files (below the content root) the game never opens because it opens only "<file>.dcx", which the mod does not have.
+    /// apply_fix builds those. When every file of the mod is one of them, the problem is FixIt (and `moves` is empty).
+    std::vector<std::string> needs_compressed;
     // Soulbrandt 0.2.2 (docs/143 4c, 4g, 8). Paths are relative to the mod's folder.
     std::string program_file;          // the changed program (EBOOT.BIN, xdelta, bsdiff) the mod carries; "" = none
     std::vector<std::string> patch_files;   // RPCS3 patch files, and the game's own soulbrandt_eboot_patch.yml
@@ -124,7 +132,8 @@ struct ScanOptions {
 /// Reads one mod folder.
 ModInfo classify_mod(const std::filesystem::path& folder, const ScanOptions& options = {});
 
-/// Moves a FixIt mod's loose files into place (inside the mod's folder) and removes the folders left empty.
+/// "Fix it": moves a mod's loose files into place (inside the mod's folder) and removes the folders left empty, and
+/// makes the compressed ".dcx" of each file in `needs_compressed` (the plain file stays).
 Status apply_fix(const ModInfo& mod);
 
 }  // namespace desmm

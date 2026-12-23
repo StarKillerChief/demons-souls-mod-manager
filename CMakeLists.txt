@@ -288,6 +288,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
         tests/test_merge.cpp
+        tests/test_ingame_bugs.cpp
         tests/test_zip.cpp
         tests/test_archives.cpp
         tests/test_install.cpp

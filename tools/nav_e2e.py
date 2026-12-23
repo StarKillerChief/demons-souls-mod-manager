@@ -864,12 +864,12 @@ def t13(size):
     rows = r[5].get("probe") or []
     check(T, size, "merged-fixed", "texturas combinadas: sem setas de ordem e sem chave de ligar/desligar", bool(row) and not arrows and not switches,
           "setas %d, chaves %d" % (len(arrows), len(switches)), shot=shot_of(r[1]))
-    check(T, size, "merged-name", "texturas combinadas: nome em português", "Texturas combinadas" in name, name)
+    check(T, size, "merged-name", "texturas combinadas: nome em português", "Mods combinados" in name, name)
     check(T, size, "merged-first", "texturas combinadas: é a primeira linha da lista, acima dos mods que ela junta", bool(rows) and rows[0]["rect"][1] == row[1] if row and rows else False,
           "linha %s, primeira %s" % (row, rows[0]["rect"] if rows else None))
     check(T, size, "merged-inside", "texturas combinadas: a linha cabe na janela", bool(row) and row[0] >= 0 and row[0] + row[2] <= W, "linha %s" % (row,))
     nd = navdump_of(r)
-    check(T, size, "merged-focus", "texturas combinadas: dá para focar a linha com o controle", any(k == "row|Merged textures (made by the manager)" for k in nd), "alvos 'row|' %d" % sum(1 for k in nd if k.startswith("row|")))
+    check(T, size, "merged-focus", "texturas combinadas: dá para focar a linha com o controle", any(k == "row|Combined mods (made by the manager)" for k in nd), "alvos 'row|' %d" % sum(1 for k in nd if k.startswith("row|")))
     t = run(T, size, "toast-warn", "toast-warn", ["probe .toastc", "probe .toastc .tmsg"])
     box = (t[1].get("probe") or [{}])[0].get("rect")
     msg = (t[2].get("probe") or [{}])[0].get("rect")

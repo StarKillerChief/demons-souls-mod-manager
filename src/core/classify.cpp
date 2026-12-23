@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "desmm/classify.hpp"
+#include "desmm/texmerge.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -183,6 +184,15 @@ bool is_junk_file(const std::string& low_rel, const std::string& low_name) {
     return one_of(low_name, kJunkNames) || low_rel.find("__macosx/") != std::string::npos || starts_with(low_rel, "__macosx/");
 }
 
+// The kinds of file the game was seen to open in their .dcx form (docs/compatibility.md section 19).
+bool opens_only_compressed(const std::string& low) {
+    static const char* kKinds[] = {".anibnd", ".ccm", ".chrbnd", ".ffxbnd", ".flver", ".hkxfilebnd", ".msgbnd", ".mtdbnd", ".objbnd", ".parambnd",
+                                   ".paramdefbnd", ".partsbnd", ".shaderbnd", ".tpf"};
+    for (const char* k : kKinds)
+        if (ends_with(low, k)) return true;
+    return false;
+}
+
 bool is_gameplay_file(const std::string& relIn) {
     const std::string rel = ascii_lower(relIn);
     // Textures and pictures, wherever they are.
@@ -227,6 +237,7 @@ GameIndex GameIndex::from_paths(const std::vector<std::string>& rel_paths) {
 
 GameIndex GameIndex::scan(const fs::path& usrdir) {
     GameIndex g;
+    g.root_ = usrdir;
     std::error_code ec;
     // Follows directory links: a game folder may be built from directory junctions to the disc copy (the PT-BR
     // pack's ptbr-game folder links every folder it does not change), and those folders are the game's too.
@@ -261,6 +272,9 @@ const char* unread_code(const std::string& low, const GameIndex* game) {
     const std::string name = low.substr(low.rfind('/') + 1);
     // Evidence: a run of the game with the PC Remaster mod opened param/drawparam/*.parambnd.dcx and never the uncompressed
     // .parambnd or the loose *bank.param beside them, although the disc has both (docs/compatibility.md, "Files the game does not use").
+    // The same holds for every file the disc has both plain and as .dcx: of 1,200 files seen opened, not one was the plain form
+    // (docs/compatibility.md section 19). Whether the mod brings the .dcx itself is the caller's question.
+    if (!ends_with(low, ".dcx") && opens_only_compressed(low) && game->has_path(low + ".dcx") && game->has_path(low)) return "uncompressed_copy";
     if (ends_with(low, ".parambnd") && game->has_path(low + ".dcx")) return "uncompressed_copy";
     if (ends_with(low, ".param") && starts_with(low, "param/drawparam/")) return "loose_param";
     if (game->has_path(low)) return nullptr;
@@ -280,11 +294,23 @@ const char* unread_code(const std::string& low, const GameIndex* game) {
     return nullptr;
 }
 
+// A file of the mod and the disc's file of the same name, byte for byte.
+bool same_as_disc(const fs::path& mine, const GameIndex& game, const std::string& rel) {
+    if (game.root().empty()) return false;
+    std::error_code ec;
+    const fs::path disc = game.root() / path_from_utf8(rel);
+    const auto size = fs::file_size(disc, ec);
+    if (ec || fs::file_size(mine, ec) != size || ec) return false;
+    const auto a = read_text_file(mine, 256ull << 20), b = read_text_file(disc, 256ull << 20);
+    return a.ok() && b.ok() && a.value() == b.value();
+}
+
 void note_unread(ModInfo& m, const char* code, const std::string& rel) {
     static const struct { const char* code; const char* en; const char* pt; } kReasons[] = {
         {"other_language", "a language folder your disc does not have (it is the European disc's); the game never opens it", "pasta de um idioma que o seu disco n\xC3\xA3" "o tem (\xC3\xA9 do disco europeu); o jogo nunca abre"},
         {"backup_copy", "an editor's backup copy", "c\xC3\xB3pia de seguran\xC3\xA7" "a do editor"},
-        {"uncompressed_copy", "the game opens the compressed .parambnd.dcx of this file, not this uncompressed copy", "o jogo abre o .parambnd.dcx (compactado) deste arquivo, n\xC3\xA3" "o esta c\xC3\xB3pia sem compactar"},
+        {"uncompressed_copy", "the game opens the compressed .dcx of this file, not this uncompressed copy", "o jogo abre o .dcx (compactado) deste arquivo, n\xC3\xA3" "o esta c\xC3\xB3pia sem compactar"},
+        {"uncompressed_only", "the game opens only the compressed .dcx of this file, which the mod does not have", "o jogo abre s\xC3\xB3 o .dcx (compactado) deste arquivo, e o mod n\xC3\xA3" "o traz"},
         {"loose_param", "the game reads the draw parameters from the .parambnd.dcx files, not these loose files", "o jogo l\xC3\xAA" " os par\xC3\xA2" "metros de luz e n\xC3\xA9" "voa dos arquivos .parambnd.dcx, n\xC3\xA3" "o destes arquivos soltos"},
     };
     ++m.unread_files;
@@ -451,7 +477,13 @@ void walk(ModInfo& m, const ScanOptions& opt, const Skip& skip) {
             continue;
         }
         ++m.files;
-        if (const char* why = unread_code(low, opt.game)) note_unread(m, why, rel);
+        if (const char* why = unread_code(low, opt.game)) {
+            std::error_code e3;
+            const bool alone = std::string_view(why) == "uncompressed_copy" && !fs::exists(path_from_utf8(path_to_utf8(it->path()) + ".dcx"), e3) &&
+                               !same_as_disc(it->path(), *opt.game, rel);
+            if (alone) m.needs_compressed.push_back(rel);
+            note_unread(m, alone ? "uncompressed_only" : why, rel);
+        }
         if (opt.collect_files) m.file_list.push_back({rel});
         const std::string area = top ? std::string("(top)") : low.substr(0, low.find('/'));
         if (std::find(m.areas.begin(), m.areas.end(), area) == m.areas.end()) m.areas.push_back(area);
@@ -473,6 +505,9 @@ void walk(ModInfo& m, const ScanOptions& opt, const Skip& skip) {
                         "): they are not where the game's own files are.");
     } else if (m.files == 0 && !extras) {
         set_problem(m, Problem::Empty, "There are no files in it.");
+    } else if (!m.needs_compressed.empty() && m.needs_compressed.size() == m.files && !extras) {
+        set_problem(m, Problem::FixIt, "The game never opens its files as they are (" + join(m.needs_compressed, ", ") +
+                                           "): it opens only their compressed .dcx form. Fix it makes that from the mod's own files.");
     } else if (!m.locked_samples.empty()) {
         set_problem(m, Problem::Locked, "Some of its files are locked, like the files on the game disc. Setup unlocks the game's own files, but not a mod's, so the game cannot read these.");
     }
@@ -581,9 +616,21 @@ ModInfo classify_mod(const fs::path& folder, const ScanOptions& opt) {
 }
 
 Status apply_fix(const ModInfo& mod) {
-    if (mod.problem != Problem::FixIt || mod.moves.empty())
+    const bool moves = mod.problem == Problem::FixIt && !mod.moves.empty();
+    if (!moves && mod.needs_compressed.empty())
         return make_error(ErrorCode::InvalidArgument, mod.name, "\"" + mod.name + "\" has nothing to fix.", "");
     std::error_code ec;
+    for (const std::string& rel : mod.needs_compressed) {
+        const fs::path plain = mod.root / path_from_utf8(rel), dcx = mod.root / path_from_utf8(rel + ".dcx");
+        if (!path_inside(mod.folder, plain) || !path_inside(mod.folder, dcx))
+            return make_error(ErrorCode::InvalidArgument, rel, "A file would be written outside the mod's folder.", "");
+        auto bytes = read_text_file(plain, 256ull << 20);
+        if (!bytes.ok()) return bytes.error();
+        if (bytes->compare(0, 4, std::string("DCX\0", 4)) == 0)
+            return make_error(ErrorCode::InvalidArgument, rel, rel + " is already compressed under the uncompressed name.", "Rename it to end in .dcx.");
+        if (auto st = write_file_atomic(dcx, dcx_encode_edge(bytes.value())); !st.ok()) return st;
+    }
+    if (!moves) return ok_status();
     // Check everything first so a refusal changes nothing.
     for (const Move& mv : mod.moves) {
         const fs::path to = mod.folder / path_from_utf8(mv.to);

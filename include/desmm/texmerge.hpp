@@ -45,6 +45,13 @@ std::vector<std::string> tpf_changed(const TpfFile& base, const TpfFile& mod);
 /// False (and `into` unchanged) when either is not that picture: another size, or art around the strip's edge.
 bool copy_reticle(std::string& into, const std::string& from);
 
+/// How much of a mod's change to one texture is in `result`: all of it, all but the lock-on mark (a 512x512 Menu00 whose
+/// reticle corner another mod owns), or none. `game` is the disc's texture (null when the mod adds it).
+enum class Survives { All, AllButReticle, None };
+Survives change_survives(const TpfTexture* game, const TpfTexture& mine, const TpfTexture& result);
+/// The mod changes the lock-on mark in this Menu00 (its reticle corner differs from the game's).
+bool changes_reticle(const TpfTexture* game, const TpfTexture& mine);
+
 struct TpfLayer {
     std::string label;     // the mod's name
     const TpfFile* file = nullptr;

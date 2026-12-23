@@ -124,6 +124,29 @@ std::optional<std::string> running_process_path(const std::string& image_name) {
     return result;
 }
 
+std::vector<std::string> running_process_paths(const std::string& image_name) {
+    if (const auto probe = process_probe()) return probe(image_name) ? std::vector<std::string>{std::string()} : std::vector<std::string>();
+    std::vector<std::string> out;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return out;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof pe;
+    const std::wstring want = widen(image_name);
+    for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) {
+        if (!iequals(pe.szExeFile, want)) continue;
+        std::string path;
+        if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID)) {
+            wchar_t buf[MAX_PATH * 4];
+            DWORD n = DWORD(sizeof buf / sizeof buf[0]);
+            if (QueryFullProcessImageNameW(ph, 0, buf, &n)) path = narrow(std::wstring(buf, n));
+            CloseHandle(ph);
+        }
+        out.push_back(std::move(path));
+    }
+    CloseHandle(snap);
+    return out;
+}
+
 std::string exe_product_version(const fs::path& exe) {
     DWORD handle = 0;
     const DWORD size = GetFileVersionInfoSizeW(exe.c_str(), &handle);
@@ -168,6 +191,9 @@ bool is_process_running(const std::string& image_name) {
     return probe && probe(image_name);
 }
 std::optional<std::string> running_process_path(const std::string&) { return std::nullopt; }
+std::vector<std::string> running_process_paths(const std::string& image_name) {
+    return is_process_running(image_name) ? std::vector<std::string>{std::string()} : std::vector<std::string>();
+}
 std::string exe_product_version(const fs::path&) { return {}; }
 fs::path this_executable_dir() { return {}; }
 #endif

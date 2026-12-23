@@ -263,7 +263,9 @@ PC Remaster changes `Title`, `Logo_03` and adds `Logo_04`. No texture is changed
    Title). O gerenciador pode combinar os dois mods para manter as mudanças de ambos.` Non-texture files give
    `"A" esconde N arquivos de "B" (...)`. Issue codes: `conflict.hidden_textures`, `conflict.hidden_files` (warnings),
    `merge.stale` (warning).
-2. **`merge` / `desmm_merge_apply` / `Manager::merge_apply`**: for texture packs it reads the disc's pack and each mod's
+2. **`merge` / `desmm_merge_apply` / `Manager::merge_apply`** (the combined mod is now "Combined mods (made by the
+   manager)"; a folder under the old name "Merged textures" is renamed at the next start or merge, keeping its place
+   and on/off, never while the game runs): for texture packs it reads the disc's pack and each mod's
    pack (DCX EDGE or DFLT, then TPF), finds each mod's changed or added textures, and writes **one more mod**, "Merged
    textures (made by the manager)", with a pack that has all of them (the higher mod wins a texture both change; added
    textures keep their place). The pack is written in the PS3 game's own DCX flavour (EDGE, 64 KB chunks), a format the
@@ -280,8 +282,16 @@ PC Remaster changes `Title`, `Logo_03` and adds `Logo_04`. No texture is changed
    frame (PC Remaster's title backdrop) and from "PC Remaster alone" in 0.3 % (only the text, which is Portuguese in the
    merged run); the menus and the loading screens stay translated.
 
-Limits: only texture packs are combined. Two mods that change the *same texture* still clash (the higher wins, reported in
-`MergeItem::clashes`). A pack the manager cannot read (another DCX kind, not a TPF) falls back to the plain overlap
+**What a mod "changes"**, texture by texture: the texture's bytes or format entry differ from the disc's file of the same
+path (mods ship full copies of the menu pack, so whole files say nothing). Where two mods change the *same texture*, the
+higher one's is used and the lower one's is lost, combined or not: the plan says so with both names and the order that
+would show the other one. A combined pack is built only when it brings something back. The single finer case is the
+lock-on mark, a corner of `Menu00`: a mod that changes only that corner, placed higher, keeps the lower mod's art in the
+rest of the page. Real files (Royal HUD 57 over the reticle of 179): Royal HUD's `Menu00` differs from the disc in 13,524
+blocks, 841 of them inside the reticle's corner, so with Royal HUD higher there is nothing of the reticle left to keep;
+region merging beyond the above is not done.
+
+Limits: only texture packs are combined. A pack the manager cannot read (another DCX kind, not a TPF) falls back to the plain overlap
 report. It needs the disc's own file (to know what each mod changed); without the game folder only whole-file overlaps are
 reported.
 
@@ -388,7 +398,9 @@ The package is a `.bat` with ImageMagick, texconv and WitchyBND. It is never run
   is the one of its "modern" choice. Left out on purpose: the key icons it draws one by one into `Menu00` and the font, and the
   keyboard picture it puts in `Menu08` (Soulbrandt 0.2.2 picks icons by device).
 * `Logo_03` (another size than the disc's) and `Logo_04` (not on the US disc) stay the game's.
-* Mod 8 (gray outline removal), which the page asks for, is not needed: its textures are in the package.
+* Mod 8 (gray outline removal), which the page asks for, is **not needed on Soulbrandt 0.2.2**: the package carries its
+  textures, the reticle worked alone in game, and mod 8 by itself showed no visible difference (it is not blocked). The
+  requirement rule is in [requirements.md](requirements.md), "The rules".
 * Look only (the classifier's answer for these file names).
 * Combining: with Soul Value Icons no texture is shared. With Royal HUD the grey fix textures and `Menu00` are
   shared and load order decides. Royal HUD draws its own reticle: above this mod, its reticle is the one seen. Below it, the
@@ -572,3 +584,29 @@ paths, ten differ in size: `EBOOT.BIN`, two ending movies, `menu/menu.drb`, `men
 | 54 Russian buttons | needs the file (to know the folders) | page | |
 
 Item Randomiser (22) is handled on another branch.
+
+## 19. Found by the runs in the real game (Soulbrandt 0.2.2, 2026-12-23)
+
+* **The game opens only the `.dcx` form.** The disc has many files both plain and as `.dcx`. In the runs, about 1,200
+  overridden paths were logged as opened and none was the plain twin of such a pair. This was seen for `anibnd ccm chrbnd
+  ffxbnd flver hkxfilebnd msgbnd mtdbnd objbnd parambnd paramdefbnd partsbnd shaderbnd tpf`; for the other kinds nothing
+  was seen and nothing is claimed. A mod with such a plain file, different from the disc's, and no `.dcx` beside it is told
+  so (install, `check` code `mod.uncompressed_only`, or "Fix it" when that is all the mod has), and `fix` writes the `.dcx`
+  (EDGE, as every `.dcx` of these kinds on the disc) from the mod's own file. The plain file stays. Only the `tpf` route
+  has been loaded by the game (the combined textures); the fix itself has not been run in the game. Twins are no longer
+  reported as conflicts.
+* **Backup folders.** A folder is a backup only when its name says that and nothing else ("Original", "Original Files",
+  "Vanilla copy"). `original-textures-dim` (Restored 6th Archstone) is a version. Every folder with game files that is not
+  installed is listed (`analyze`: `left_out`; install: notes `left_out_backup`, `left_out_other`). In the Demon's Souls
+  downloads on the test PC, the only folders the old rule passed over were the `Original` folders of Royal HUD (six files)
+  and of the button glyph packs (five files), which are real backups, and `original-textures-dim`.
+* **Rusted Embers** installs without `chr/m07.chresdbnd.dcx.sdat` and `chr/c0000/c0000.esd.dcx.sdat` and names both.
+  The second is byte-identical to the disc's file (checked again), so only the new area is lost.
+* **Gray outline removal (8):** no visible difference was seen on Soulbrandt 0.2.2 in the menus, HUD and inventory. It is
+  installed as usual, with that note.
+* **While the game runs.** Only the game that reads the managed folders queues changes: the program in the managed
+  program folder, or a copy without `portable.txt` when the managed data is the user's own folder. A copy whose path cannot
+  be read counts as ours. The queue is written when the manager's window sees the game close, at the manager's next command
+  or start. **Limit:** if the manager is closed when the game closes, and the game is started again without opening the
+  manager, the old order is used. A copy started with `DES_MODS_DIR` pointing at the managed folder from elsewhere is not
+  recognised.

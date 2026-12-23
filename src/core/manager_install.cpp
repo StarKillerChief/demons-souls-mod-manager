@@ -3,6 +3,7 @@
 // restore point first, extraction into a staging folder on the same volume, and a swap that leaves any older copy
 // untouched when something fails.
 #include <algorithm>
+#include <map>
 #include <set>
 
 #include "desmm/adapt.hpp"
@@ -81,6 +82,51 @@ ArchiveVariant describe(const std::vector<std::string>& paths, const std::vector
     return v;
 }
 
+// Folders with game files that no version on offer installs: backups of the game's files, and anything beside the versions.
+std::vector<LeftOut> find_left_out(const std::vector<std::string>& paths, const std::vector<std::string>& roots) {
+    std::map<std::string, LeftOut> found;
+    for (const std::string& path : paths) {
+        if (!counted_rel(path)) continue;
+        std::vector<std::string> parts;
+        for (size_t pos = 0;;) {
+            const size_t slash = path.find('/', pos);
+            parts.push_back(path.substr(pos, slash == std::string::npos ? std::string::npos : slash - pos));
+            if (slash == std::string::npos) break;
+            pos = slash + 1;
+        }
+        std::string folder, reason, prefix;
+        bool game_shaped = false, marked = false;
+        for (size_t i = 0; i + 1 < parts.size(); ++i) {
+            const std::string low = ascii_lower(parts[i]);
+            const bool game = is_game_folder(low) || low == "usrdir";   // the disc's own PARAM.SFO and pictures are not a folder left out
+            if ((game || low == "ps3_game") && !marked) folder = prefix, marked = true;
+            game_shaped = game_shaped || game;
+            prefix += (i ? "/" : "") + parts[i];
+            if (is_backup_folder_name(parts[i])) {
+                folder = prefix;
+                reason = "backup";
+                break;
+            }
+        }
+        if (reason.empty()) {
+            if (!game_shaped) continue;
+            bool inside = false;
+            for (const std::string& r : roots)
+                inside = inside || r.empty() || (path.size() > r.size() && path.compare(0, r.size(), r) == 0 && path[r.size()] == '/');
+            if (inside) continue;
+            reason = "not_in_version";
+            if (folder.empty()) folder = parts.front();   // the game folder itself sits beside the versions
+        }
+        LeftOut& l = found[folder];
+        l.folder = folder;
+        l.reason = reason;
+        ++l.files;
+    }
+    std::vector<LeftOut> out;
+    for (auto& [name, l] : found) out.push_back(std::move(l));
+    return out;
+}
+
 // What is told about an adaptation that needed the player's game to be recognised (adapt.hpp).
 CompatFinding adaptation_finding(const Conversion& c, const std::vector<std::string>& unresolved) {
     CompatFinding f;
@@ -108,6 +154,51 @@ CompatFinding adaptation_finding(const Conversion& c, const std::vector<std::str
         f.evidence.assign(unresolved.begin(), unresolved.begin() + std::min<size_t>(unresolved.size(), 6));
     }
     return f;
+}
+
+std::string joined(const std::vector<std::string>& v) {
+    std::string s;
+    for (size_t i = 0; i < v.size() && i < 4; ++i) s += (i ? ", " : "") + v[i];
+    if (v.size() > 4) s += ", ... (" + std::to_string(v.size()) + ")";
+    return s;
+}
+
+std::vector<InstallNote> install_notes(const ArchiveAnalysis& a, const ModInfo& info, const ModMeta& meta) {
+    std::vector<InstallNote> out;
+    auto add = [&](const char* code, const std::vector<std::string>& names, const std::string& en, const std::string& pt) {
+        const std::string list = joined(names);
+        out.push_back({code, list, en + (list.empty() ? "" : ": " + list + "."), pt + (list.empty() ? "" : ": " + list + ".")});
+    };
+    std::vector<std::string> backups, others;
+    for (const LeftOut& l : a.left_out) (l.reason == "backup" ? backups : others).push_back(l.folder);
+    if (!backups.empty()) add("left_out_backup", backups, "Not installed, a backup of the game's own files", "N\xC3\xA3o instalado, c\xC3\xB3pia de seguran\xC3\xA7" "a dos arquivos do jogo");
+    if (!others.empty()) add("left_out_other", others, "Not installed, not part of the version chosen", "N\xC3\xA3o instalado, n\xC3\xA3o faz parte da vers\xC3\xA3o escolhida");
+    if (a.conversion.kind == "locked_files") {
+        std::vector<std::string> same, locked;
+        bool lost_area = false;
+        for (const std::string& n : a.conversion.notes) {
+            if (n.rfind("left_out: ", 0) == 0) {
+                const std::string rel = n.substr(10, n.find(" (") == std::string::npos ? std::string::npos : n.find(" (") - 10);
+                (n.find("nothing is lost") != std::string::npos ? same : locked).push_back(rel);
+            }
+            lost_area = lost_area || n.rfind("lost: ", 0) == 0;
+        }
+        std::vector<std::string> all = locked;
+        all.insert(all.end(), same.begin(), same.end());
+        if (!all.empty()) add("locked_left_out", all, "Left out, locked for the PS3 (the manager never unlocks files)", "Ficaram de fora, travados para PS3 (o Mod Manager n\xC3\xA3o destrava arquivos)");
+        if (!same.empty()) add("locked_same", same, "The same as your game's own file, so nothing is lost with it", "Igual ao arquivo do seu jogo, ent\xC3\xA3o nada se perde com ele");
+        if (lost_area)
+            add("locked_lost_area", {}, "Lost: the new area behind the sixth Archstone. The Archstone stays closed, as in the original game.",
+                "Perde-se a \xC3\xA1rea nova atr\xC3\xA1s da sexta Archstone, que continua fechada como no jogo original.");
+    }
+    if (!info.needs_compressed.empty())
+        add("uncompressed_only", info.needs_compressed,
+            info.problem == Problem::FixIt ? "Nothing of this mod shows yet: the game opens only the compressed .dcx form of these files (\"Fix it\" makes it)"
+                                           : "These files change nothing: the game opens only their compressed .dcx form (\"Fix it\" makes it)",
+            info.problem == Problem::FixIt ? "Nada deste mod aparece ainda: o jogo abre s\xC3\xB3 a vers\xC3\xA3o compactada (.dcx) destes arquivos (\"Corrigir\" cria essa vers\xC3\xA3o)"
+                                           : "Estes arquivos n\xC3\xA3o mudam nada: o jogo abre s\xC3\xB3 a vers\xC3\xA3o compactada (.dcx) deles (\"Corrigir\" cria essa vers\xC3\xA3o)");
+    if (no_visible_difference(meta)) add("no_visible_difference", {}, kNoDifferenceEn, kNoDifferencePt);
+    return out;
 }
 
 }  // namespace
@@ -155,6 +246,7 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
         a.variants.push_back(std::move(v));
     }
     a.needs_choice = a.variants.size() > 1;
+    if (!a.loose) a.left_out = find_left_out(paths, roots);
     // what Soulbrandt cannot load in this package (docs/compatibility.md): the names, plus a few small files read as evidence
     {
         CompatInput ci;
@@ -180,6 +272,7 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
         if (!a.conversion.kind.empty() || !found->unresolved.empty()) more.findings.push_back(adaptation_finding(a.conversion, found->unresolved));
         if (!more.findings.empty()) merge_compat(a.compat, more);
     }
+    if (!a.conversion.kind.empty() && a.conversion.kind != "locked_files") a.left_out.clear();   // the package is only read to build the mod
     if (a.conversion.kind == "locked_files") {   // the package's own files, minus what is left out
         for (ArchiveVariant& v : a.variants)
             if (v.path == a.conversion.root) {
@@ -608,6 +701,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     }
     out.info = classify_mod(target, so);
     out.info.enabled = on;
+    out.notes = install_notes(an.value(), out.info, meta);
     tidy_after_op();
     whole.report_step("finish", 100, 100, 1, 1, name);
     return out;
@@ -836,7 +930,7 @@ Status Manager::fix(const std::string& name, const OpContext& ctx) {
     ScanOptions so;
     so.game = game_index();
     ModInfo info = classify_mod(folder, so);
-    if (info.problem != Problem::FixIt)
+    if (info.problem != Problem::FixIt && info.needs_compressed.empty())
         return make_error(ErrorCode::InvalidArgument, name, "\"" + name + "\" has nothing that Fix it can do.", info.reason);
     if (auto st = check_mod_write(write_scope(), name, folder); !st.ok()) return st;
     auto rp = restore_->create("fix", "Before fixing " + name, now(), slice(ctx, 0, 40));

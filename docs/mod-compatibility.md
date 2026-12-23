@@ -5,7 +5,7 @@
 All 151 mods listed on the [Demon's Souls page on Nexus Mods](https://www.nexusmods.com/demonssouls) on 2026-12-23, sorted by whether they should work with [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt), the native PC port.
 
 > [!IMPORTANT]
-> **Almost all of this comes from reading each mod's page, not from playing.** We loaded only 2 of the 151 mods in the game and looked inside the files of 6 more. "Should work" is an estimate based on [Soulbrandt's mod rules](soulbrandt-contract.md) and on what the page says the mod changes. It is not a promise.
+> **Most of this comes from reading each mod's page, not from playing.** We ran 15 of the 151 mods in the game (see [what we tested](#should-work), with what was not proven). "Should work" is an estimate based on [Soulbrandt's mod rules](soulbrandt-contract.md) and on what the page says the mod changes. It is not a promise.
 
 **Found a mistake, or tested a mod?** [Tell us here](https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title=Mod%20compatibility%3A%20). Mod authors are very welcome. Please include the mod's name, your Soulbrandt version and what happened.
 
@@ -13,9 +13,9 @@ All 151 mods listed on the [Demon's Souls page on Nexus Mods](https://www.nexusm
 
 | Result | Mods | Meaning |
 |---|--:|---|
-| [Should work](#should-work) | 107 | Replaces game files, which is what Soulbrandt loads |
-| [Needs an extra step](#needs-an-extra-step) | 5 | Should be usable, but not by simply installing it. The note says what to do |
-| [Not yet](#not-yet) | 6 | Does not work as it comes. It would have to be adapted first |
+| [Should work](#should-work) | 112 | Replaces game files, which is what Soulbrandt loads |
+| [Needs an extra step](#needs-an-extra-step) | 4 | Should be usable, but not by simply installing it. The note says what to do |
+| [Not yet](#not-yet) | 2 | Does not work as it comes. It would have to be adapted first |
 | [Made for another game version](#made-for-another-game-version) | 8 | May not work on the US version (BLUS30443), which is the one the manager is made for |
 | [Not known](#not-known) | 4 | The page does not give enough to tell |
 | [Not a Soulbrandt mod](#not-a-soulbrandt-mod) | 21 | Tools, saves, ReShade presets, cheat tables and mods for the PS5 remake |
@@ -48,7 +48,8 @@ Soulbrandt itself warns that co-op with mods can have problems, such as missing 
 
 **Checked:** how we know.
 
-- **Loaded in game:** we turned it on in Soulbrandt and it loaded. The details are under the table.
+- **Tested in game:** we turned it on in Soulbrandt and looked at what changed. The details, and what was not proven, are under the first table.
+- **Loaded in game:** we turned it on in Soulbrandt and it loaded.
 - **Files:** we downloaded it and looked at the files, but have not run it in the game.
 - **Author:** the mod's own page says it is for Soulbrandt or was tested with it.
 - **Page only:** we read the page and nothing else.
@@ -60,12 +61,12 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 | Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [Boletaria Reborn Graphics Pack](https://www.nexusmods.com/demonssouls/mods/11) | Vahellis | Stays on | Page only |  |
-| [Gray outline removal](https://www.nexusmods.com/demonssouls/mods/8) | SonofUgly | Stays on | Page only |  |
+| [Gray outline removal](https://www.nexusmods.com/demonssouls/mods/8) | SonofUgly | Stays on | Tested in game | No visible difference was seen on Soulbrandt 0.2.2 in the screens we compared |
 | [Lens Flare Fix for RPCS3 and Depth of Field disabled](https://www.nexusmods.com/demonssouls/mods/3) | Vahellis | Stays on | Page only |  |
-| [Hi-Res Font Update with Button Glyphs](https://www.nexusmods.com/demonssouls/mods/53) | SJalltheway5 - SonofUgly | Stays on | Page only |  |
+| [Hi-Res Font Update with Button Glyphs](https://www.nexusmods.com/demonssouls/mods/53) | SJalltheway5 - SonofUgly | Stays on | Tested in game | Tested with the PS3 button glyphs |
 | [High Resolution Font](https://www.nexusmods.com/demonssouls/mods/7) | SonofUgly | Stays on | Page only | Separate steps for NA and EU |
 | [HD Equipment Textures](https://www.nexusmods.com/demonssouls/mods/141) | Boczekek | Stays on | Page only |  |
-| [Royal HUD](https://www.nexusmods.com/demonssouls/mods/57) | Bazelard | Stays on | Page only | Replaces the whole menu texture file |
+| [Royal HUD](https://www.nexusmods.com/demonssouls/mods/57) | Bazelard | Stays on | Tested in game | Replaces the whole menu texture file |
 | [Demon's Souls PC Remaster](https://www.nexusmods.com/demonssouls/mods/106) | fromsoftserve | Turns off | Loaded in game | Also changes map layout files, so Soulbrandt plays offline. Optional ReShade preset is separate |
 | [Demon's Souls Remake icons port](https://www.nexusmods.com/demonssouls/mods/27) | EddyHg80 - Alexandriel | Stays on | Page only | Replaces the whole menu texture file |
 | [Unofficial Patches](https://www.nexusmods.com/demonssouls/mods/19) | Vahellis | Turns off | Page only |  |
@@ -76,17 +77,17 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 | [Cheat Starting Class](https://www.nexusmods.com/demonssouls/mods/2) | Vahellis | Turns off | Page only | Needs a new save |
 | [Fortnite Dance Gesture](https://www.nexusmods.com/demonssouls/mods/16) | Dropoff | Turns off | Page only |  |
 | [Open Nexus Pantheon](https://www.nexusmods.com/demonssouls/mods/18) | Vahellis | Turns off | Page only |  |
-| [Soul Value Icons](https://www.nexusmods.com/demonssouls/mods/51) | ZeusOfTheCrows | Stays on | Page only | Replaces the whole menu texture file |
+| [Soul Value Icons](https://www.nexusmods.com/demonssouls/mods/51) | ZeusOfTheCrows | Stays on | Tested in game |  |
 | [The Nexus Reimagined](https://www.nexusmods.com/demonssouls/mods/136) | Boczekek | ? | Page only | New models, lighting and music. Load above other lighting mods |
 | [Forgiving Crystal Lizard Respawn](https://www.nexusmods.com/demonssouls/mods/110) | ottstein | Turns off | Page only |  |
 | [Level for free](https://www.nexusmods.com/demonssouls/mods/100) | Jonnno | Turns off | Page only |  |
-| [Demon's Souls Multiplayer Overhaul](https://www.nexusmods.com/demonssouls/mods/120) | Team Sleepy | Turns off | Page only | Only tested by its author on RPCS3 with RPCN. Not known how its co-op changes behave here |
+| [Demon's Souls Multiplayer Overhaul](https://www.nexusmods.com/demonssouls/mods/120) | Team Sleepy | Turns off | Tested in game | Tested with fog walls, in single player only. Its author only tested online on RPCS3 with RPCN |
 | [XBOX Controller GUI Prompts from Dark Souls Remastered and Graphics Fixes](https://www.nexusmods.com/demonssouls/mods/45) | TequilaSunset41 | Stays on | Page only | NA version only (BLUS30443). Its RPCS3 icons do nothing here |
 | [Removed Armor Restrictions](https://www.nexusmods.com/demonssouls/mods/77) | Valer8DeS | Turns off | Page only |  |
 | [Damage reduction mod](https://www.nexusmods.com/demonssouls/mods/93) | Nikolay97 | Turns off | Page only |  |
 | [Demon's Souls Remake Opening](https://www.nexusmods.com/demonssouls/mods/23) | aAnonim01 | Stays on | Page only |  |
-| [Consumables Weight Nothing](https://www.nexusmods.com/demonssouls/mods/137) | MarkusOfLondor | Turns off | Page only |  |
-| [Modern Roll for DeS](https://www.nexusmods.com/demonssouls/mods/113) | Nikolay97 | Turns off | Page only | Changes the player animations. Can clash with other animation mods |
+| [Consumables Weight Nothing](https://www.nexusmods.com/demonssouls/mods/137) | MarkusOfLondor | Turns off | Tested in game |  |
+| [Modern Roll for DeS](https://www.nexusmods.com/demonssouls/mods/113) | Nikolay97 | Turns off | Tested in game | Installed with Fix it |
 | [Modern Loading Screens With Tips](https://www.nexusmods.com/demonssouls/mods/71) | Boczekek | Stays on | Page only |  |
 | [Demon's Souls Remake OST](https://www.nexusmods.com/demonssouls/mods/84) | Jervan13 | Stays on | Page only |  |
 | [Maiden in Black Retexture](https://www.nexusmods.com/demonssouls/mods/63) | Boczekek | ? | Page only |  |
@@ -98,7 +99,7 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 | [Monk's Head Wrappings from Once Royal Mistress](https://www.nexusmods.com/demonssouls/mods/15) | gideovame | Turns off | Page only |  |
 | [Demon's Souls Remake Loading Screens](https://www.nexusmods.com/demonssouls/mods/85) | Jervan13 | Stays on | Page only |  |
 | [Penetrator Armor Set](https://www.nexusmods.com/demonssouls/mods/98) | Boczekek | ? | Page only |  |
-| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Turns off | Files | Every file goes in a place the game uses. It also changes characters and objects, so default server turns off. Not known if its PSX filter, a PS3 shader, shows up |
+| [Demon's Souls - Demastered](https://www.nexusmods.com/demonssouls/mods/142) | thegreatgramcracker | Turns off | Tested in game | Also changes characters and objects, so default server turns off. Its PSX filter was not checked separately |
 | [Tell All Restoration (Cut NPC)](https://www.nexusmods.com/demonssouls/mods/59) | king bore haha | Turns off | Page only |  |
 | [Primeval Demon - Pantheon Door - Monk's Head Wrappings Tweaks](https://www.nexusmods.com/demonssouls/mods/134) | SkullFire58 | Turns off | Page only | Has optional files for Tell All (59) and Return to the Tutorial (68) |
 | [Walk Through Walls](https://www.nexusmods.com/demonssouls/mods/12) | Vahellis | Turns off | Page only |  |
@@ -165,36 +166,64 @@ Two mods that change the same file can clash even if each one works alone. Soulb
 | [Demos's Souls Consumed by Despair](https://www.nexusmods.com/demonssouls/mods/190) | GGshlepa | Turns off | Page only |  |
 | [Magic Scaling Moonlight Sword](https://www.nexusmods.com/demonssouls/mods/199) | Serbagz | Turns off | Author | Made for Soulbrandt |
 | [Dark Silver Purple Edition](https://www.nexusmods.com/demonssouls/mods/66) | rbkabe | Stays on | Page only |  |
-| [Restored 6th Archstone (Model Only)](https://www.nexusmods.com/demonssouls/mods/201) | Krayfaus | Turns off | Page only |  |
+| [Restored 6th Archstone (Model Only)](https://www.nexusmods.com/demonssouls/mods/201) | Krayfaus | Turns off | Tested in game | Tested version: golden-bright. The package also has original-textures-dim |
+| [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Turns off | Tested in game | Made for the DeSPatcher program; Install builds it from your own game files. Tested version: warpmod_nocheat |
+| [Unisex Armor Simplified](https://www.nexusmods.com/demonssouls/mods/114) | ottstein | Turns off | Tested in game | Install builds it from your own armour files. Only one armour was tried (see below) |
+| [Demon's Souls Rusted Embers unfinished Edition](https://www.nexusmods.com/demonssouls/mods/122) | ZikSkullfall | Turns off | Tested in game | Install leaves out its two files locked for the PS3, so the new area behind the sixth Archstone stays closed. See below |
+| [Storm Ruler Anywhere](https://www.nexusmods.com/demonssouls/mods/44) | colorsolid | Turns off | Tested in game | Made for the DeSPatcher program; Install builds it. Tested only together with Better Archstones and Unisex Armor |
+| [Customizable Keyboard and Mouse Icons for Demon's Souls](https://www.nexusmods.com/demonssouls/mods/179) | NecroDiablo | Stays on | Tested in game | Install builds the alternative lock-on reticle from your own game. Only the reticle was tried |
 
-**What we tested**
+**What we tested** (Soulbrandt 0.2.2, US disc BLUS30443 01.00, 23 December 2026; one save, male character, level 27; offline, windowed)
 
-- **Demon's Souls PC Remaster:** Soulbrandt 0.2.2, 2026-12-21: loads and shows in the Nexus. Not played further.
+| Mod | What was seen in the game |
+|---|---|
+| Customizable Keyboard and Mouse Icons (179), reticle | The lock-on mark is a small white dot |
+| Royal HUD (57) | Other HUD ornaments, soul icon, status icons and its own lock mark |
+| Soul Value Icons (51) | Soul items show their value (200, 400, 800, 1,000) |
+| Hi-Res Font with Button Glyphs (53) | Thinner, sharper letters |
+| Gray outline removal (8) | No visible difference from the game without it (menus, HUD and inventory) |
+| Better Archstones (32), warpmod_nocheat | The 1-1 Archstone offers the five worlds; travel 1-1 to 2-2 to 5-1; cancel works |
+| Storm Ruler Anywhere (44), combined with Better Archstones | The sword is given on entering 1-1 and its wind blade turns on and off; travel still works |
+| Unisex Armor Simplified (114) | The male character could wear the Dull Gold Armor |
+| Consumables Weight Nothing (137) | Consumables weigh 0.0 (burden 91.0 to 71.4) |
+| Multiplayer Overhaul (120), with fog walls | The four bosses of world 1 have four times the health (1-1: 1035 to 4140) |
+| Demon's Souls - Demastered (142) | Low-resolution textures, fonts and menus everywhere |
+| Restored 6th Archstone (201), golden-bright | The broken stone is whole, with its wings and light |
+| Modern Roll for DeS (113) | The heavy roll repeats every 0.82 s (never faster than 1.25 s without it) |
+| Rusted Embers (122) | With its two locked files taken out by hand: the game runs, the Nexus and area names change, 1-1, 2-1, 3-1 and 5-1 are changed and all six areas load. The manager's own install, which also keeps the sixth Archstone closed, has not been run in the game yet |
+| Demon's Souls PC Remaster (106) | Loads and shows in the Nexus (21 December 2026) |
+
+Turning gameplay mods off on the same save worked: the save loads and the Archstone is as before (the Storm Ruler stays in the bag and the armour stays worn).
+
+Royal HUD and the reticle of 179 are in the same menu file. With the reticle higher in the list, combining them shows both (Royal HUD's look and the small white mark). With Royal HUD higher, only Royal HUD shows: both change the lock mark, so combining cannot keep the reticle.
+
+A mod that has only `menu\menu.tpf` (not `menu.tpf.dcx`) changes nothing: the game never opens that file. The manager now says so and offers Fix it.
+
+**Not proven**
+
+- Modern Roll's longer untouchable time.
+- Multiplayer Overhaul online, and its fog walls.
+- Better Archstones in worlds 3 and 4, on a save without that unlock, and the cheat version.
+- Storm Ruler Anywhere on its own.
+- Unisex Armor beyond the Dull Gold Armor, which was put in the bag by editing the test save.
+- Rusted Embers' new area, and anything past the arrival points.
+- Any mod on another save, another disc region or in co-op.
 
 ## Needs an extra step
 
 | Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
-| [Better Archstones](https://www.nexusmods.com/demonssouls/mods/32) | colorsolid | Turns off | Loaded in game | Made for the DeSPatcher program. For now only a command line tool of the project can build it from your own game files; doing it inside Install is in the works. The page also mentions ready-made script files |
 | [Demon's Souls Multiplayer Overhaul (Adjusted)](https://www.nexusmods.com/demonssouls/mods/184) | xTheSymPhoNic | Turns off | Page only | Adjusted version of Multiplayer Overhaul (120). The page may ask you to install that one first. Its folder path is for another version of the game |
 | [FreeCam Teleport (RPCS3 patch)](https://www.nexusmods.com/demonssouls/mods/187) | Vergervan | Turns off | Page only | RPCS3 patch file. Soulbrandt reads these, but not every patch applies |
 | [Luck and Drop Rate Fixes](https://www.nexusmods.com/demonssouls/mods/197) | EURONOMOS | Turns off | Page only | RPCS3 patch file, which Soulbrandt reads (not every patch applies). The optional drop table change needs the Smithbox editor |
 | [Offline Monks Head Collar and Head Wrappings (Soulbrandt)](https://www.nexusmods.com/demonssouls/mods/200) | RaptorMelonMods | Turns off | Author | Comes as an xdelta patch you apply to your own parameter file first (steps on the page). The page says it was tested with Soulbrandt 0.2.1 |
-
-**What we tested**
-
-- **Better Archstones:** Soulbrandt 0.2.2, 2026-12-21: the built mod loads. The new archstone list was not checked.
 
 ## Not yet
 
 | Mod | Author | Default server | Checked | Notes |
 |---|---|---|---|---|
 | [DemonsSouls Item Randomiser](https://www.nexusmods.com/demonssouls/mods/22) | Keeko | Turns off | Files | A Windows program that shuffles your parameter file. Installing the download as it is does nothing |
-| [Unisex Armor Simplified](https://www.nexusmods.com/demonssouls/mods/114) | ottstein | Turns off | Files | Its .bat script copies 148 armour files from your own game. Installing the download as it is does nothing. It can be adapted: the script only copies and renames files |
-| [Demon's Souls Rusted Embers unfinished Edition](https://www.nexusmods.com/demonssouls/mods/122) | ZikSkullfall | Turns off | Files | Most files are ready to use. One file of its new area is locked for the PS3, and Soulbrandt does not read locked mod files, so it may refuse the mod as it comes. The optional program patch for that area is an xdelta, not tried yet |
 | [Demon's Souls Omni-Directional Rolling Mod](https://www.nexusmods.com/demonssouls/mods/192) | hamzafallahi | Turns off | Files | RPCS3 patch file. It adds new code to the game program, and Soulbrandt says it does not build that kind of patch yet |
-| [Storm Ruler Anywhere](https://www.nexusmods.com/demonssouls/mods/44) | colorsolid | Turns off | Files | Made for the DeSPatcher program, like Better Archstones (32), but in another layout that the manager does not read yet. It already includes warping between archstones |
-| [Customizable Keyboard and Mouse Icons for Demon's Souls](https://www.nexusmods.com/demonssouls/mods/179) | NecroDiablo | Stays on | Page only | Built by a .bat tool, and needs Gray outline removal (8) |
 
 ## Made for another game version
 
