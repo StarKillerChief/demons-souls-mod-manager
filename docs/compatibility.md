@@ -19,7 +19,7 @@ Three actions, in this order of strength (`CompatAction`):
 |---|---|---|
 | **Info** | works, the player should know (RPCS3 `patch.yml`) | installs |
 | **Warn** | installs, but part of it does nothing or may not fit | installs, shows the note |
-| **Convert** | useless as it is, but the manager can build a normal mod from the player's own files | refuses a plain install; offers the button |
+| **Convert** | useless as it is, but the manager can build a normal mod from the player's own files | refuses a plain install; Install builds it (section 11) |
 | **Block** | nothing in it would load | refuses a plain install (`ErrorCode::ModIncompatible`); `allow_incompatible` / CLI `--force` overrides |
 
 Confidence (`Confidence`): **High** = the structure is unmistakable (several independent files agree, or a header parses),
@@ -34,6 +34,7 @@ confidence is capped at Medium and the doc says what would confirm it.
 | Kind (`code`) | Evidence in the package | Detection rule | Conf. | Action | Needs external program |
 |---|---|---|---|---|---|
 | `despatcher` | `DeSPatcher.exe` (+ Python runtime), `mods/<variant>/data.json` with `"hashes"`, `mods/<variant>/mNN.patch` (verified, section 3) | a folder holds `mNN.patch` **and** a `data.json` whose `hashes` is `{ "N": 64-hex }` (read as evidence); the program file raises High | High (Medium without the exe) | **Convert** (Block when `data.json` is not in that layout) | yes, until converted |
+| `copy_list` | `.bat`, `filelist*.txt`, `.mod` files (Unisex Armor Simplified) | the list passes the rules of section 11 and every `X.mod` it names is there | High | **Convert** | until converted |
 | `external_program` | `.exe .bat .cmd .msi .ps1 .vbs .jar .py .com .scr` anywhere | any such file, except DeSPatcher's own and ReShade's | High when nothing in the package is laid out like the game or the name says setup/install/patch/loader/inject/launcher/unpack/tool; Medium otherwise | **Block** when there are no game-shaped files, **Warn** beside game files (the files install, the program is never run) | yes |
 | `reshade_preset` | `.ini` with `Techniques=` and `[X.fx]` sections (verified on the PC Remaster preset), `.fx/.fxh` files, a `reshade-shaders` folder | the `.ini` is read (up to 128 KB); `Techniques=`+`.fx` section = High, one of them or `EffectSearchPaths=` = Medium | High / Medium | Block alone, Warn beside game files | yes (ReShade) |
 | `dll_injector` | ReShade's own DLL, or a DLL named like a Windows library: `dxgi d3d9 d3d10 d3d11 d3d12 opengl32 dinput8 dinput version winmm xinput1_3 xinput1_4 xinput9_1_0 dsound wininet d3dcompiler_47` | by file name only (from knowledge: these are the usual proxy names) | Medium | Block | yes |
@@ -60,7 +61,7 @@ Rules that keep the list honest:
 
 | Kind | Message | Button |
 |---|---|---|
-| `despatcher` (Convert) | Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O gerenciador pode montar o mod a partir do seu jogo, sem rodar o programa. | Montar a partir do seu jogo |
+| `despatcher` (Convert) | Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa. O Mod Manager faz a adaptação na instalação, sem rodar o programa. | |
 | `despatcher` (Block) | Este mod foi feito para o programa DeSPatcher, que o Soulbrandt não usa, e não dá para montá-lo aqui. | Abrir página do mod |
 | `external_program` (Block) | Este mod vem como programa (instalador ou ferramenta) que roda fora do jogo. O gerenciador não executa programas de mods. | Abrir página do mod |
 | `external_program` (Warn) | Este mod traz um programa junto dos arquivos. O gerenciador instala só os arquivos e nunca executa o programa. | |
@@ -192,7 +193,7 @@ C++ (core) and C ABI, all JSON in the shape below.
 | `Manager::compat(path)` / `desmm_compat(path)` | an archive file or an installed mod's folder (the Library's "Needs attention" explanation) |
 | `analyze_compat_meta(CompatMeta)` (C++, pure, no network) | badge a card or panel from Nexus text before download: `needs_external_program`, `ps5`, `ps5_maybe` |
 | `Manager::install_archive` / `desmm_install` | refuses with `mod.incompatible` when `compat.blocks_install`; `"allow_incompatible": true` overrides |
-| `Manager::convert_mod` / `desmm_convert` | the "Montar a partir do seu jogo" button; progress step `convert`; `out_dir` only builds (dry run) |
+| `Manager::convert_mod` / `desmm_convert` | builds a DeSPatcher mod already in a folder (CLI `convert`; `out_dir` is a dry run). The window has no button: Install does it (section 11) |
 | `Manager::check` / `desmm check` | each mod that is under Needs attention gets `compat.<kind>` warnings |
 
 ```json
