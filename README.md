@@ -1,103 +1,127 @@
-# Demon's Souls Mod Manager
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.png">
+    <img alt="Demon's Souls Mod Manager" src="assets/brand/logo-light.png" width="640">
+  </picture>
+</p>
 
-An external mod manager for **Soulbrandt 0.2.0 and later** (the rules of 0.2.2 are followed) (JonathanDC64's native PC port of Demon's Souls). It
-installs, updates, removes, orders and turns mods on or off by changing Soulbrandt's mods folder, which is the whole
-contract between a manager and the game.
+<p align="center">
+  <a href="README.md"><img alt="English (current)" src="https://img.shields.io/badge/English-b5342c?style=for-the-badge"></a>
+  <a href="README.pt-BR.md"><img alt="Português (Brasil)" src="https://img.shields.io/badge/Portugu%C3%AAs%20(Brasil)-3b424c?style=for-the-badge"></a>
+</p>
 
-**Status: milestone 4.** This repository holds the UI-less core, a C ABI, a command line tool and the desktop window
-(`desmm-ui.exe`, RmlUi + SDL3). The catalog, updates, collections and the header art from the player's own game are in (milestone 3). Nexus Mods is in
-as a **testing build** (milestone 4): Explore lists Demon's Souls mods from Nexus, the player signs in with a personal key, Premium
-accounts install with one click and free accounts use the website's download link (see `docs/nexus.md`). GitHub catalogs are
-kept in the code but shown as "Em breve". The same core is meant to be loadable inside the game.
+<p align="center">
+  <b>Install, order and undo mods for Soulbrandt, the native PC port of Demon's Souls.</b><br>
+  Unofficial fan project. No game files included.
+</p>
 
-> **AI-assisted.** This project is built with AI assistance (Claude), directed and reviewed by its owner. No game data,
-> fonts or extracted assets are in this repository; the tests use synthetic files only.
+<p align="center">
+  <img alt="Status: in testing" src="https://img.shields.io/badge/status-in%20testing-8d6b2f?style=flat-square">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2f5d86?style=flat-square">
+  <img alt="Interface in English and Brazilian Portuguese" src="https://img.shields.io/badge/interface-EN%20%7C%20PT--BR-2f5d86?style=flat-square">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-4b5560?style=flat-square"></a>
+</p>
 
-## What it does today
+![The Library: your mods in load order, with what each one changes](docs/images/library-en.png)
 
-* Finds Soulbrandt and reads its version without running it; refuses to pretend a pre-0.2.0 build has mods.
-* Lists mods in load order and tells which keep online play on (look only) and which make the game play offline
-  (gameplay), using the same rules as the game, plus the "needs attention" cases and their plain reasons.
-* Reads and writes `load_order.txt` exactly as the game does; queues changes while the game runs.
-* Follows Soulbrandt 0.2.2's mods: changed programs and patch files (the game's own Fix it reads them), native plugins
-  (labelled; the manager never allows one), open-format music, voices and movies, new worlds, shared param and text files
-  that the game combines, and the me3 mod profile `mods\soulbrandt.me3` (when the game uses it, the manager shows it and
-  refuses changes that would do nothing). See `docs/soulbrandt-contract.md`.
-* Shows which mods change the same file and which one wins.
-* Installs from a `.zip`, `.7z` or `.rar` (RAR 4 and 5) with the same safe extraction for every format, finds the content root,
-  offers the versions of a mod that ships several, swaps atomically and never loses the older copy. Installs from GitHub
-  Releases (HTTPS, SHA-256 verified). Password-protected archives and the parts of split archives (`.part1.rar`, `.7z.001`) are
-  refused with a plain message.
-* Uninstalls into a 7 day trash; keeps restore points before every change and can rebuild the mods folder to one.
-* Everything through a stable C ABI with progress and cancel; nothing in it is global.
+## What it does
 
-* Nexus Mods (testing build): browse and search with pictures, a mod's files grouped as main and optional, one-click install for
-  Premium, the `nxm://` link for free accounts (the handler is registered only when the player asks, for this Windows user
-  only), updates through the author's update chain, linking a hand-downloaded mod to its page. The key is the player's own
-  personal key, kept DPAPI-encrypted; the application is **not registered with Nexus yet**, which is why this is a testing build.
+- **Install from anywhere.** Drop a `.zip`, `.7z` or `.rar` on the window, or browse Nexus Mods inside the program.
+- **See what a mod really changes.** Each one is marked as fine for public online or not, by the same rules the game uses.
+- **Settle conflicts at a glance.** When two mods change the same file, you see which one wins and can swap the order.
+- **Undo anything.** A restore point is saved before each change, and removed mods stay in a trash for 7 days.
+- **Share your setup.** One code carries your mods, versions and order. Your friend pastes it and gets the same set.
+- **Play from the couch.** Every screen works with a controller, the keyboard or the mouse.
 
-Every place that takes a zip takes a `.7z` or `.rar` too: Install from file, drag and drop, Nexus Premium installs, `nxm://` links,
-the "download on the page, then install from file" path and collections. Only the parts of split archives are marked as not
-openable yet (see `docs/architecture.md`, "Archive formats").
+<table>
+  <tr>
+    <td width="50%"><img alt="Browse mods" src="docs/images/explore-en.png"><br><sub><b>Browse.</b> Search, filter and install.</sub></td>
+    <td width="50%"><img alt="Collections" src="docs/images/collections-en.png"><br><sub><b>Collections.</b> Your whole setup in one code.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img alt="Restore points" src="docs/images/restore-en.png"><br><sub><b>Restore points.</b> Go back to how it was.</sub></td>
+    <td width="50%"><img alt="Install a friend’s collection" src="docs/images/friend-en.png"><br><sub><b>From a friend.</b> See what will be installed before it happens.</sub></td>
+  </tr>
+</table>
 
-## Build
+<sub>The mods shown are real pages on Nexus Mods, used here as examples; their names and pictures belong to their authors: <a href="https://www.nexusmods.com/demonssouls/mods/11">Boletaria Reborn</a> and <a href="https://www.nexusmods.com/demonssouls/mods/19">Unofficial Patches</a> (Vahellis), <a href="https://www.nexusmods.com/demonssouls/mods/53">Hi-Res Font Update</a> (SJalltheway5, SonofUgly), <a href="https://www.nexusmods.com/demonssouls/mods/141">HD Equipment Textures</a> (Boczekek), <a href="https://www.nexusmods.com/demonssouls/mods/25">Xbox Controller GUI Prompts</a> (RockNRyder), <a href="https://www.nexusmods.com/demonssouls/mods/106">PC Remaster</a> (fromsoftserve) and <a href="https://www.nexusmods.com/demonssouls/mods/142">Demastered</a> (thegreatgramcracker). They are not part of this project. The window has a neutral look here; with your own game found, the frames and stone come from its files, read on your PC.</sub>
 
-Windows, MSVC (Visual Studio 2019 or later with the C++ tools), CMake 3.25+ and Ninja (both ship with Visual Studio).
+## Download
 
-```
-tools\build.bat debug test      # configure, build, run the unit tests
-tools\build.bat release
-```
+There is no public release yet: the program is being tested. Use **Watch → Custom → Releases** on this page to hear about the first one.
 
-Output is out of tree, under `C:\BoletariaWork\build\desmm` (change `binaryDir` in `CMakePresets.json`). Results:
-`desmm-ui.exe` (the window), `desmm.exe` (CLI), `desmm_abi.dll` (the C ABI), `desmm_capi.lib` and `desmm_core.lib`
-(static), `desmm_tests.exe`.
+You will need Windows 10 or 11 and [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt) 0.2.0 or later, set up with your own copy of the game.
 
-`.7z` / `.rar` reading needs four more pinned source trees (libarchive 3.8.11, zlib 1.3.2, xz 5.8.4, bzip2 1.0.8), cloned outside the
-repository into `C:\BoletariaWork\deps\archive` (`DESMM_ARCHIVE_DEPS_DIR`; exact tags and commits in `cmake/ArchivePins.cmake`).
-Without them the build still works and refuses `.7z` / `.rar` with a clear message (CMake warns).
+## Open source and private
 
-The window needs the pinned UI sources (RmlUi 6.3, FreeType 2.14.3, SDL3 3.4.18), cloned **outside** the repository into
-`C:\BoletariaWork\deps\ui` (`DESMM_UI_DEPS_DIR`; exact tags and commits in `cmake/UiPins.cmake`). Without them
-everything else still builds. To look at every screen without the game or any data:
+**We have no server and collect nothing about you.** Your Nexus key stays encrypted on your PC and is sent only to Nexus; we never receive it. The code is open for anyone to check. [Read the details](PRIVACY.md).
 
-```
-tools\snapshots.bat release          # PNGs of every screen (add "en" for English) in ...\build\desmm\snapshots
-python tools\ui_e2e.py release       # drives the window over the real core on throw-away folders, checks the disk
-python tools\nav_e2e.py              # controller / keyboard / mouse navigation checks (scripted input, a picture per step), at 100/125/150 % Windows scale too (sizes like 1920x1080@1.5)
-python tools\crop_sheet.py <exe> <outdir>   # how mod pictures of other shapes (16:9, 4:3, tall, tiny ...) are cropped (own test pictures)
-```
+## Download only from here
 
-The header paintings are the player's own and are never in this repository: put test copies in a folder of your own and
-set `DESMM_SNAPSHOT_ART` to see them in the snapshots.
+The only official place to get this program is the [Releases page of this repository](https://github.com/StarKillerChief/demons-souls-mod-manager/releases). The code is open, so other people can publish changed copies, and we cannot vouch for those. Each release lists the SHA-256 of its file, so you can check that yours is the same.
 
-## Try it (on a scratch folder, never on a real install)
+## Setting up Nexus Mods
 
-```
-desmm --mods D:\scratch\mods where
-desmm --mods D:\scratch\mods install "HD Menu.zip"
-desmm --mods D:\scratch\mods enable "HD Menu"
-desmm --mods D:\scratch\mods list
-desmm --mods D:\scratch\mods conflicts
-desmm --mods D:\scratch\mods restore list
-desmm --help
-```
+To use Nexus Mods in the program you need **a Nexus account** (a free one works) and, for now, **your own personal API key**. You find and choose mods without leaving the program.
 
-With `--mods` (or `DES_MODS_DIR`) the manager's own files go in `D:\scratch\mods-manager`. Without it, the mods folder
-is Soulbrandt's real one: `%LOCALAPPDATA%\Soulbrandt\mods` (0.2.1), or
-`%APPDATA%\DemonsSoulsRecomp\DemonsSouls\mods` when an earlier version left its settings there.
+1. Create an account on [Nexus Mods](https://www.nexusmods.com), if you do not have one.
+2. In the program, choose **Sign in to Nexus**.
+3. Open your [API keys page on Nexus](https://www.nexusmods.com/settings/api-keys) and sign in there.
+4. At the end of that page, under **Personal API Key**, copy your key. If you have none, create one there.
+5. Paste it in the program.
 
-## Documents
+> [!IMPORTANT]
+> The key works like a password for your Nexus account. Never use someone else's, and never share yours in a screenshot, a message or a bug report. It is stored encrypted on your PC and sent only to Nexus. If it ever leaks, revoke it on that same page and create a new one.
 
-* [`docs/architecture.md`](docs/architecture.md): modules, the C ABI, the state layout, install and restore design.
-* [`docs/soulbrandt-contract.md`](docs/soulbrandt-contract.md): what was checked against Soulbrandt's spec and where this
-  differs from a first reading of it.
-* [`include/desmm/desmm.h`](include/desmm/desmm.h): the C ABI, documented in the header.
+| Nexus account | How mods install |
+|---|---|
+| **Premium** | One click on **Install** in the program. |
+| **Free** | Files are downloaded one at a time on the Nexus website. Then choose **Install from this computer** in the program and pick the file. |
 
-## Licence
+This is Nexus's rule for downloads, not a limit of the program. You do not need Premium: order, conflicts, collections and restore points work the same with both.
 
-MIT (see `LICENSE`). Third party code and the code adapted from the BOLETARIA mod platform core are listed in
-`THIRD_PARTY_NOTICES.md`. Soulbrandt's source was read to confirm the folder contract; none of it is copied here.
+**Later on:** the program is not registered with Nexus yet, so this is a test feature. Once Nexus approves it, the plan is to sign in through the Nexus website, with no key to copy. You will still need a Nexus account.
 
-The window's font is **Old Standard TT** (SIL Open Font License 1.1), taken from the google/fonts repository; its source and
-checksums are in `assets/fonts/SOURCE.txt`, and the licence text sits next to the files in `assets/fonts/`.
+## Which mods work
+
+We read the page of every Demon's Souls mod on Nexus and sorted all 151 by whether they should work with Soulbrandt.
+
+**[See the compatibility list](docs/mod-compatibility.md)**. Most of it is an estimate from the mod pages, not from playing, and each row says how it was checked. Reports from players and mod authors are welcome.
+
+## Playing online with mods
+
+**Every mod that works in Soulbrandt can also be used online with friends, in Seamless co-op, as long as everyone in the party uses the same mods.** Mods that change gameplay only turn off the public online.
+
+**Collections make that easy:**
+
+1. Open **Collections** and copy your code.
+2. Your friend pastes it into their Mod Manager and sees what will be installed.
+3. The Mod Manager gets the same mods, in the same file versions, and puts them in the same load order.
+
+Nexus Premium accounts download everything at once. Free accounts confirm each download on the Nexus website, then open the code again to apply the order. The code does not turn off other mods your friend already has, so turn off any gameplay mod that is not in the collection.
+
+Soulbrandt warns that co-op with mods can still have problems. [More details in the compatibility list](docs/mod-compatibility.md#playing-online-with-mods).
+
+## Good to know
+
+- **Your game files are never changed.** Mods live in Soulbrandt's own mods folder.
+
+## For developers
+
+C++ core with a stable C ABI, a command line tool and an RmlUi + SDL3 window.
+
+[Build and test](docs/development.md) · [Architecture](docs/architecture.md) · [Soulbrandt's mod rules](docs/soulbrandt-contract.md) · [How compatibility is detected](docs/compatibility.md) · [Interface kit](docs/ui-kit.md)
+
+## Contributors
+
+| [**StarKillerChief**](https://github.com/StarKillerChief) | [**Claude**](https://github.com/claude) |
+| :---: | :---: |
+| Direction, design decisions and testing | Code, interface and documentation (AI, by Anthropic) |
+
+## Credits and licence
+
+MIT licence, see [LICENSE](LICENSE). Third-party code is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The font is Old Standard TT (SIL Open Font License 1.1).
+
+Soulbrandt is made by JonathanDC64 and is a separate project.
+
+<sub>This is an unofficial fan project with no connection to Sony Interactive Entertainment, FromSoftware or Atlus. Demon's Souls is a trademark of its owner. No game files are included or distributed; you need your own copy.</sub>

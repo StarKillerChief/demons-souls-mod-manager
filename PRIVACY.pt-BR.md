@@ -1,0 +1,32 @@
+# Privacidade
+
+[English](PRIVACY.md)
+
+**Não temos servidor e não coletamos nada sobre você.** O Demon's Souls Mod Manager não tem estatísticas de uso, rastreamento nem conta própria. O código é aberto, com licença MIT, e qualquer pessoa pode conferir.
+
+## Sua conta do Nexus
+
+| | O que acontece |
+|---|---|
+| **Chave (API Key)** | Fica salva só no seu PC, criptografada pelo Windows para o seu usuário, para você não precisar colar toda vez. Só é enviada ao Nexus. Nós nunca a recebemos. |
+| **Senha** | Você digita só na página do próprio Nexus. O programa não lê nem salva. |
+| **Nome e situação Premium** | O programa lê do Nexus para mostrar na janela. Nunca são enviados a nós nem anotados no registro. |
+| **Janela do Nexus dentro do programa** | É uma página de navegador normal. Os cookies do login ficam na pasta do programa, no seu PC, como em qualquer navegador. |
+
+**Sair do Nexus** apaga a chave salva. Você também pode cancelar a chave na [página de chaves do Nexus](https://www.nexusmods.com/settings/api-keys).
+
+## O que fica no seu PC
+
+Sua lista de mods, a ordem, as coleções, as configurações, os pontos de restauração e um registro do que o programa fez.
+
+## Com quem o programa se conecta
+
+- **Nexus Mods**, para procurar, mostrar e baixar mods.
+- **GitHub**, para ver se há versões novas e baixar mods publicados lá.
+- **Catálogos que você mesmo adicionar**, se adicionar algum.
+
+Como qualquer site, esses serviços veem o seu endereço IP e têm as próprias políticas de privacidade.
+
+## Relatórios de problema
+
+O relatório é um arquivo criado no seu PC. Nada é enviado sozinho: você decide se quer anexar a uma issue. Ele lista seus mods, a ordem, os conflitos, o registro do programa e as pastas usadas pelo jogo, com a sua pasta de usuário do Windows trocada por `%USERPROFILE%`. A sua chave do Nexus nunca entra. As issues do GitHub são públicas, então olhe o arquivo antes de anexar.

@@ -1,0 +1,32 @@
+# Privacy
+
+[Português](PRIVACY.pt-BR.md)
+
+**We have no server, and we do not collect anything about you.** Demon's Souls Mod Manager has no analytics, no telemetry and no account of its own. The source code is public under the MIT licence, so anyone can check this.
+
+## Your Nexus account
+
+| | What happens |
+|---|---|
+| **API key** | Saved only on your PC, encrypted by Windows for your Windows user, so you do not have to paste it every time. It is sent only to Nexus. We never receive it. |
+| **Password** | You type it only on Nexus's own page. The program does not read or save it. |
+| **Name and Premium status** | Read from Nexus to show in the window. Never sent to us, never written to the log. |
+| **Nexus window inside the program** | It is a normal browser page. Its sign-in cookies stay in the program's folder on your PC, as in any browser. |
+
+**Sign out of Nexus** deletes the saved key. You can also revoke the key on your [Nexus API keys page](https://www.nexusmods.com/settings/api-keys).
+
+## What stays on your PC
+
+Your mod list, order, collections, settings, restore points and a log of what the program did.
+
+## What the program connects to
+
+- **Nexus Mods**, to search, show and download mods.
+- **GitHub**, to check for new versions and download mods published there.
+- **Catalogs you add yourself**, if you add any.
+
+Like any website, these services see your IP address and have their own privacy policies.
+
+## Problem reports
+
+A report is a file created on your PC. Nothing is sent by itself: you decide whether to attach it to an issue. It lists your mods, their order, conflicts, the program's log and the folders used by the game, with your Windows user folder replaced by `%USERPROFILE%`. It never includes your Nexus key. Issues on GitHub are public, so look at the file before attaching it.
