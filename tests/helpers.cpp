@@ -3,6 +3,13 @@
 
 #include <atomic>
 #include <cstring>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 #include <fstream>
 
 #include "desmm/sha256.hpp"
@@ -14,12 +21,20 @@
 
 namespace th {
 
+static unsigned long process_id() {   // parallel runs of the suite share the test folder
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+
 TempDir::TempDir() {
     static std::atomic<int> counter{0};
     std::error_code ec;
     const fs::path base = fs::path(DESMM_TEST_ROOT);
     fs::create_directories(base, ec);
-    p_ = base / ("t" + std::to_string(counter++) + "-" + std::to_string(desmm::unix_now() % 100000));
+    p_ = base / ("t" + std::to_string(counter++) + "-" + std::to_string(desmm::unix_now() % 100000) + "-" + std::to_string(process_id()));
     fs::remove_all(p_, ec);
     fs::create_directories(p_, ec);
 }
