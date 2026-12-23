@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "desmm/rpcs3_patch.hpp"
 #include "desmm/compat.hpp"
 
 #include <algorithm>
@@ -637,9 +638,34 @@ CompatReport analyze_compat(const CompatInput& in) {
         f.code = compat_kind_code(f.kind);
         f.action = CompatAction::Info;
         f.confidence = Confidence::High;
-        f.reason = "An RPCS3 patch file. Soulbrandt 0.2.2 reads patch.yml and applies the patches that fit when the player presses Fix it in its Mods window (docs/143 4c).";
-        f.message_pt = patch_odd ? "Traz um patch do RPCS3 (arquivo .yml). O Soulbrandt aplica só os patches simples quando você aperta Fix it na janela Mods do jogo; um que desvia para código novo (code cave) fica de fora. O mod fica só para jogo offline."
-                                 : "Traz um patch de programa (patch.yml). O Soulbrandt aplica quando você aperta Fix it na janela Mods do jogo; o mod fica só para jogo offline.";
+        f.reason = "An RPCS3 patch file. Soulbrandt 0.2.2 reads it at start and applies the patches made for the disc: data at once, code by building the game again (docs/143 4c).";
+        f.message_pt = patch_odd ? "Traz um patch do RPCS3 (arquivo .yml). O Soulbrandt s\xC3\xB3 l\xC3\xAA os nomes patch.yml ou terminados em _patch.yml, e aplica ao abrir o jogo (um que precisa de c\xC3\xB3" "digo novo, code cave, fica de fora); o mod fica s\xC3\xB3 para jogo offline."
+                                 : "Traz um patch de programa (patch.yml). O Soulbrandt aplica sozinho ao abrir o jogo; o mod fica s\xC3\xB3 para jogo offline.";
+        // what the file itself shows: a patch that needs new code of its own is left out, whole
+        size_t ours = 0, caves = 0;
+        std::string left;
+        bool roll = false;
+        for (const std::string& rel : L.rel) {
+            const std::string* t = probe(rel);
+            if (!t || !ends_with(ascii_lower(rel), ".yml")) continue;
+            for (const PatchSummary& p : summarize_rpcs3_patch(*t, in.game_title_id)) {
+                if (!p.for_this_disc) continue;
+                ++ours;
+                if (p.cave) {
+                    ++caves;
+                    left += (left.empty() ? "" : ", ") + p.name;
+                    if (ascii_lower(p.name).find("omnidirectional roll") != std::string::npos) roll = true;
+                }
+            }
+        }
+        if (caves) {
+            f.action = CompatAction::Warn;
+            f.reason += " Needs new code (a code cave), which Soulbrandt leaves out: " + left + ".";
+            f.message_pt = caves < ours ? "S\xC3\xB3 parte deste patch se aplica: o Soulbrandt deixa de fora o que precisa de c\xC3\xB3" "digo novo (" + left + ")."
+                                        : "O Soulbrandt n\xC3\xA3o aplica este patch: ele precisa de c\xC3\xB3" "digo novo (code cave).";
+            if (roll)
+                f.message_pt += " Voc\xC3\xAA j\xC3\xA1 tem isso no pr\xC3\xB3prio Soulbrandt: Settings > Controls > Roll toward the stick (ligado por padr\xC3\xA3o).";
+        }
         rep.findings.push_back(std::move(f));
     }
     if (!other_ids.empty() && !own_id_seen) {
