@@ -447,6 +447,7 @@
  "req.not_needed": "Não precisa: o Soulbrandt já tem",
  "req.not_needed_ps3": "Não precisa no Soulbrandt",
  "req.not_needed_mm": "Não precisa: o Mod Manager já faz isso",
+ "req.not_needed_tested": "Não precisa: testado no Soulbrandt sem ele",
  "req.likely": "O Soulbrandt talvez já faça isso. Você escolhe se quer instalar.",
  "req.mentioned": "A página do mod cita este. Ele não é instalado sozinho.",
  "req.external": "De fora do Nexus: veja no site do autor",

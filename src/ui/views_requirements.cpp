@@ -31,7 +31,7 @@ std::string row(const std::string& n, const std::string& name, const std::string
 std::string chosen_mark(const Localizer& loc) { return " <span class=\"qchosen\">(" + t(loc, "req.chosen") + ")</span>"; }
 
 std::string not_needed_text(const Localizer& loc, const ReqItem& i) {
-    return t(loc, i.why == "manager" ? "req.not_needed_mm" : i.why == "ps3" ? "req.not_needed_ps3" : "req.not_needed");
+    return t(loc, i.why == "manager" ? "req.not_needed_mm" : i.why == "ps3" ? "req.not_needed_ps3" : i.why == "tested" ? "req.not_needed_tested" : "req.not_needed");
 }
 
 std::string buttons(const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; }

@@ -166,7 +166,12 @@ Result<RequirementData> RequirementData::parse(const std::string& curated_json, 
         if (const Json* r = v.get("requires"); r && r->is_array())
             for (const Json& e : r->array) {
                 if (id_of(e, "mod") <= 0) return bad();
-                m.required.push_back({id_of(e, "mod"), e.str("name")});
+                std::string since;
+                if (const Json* w = e.get("works_without"); w && w->is_object()) {
+                    since = w->str("since");
+                    if (since.empty() || w->str("reason").empty()) return bad();
+                }
+                m.required.push_back({id_of(e, "mod"), e.str("name"), since});
             }
         if (const Json* n = v.get("not_required"); n && n->is_array())
             for (const Json& e : n->array) m.not_required.insert(e.integer);
@@ -273,13 +278,32 @@ struct Edge {
 };
 
 // The required mods of `id` from curated and official data (curated wins), and what is listed but not to be installed.
-void edges_of(const RequirementData& data, int64_t id, const ModRequirementInfo* info, std::vector<Edge>* required, std::vector<PlanEntry>* aside) {
+bool works_without(const CuratedRequirement& r, const std::string& version) {
+    return !r.works_without_since.empty() && parse_version_core(version) && compare_version_core(version, r.works_without_since) >= 0;
+}
+
+void edges_of(const RequirementData& data, int64_t id, const ModRequirementInfo* info, const std::string& version, std::vector<Edge>* required,
+              std::vector<PlanEntry>* aside) {
     const CuratedMod* cur = nullptr;
     if (auto it = data.curated.find(id); it != data.curated.end()) cur = &it->second;
     std::set<int64_t> seen{id};
     if (cur)
         for (const CuratedRequirement& r : cur->required)
-            if (seen.insert(r.mod_id).second) required->push_back({r.mod_id, ReqSource::Curated, r.name, {}, {}});
+            if (seen.insert(r.mod_id).second) {
+                if (!works_without(r, version)) {
+                    required->push_back({r.mod_id, ReqSource::Curated, r.name, {}, {}});
+                    continue;
+                }
+                PlanEntry e;
+                e.mod_id = r.mod_id;
+                e.name = r.name;
+                e.url = nexus_mod_page(r.mod_id);
+                e.source = ReqSource::Curated;
+                e.action = ReqAction::NotNeeded;
+                e.tested_without = true;
+                e.needed_by = {id};
+                aside->push_back(std::move(e));
+            }
     if (!info) return;
     for (const OfficialRequirement& r : info->official) {
         if (r.external && cur && std::any_of(cur->handled.begin(), cur->handled.end(), [&](const std::string& h) { return contains(ascii_lower(r.name + " " + r.url), ascii_lower(h).c_str()); }))
@@ -348,7 +372,7 @@ struct Walk {
                 if (stops(id)) continue;
                 std::vector<Edge> req;
                 std::vector<PlanEntry> aside;
-                edges_of(data, id, i, &req, &aside);
+                edges_of(data, id, i, in.soulbrandt_version, &req, &aside);
                 for (const Edge& e : req)
                     if (asked.insert(e.mod_id).second) next.push_back(e.mod_id);
             }
@@ -382,7 +406,7 @@ struct Walk {
 
         std::vector<Edge> req;
         std::vector<PlanEntry> aside;
-        if (!stops(id)) edges_of(data, id, i, &req, &aside);
+        if (!stops(id)) edges_of(data, id, i, in.soulbrandt_version, &req, &aside);
         for (PlanEntry& a : aside) plan.others.push_back(a);
         if (auto c = data.curated.find(id); c != data.curated.end())
             for (const std::string& tool : c->second.handled) {
@@ -438,6 +462,10 @@ RequirementPlan build_requirement_plan(const RequirementData& data, const PlanIn
         const auto cur = data.curated.find(root);
         for (int64_t id : i->page_mentions) {
             if (w.done.count(id) || (cur != data.curated.end() && cur->second.not_required.count(id))) continue;
+            if (cur != data.curated.end() && std::any_of(cur->second.required.begin(), cur->second.required.end(), [&](const CuratedRequirement& r) {
+                    return r.mod_id == id && works_without(r, in.soulbrandt_version);
+                }))
+                continue;   // listed already, as not needed
             PlanEntry e;
             e.mod_id = id;
             e.source = ReqSource::Page;
@@ -461,7 +489,7 @@ std::vector<InstalledIssue> check_installed_requirements(const RequirementData& 
         auto k = known.find(id);
         std::vector<Edge> req;
         std::vector<PlanEntry> aside;
-        edges_of(data, id, k == known.end() ? nullptr : &k->second, &req, &aside);
+        edges_of(data, id, k == known.end() ? nullptr : &k->second, version, &req, &aside);
         InstalledIssue issue;
         issue.folder = mod.folder;
         issue.mod_id = id;

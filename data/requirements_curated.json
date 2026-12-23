@@ -7,7 +7,7 @@
     },
     "179": {
       "name": "Customizable Keyboard and Mouse Icons for Demon's Souls",
-      "requires": [ { "mod": 8, "name": "Gray outline removal", "evidence": "Mod 179's page, 'How to Use', step 0, marks mod 8 as required (read 2026-12-23). The official list was empty that day." } ],
+      "requires": [ { "mod": 8, "name": "Gray outline removal", "evidence": "Mod 179's page, 'How to Use', step 0, marks mod 8 as required (read 2026-12-23). The official list was empty that day.", "works_without": { "since": "0.2.2", "reason": "Tested in game on Soulbrandt 0.2.2 (2026-12-23): the Modern reticle variation of 179 works alone, without mod 8, and mod 8 by itself shows no visible difference from vanilla. Not proven that Soulbrandt does what mod 8 does." } } ],
       "not_required": []
     }
   }

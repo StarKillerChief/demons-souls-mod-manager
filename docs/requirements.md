@@ -59,7 +59,11 @@ necessarily the first one with the feature.
 
 "docs/..." are Soulbrandt's own documents. None of these was compared in game by us.
 
-Curated requirements: 179 needs 8 (its page says required). Nothing else: 184's "install the original mod first" is
+Curated requirements: 179 needs 8 (its page says required), **not needed on Soulbrandt 0.2.2 or later**
+(`works_without`): tested in game on 2026-12-23, the Modern reticle variation of 179 works alone, and mod 8 by itself
+shows no visible difference. That does not prove Soulbrandt does mod 8's job, and only that variation was tried. From
+that version on 8 is neither reported missing nor queued for 179, even if Nexus lists it; the screen shows it as
+"Não precisa: testado no Soulbrandt sem ele". On an older or unknown version it is still required. Nothing else: 184's "install the original mod first" is
 conditional, 136 and 72 are about compatibility or order, 134 is "the mod you want to use with it".
 
 ## The plan

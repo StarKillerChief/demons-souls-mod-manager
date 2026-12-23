@@ -27,7 +27,7 @@ bool FixtureBackend::requirement_plan(int64_t mod_id, ReqPlanUi& out) {
     }
     if (mod_id == 3096) {   // "Dificuldade ajustável": one to fetch, one here already, one Soulbrandt does, one the manager does
         out.steps = {item(2210, "Correção de cortes de luz (exemplo)", "install", false, 19), item(3096, "Dificuldade ajustável (exemplo)", "install", true, 12)};
-        out.others = {item(915, "Armaduras sem desbotar (exemplo)", "installed"), item(8, "Gray outline removal", "not_needed", false, 0, "soulbrandt"),
+        out.others = {item(915, "Armaduras sem desbotar (exemplo)", "installed"), item(8, "Gray outline removal", "not_needed", false, 0, "tested"),
                       item(0, "DeS-BNDBuild", "not_needed", false, 0, "manager")};
         return true;
     }

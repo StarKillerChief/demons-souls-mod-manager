@@ -40,6 +40,7 @@ struct SoulbrandtCovers {
 struct CuratedRequirement {
     int64_t mod_id = 0;
     std::string name;
+    std::string works_without_since;   // from this Soulbrandt on, we tested the mod without it: not needed
 };
 struct CuratedMod {
     std::string name;
@@ -114,6 +115,7 @@ struct PlanEntry {
     std::string covered_pt, covered_en; // the reason, when Soulbrandt covers all or part of it
     bool covered_part = false;
     bool by_manager = false;             // NotNeeded because the Mod Manager does that step itself
+    bool tested_without = false;         // NotNeeded because a test on Soulbrandt worked without it
     std::string url, notes;
     std::string folder;                 // installed: its mods folder
     std::vector<int64_t> needed_by;

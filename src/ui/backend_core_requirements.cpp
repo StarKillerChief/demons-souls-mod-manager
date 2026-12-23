@@ -17,7 +17,7 @@ ReqItem item_of(const PlanEntry& e) {
     r.main = e.is_main;
     r.likely = e.likely_covered;
     r.size = e.size_bytes;
-    if (e.action == ReqAction::NotNeeded) r.why = e.by_manager ? "manager" : e.covered_pt.empty() ? "ps3" : "soulbrandt";
+    if (e.action == ReqAction::NotNeeded) r.why = e.by_manager ? "manager" : e.tested_without ? "tested" : e.covered_pt.empty() ? "ps3" : "soulbrandt";
     if (e.action == ReqAction::Unavailable) r.why = e.notes;
     return r;
 }

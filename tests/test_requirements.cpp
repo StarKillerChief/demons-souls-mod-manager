@@ -86,6 +86,31 @@ TEST(requirements_builtin_data_is_the_reviewed_seed) {
     CHECK(!RequirementData::parse("{}", "{}").ok());
 }
 
+TEST(requirements_179_does_not_need_8_on_a_soulbrandt_it_was_tested_on) {
+    const RequirementData& d = RequirementData::builtin();
+    for (const char* version : {"0.2.2", "0.3.0", "0.2.1", ""}) {
+        const bool tested = std::string(version) >= "0.2.2";
+        PlanInput in;
+        in.roots = {179};
+        in.soulbrandt_version = version;
+        in.lookup = [](const std::vector<int64_t>& asked) {   // Nexus lists it too, and the page mentions it
+            std::map<int64_t, ModRequirementInfo> m;
+            for (int64_t id : asked) {
+                m[id].mod_id = id;
+                m[id].official_checked = true;
+                if (id == 179) m[id].official.push_back({8, 0, "Gray outline removal", "", "", false}), m[id].page_mentions = {8};
+            }
+            return m;
+        };
+        const RequirementPlan p = build_requirement_plan(d, in);
+        CHECK_EQ(p.steps.size(), size_t(tested ? 1 : 2));
+        CHECK_EQ(entry(p.others, 8) != nullptr, tested);
+        if (tested && entry(p.others, 8)) CHECK(entry(p.others, 8)->action == ReqAction::NotNeeded && entry(p.others, 8)->tested_without);
+        const auto issues = check_installed_requirements(d, {{179, {"Icons", true}}}, {}, version);
+        CHECK_EQ(issues.empty(), tested);
+    }
+}
+
 TEST(requirements_confirmed_needs_a_known_and_new_enough_soulbrandt) {
     const RequirementData& d = RequirementData::builtin();
     CHECK(soulbrandt_covers(d, 192, "0.2.2")->confirmed);
