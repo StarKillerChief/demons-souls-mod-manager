@@ -52,6 +52,9 @@ add_library(desmm_core STATIC
     src/core/adapt.cpp
     src/core/param.cpp
     src/core/recipes.cpp
+    src/core/randomizer.cpp
+    src/core/randomizer_game.cpp
+    src/core/manager_randomizer.cpp
     src/core/pair.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
@@ -152,6 +155,7 @@ add_library(desmm_ui_support STATIC
     src/ui/input.cpp
     src/ui/hero.cpp
     src/ui/views.cpp
+    src/ui/views_random.cpp
     src/ui/views_catalog.cpp
     src/ui/views_updates.cpp
     src/ui/catalog_rows.cpp
@@ -217,6 +221,7 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/app_nexus_window.cpp
         src/ui/app_updates.cpp
         src/ui/update_service.cpp
+        src/ui/app_random.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
         src/ui/backdrop_painter.cpp
@@ -290,6 +295,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_nexus_window.cpp
         tests/test_safety_nexus.cpp
         tests/test_updates.cpp
+        tests/test_randomizer.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
     if(TARGET desmm_ui_lib)

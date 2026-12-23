@@ -572,7 +572,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (!exists) {
         auto a1 = order_set_enabled(next, name, rq.enable);
         if (!a1.ok()) return a1.error();
-        auto a2 = order_move(a1.value(), name, MoveSpec{MoveSpec::Kind::Bottom, 0});
+        auto a2 = order_move(a1.value(), name, MoveSpec{rq.new_at_top ? MoveSpec::Kind::Top : MoveSpec::Kind::Bottom, 0});
         if (!a2.ok()) return a2.error();
         next = a2.value();
         on = rq.enable;
@@ -709,7 +709,7 @@ Result<ReinstallPlan> Manager::reinstall_plan(const std::string& name) {
     }
     const ModMeta& m = it->second;
     std::error_code ec;
-    if (m.source.kind == "generated") {
+    if (m.source.kind == "generated" || m.source.kind == "randomizer") {   // built from the player's game
         p.why = "generated";
         return p;
     }

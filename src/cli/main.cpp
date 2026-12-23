@@ -16,6 +16,11 @@
 #include "desmm/desmm.h"
 #include "desmm/no_dialogs.hpp"
 #include "desmm/json.hpp"
+#include "desmm/manager.hpp"
+#include "desmm/randomizer.hpp"
+#include "desmm/util.hpp"
+#include <fstream>
+#include <random>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -39,7 +44,7 @@ struct Args {
     }
 };
 
-const std::set<std::string> kValueOpts = {"--out", "--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version", "--author", "--link", "--credit"};
+const std::set<std::string> kValueOpts = {"--out", "--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version", "--author", "--link", "--credit", "--parts", "--seed"};
 const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--force", "--no-env", "--pt", "--plan", "--help", "-h"};
 
 std::vector<std::string> utf8_args(int argc, char** argv) {
@@ -422,6 +427,7 @@ void usage() {
         "  apply-pending                apply an order change queued while the game ran\n"
         "  meta <name> [--note T] [--color C] [--group G]\n"
         "  housekeeping                 purge old trash and restore points\n"
+        "  randomizer options | code | install | spoiler <file> | status   the Item Randomizer (--parts, --seed, --off)\n"
         "\n"
         "Options\n"
         "  --mods DIR      the mods folder (or set DES_MODS_DIR); the manager's own folder is then DIR\\..\\mods-manager\n"
@@ -429,6 +435,163 @@ void usage() {
         "  --json          print the raw JSON of the ABI call\n"
         "  --no-env        ignore DES_MODS_DIR and the other environment variables\n",
         stdout);
+}
+
+// ------------------------------------------------------------------------------------------------------ randomizer
+// The Item Randomizer, for in-game tests. It calls the core directly: the C ABI has no entry for it.
+
+const std::pair<const char*, unsigned> kParts[] = {{"map", desmm::kRandoMap},     {"enemies", desmm::kRandoEnemies}, {"bosses", desmm::kRandoBosses},
+                                                   {"shops", desmm::kRandoShops}, {"keys", desmm::kRandoKeys},       {"start", desmm::kRandoStart}};
+
+int randomizer_fail(const desmm::Diagnostic& d) {
+    std::fprintf(stderr, "Error: %s\n", d.message.c_str());
+    if (!d.hint.empty()) std::fprintf(stderr, "  What to do: %s\n", d.hint.c_str());
+    return int(d.code) > 255 ? 255 : int(d.code);
+}
+
+int randomizer_usage() {
+    std::fputs("Usage: desmm randomizer options\n"
+               "       desmm randomizer code [CODE] | [--parts LIST] [--seed N]\n"
+               "       desmm randomizer install [CODE] | [--parts LIST] [--seed N]  [--off]\n"
+               "       desmm randomizer spoiler <file> [CODE]     (no CODE: the installed one)\n"
+               "       desmm randomizer status\n",
+               stderr);
+    return 2;
+}
+
+// The code given as `text`, else one made of --parts (default: light) and --seed (default: a random one).
+bool randomizer_code(const Args& a, const std::string& text, desmm::RandoCode& out) {
+    if (!text.empty()) {
+        if (a.opt.count("--parts") || a.opt.count("--seed")) {
+            std::fprintf(stderr, "Give either a CODE or --parts and --seed, not both.\n");
+            return false;
+        }
+        auto c = desmm::rando_code_parse(text);
+        if (!c.ok()) return randomizer_fail(c.error()), false;
+        out = c.value();
+        return true;
+    }
+    const std::string list = a.get("--parts", "light");
+    out.options = 0;
+    for (size_t at = 0; at <= list.size();) {
+        const size_t comma = list.find(',', at);
+        const std::string word = list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+        unsigned bits = word == "light" ? desmm::kRandoLight : word == "full" ? desmm::kRandoAll : 0;
+        for (const auto& p : kParts)
+            if (word == p.first) bits = p.second;
+        if (!bits) {
+            std::fprintf(stderr, "Unknown part \"%s\". See: desmm randomizer options\n", word.c_str());
+            return false;
+        }
+        out.options |= bits;
+        if (comma == std::string::npos) break;
+        at = comma + 1;
+    }
+    if (a.opt.count("--seed")) {
+        const std::string n = a.get("--seed");
+        const unsigned long long v = std::strtoull(n.c_str(), nullptr, 10);
+        if (n.empty() || n.size() > 7 || n.find_first_not_of("0123456789") != std::string::npos || v > desmm::kRandoSeedMask) {
+            std::fprintf(stderr, "The seed is a number from 0 to %u.\n", unsigned(desmm::kRandoSeedMask));
+            return false;
+        }
+        out.seed = uint32_t(v);
+    } else {
+        out.seed = std::random_device{}() & desmm::kRandoSeedMask;
+    }
+    return true;
+}
+
+void randomizer_describe(const desmm::RandoCode& c) {
+    std::string parts;
+    for (const auto& p : kParts)
+        if (c.options & p.second) parts += (parts.empty() ? "" : ",") + std::string(p.first);
+    std::printf("Code : %s\nParts: %s\nSeed : %u\n", desmm::rando_code_text(c).c_str(), parts.c_str(), unsigned(c.seed));
+}
+
+int randomizer_command(const Args& a) {
+    const std::string sub = a.pos.size() > 1 ? a.pos[1] : std::string();
+    const std::string a2 = a.pos.size() > 2 ? a.pos[2] : std::string();
+    if (sub == "options") {
+        std::printf("Parts (--parts, comma separated): map, enemies, bosses, shops, keys, start\n"
+                    "  light = map,enemies,bosses,shops (the default)\n  full  = light plus keys,start\n"
+                    "Seed (--seed): 0 to %u; a random one when left out\n",
+                    unsigned(desmm::kRandoSeedMask));
+        return 0;
+    }
+    if (sub == "code") {
+        desmm::RandoCode c;
+        if (!randomizer_code(a, a2, c)) return 2;
+        randomizer_describe(c);
+        return 0;
+    }
+    if (sub != "install" && sub != "spoiler" && sub != "status") return randomizer_usage();
+    if (sub == "spoiler" && a2.empty()) return randomizer_usage();
+
+    desmm::ManagerOptions opt;
+    opt.locate.mods_dir = a.get("--mods");
+    opt.locate.data_dir = a.get("--data");
+    opt.locate.program_dir = a.get("--program");
+    opt.locate.game_dir = a.get("--game");
+    opt.locate.use_environment = !a.has("--no-env");
+    auto opened = desmm::Manager::open(std::move(opt));
+    if (!opened.ok()) return randomizer_fail(opened.error());
+    desmm::Manager& m = *opened.value();
+
+    if (sub == "status") {
+        auto s = m.randomizer_state();
+        if (!s.ok()) return randomizer_fail(s.error());
+        if (s->foreign) std::printf("A mod named \"Item Randomizer\" is there, but the manager did not make it.\n");
+        else if (!s->installed) std::printf("The Item Randomizer is not installed.\n");
+        else {
+            randomizer_describe(s->code);
+            std::printf("State: %s\n", s->enabled ? "on" : "off");
+            for (const std::string& n : s->above) std::printf("Above it in the order, changing the same tables: %s\n", n.c_str());
+        }
+        return 0;
+    }
+    if (sub == "install") {
+        desmm::RandoCode c;
+        if (!randomizer_code(a, a2, c)) return 2;
+        Progress prog;
+        desmm::OpContext ctx;
+        ctx.on_progress = [&prog](const desmm::Progress& p) { on_progress(p.step.c_str(), p.percent, p.done, p.total, p.item.c_str(), &prog); };
+        auto r = m.randomizer_apply(c, !a.has("--off"), ctx);
+        if (!r.ok()) return randomizer_fail(r.error());
+        randomizer_describe(c);
+        std::printf("Installed as \"%s\" (%s%s).\n", r->install.name.c_str(), r->install.enabled ? "on" : "off",
+                    r->install.order_queued ? ", order change queued until the game closes" : "");
+        if (r->install.profile_active) std::printf("A mod profile decides what is on: turn it on in the profile.\n");
+        for (const desmm::RandoOtherMod& o : r->others) std::printf("Also changes the item tables: %s (%zu clashing rows)\n", o.name.c_str(), o.clashing_rows);
+        if (auto s = m.randomizer_state(); s.ok())
+            for (const std::string& n : s->above) std::printf("Above it in the order, so it wins: %s\n", n.c_str());
+        std::printf("Restore point: %s\n", r->install.restore_id.c_str());
+        return 0;
+    }
+    // spoiler: from the given code (nothing needs to be installed), else from the installed one
+    std::vector<desmm::RandoSpoiler> rows;
+    if (a.pos.size() > 3) {
+        desmm::RandoCode c;
+        if (!randomizer_code(a, a.pos[3], c)) return 2;
+        auto game = desmm::load_rando_game(m.where().game_usrdir);
+        if (!game.ok()) return randomizer_fail(game.error());
+        auto layout = desmm::rando_generate(game.value(), c);
+        if (!layout.ok()) return randomizer_fail(layout.error());
+        rows = desmm::rando_spoiler(game.value(), layout.value());
+    } else {
+        auto r = m.randomizer_spoiler();
+        if (!r.ok()) return randomizer_fail(r.error());
+        rows = std::move(r.value());
+    }
+    std::ofstream f(desmm::path_from_utf8(a2), std::ios::binary | std::ios::trunc);
+    f << "kind\twhere\titem\tinstead of\tmerchant\n";
+    for (const desmm::RandoSpoiler& s : rows) f << s.kind << '\t' << s.where << '\t' << s.item << '\t' << s.before << '\t' << s.group << '\n';
+    f.flush();
+    if (!f) {
+        std::fprintf(stderr, "Error: the file \"%s\" could not be written.\n", a2.c_str());
+        return 1;
+    }
+    std::printf("%zu lines written to %s\n", rows.size(), a2.c_str());
+    return 0;
 }
 
 }  // namespace
@@ -452,6 +615,7 @@ int main(int argc, char** argv) {
     const std::string cmd = a.pos[0];
     const bool json = a.has("--json");
     g_pt = a.has("--pt");
+    if (cmd == "randomizer") return randomizer_command(a);
 
     Json opts = Json::object_();
     if (a.opt.count("--mods")) opts.set("mods_dir", a.get("--mods"));

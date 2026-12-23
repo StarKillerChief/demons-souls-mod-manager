@@ -54,6 +54,9 @@ public:
                      const std::atomic<bool>* cancel) override;
     OpResult switch_variant(const std::string& name, int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult uninstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    RandoInfo randomizer_info() override;
+    OpResult randomizer_apply(const std::string& code, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    bool randomizer_spoiler(std::vector<RandoRow>& out, ErrorInfo& err) override;
     OpResult fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;

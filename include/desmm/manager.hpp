@@ -34,6 +34,7 @@
 #include "desmm/nexus.hpp"
 #include "desmm/process_lock.hpp"
 #include "desmm/profile.hpp"
+#include "desmm/randomizer.hpp"
 #include "desmm/progress.hpp"
 #include "desmm/requirements.hpp"
 #include "desmm/restore.hpp"
@@ -138,6 +139,7 @@ struct InstallRequest {
     std::string reason;               // restore point reason override ("update"); default install / update
     std::filesystem::path staged_folder;   // instead of an archive: a folder already built on this PC (same volume as the mods folder); it is moved into place
     bool adapted = false;                  // the folder is a conversion made by the manager (recorded with kAdaptedFor)
+    bool new_at_top = false;               // a mod that was not installed goes to the top of the order, not the bottom
 };
 
 /// The Soulbrandt version the manager's conversions are made and tested for.
@@ -321,6 +323,26 @@ struct PendingReport {
     size_t entries = 0;
 };
 
+/// An enabled mod that changes the same item tables as the randomizer. Soulbrandt merges them row by row; where both
+/// change the same value, the mod higher in the order wins.
+struct RandoOtherMod {
+    std::string name;
+    size_t clashing_rows = 0;
+};
+struct RandoState {
+    bool installed = false;   // mods/Item Randomizer is there and the manager built it
+    bool enabled = false;
+    bool foreign = false;     // a folder with that name is there, but it is not ours: nothing may replace it
+    RandoCode code;
+    std::string code_text;
+    std::vector<std::string> above;   // enabled mods higher in the order that change item, shop or starting-gear rows: they win
+};
+struct RandoOutcome {
+    InstallOutcome install;
+    std::string code_text;
+    std::vector<RandoOtherMod> others;
+};
+
 class Manager {
 public:
     static Result<std::unique_ptr<Manager>> open(ManagerOptions options);
@@ -444,6 +466,13 @@ public:
     /// Installs what is missing (one progress bar), then applies on/off and the order of the collection's mods.
     Result<CatalogInstallOutcome> install_collection(const Collection& collection, bool allow_unverified = false, const OpContext& ctx = {});
 
+    // --- the item randomizer (docs/item-randomizer.md) ---
+    Result<RandoState> randomizer_state();
+    /// Builds "Item Randomizer" from the player's own game with this code, replacing an earlier one (with a restore point).
+    Result<RandoOutcome> randomizer_apply(const RandoCode& code, bool enable = true, const OpContext& ctx = {});
+    /// Where each moved item is, for the randomizer that is installed.
+    Result<std::vector<RandoSpoiler>> randomizer_spoiler();
+
     // --- restore points ---
     Result<std::vector<RestorePoint>> restore_points();
     Result<RestorePoint> create_restore_point(const std::string& label, const OpContext& ctx = {});
@@ -500,6 +529,8 @@ private:
     Result<CollectionPlan> plan_collection_unlocked(const Collection& collection);
     Status apply_collection_order_unlocked(const CollectionPlan& plan, const std::map<std::string, std::string>* folder_of = nullptr);
     Result<NexusInstallRequest> nexus_update_request_unlocked(const std::string& name);
+    RandoState randomizer_state_unlocked();
+    Result<RandoOutcome> randomizer_apply_unlocked(const RandoCode& code, bool enable, const OpContext& ctx, double lo, double hi);
     Result<std::vector<ModView>> list_unlocked(bool collect_files);
     Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
     void plan_pair_unlocked(const std::vector<ModView>& views, MergeReport& report, std::string* signature);

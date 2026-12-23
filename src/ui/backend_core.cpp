@@ -36,6 +36,7 @@ std::string source_label(const ModSource& s, bool adopted) {
     if (adopted && s.kind == "unknown") return "Pasta";
     if (s.kind == "github" || s.kind == "generated") return "GitHub";
     if (s.kind == "nexus") return "Nexus";
+    if (s.kind == "randomizer") return "Randomizer";
     if (s.kind == "file") return "Arquivo";
     return "Pasta";
 }
@@ -289,6 +290,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.catalog = v.meta.source.catalog;
         r.generated = v.meta.source.kind == "generated";
         r.options = v.meta.source.options;
+        if (v.meta.source.kind == "randomizer" && r.options.compare(0, 5, "code=") == 0) r.rando_code = r.options.substr(5);
         r.extra = v.meta.source.extra;
         r.nexus_file_id = v.meta.source.nexus_file_id;
         r.nexus_mod_id = v.meta.source.nexus_mod_id;
@@ -394,6 +396,9 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         }
         out.mods.push_back(std::move(r));
     }
+    for (ModRow& r : out.mods)
+        if (!r.rando_code.empty())
+            if (auto s = m->randomizer_state(); s.ok()) r.rando_above = s->above;
     return true;
 }
 
@@ -530,6 +535,66 @@ OpResult CoreBackend::uninstall(const std::string& name, const ProgressFn& progr
     r.name = name;
     if (r.ok) auto_merge(m);
     return r;
+}
+
+RandoInfo CoreBackend::randomizer_info() {
+    RandoInfo out;
+    ErrorInfo err;
+    if (Manager* m = mgr(&err))
+        if (auto s = m->randomizer_state(); s.ok()) out = {s->installed, s->foreign, s->code_text};
+    return out;
+}
+
+// The randomizer's failures in the window's own words (code 80 = show the sentence as it is).
+static ErrorInfo random_error(const Diagnostic& d) {
+    ErrorInfo e;
+    e.code = 80;
+    e.subject = kRandomizerModName;
+    e.message = d.message;
+    if (d.code == ErrorCode::Unsupported)
+        e.detail_pt = "O Item Randomizer s\xC3\xB3 funciona com a vers\xC3\xA3o norte-americana do jogo (BLUS30443). Nada foi mudado.";
+    else if (d.code == ErrorCode::GameFilesMissing)
+        e.detail_pt = "O Mod Manager n\xC3\xA3o achou os arquivos do seu jogo. Abra o Soulbrandt uma vez, termine a configura\xC3\xA7\xC3\xA3o e tente de novo.";
+    else if (d.code == ErrorCode::AlreadyExists)
+        e.detail_pt = "J\xC3\xA1 existe um mod chamado Item Randomizer que n\xC3\xA3o foi feito pelo Mod Manager. Desinstale ou renomeie a pasta dele.";
+    else
+        e.detail_pt = "N\xC3\xA3o foi poss\xC3\xADvel randomizar / embaralhar os itens. Nada foi mudado.";
+    return e;
+}
+
+OpResult CoreBackend::randomizer_apply(const std::string& code, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    OpResult out;
+    auto parsed = rando_code_parse(code);
+    auto r = parsed.ok() ? m->randomizer_apply(parsed.value(), true, make_ctx(progress, cancel)) : Result<RandoOutcome>(parsed.error());
+    if (!r.ok()) {
+        out.ok = false;
+        out.cancelled = r.error().code == ErrorCode::Cancelled;
+        out.error = r.error().code == ErrorCode::GameRunning ? to_error(r.error()) : random_error(r.error());
+        return out;
+    }
+    out.name = r->install.name;
+    out.enabled = r->install.enabled;
+    out.queued = r->install.order_queued;
+    out.profile_active = r->install.profile_active;
+    for (const RandoOtherMod& o : r->others) out.notes.push_back(o.name);
+    auto_merge(m);
+    return out;
+}
+
+bool CoreBackend::randomizer_spoiler(std::vector<RandoRow>& out, ErrorInfo& err) {
+    Manager* m = mgr(&err);
+    if (!m) return false;
+    auto r = m->randomizer_spoiler();
+    if (!r.ok()) {
+        err = random_error(r.error());
+        return false;
+    }
+    out.clear();
+    for (const RandoSpoiler& s : r.value()) out.push_back({s.kind, s.item, s.before, s.where});
+    return true;
 }
 
 OpResult CoreBackend::fix(const std::string& name, const ProgressFn& progress, const std::atomic<bool>* cancel) {

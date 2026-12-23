@@ -6,6 +6,7 @@
 #include "ui/views_detail.hpp"
 #include "ui/views_catalog.hpp"
 #include "ui/views_updates.hpp"
+#include "ui/views_random.hpp"
 #include "desmm/locator.hpp"
 #include "desmm/merge.hpp"
 
@@ -158,6 +159,7 @@ std::string version_text(const std::string& v) {
 }
 
 std::string source_label(const Localizer& loc, const std::string& src) {
+    if (src == "Randomizer") return loc.tr("rnd.made");
     if (src == "Arquivo") return loc.tr("src.file");
     if (src == "Pasta") return loc.tr("src.folder");
     if (src == "Incluído") return loc.tr("src.builtin");
@@ -636,6 +638,7 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
     h += "<div class=\"sbtns\">" + btn("small primary", "sugptbr", "main", html_escape(loc.tr("empty.sug.btn"))) + "</div></div>";
     h += "</div>";
     h += "<p class=\"muted small\">" + html_escape(loc.tr("empty.folder", {s.setup.mods_dir})) + "</p>";
+    h += "<div class=\"sbtns rndentry\">" + btn("small", "rnd", "main", ico("shuffle") + "Item Randomizer") + "</div>";
     return h + "</div></div>";
 }
 
@@ -679,7 +682,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     {
         const std::string ps = picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name));
         // no picture (yet): the flat colour carries the mod's first letter, so it reads as a placeholder and not as a broken image
-        h += "<div class=\"thumb\" style=\"" + ps + "\">" + (ps.find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div>";
+        h += "<div class=\"thumb\" style=\"" + ps + "\">" + (ps.find("decorator") == std::string::npos ? "<span class=\"ph\">" + (m.rando_code.empty() ? html_escape(initial_of(m.name)) : ico("shuffle")) + "</span>" : std::string()) + "</div>";
     }
     // name, then where it came from in small text beside it; the tags below, the online state first; the variation on its own line
     const std::string origin = (m.version.empty() ? std::string() : version_text(m.version) + " \xC2\xB7 ") + source_label(loc, m.source);
@@ -733,6 +736,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
         g += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder")));
         return g;
     }
+    if (!m.rando_code.empty()) return random_side_html(s, loc, m) + hints_html(loc, m);
     std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name)) + "\">" +
                     (picture_style(s, m.catalog, 0).find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, m.name)) + "</h2>";
     h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div></div></div>";
@@ -935,6 +939,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         if (!m.update.empty()) ++nupd;
     h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
     h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
+    h += btn("small rndentry", "rnd", "main", ico("shuffle") + "Item Randomizer");
     h += "<span class=\"sp\"></span><span class=\"muted small libcount\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(player_mods(s))})) + " · " +
          (offline ? "<span class=\"warnc\">" + html_escape(loc.tr("libsrv.off")) + "</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     h += "<div class=\"pane coop\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
@@ -1021,6 +1026,9 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
     auto foot = [](const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; };
     switch (m.kind) {
         case ModalKind::None: return {};
+        case ModalKind::Randomizer:
+        case ModalKind::RandoDone:
+        case ModalKind::RandoSpoiler: return random_modal_html(s, loc);
         case ModalKind::CatalogOptions:
         case ModalKind::Requirements:
         case ModalKind::Unverified:
@@ -1033,7 +1041,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::SelfUpdating:
         case ModalKind::SelfUpdateFailed: return update_modal_html(s, loc);
         case ModalKind::Uninstall:
-            return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" +
+            return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" + random_remove_warning(s, loc, m.arg) +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));
         case ModalKind::InstallVariants: {
             std::string h = "<h3>" + html_escape(loc.tr("vm.title", {std::to_string(m.variants.size())})) + "</h3><p>" + loc.tr("vm.body", {html_escape(m.install_name)}) + "</p>";

@@ -812,6 +812,7 @@ Result<Collection> Manager::export_collection(const std::string& name, const std
         it.variant = v.meta.source.variant_id;
         it.options = v.meta.source.options;
         it.on = v.info.enabled;
+        if (v.meta.source.kind == "randomizer") it.id = kRandomizerId;   // it travels as its code (in `options`), never as files
         if (!v.meta.source.repo.empty()) it.homepage = github_page(v.meta.source.repo);
         else if (v.meta.source.url.compare(0, 8, "https://") == 0 && v.meta.source.kind != "file") it.homepage = v.meta.source.url;
         if (!it.id.empty()) by_catalog[it.id] = c.items.size();
@@ -841,6 +842,25 @@ Result<CollectionPlan> Manager::plan_collection_unlocked(const Collection& colle
         p.item = item;
         p.name = item.name;
         p.homepage = item.homepage;
+        if (item.id == kRandomizerId) {
+            const RandoState have = randomizer_state_unlocked();
+            auto code = rando_code_parse(item.options.compare(0, 5, "code=") == 0 ? item.options.substr(5) : std::string());
+            p.name = kRandomizerModName;
+            if (!code.ok()) {
+                p.state = "unknown";
+                p.note = code.error().message;
+            } else if (have.foreign) {
+                p.state = "unavailable";
+                p.note = "Another mod already uses the name Item Randomizer.";
+            } else if (have.installed && have.code_text == rando_code_text(code.value())) {
+                p.state = "present";
+            } else {
+                p.state = "install";   // also over another code: playing together needs the same one
+                ++plan.to_install;
+            }
+            plan.items.push_back(std::move(p));
+            continue;
+        }
         const CatalogEntry* e = item.id.empty() ? nullptr : catalog_->find(item.id);
         if (e) {
             p.name = e->name;
@@ -951,6 +971,19 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
     std::map<std::string, std::string> folder_of;   // item id -> the folder its install really made (a name with ":" or "?" is changed on the way)
     for (size_t i = 0; i < n; ++i) {
         const PlanItem& p = *todo[i];
+        if (p.item.id == kRandomizerId) {
+            auto code = rando_code_parse(p.item.options.substr(5));   // the plan checked it
+            auto r = randomizer_apply_unlocked(code.value(), p.item.on, ctx_in, 100.0 * double(i) / double(n), 100.0 * double(i + 1) / double(n));
+            if (!r.ok()) {
+                if (r.error().code == ErrorCode::Cancelled) return r.error();
+                out.notes.push_back(r.error().message);
+                continue;
+            }
+            folder_of[p.item.id] = r->install.name;
+            out.names.push_back(r->install.name);
+            out.installed.push_back(std::move(r->install));
+            continue;
+        }
         if (p.item.id.compare(0, 6, "nexus-") == 0) {
             NexusInstallRequest nr;
             nr.mod_id = std::atoll(p.item.id.c_str() + 6);

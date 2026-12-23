@@ -285,6 +285,52 @@ void FixtureBackend::recompute_conflicts() {
 bool FixtureBackend::load_library(LibraryView& out, ErrorInfo&) {
     out = lib_;
     out.game_running = running_;
+    std::vector<std::string> higher;
+    for (ModRow& m : out.mods) {
+        if (!m.rando_code.empty() && m.on) m.rando_above = higher;
+        for (const FileRow& f : m.file_rows)
+            if (m.on && f.path.rfind("param/gameparam/", 0) == 0) {
+                higher.push_back(m.name);
+                break;
+            }
+    }
+    return true;
+}
+
+RandoInfo FixtureBackend::randomizer_info() {
+    for (const auto& m : lib_.mods)
+        if (!m.rando_code.empty()) return {true, false, m.rando_code};
+    return {};
+}
+
+OpResult FixtureBackend::randomizer_apply(const std::string& code, const ProgressFn& progress, const std::atomic<bool>*) {
+    if (progress) progress({"extract", 100, 1, 1, "Item Randomizer"});
+    size_t at = 0;   // a new one goes to the top; a re-roll keeps the player's position
+    for (size_t i = 0; i < lib_.mods.size(); ++i)
+        if (lib_.mods[i].name == "Item Randomizer") at = i;
+    remove_mod("Item Randomizer");
+    ModRow m = mod("Item Randomizer", true, "Randomizer", "", false, {"param/gameparam/gameparamna.parambnd.dcx"});
+    m.rando_code = code;
+    m.reinstall_how.clear();
+    lib_.mods.insert(lib_.mods.begin() + long(std::min(at, lib_.mods.size())), m);
+    recompute_conflicts();
+    OpResult r;
+    r.name = m.name;
+    r.enabled = true;
+    for (const ModRow& o : lib_.mods)
+        if (o.on && o.name != m.name)
+            for (const FileRow& f : o.file_rows)
+                if (f.path.rfind("param/gameparam/", 0) == 0) {
+                    r.notes.push_back(o.name);
+                    break;
+                }
+    return r;
+}
+
+bool FixtureBackend::randomizer_spoiler(std::vector<RandoRow>& out, ErrorInfo&) {
+    out = {{"key", "Chave de exemplo", "Poção de exemplo", "2-1"}, {"map", "Anel de exemplo", "Espada de exemplo", "1-1"}, {"map", "Escudo de exemplo", "Erva de exemplo x3", "5-1"},
+           {"enemy", "Pedra de exemplo", "Erva de exemplo", "1-1, 1-2"}, {"boss", "Alma de exemplo", "Outra alma de exemplo", ""}, {"shop", "Arco de exemplo", "Adaga de exemplo", ""},
+           {"start", "Lança de exemplo", "Espada de exemplo", "1000"}};
     return true;
 }
 

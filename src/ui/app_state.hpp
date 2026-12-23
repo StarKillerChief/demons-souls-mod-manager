@@ -43,6 +43,9 @@ enum class ModalKind {
     SelfUpdate,       // a newer version of this program: confirm
     SelfUpdating,     // downloading and checking it
     SelfUpdateFailed, // why not; nothing was changed
+    Randomizer,       // the Item Randomizer's options
+    RandoDone,        // arg = the code just applied
+    RandoSpoiler,     // where each item is (arg = the kind shown)
 };
 
 /// One file of the drop review.
@@ -160,7 +163,17 @@ struct ReportState {
     bool include = true;                // the player may leave it out of the issue
 };
 
+/// The Item Randomizer's dialogs.
+struct RandoUi {
+    unsigned options = 15;              // RandoOption bits
+    unsigned seed = 0;
+    bool custom = false;                // "Custom" was chosen (also shown when the ticks match no preset)
+    std::vector<RandoRow> spoiler;
+    std::vector<std::string> others;    // mods that change the same item tables (after applying)
+};
+
 struct AppState {
+    RandoUi rando;
     ReportState rep;
     UpdatesState upd;
     bool toast_check = false;           // the footer message carries a check mark

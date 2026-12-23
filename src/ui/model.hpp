@@ -107,6 +107,8 @@ struct ModRow {
     bool made_by_manager = false;     // the "Merged textures" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
     int64_t nexus_mod_id = 0;         // its Nexus page (0 = none), for a problem report's link
+    std::string rando_code;           // the Item Randomizer this manager made: its code ("" = any other mod)
+    std::vector<std::string> rando_above;   // on the randomizer's row: mods higher in the order that change the same item tables
 };
 
 struct PluginRow {
@@ -402,6 +404,18 @@ struct MetaChange {
     std::string note, color, group, ignored_update;
 };
 
+// --- the item randomizer ---------------------------------------------------------------------------------------------
+
+struct RandoInfo {
+    bool installed = false;
+    bool foreign = false;             // a folder with its name that the manager did not make
+    std::string code;                 // the installed one's
+};
+struct RandoRow {
+    std::string kind;                 // key | map | enemy | boss | shop | start
+    std::string item, before, where;  // where: stages; for "start" the class number
+};
+
 /// All calls block. The window runs them on its worker thread, except game_running() which is cheap.
 class Backend {
 public:
@@ -437,6 +451,14 @@ public:
     virtual OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// One request per repository; a mod that could not be checked carries `error` and no update.
     /// `include_nexus`: also ask Nexus about the mods installed from it (the player pressed "Check for updates").
+    // --- the item randomizer (a backend without a game has none) ---
+    virtual RandoInfo randomizer_info() { return {}; }
+    /// Builds it from the player's game; `notes` of the result: other mods that change the same item tables.
+    virtual OpResult randomizer_apply(const std::string& code, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+        (void)code, (void)progress, (void)cancel;
+        return {};
+    }
+    virtual bool randomizer_spoiler(std::vector<RandoRow>& out, ErrorInfo& err) { (void)out, (void)err; return false; }
     virtual bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) = 0;
     virtual bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) = 0;
     virtual OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) = 0;

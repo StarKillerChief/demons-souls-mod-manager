@@ -111,6 +111,10 @@ public:
     int64_t nexus_guess(const std::string& name) override;
     std::vector<std::string> take_nxm_links() override;
     std::string art_dir() override { return art_dir_; }
+    // the randomizer, with a made-up mod and spoiler list
+    RandoInfo randomizer_info() override;
+    OpResult randomizer_apply(const std::string& code, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    bool randomizer_spoiler(std::vector<RandoRow>& out, ErrorInfo& err) override;
     std::string program_version() override { return setup_.version; }
 
     void set_art_dir(std::string d) { art_dir_ = std::move(d); }

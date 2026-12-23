@@ -13,6 +13,9 @@ import argparse, json, os, subprocess, sys
 import numpy as np
 from PIL import Image
 
+for _s in (sys.stdout, sys.stderr):   # the texts checked are not limited to the console's code page
+    _s.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--exe", default=r"C:\BoletariaWork\build\desmm-ux3\Release\desmm-ui.exe")
 ap.add_argument("--out", default="contrast-out")
@@ -29,7 +32,8 @@ SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus
            "restore", "about", "drop-review", "modal-pcpick", "setup", "setup-notfound", "toast-warn", "modal-options", "update-centre", "modal-uninstall",
            "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "nexus-login", "nexus-account",
            "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report",
-           "up-notices", "up-gameplay", "up-adapted", "up-soulbrandt", "up-soulbrandt-tested", "up-confirm", "up-progress", "up-failed", "up-done", "up-explore", "up-report-mod", "up-coop-share"]
+           "up-notices", "up-gameplay", "up-adapted", "up-soulbrandt", "up-soulbrandt-tested", "up-confirm", "up-progress", "up-failed", "up-done", "up-explore", "up-report-mod", "up-coop-share",
+           "random", "random-custom", "random-done", "random-library", "random-spoiler", "random-above", "random-above-done"]
 # screens that need made-up newer versions (--updates) or a few actions first
 _BOTH = "installed=0.2.2,soulbrandt=0.3,manager=0.2"
 _NEW_GAME = "installed=0.3,soulbrandt=0.3,adapted,ptbr"

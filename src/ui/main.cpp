@@ -1588,6 +1588,26 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.next_job = 3;
                 app.dispatch("bsel|fog");
             }
+            if (screen.rfind("random", 0) == 0) {   // the Item Randomizer: random, random-custom, random-done, random-library, random-spoiler, random-above, random-above-done
+                app.dispatch("rnd"), settle();
+                st.rando.seed = 12345;
+                if (screen == "random-custom") app.dispatch("rndpre|custom"), app.dispatch("rndopt|16");
+                else app.rebuild();
+                if (screen == "random-done" || screen == "random-library" || screen == "random-spoiler" || screen.rfind("random-above", 0) == 0) app.dispatch("rndgo"), settle();
+                if (screen == "random-library") app.dispatch("close"), app.dispatch("sel|Item Randomizer");
+                if (screen == "random-spoiler") app.dispatch("rndspoil"), settle();
+                // moved below the mods that change the same tables, then shuffled again (which keeps the position): both notes say so
+                if (screen == "random-above" || screen == "random-above-done") {
+                    app.dispatch("close");
+                    for (const ModRow& m : st.lib.mods)   // one example mod that changes the item tables
+                        if (m.rando_code.empty() && !m.file_rows.empty() && m.file_rows.front().path.rfind("param/gameparam/", 0) == 0) {
+                            backend.set_enabled(m.name, true);
+                            break;
+                        }
+                    backend.move("Item Randomizer", 3, 0), app.dispatch("rndagain"), settle();
+                }
+                if (screen == "random-above") app.dispatch("close"), app.dispatch("sel|Item Randomizer");
+            }
             if (screen == "modal-options") app.dispatch("bsel|fog"), app.dispatch("cinst|fog");
             if (screen == "modal-requirements") {
                 app.dispatch("cinst|hdfont");
