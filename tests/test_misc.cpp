@@ -612,3 +612,7 @@ TEST(platform_the_real_process_detector_finds_a_running_program_and_no_other) {
     }
     CHECK(is_process_running("desmm_tests.exe"));
 }
+
+TEST(util_json_nested_too_deeply_is_refused_not_a_crash) {
+    for (const std::string& t : {std::string(100000, '['), [] { std::string o; for (int i = 0; i < 100000; ++i) o += "{\"a\":"; return o; }()}) CHECK(!Json::parse(t).ok());
+}

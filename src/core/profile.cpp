@@ -166,6 +166,10 @@ private:
             std::string part;
             if (!parse_key_part(part)) return false;
             out.push_back(std::move(part));
+            if (out.size() > kMaxDepth) {
+                err_ = "it is nested too deeply";
+                return false;
+            }
             skip_ws();
             if (!eof() && peek() == '.') {
                 ++p_;
@@ -265,7 +269,13 @@ private:
         }
     }
 
-    bool parse_value(TV& v) {
+    // A file from someone else must not be able to run the parser (or the freeing of what it built) out of stack.
+    static constexpr size_t kMaxDepth = 64;
+    bool parse_value(TV& v, size_t depth = 0) {
+        if (depth > kMaxDepth) {
+            err_ = "it is nested too deeply";
+            return false;
+        }
         if (eof()) {
             err_ = "a value is missing";
             return false;
@@ -284,7 +294,7 @@ private:
                 }
                 if (peek() == ']') { ++p_; return true; }
                 TV e;
-                if (!parse_value(e)) return false;
+                if (!parse_value(e, depth + 1)) return false;
                 v.a.push_back(std::move(e));
                 skip_array_space();
                 if (!eof() && peek() == ',') { ++p_; continue; }
@@ -305,7 +315,7 @@ private:
                 if (!expect("=")) return false;
                 skip_ws();
                 TV e;
-                if (!parse_value(e)) return false;
+                if (!parse_value(e, depth + key.size())) return false;
                 TV* tab = &v;
                 for (size_t i = 0; i + 1 < key.size(); ++i) {
                     TV* next = tab->find_mut(key[i]);

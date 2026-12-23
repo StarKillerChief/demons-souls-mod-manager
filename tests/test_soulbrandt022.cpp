@@ -543,3 +543,16 @@ TEST(install_an_archive_of_only_a_patch_file_is_a_mod_not_loose_files) {
     CHECK_EQ(an2->variants[0].files, size_t(1));
     CHECK(an2->variants[0].kind == Kind::Gameplay);
 }
+
+// A profile nested thousands deep must end in a plain refusal, never in a stack overflow (arrays, inline tables, dotted keys).
+TEST(profile_nested_too_deeply_is_refused_not_a_crash) {
+    Env env;
+    std::string tables, dotted = "a";
+    for (int i = 0; i < 100000; ++i) tables += "{a=", dotted += ".a";
+    const std::string texts[] = {"x = " + std::string(100000, '['), "x = " + tables, dotted + " = 1\n", "[" + dotted + "]\n"};
+    for (const std::string& t : texts) {
+        put(env.mods(), "soulbrandt.me3", "profileVersion = \"v1\"\n" + t);
+        const Profile p = read_profile(env.mods() / "soulbrandt.me3", env.mods());
+        CHECK(!p.usable);
+    }
+}
