@@ -300,28 +300,28 @@ TEST(secreview_l3_a_dcx_header_cannot_ask_for_more_memory_than_its_table_explain
 // ------------------------------------------------------------------------------------------------- L2: the report
 
 TEST(secreview_l2_the_report_hides_the_windows_user_in_every_spelling) {
-    const RedactSet set{"C:\\Users\\F\xC3\xA1\x62io Silva", "C:\\Users\\FBIOSI~1", "F\xC3\xA1\x62io Silva"};
+    const RedactSet set{"C:\\Users\\M\xC3\xA1rio Rocha", "C:\\Users\\MRIORO~1", "M\xC3\xA1rio Rocha"};
     for (const char* in : {
-             "C:\\Users\\F\xC3\xA1\x62io Silva\\mods",
-             "c:/users/f\xC3\xA1\x62io silva/mods",
-             "C:\\USERS\\F\xC3\x81\x42IO SILVA\\mods",
-             "C:\\\\Users\\\\F\xC3\xA1\x62io Silva\\\\Downloads",
-             "C:\\\\\\\\Users\\\\\\\\F\xC3\xA1\x62io Silva",
-             "\"C:\\/Users\\/F\\u00e1bio Silva\\/x\"",
-             "file:///C:/Users/F%C3%A1bio%20Silva/x",
-             "C:\\Users\\FBIOSI~1\\AppData",
-             "c:\\users\\fbiosi~1\\appdata",
-             "D:\\Backup\\F\xC3\xA1\x62io Silva\\mods",
-             "E:/old/f\xC3\xA1\x62io silva",
-             "made by F\xC3\xA1\x62io Silva.",
+             "C:\\Users\\M\xC3\xA1rio Rocha\\mods",
+             "c:/users/m\xC3\xA1rio rocha/mods",
+             "C:\\USERS\\M\xC3\x81RIO ROCHA\\mods",
+             "C:\\\\Users\\\\M\xC3\xA1rio Rocha\\\\Downloads",
+             "C:\\\\\\\\Users\\\\\\\\M\xC3\xA1rio Rocha",
+             "\"C:\\/Users\\/M\\u00e1rio Rocha\\/x\"",
+             "file:///C:/Users/M%C3%A1rio%20Rocha/x",
+             "C:\\Users\\MRIORO~1\\AppData",
+             "c:\\users\\mrioro~1\\appdata",
+             "D:\\Backup\\M\xC3\xA1rio Rocha\\mods",
+             "E:/old/m\xC3\xA1rio rocha",
+             "made by M\xC3\xA1rio Rocha.",
          }) {
         std::string out = redact_user(in, set);
         std::string low = out;
         for (char& c : low) c = char(std::tolower(static_cast<unsigned char>(c)));
-        const bool clean = low.find("bio silva") == std::string::npos && low.find("silva") == std::string::npos && low.find("fbiosi") == std::string::npos;
+        const bool clean = low.find("rio rocha") == std::string::npos && low.find("rocha") == std::string::npos && low.find("mrioro") == std::string::npos;
         if (!clean) testing::report_failure(__FILE__, __LINE__, std::string("not redacted: ") + in + " -> " + out);
     }
-    CHECK_EQ(redact_user("C:\\Users\\F\xC3\xA1\x62io Silva\\mods", set), std::string("%USERPROFILE%\\mods"));
+    CHECK_EQ(redact_user("C:\\Users\\M\xC3\xA1rio Rocha\\mods", set), std::string("%USERPROFILE%\\mods"));
     // a user with an ordinary word as name: only in a path under Users, not in every sentence
     const RedactSet plain{"C:\\Users\\user", "", "user"};
     CHECK_EQ(redact_user("the user picked D:\\Users\\user\\x", plain), std::string("the user picked D:\\Users\\%USERNAME%\\x"));
