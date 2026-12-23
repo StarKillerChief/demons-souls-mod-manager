@@ -100,7 +100,7 @@ Result<std::vector<DmpHunk>> parse_dmp_patch(const std::string& patch_text) {
             // "@@ -S[,L] +S[,L] @@": a missing length means 1, a length of 0 keeps the start as is, otherwise the start is 1-based
             static const std::regex re(R"(^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@$)");
             std::smatch m;
-            if (!std::regex_match(line, m, re)) return bad_patch("line " + std::to_string(line_no), "a hunk header that is not '@@ -a,b +c,d @@'");
+            if (line.size() > 64 || !std::regex_match(line, m, re)) return bad_patch("line " + std::to_string(line_no), "a hunk header that is not '@@ -a,b +c,d @@'");
             auto coords = [&](size_t g, size_t* start, size_t* len) -> bool {
                 if (m[g].length() > 9 || m[g + 1].length() > 9) return false;
                 const size_t s = size_t(std::stoull(m[g].str()));
@@ -121,6 +121,7 @@ Result<std::vector<DmpHunk>> parse_dmp_patch(const std::string& patch_text) {
                 }
                 return true;
             };
+            if (hunks.size() >= 20000) return bad_patch("", "far too many hunks");
             hunks.emplace_back();
             cur = &hunks.back();
             if (!coords(1, &cur->start1, &cur->len1) || !coords(3, &cur->start2, &cur->len2)) return bad_patch("line " + std::to_string(line_no), "hunk numbers out of range");
@@ -150,6 +151,7 @@ Result<std::string> apply_dmp_strict(const std::string& text, const std::vector<
                               "The mod was made for another version of the game file.");
         }
         cur.replace(h.start2, h.source.size(), h.result);
+        if (cur.size() > text.size() * 2 + (16u << 20)) return make_error(ErrorCode::InvalidArgument, "patch", "The patch file would make a file far bigger than the game's.", "");
     }
     return cur;
 }

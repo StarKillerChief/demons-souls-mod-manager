@@ -30,6 +30,7 @@ endif()
 # --- core ---------------------------------------------------------------------------------------------------------
 add_library(desmm_core STATIC
     src/core/util.cpp
+    src/core/write_plan.cpp
     src/core/error.cpp
     src/core/json.cpp
     src/core/json_write.cpp
@@ -108,6 +109,10 @@ endif()
 
 # --- CLI ----------------------------------------------------------------------------------------------------------
 add_executable(desmm_cli src/cli/main.cpp)
+if(MSVC)
+    target_link_options(desmm_cli PRIVATE /DEPENDENTLOADFLAG:0x800)
+    target_link_options(desmm_shared PRIVATE /DEPENDENTLOADFLAG:0x800)
+endif()
 set_target_properties(desmm_cli PROPERTIES OUTPUT_NAME desmm)
 target_link_libraries(desmm_cli PRIVATE desmm_capi)
 if(WIN32)
@@ -197,6 +202,9 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         target_link_options(desmm_ui PRIVATE /ENTRY:mainCRTStartup)
     endif()
     # The window loads its layout, strings, fonts and icons from an assets folder beside the program.
+    if(MSVC)
+        target_link_options(desmm_ui PRIVATE /DEPENDENTLOADFLAG:0x800)   # static imports: System32 only
+    endif()
     add_custom_command(TARGET desmm_ui POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:desmm_ui>/assets"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/tests/fixtures/catalog/index.json" "$<TARGET_FILE_DIR:desmm_ui>/fixtures/catalog-index.json")
@@ -216,6 +224,8 @@ if(DESMM_BUILD_TESTS)
         tests/test_classify.cpp
         tests/test_compat.cpp
         tests/test_convert.cpp
+        tests/test_fuzz.cpp
+        tests/test_safety.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
         tests/test_merge.cpp

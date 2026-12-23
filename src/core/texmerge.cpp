@@ -47,7 +47,8 @@ Result<std::string> dcx_decode(const std::string& d) {
     if (d.size() < 4 || std::memcmp(d.data(), "DCX\0", 4) != 0) return d;
     if (d.size() < 0x4C || std::memcmp(d.data() + 0x18, "DCS\0", 4) != 0 || std::memcmp(d.data() + 0x24, "DCP\0", 4) != 0) return bad("A texture file is wrapped in a DCX the manager cannot read.");
     const uint32_t usize = be32(d, 0x1C), csize = be32(d, 0x20);
-    if (usize > kMaxPlain) return bad("A texture file is far bigger than the game's own.");
+    // deflate cannot give more than about 1032 bytes for one: a header that promises more is lying
+    if (usize > kMaxPlain || usize > uint64_t(d.size()) * 1040 + kChunk) return bad("A texture file is far bigger than the game's own.");
     const std::string method = d.substr(0x28, 4);
     if (method == "DFLT") {
         const size_t payload = 0x4C;
@@ -68,7 +69,7 @@ Result<std::string> dcx_decode(const std::string& d) {
         const size_t e = 0x4C + hdr + size_t(i) * esz;
         const uint32_t off = be32(d, e + 4), size = be32(d, e + 8), flag = be32(d, e + 12);
         const uint32_t ulen = i + 1 == n ? last : chunk;
-        if (flag > 1 || payload + uint64_t(off) + size > d.size() || out.size() + ulen > usize) return bad("A texture file's DCX has a bad chunk.");
+        if (flag > 1 || ulen > kChunk || payload + uint64_t(off) + size > d.size() || out.size() + ulen > usize) return bad("A texture file's DCX has a bad chunk.");
         if (flag) {
             std::string part;
             if (!inflate_chunk(d.data() + payload + off, size, part, ulen)) return bad("A texture file's DCX does not unpack.");
@@ -141,12 +142,15 @@ Result<TpfFile> tpf_parse(const std::string& d) {
     if (n > 20000 || 16 + uint64_t(n) * 32 > d.size()) return bad("A texture pack's table is cut short.");
     TpfFile f;
     f.header = d.substr(0, 16);
+    uint64_t taken = 0;   // entries that overlap could otherwise ask for thousands of copies of the whole file
     for (uint32_t i = 0; i < n; ++i) {
         const size_t o = 16 + size_t(i) * 32;
         const uint32_t off = be32(d, o), size = be32(d, o + 4), noff = be32(d, o + 24);
         if (uint64_t(off) + size > d.size() || noff >= d.size()) return bad("A texture pack has an entry outside the file.");
+        taken += size;
+        if (taken > uint64_t(d.size()) * 2) return bad("A texture pack's entries take more than the file holds.");
         const size_t end = d.find('\0', noff);
-        if (end == std::string::npos) return bad("A texture pack has an unfinished name.");
+        if (end == std::string::npos || end - noff > 512) return bad("A texture pack has an unfinished name.");
         TpfTexture t;
         t.name = d.substr(noff, end - noff);
         t.entry = d.substr(o, 32);

@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "desmm/platform.hpp"
 #include "desmm/desmm.h"
 #include "desmm/no_dialogs.hpp"
 #include "desmm/json.hpp"
@@ -353,6 +354,7 @@ void usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    desmm::restrict_dll_search();
     desmm::never_open_dialogs();
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);

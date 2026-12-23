@@ -18,6 +18,7 @@
 
 #include "desmm/catalog.hpp"
 #include "desmm/classify.hpp"
+#include "desmm/write_plan.hpp"
 #include "desmm/compat.hpp"
 #include "desmm/convert.hpp"
 #include "desmm/despatcher.hpp"
@@ -443,6 +444,7 @@ private:
     Result<PendingReport> apply_pending_unlocked();
     Status refuse_while_running(const std::string& what) const;
     std::filesystem::path staging_dir() const;
+    WriteScope write_scope() const;   // where a mod may be written, and what it may never replace (write_plan.hpp)
     Result<ArchiveAnalysis> analyze_unlocked(const std::filesystem::path& archive, ZipArchive* open_zip = nullptr);
     Result<InstallOutcome> install_unlocked(const InstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<InstallOutcome> install_github_unlocked(const GithubInstallRequest& request, const OpContext& ctx, double lo, double hi);

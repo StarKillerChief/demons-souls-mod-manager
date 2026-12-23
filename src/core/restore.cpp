@@ -10,6 +10,7 @@
 #include "desmm/load_order.hpp"
 #include "desmm/sha256.hpp"
 #include "desmm/util.hpp"
+#include "desmm/write_plan.hpp"
 
 namespace fs = std::filesystem;
 
@@ -330,6 +331,10 @@ Result<RestoreReport> RestoreStore::apply(const std::string& id, int64_t now, co
             missing.push_back(w.name);
             continue;
         }
+        // the names and places in a point's file are checked like a package's before anything is moved
+        if (!path_inside(manager_, src.value()))
+            return make_error(ErrorCode::ArchiveUnsafePath, w.name, "Nothing was restored: this restore point names a folder outside the manager's own.", "Pick another restore point.");
+        if (auto st = check_mod_write({mods_, {manager_}}, w.name, src.value()); !st.ok()) return st.error();
         needs.push_back({w, src.value()});
     }
     if (!missing.empty()) {

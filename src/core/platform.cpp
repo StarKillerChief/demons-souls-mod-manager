@@ -41,6 +41,13 @@ bool iequals(const std::wstring& a, const std::wstring& b) {
 }
 }  // namespace
 
+void restrict_dll_search() {
+#ifdef _WIN32
+    SetDllDirectoryW(L"");
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
+#endif
+}
+
 bool flush_file_to_disk(const fs::path& file) {
     HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return false;

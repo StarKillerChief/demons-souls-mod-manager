@@ -1754,6 +1754,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
 // =============================================================================================================================
 
 int main(int argc, char** argv) {
+    desmm::restrict_dll_search();
     const Args args = parse_args(utf8_args(argc, argv));
     const fs::path assets = find_assets(args);
 

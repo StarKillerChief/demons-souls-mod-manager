@@ -142,7 +142,14 @@ Sfo parse_sfo(const std::string& d) {
 bool looks_like_reshade_ini(const std::string& t, bool* strong) {
     // a preset: "Techniques=..." plus sections named after effect files ("[Name.fx]"); the program's own config has [GENERAL] and EffectSearchPaths
     const bool tech = contains(t, "Techniques=") || contains(t, "TechniqueSorting=");
-    const bool fxsec = std::regex_search(t, std::regex(R"(\[[^\]\r\n]+\.fx\])", std::regex::icase));
+    // a "[Name.fx]" section; found by hand: the text is the package's, and a long line makes a regular expression throw
+    bool fxsec = false;
+    const std::string low = ascii_lower(t);
+    for (size_t at = low.find(".fx]"); at != std::string::npos && !fxsec; at = low.find(".fx]", at + 1)) {
+        size_t i = at;
+        while (i > 0 && at - i < 200 && low[i - 1] != '[' && low[i - 1] != ']' && low[i - 1] != '\n' && low[i - 1] != '\r') --i;
+        fxsec = i > 0 && i < at && low[i - 1] == '[';
+    }
     *strong = tech && fxsec;
     return tech || fxsec || contains(t, "EffectSearchPaths=") || contains(t, "PreprocessorDefinitions=");
 }
@@ -741,6 +748,16 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
     }
     // PS5 remake
     {
+        // one space for any run of them: the patterns below repeat over spaces, and a very long run makes them throw
+        auto squeezed = [](const std::string& in) {
+            std::string out;
+            for (char c : in) {
+                const bool gap = c == ' ' || (c >= '\t' && c <= '\r');
+                if (!gap) out.push_back(c);
+                else if (!out.empty() && out.back() != ' ') out.push_back(' ');
+            }
+            return out;
+        };
         auto hint = [&](const std::string& s, bool* strong) {
             *strong = contains(s, "ps5") || contains(s, "playstation 5") || contains(s, "bluepoint") || contains(s, "ps 5");
             static const std::regex remake(R"(\bremake\b)");
@@ -754,8 +771,8 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
             return *strong || std::regex_search(s, for_remake);
         };
         bool strong_h = false, strong_t = false;
-        const bool in_head = hint(head, &strong_h);
-        const bool in_text = hint_text(text, &strong_t);
+        const bool in_head = hint(squeezed(head), &strong_h);
+        const bool in_text = hint_text(squeezed(text), &strong_t);
         if (in_head || in_text) {
             const Confidence c = (in_head && strong_h) ? Confidence::High : in_head ? Confidence::Medium : Confidence::Low;
             CompatFinding f = make(CompatKind::Ps5Remake, c >= Confidence::Medium ? CompatAction::Block : CompatAction::Warn, c,

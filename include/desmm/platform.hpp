@@ -9,6 +9,10 @@
 namespace desmm {
 
 /// Forces a file's contents to stable storage. Returns false on failure.
+/// First thing in our programs: DLLs are loaded from System32 and the program's own folder only, never from the current folder,
+/// PATH, a mod's folder or a download folder. (Static imports are limited to System32 at link time: /DEPENDENTLOADFLAG.)
+void restrict_dll_search();
+
 bool flush_file_to_disk(const std::filesystem::path& file);
 
 /// Environment variable as UTF-8, or empty if unset.

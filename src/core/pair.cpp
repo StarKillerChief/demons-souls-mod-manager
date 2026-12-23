@@ -191,10 +191,13 @@ Result<std::vector<Bnd3File>> bnd3_read(const std::string& d) {
     const uint32_t n = be32(d, 16);
     if (n == 0 || n > 4096 || kHead + size_t(n) * kEntry > d.size()) return cannot("A script archive has a broken table.");
     std::vector<Bnd3File> out;
+    uint64_t taken = 0;
     for (uint32_t i = 0; i < n; ++i) {
         const size_t e = kHead + size_t(i) * kEntry;
         const uint32_t size = be32(d, e + 4), off = be32(d, e + 8), name = be32(d, e + 16);
-        if (uint64_t(off) + size > d.size() || name >= d.size() || d.find('\0', name) == std::string::npos) return cannot("A script archive has a broken entry.");
+        const size_t name_end = name < d.size() ? d.find('\0', name) : std::string::npos;
+        taken += size;
+        if (uint64_t(off) + size > d.size() || name_end == std::string::npos || name_end - name > 512 || taken > uint64_t(d.size()) * 2) return cannot("A script archive has a broken entry.");
         out.push_back({std::string(d.c_str() + name), d.substr(off, size)});
     }
     return out;

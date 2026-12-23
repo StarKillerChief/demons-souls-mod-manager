@@ -8,6 +8,7 @@
 #include "desmm/manager.hpp"
 #include "desmm/roots.hpp"
 #include "desmm/util.hpp"
+#include "desmm/write_plan.hpp"
 
 namespace fs = std::filesystem;
 
@@ -81,6 +82,15 @@ ArchiveVariant describe(const std::vector<std::string>& paths, const std::vector
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------------ analyzing
+
+WriteScope Manager::write_scope() const {
+    WriteScope s;
+    s.mods_dir = loc_.mods_dir;
+    s.off_limits = {loc_.manager_dir, loc_.program_dir, loc_.game_usrdir};
+    if (!loc_.program_dir.empty()) s.off_limits.push_back(loc_.program_dir / "setup");
+    if (!loc_.data_dir.empty()) s.off_limits.push_back(loc_.data_dir / "savedata");
+    return s;
+}
 
 Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipArchive* out_zip) {
     auto zr = ZipArchive::open(archive, opt_.zip_limits);
@@ -349,6 +359,8 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         return make_error(ErrorCode::AlreadyExists, name, "A mod named \"" + name + "\" is already installed.", "Update it instead, or pick another name.", {name});
     if (exists)
         if (auto st = refuse_while_running("updating \"" + name + "\""); !st.ok()) return st.error();
+    const WriteScope scope = write_scope();
+    if (auto st = check_mod_write(scope, name, {}); !st.ok()) return st.error();
 
     // 3. keep the archive in the cache (so another version can be chosen later without downloading again)
     const fs::path cache_dir = loc_.manager_dir / "cache";
@@ -408,6 +420,9 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         if (!st.ok()) return abort_with(st.error());
         if (st->files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The archive has no files to install.", "Check that it is the mod's archive."));
     }
+
+    // what was unpacked or built is checked again as it is on disk, before anything of the mods folder changes
+    if (auto st = check_mod_write(scope, name, staging); !st.ok()) return abort_with(st.error());
 
     // 6. swap it in: the old folder (if any) moves into the restore point, so a failure puts it back
     whole.report_step("swap", 85, 95, 0, 1, name);
@@ -720,6 +735,7 @@ Status Manager::fix(const std::string& name, const OpContext& ctx) {
     ModInfo info = classify_mod(folder, so);
     if (info.problem != Problem::FixIt)
         return make_error(ErrorCode::InvalidArgument, name, "\"" + name + "\" has nothing that Fix it can do.", info.reason);
+    if (auto st = check_mod_write(write_scope(), name, folder); !st.ok()) return st;
     auto rp = restore_->create("fix", "Before fixing " + name, now(), slice(ctx, 0, 40));
     if (!rp.ok()) return rp.error();
     RestorePoint point = rp.value();
