@@ -540,7 +540,7 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
 std::string view_toast(const AppState& s, const Localizer& loc) {
     (void)loc;
     if (s.toast.empty()) return "";
-    return "<div class=\"toastc\">" + (s.toast_check ? detail::ico("check") : std::string()) + "<span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
+    return std::string("<div class=\"toastc") + (s.jobs.empty() ? "" : " lift") + "\">" + (s.toast_check ? detail::ico("check") : std::string()) + "<span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
 }
 
 std::string view_drop(const AppState& s, const Localizer& loc) {

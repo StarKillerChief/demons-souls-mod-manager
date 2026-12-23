@@ -841,3 +841,5 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.short .empty .ecard .pic { display: none; }
 #win.short .empty p.small { display: none; }
 #win.narrow .empty .ecard .pic { height: 40dp; }
+.toastc.lift { margin-bottom: 46dp; }   /* above the job tray, never over its text */
+.codebox.one { flex: none; }
