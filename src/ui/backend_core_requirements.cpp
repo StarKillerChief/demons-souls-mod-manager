@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MIT
+// The core's requirement plan and download queue as the plain rows the window shows (docs/requirements.md).
+#include "desmm/manager.hpp"
+#include "desmm/requirement_queue.hpp"
+#include "desmm/util.hpp"
+#include "ui/backend_core.hpp"
+
+namespace desmm::ui {
+
+namespace {
+
+ReqItem item_of(const PlanEntry& e) {
+    ReqItem r;
+    r.mod_id = e.mod_id;
+    r.name = e.name;
+    r.action = to_string(e.action);
+    r.main = e.is_main;
+    r.likely = e.likely_covered;
+    r.size = e.size_bytes;
+    if (e.action == ReqAction::NotNeeded) r.why = e.by_manager ? "manager" : e.covered_pt.empty() ? "ps3" : "soulbrandt";
+    if (e.action == ReqAction::Unavailable) r.why = e.notes;
+    return r;
+}
+
+}  // namespace
+
+bool CoreBackend::requirement_plan(int64_t mod_id, ReqPlanUi& out) {
+    Manager* m = mgr(nullptr);
+    if (!m || mod_id <= 0) return false;
+    auto plan = m->plan_requirements({mod_id});
+    if (!plan.ok()) return false;
+    out = {};
+    out.complete = plan->complete;
+    for (const PlanEntry& e : plan->steps) out.steps.push_back(item_of(e));
+    for (const PlanEntry& e : plan->others) out.others.push_back(item_of(e));
+    return true;
+}
+
+bool CoreBackend::queue_ui(QueueUi& out) {
+    RequirementQueue* q = manual_queue();
+    if (!q) return false;
+    const QueueState s = q->state();
+    if (!s.active) return false;
+    out = {};
+    out.active = true;
+    out.finished = s.finished;
+    out.failed = s.failed;
+    out.done = s.done;
+    out.total = s.total;
+    out.mods = s.mods;
+    for (size_t i = 0; i < s.items.size(); ++i) {
+        const QueueItem& it = s.items[i];
+        QueueLine l;
+        l.name = it.mod_name;
+        if (it.is_extra && !it.label.empty()) l.name += " \xC2\xB7 " + it.label;
+        l.chosen = it.is_main && !it.is_extra;
+        switch (it.state) {
+            case QueueItemState::Pending: l.state = "pending"; break;
+            case QueueItemState::Installing: l.state = "installing"; break;
+            case QueueItemState::NeedsManualDownload: l.state = "waiting"; break;
+            case QueueItemState::NeedsVariant: l.state = "variant"; break;
+            case QueueItemState::Done: l.state = "done"; break;
+            case QueueItemState::Failed: l.state = "failed"; break;
+            case QueueItemState::Skipped: l.state = "skipped"; break;
+        }
+        l.percent = int(it.percent);
+        l.downloading = it.step == "download";
+        out.lines.push_back(std::move(l));
+        if (it.state == QueueItemState::Failed) out.failed_name = it.mod_name, out.failed_why = it.message;
+    }
+    if (const QueueItem* c = s.current(); c && c->state == QueueItemState::NeedsManualDownload) {
+        out.file_name = c->file_name;
+        out.page_url = c->page_url;
+        out.size = c->size_bytes;
+        out.offered = c->offered_path;
+        out.mismatch = !c->mismatch_path.empty();
+    }
+    return true;
+}
+
+}  // namespace desmm::ui

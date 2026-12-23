@@ -43,6 +43,7 @@ struct CuratedRequirement {
 };
 struct CuratedMod {
     std::string name;
+    std::vector<std::string> handled;   // tools from outside Nexus its page asks for and the Mod Manager replaces
     std::vector<CuratedRequirement> required;
     std::set<int64_t> not_required;   // the other sources list it, we checked that it is not needed
 };
@@ -112,6 +113,7 @@ struct PlanEntry {
     bool skipped_by_player = false;
     std::string covered_pt, covered_en; // the reason, when Soulbrandt covers all or part of it
     bool covered_part = false;
+    bool by_manager = false;             // NotNeeded because the Mod Manager does that step itself
     std::string url, notes;
     std::string folder;                 // installed: its mods folder
     std::vector<int64_t> needed_by;
@@ -157,6 +159,7 @@ struct InstalledIssue {
     int64_t mod_id = 0;
     bool enabled = false;
     std::vector<MissingRequirement> missing;
+    std::vector<std::pair<int64_t, std::string>> present;   // the requirements it does have (id, name)
 };
 
 /// Which installed mods lack a requirement or have one turned off, from stored data only (no network). Page mentions

@@ -158,6 +158,8 @@ add_library(desmm_ui_support STATIC
     src/ui/views_random.cpp
     src/ui/views_catalog.cpp
     src/ui/views_updates.cpp
+    src/ui/views_requirements.cpp
+    src/ui/backend_fixture_requirements.cpp
     src/ui/catalog_rows.cpp
     src/ui/compat_ui.cpp
     src/ui/backend_fixture.cpp
@@ -221,6 +223,8 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/app_nexus.cpp
         src/ui/app_nexus_window.cpp
         src/ui/app_updates.cpp
+        src/ui/app_requirements.cpp
+        src/ui/backend_core_requirements.cpp
         src/ui/update_service.cpp
         src/ui/app_random.cpp
         src/ui/render_sdl.cpp

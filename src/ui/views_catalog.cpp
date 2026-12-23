@@ -2,6 +2,7 @@
 // The Explore tab (cards, filters, the side panel with the variation picker), the Collections tab and the modals that
 // belong to them. Every visible text goes through the Localizer.
 #include "ui/views_catalog.hpp"
+#include "ui/views_requirements.hpp"
 #include "ui/views_updates.hpp"
 
 #include <algorithm>
@@ -322,7 +323,8 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     }
     std::string badges = "<span class=\"src\">" + html_escape(source_label_of(loc, c.source)) + "</span>";
     const std::string badge = pick_text(c.badge, s.lang);
-    if (!badge.empty()) badges += "<span class=\"feat\">" + html_escape(badge) + "</span>";
+    if (fully_covered(s, c)) badges += "<span class=\"feat sb\">" + html_escape(loc.tr("sb.badge")) + "</span>";
+    else if (!badge.empty()) badges += "<span class=\"feat\">" + html_escape(badge) + "</span>";
     if (nexus && adapts_on_install(c.nexus_mod_id)) badges += "<span class=\"feat\">" + html_escape(loc.tr("tag.adapted")) + "</span>";
     if (plat == "maybe") badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.maybe_ps5")) + "</span>";
     else if (plat == "ps5") badges += "<span class=\"feat vb\">" + html_escape(loc.tr("ex.ps5")) + "</span>";
@@ -546,6 +548,8 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         const bool have = installed_files(s, c) > 0;
         h += notice("info", "i", "<span class=\"small\"><b>" + html_escape(loc.tr("tag.adapted")) + ".</b> " + html_escape(loc.tr(have ? "adapted.done" : "adapted.will")) + "</span>");
     }
+    h += covered_box_html(s, loc, c);
+    h += needs_block_html(s, loc, c);
     h += compat_notices_html(loc, s.lang, cp);
     const bool blocked = cp.pre_block;
     // 4 · the files (a download started for the whole page, e.g. from an nxm link, shows its progress first)
@@ -568,7 +572,8 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         h += "<div class=\"sbtns pact\">";
         const auto rec = recommended_files(s, c);
         if (!blocked && nx.signed_in && !job && !rec.empty())
-            h += btn("primary", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())})));
+            h += fully_covered(s, c) ? btn("sec", "nxrec|" + c.id, "side", html_escape(loc.tr("sb.anyway")))
+                                     : btn("primary", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())})));
         h += btn("sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.open_on")));
         if (nx.user_known && !nx.premium && !blocked) h += "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
         h += "</div>";
@@ -597,6 +602,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
     if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
     else h = by;
+    h += covered_box_html(s, loc, c);
     h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
     h += "<div class=\"kv\">";
     if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
@@ -644,6 +650,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         h += variant_picker(s, loc, c, true);
         const std::string failed = install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain"))));
         if (!failed.empty()) h += failed;
+        else if (fully_covered(s, c)) h += "<div class=\"sbtns\">" + btn("sec", "cinstgo|" + c.id, "side", html_escape(loc.tr("sb.anyway"))) + "</div>";
         else h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + "<span class=\"muted small enters\">" + html_escape(loc.tr("ex.enters")) + "</span></div>";
         if (c.kind == "nexus" && !c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", ico("folder") + html_escape(loc.tr("nx.page.open"))) + "</div>";
     }
@@ -953,19 +960,6 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
             std::string h = "<h3>" + html_escape(loc.tr("ex.opt.title", {std::to_string(main_variants(*c))})) + "</h3><p>" + loc.tr("ex.opt.body", {html_escape(display_name(loc, c->name))}) + "</p>";
             h += variant_picker(s, loc, *c, false);
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "cinstgo|" + c->id, "modal", ico("down") + html_escape(install_button_label(s, loc, *c))));
-        }
-        case ModalKind::Requirements: {
-            const CatalogRow* c = find_catalog_row(s.ex, m.arg);
-            if (!c) return {};
-            uint64_t total = c->size;
-            std::string names;
-            for (size_t i = 0; i < c->requires_ids.size(); ++i) {
-                names += (i ? ", " : "") + c->requires_names[i];
-                if (const CatalogRow* r = find_catalog_row(s.ex, c->requires_ids[i])) total += r->size;
-            }
-            const std::string size = total ? " (" + human_size(total) + ")" : std::string();
-            return "<h3>" + html_escape(loc.tr("req.title")) + "</h3><p>" + loc.tr("req.body", {html_escape(display_name(loc, c->name)), html_escape(names)}) + "</p><p class=\"small muted\">" + html_escape(loc.tr("req.note")) + "</p>" +
-                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "creqgo|" + c->id, "modal", ico("down") + html_escape(loc.tr("req.go")) + html_escape(size)));
         }
         case ModalKind::Unverified:
             return "<h3>" + html_escape(loc.tr("unv.title")) + "</h3><p>" + loc.tr("unv.body", {html_escape(m.install_name)}) + "</p><p class=\"small muted\">" + html_escape(loc.tr("unv.note")) + "</p>" +

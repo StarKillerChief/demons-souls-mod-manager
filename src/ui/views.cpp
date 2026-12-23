@@ -7,6 +7,7 @@
 #include "ui/views_catalog.hpp"
 #include "ui/views_updates.hpp"
 #include "ui/views_random.hpp"
+#include "ui/views_requirements.hpp"
 #include "desmm/locator.hpp"
 #include "desmm/merge.hpp"
 
@@ -526,7 +527,8 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
         h += "<span class=\"muted\">" + html_escape(loc.tr("tray.queue", {std::to_string(s.jobs.size()), std::to_string(sum / int(s.jobs.size()))})) + "</span>";
     }
     for (const auto& j : s.jobs) {
-        h += "<div class=\"job\"><span class=\"jn\">" + html_escape(j.mod) + "</span><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span class=\"jp\">" +
+        const std::string show = j.key == "nexus-window" ? " data-act=\"queueshow\" data-nav=\"tray\"" : "";
+        h += "<div class=\"job\"><span class=\"jn\"" + show + ">" + html_escape(j.mod) + "</span><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span class=\"jp\">" +
              std::to_string(job_percent(j)) + "% · " + html_escape(step_text(loc, j)) + "</span>";
         if (j.kind == "install" || j.kind == "catalog" || j.kind == "collection" || j.kind == "update" || j.kind == "switch" || j.kind == "reinstall" || j.kind == "restore" || j.kind == "uninstall" || j.kind == "fix")
             h += "<span class=\"jb\" data-act=\"cancel|" + std::to_string(j.id) + "\" data-nav=\"tray\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span>";
@@ -698,6 +700,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (!m.note.empty()) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.note")) + "</span>";
     for (const auto& hn : m.hints)
         if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
+    if (!m.needs.empty()) h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.needs")) + "</span>";
     if (m.just_updated) h += "<span class=\"tag on\">" + html_escape(loc.tr("tag.updated")) + " " + ico("check") + "</span>";
     if (m.queued) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.queued")) + "</span>";
     if (m.adapted) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.adapted")) + "</span>";
@@ -748,6 +751,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
     h += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder"))) + btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall"))) + "</div>";
     if (m.reinstall_how.empty() && !m.reinstall_why.empty() && loc.has("reinstall.why." + m.reinstall_why))
         h += "<div class=\"muted small whynote\">" + html_escape(loc.tr("reinstall.why." + m.reinstall_why)) + "</div>";
+    h += missing_block_html(loc, m);
     h += "<div class=\"stabs\">";
     struct T { const char* k; const char* key; };
     for (const T t : {T{"det", "details"}, T{"page", "pagetab"}, T{"files", "files"}, T{"img", "images"}, T{"notes", "notes"}}) {
@@ -1030,12 +1034,15 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::RandoDone:
         case ModalKind::RandoSpoiler: return random_modal_html(s, loc);
         case ModalKind::CatalogOptions:
-        case ModalKind::Requirements:
         case ModalKind::Unverified:
         case ModalKind::CatalogSources:
         case ModalKind::NexusLogin:
         case ModalKind::NexusSite:
         case ModalKind::NexusLink: return catalog_modal_html(s, loc);
+        case ModalKind::Requirements:
+        case ModalKind::Needs:
+        case ModalKind::Queue:
+        case ModalKind::QueueManual: return requirement_modal_html(s, loc);
         case ModalKind::SoulbrandtUpdate:
         case ModalKind::SelfUpdate:
         case ModalKind::SelfUpdating:

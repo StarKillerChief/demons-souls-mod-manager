@@ -43,6 +43,9 @@ enum class ModalKind {
     SelfUpdate,       // a newer version of this program: confirm
     SelfUpdating,     // downloading and checking it
     SelfUpdateFailed, // why not; nothing was changed
+    Needs,            // "this mod needs others": arg = catalog row id (AppState::req holds the plan)
+    Queue,            // "installing N mods": the download queue's progress
+    QueueManual,      // the queue waits for a file from the website (only when the Nexus window cannot be used)
     Randomizer,       // the Item Randomizer's options
     RandoDone,        // arg = the code just applied
     RandoSpoiler,     // where each item is (arg = the kind shown)
@@ -108,6 +111,7 @@ struct ExploreState {
     std::set<std::string> desc_open;    // entry ids whose long description is unfolded ("Read more")
     std::map<std::string, std::vector<std::string>> rec_queue;   // entry id -> file ids still to install after "Install the recommended"
     std::map<std::string, std::string> file_failed;              // "entry|file" -> why that file's install failed (plain words)
+    std::set<std::string> only_this;                         // entry ids installed without what they need ("only this mod")
     std::set<std::string> confirmed_requirements;            // entry ids whose "needs other mods" question was answered
     std::map<std::string, std::string> failed;               // entry id -> why the last install failed (plain words): the button becomes "Try again"
     bool loaded = false;
@@ -163,6 +167,13 @@ struct ReportState {
     bool include = true;                // the player may leave it out of the issue
 };
 
+/// What mods need: the answers already asked for, and the queue's dialogs.
+struct ReqState {
+    std::map<std::string, ReqPlanUi> plans;   // catalog row id -> what it needs
+    std::set<std::string> asked;              // row ids already asked about (also those with no answer)
+    QueueUi queue;
+};
+
 /// The Item Randomizer's dialogs.
 struct RandoUi {
     unsigned options = 15;              // RandoOption bits
@@ -174,6 +185,7 @@ struct RandoUi {
 
 struct AppState {
     RandoUi rando;
+    ReqState req;
     ReportState rep;
     UpdatesState upd;
     bool toast_check = false;           // the footer message carries a check mark

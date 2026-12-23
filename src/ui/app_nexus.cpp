@@ -297,6 +297,8 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
                 rq.extra_labels.push_back(v.label);
             }
     const std::string name = r->name;
+    install_with_requirements(id, rq, name, [this, id, name, rq](bool only_this) mutable {
+    rq.only_this = only_this;
     start_job(
         "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
         [this, id, name, rq](const OpResult& res) {
@@ -326,6 +328,7 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
             set_toast(with_warnings(loc_.tr("toast.installed", {res.name.empty() ? name : res.name}), res.warnings));
         },
         id, false);
+    });
 }
 
 void App::start_nexus_file(const std::string& id, const std::string& vid) {
@@ -359,6 +362,8 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
     state_.ex.file_failed.erase(key);
     const std::string name = r->name + " · " + pick_text(v->label, state_.lang);
     const std::string row_name = r->name;
+    install_with_requirements(id, rq, row_name, [this, id, vid, key, name, row_name, rq](bool only_this) mutable {
+    rq.only_this = only_this;
     start_job(
         "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
         [this, id, vid, key, name, row_name, rq](const OpResult& res) {
@@ -411,6 +416,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
             }
         },
         key, false);
+    });
 }
 
 // What to tell the player when a Nexus call failed: sign in, use the website, wait, or the plain message.

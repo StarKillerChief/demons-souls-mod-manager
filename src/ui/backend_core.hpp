@@ -62,6 +62,8 @@ public:
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    bool requirement_plan(int64_t mod_id, ReqPlanUi& out) override;
+    bool queue_ui(QueueUi& out) override;
     bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) override;
     bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
     OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;

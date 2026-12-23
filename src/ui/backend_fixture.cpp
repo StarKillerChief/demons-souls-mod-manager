@@ -552,7 +552,7 @@ OpResult FixtureBackend::install_catalog(const CatalogRequest& rq, const Progres
         lib_.mods.push_back(std::move(m));
     };
     for (const auto& id : e->requires_) {
-        const CatalogEntry* q = d.find(id);
+        const CatalogEntry* q = rq.with_requirements ? d.find(id) : nullptr;
         bool have = false;
         for (const auto& m : lib_.mods) have = have || m.catalog == id;
         if (q && !have) {

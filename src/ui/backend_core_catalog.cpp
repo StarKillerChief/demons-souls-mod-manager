@@ -51,6 +51,7 @@ OpResult CoreBackend::install_catalog(const CatalogRequest& rq, const ProgressFn
     r.archive_variant = rq.archive_variant;
     r.allow_unverified = rq.allow_unverified;
     r.replace = rq.replace;
+    r.with_requirements = rq.with_requirements;
     auto res = m->install_catalog(r, make_ctx(progress, cancel));
     if (!res.ok()) {
         OpResult out = to_result(Status(res.error()));

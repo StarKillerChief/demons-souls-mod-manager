@@ -1406,8 +1406,9 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             fixture = fb.get();
             fb->set_thumb_dir(path_to_utf8(thumb_dir));
             // Nexus: a made-up account for the screens that need one (Premium for the ones that install, free for the website flow)
-            const bool nx_premium = screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "nexus-link" || screen == "nexus-account" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "library-page" || screen == "error-403";
+            const bool nx_premium = screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "nexus-link" || screen == "nexus-account" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "library-page" || screen == "error-403" || screen.rfind("req-", 0) == 0;   // req-*: what a mod needs
             const bool nx_free = screen == "nexus-free-download" || screen == "nexus-site-manual";
+            fb->prepare_requirement_screen(screen);
             if (nx_premium || nx_free) fb->set_nexus_account(true, nx_premium);
             else fb->set_nexus_account(false, false);
             if (screen == "nexus-account") fb->set_nexus_handler(true);
@@ -1567,6 +1568,9 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     app.dispatch("nxlink|Ícones de interface em HD (exemplo)");
                 }
                 settle();
+            }
+            if (screen.rfind("req-", 0) == 0) {
+                for (const std::string& step : fixture->requirement_steps(screen)) app.dispatch(step), settle();
             }
             const bool explore_fog = screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements";
             if (screen == "explore" || explore_fog) {

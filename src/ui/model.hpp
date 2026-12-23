@@ -52,6 +52,51 @@ struct CompatInfo {
 
 // --- the library ----------------------------------------------------------------------------------------------------
 
+// --- what a mod needs (docs/requirements.md) -------------------------------------------------------------------------
+
+/// One line of "this mod needs others", as the window shows it.
+struct ReqItem {
+    int64_t mod_id = 0;
+    std::string name;
+    std::string action;               // install | enable | installed | not_needed | mentioned | external | unavailable
+    bool main = false;                // the mod the player chose
+    bool likely = false;              // Soulbrandt may already do it: the player chooses
+    std::string why;                  // not_needed: "soulbrandt" | "ps3" | "manager"; unavailable: "removed" | "other_game"
+    uint64_t size = 0;                // of the download, 0 = not known
+};
+struct ReqPlanUi {
+    std::vector<ReqItem> steps;       // in install order: what is needed first, the chosen mod last
+    std::vector<ReqItem> others;      // installed already, not needed, only mentioned, from outside Nexus
+    bool complete = true;             // false: Nexus could not be asked
+};
+
+/// A requirement of an installed mod (ModRow::needs, filled when something is missing).
+struct NeedLine {
+    int64_t mod_id = 0;
+    std::string name;
+    std::string state;                // ok | off | missing
+};
+
+/// The download queue as the window shows it.
+struct QueueLine {
+    std::string name;
+    bool chosen = false;
+    std::string state;                // pending | installing | waiting | variant | done | failed | skipped
+    int percent = 0;
+    bool downloading = false;
+};
+struct QueueUi {
+    bool active = false, finished = false, failed = false;
+    int done = 0, total = 0, mods = 0;
+    std::vector<QueueLine> lines;
+    // the file the player is downloading on the website
+    std::string file_name, page_url;
+    uint64_t size = 0;
+    std::string offered;              // a matching file was in Downloads already
+    bool mismatch = false;            // a file with that name and another size
+    std::string failed_name, failed_why;
+};
+
 struct FileRow {
     std::string path;       // below the content root, '/'
     bool lost = false;      // a higher mod gives this file instead
@@ -107,6 +152,7 @@ struct ModRow {
     bool made_by_manager = false;     // the "Merged textures" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
     int64_t nexus_mod_id = 0;         // its Nexus page (0 = none), for a problem report's link
+    std::vector<NeedLine> needs;      // set only when one of them is missing or off
     std::string rando_code;           // the Item Randomizer this manager made: its code ("" = any other mod)
     std::vector<std::string> rando_above;   // on the randomizer's row: mods higher in the order that change the same item tables
 };
@@ -204,6 +250,7 @@ struct NexusInstallUi {
     bool replace = false;
     std::optional<int> archive_variant;
     bool enable = true;
+    bool only_this = false;           // the player chose "only this mod": the queue leaves what it needs alone
     // an update: the installed folders the files replace ("" = a new install) and the version inside the archive before
     std::string main_folder, main_label, variant_label;
     std::vector<std::string> extra_folders;
@@ -308,6 +355,7 @@ struct CatalogRequest {
     std::optional<int> archive_variant;
     bool allow_unverified = false;
     bool replace = false;
+    bool with_requirements = true;    // false: "only this mod"
 };
 
 struct UpdateRow {
@@ -515,6 +563,10 @@ public:
     virtual std::string nexus_thumb(const std::string& url) = 0;
     virtual std::string thumb_dir() = 0;
     virtual OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// What this Nexus mod needs before it works. Does network calls. False when it cannot be told.
+    virtual bool requirement_plan(int64_t /*mod_id*/, ReqPlanUi&) { return false; }
+    /// The download queue now (cheap, no network). `waiting_only` is a hint for the made-up backend. False: no queue.
+    virtual bool queue_ui(QueueUi&) { return false; }
     /// The nxm:// link of the website's download button.
     virtual OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// Links a mod installed from a file to its Nexus page (`page` is the address or the number).

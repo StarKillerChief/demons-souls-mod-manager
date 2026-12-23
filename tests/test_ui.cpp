@@ -515,10 +515,10 @@ TEST(explore_modals_say_what_they_do) {
     s.modal.kind = ModalKind::Requirements;
     s.modal.arg = "hdfont";
     std::string m = view_modal(s, l);
-    CHECK(m.find("Precisa de mais um mod") != std::string::npos);
+    CHECK(m.find("Este mod precisa de outros") != std::string::npos);
     CHECK(m.find("Biblioteca de fontes") != std::string::npos);
     CHECK(m.find("creqgo|hdfont") != std::string::npos);
-    CHECK(m.find("7 MB") != std::string::npos);                 // both parts together
+    CHECK(m.find("creqonly|hdfont") != std::string::npos);       // or only the chosen one
     s.modal = Modal{};
     s.modal.kind = ModalKind::Unverified;
     s.modal.arg = "update";
@@ -952,6 +952,25 @@ TEST(english_ui_shows_no_portuguese_from_the_core_or_the_built_in_entry) {
     CHECK(display_name(pt, "Tradução PT-BR") == "Tradução PT-BR");
 }
 
+// --- where "Install" goes: a row knows its source --------------------------------------------------------------------
+
+namespace {
+
+CatalogRow source_row(const char* id, const char* kind, const char* source, int64_t nexus_mod = 0) {
+    CatalogRow r;
+    r.id = id;
+    r.name = std::string("Example ") + id;
+    r.folder_name = r.name;
+    r.kind = kind;
+    r.source = source;
+    r.nexus_mod_id = nexus_mod;
+    r.installable = true;
+    r.detail_loaded = true;
+    if (nexus_mod) r.variants = {CatalogVariantRow{}};
+    if (nexus_mod) r.variants[0].id = "f1", r.variants[0].label = "Main file", r.variants[0].file_id = 11;
+    return r;
+}
+
 }  // namespace
 
 TEST(ui_install_asks_for_the_nexus_sign_in_only_for_a_mod_on_nexus) {
@@ -992,3 +1011,27 @@ TEST(ui_install_asks_for_the_nexus_sign_in_only_for_a_mod_on_nexus) {
             }
     }
 }
+
+TEST(ui_requirements_ask_first_and_only_this_mod_leaves_the_others) {
+    auto fx = std::make_unique<FixtureBackend>(Fixture::Library);
+    FixtureBackend* be = fx.get();
+    be->set_nexus_account(true, true);
+    Localizer l = load_loc();
+    App app(*fx, l, AppSettings{}, Platform{}, true);
+    app.mutable_state().nexus = be->nexus_account();
+    const auto settle = [&] {
+        for (int i = 0; i < 10; ++i) app.update(0.05);
+    };
+    app.dispatch("go|explore"), settle();
+    app.dispatch("bsel|nexus-3096"), settle();
+    app.dispatch("cinstgo|nexus-3096"), settle();
+    CHECK(app.state().modal.kind == ModalKind::Needs);
+    CHECK(be->nexus_installs.empty());   // nothing starts before the answer
+    const std::string html = view_modal(app.state(), l);
+    CHECK(html.find("DeS-BNDBuild") != std::string::npos);
+    CHECK(html.find("reqall") != std::string::npos);
+    app.dispatch("reqonly"), settle();
+    CHECK(app.state().modal.kind == ModalKind::None);
+    CHECK_EQ(be->nexus_installs.size(), size_t(1));
+}
+

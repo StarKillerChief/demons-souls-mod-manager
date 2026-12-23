@@ -21,7 +21,8 @@ namespace desmm::ui {
 /// "Continue later" followed by another Install loses nothing. Does network calls: not on the UI thread.
 /// `collection` = the code or file text when the request comes from a collection: its order and on / off are put in
 /// place after the last file.
-Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection = {});
+Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection = {},
+                              const std::set<int64_t>& skip = {});
 
 enum class NexusFlowEnd {
     Finished,       // everything is installed

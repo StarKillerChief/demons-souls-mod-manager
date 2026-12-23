@@ -78,6 +78,16 @@ std::vector<CatalogRow> FixtureBackend::nexus_catalog() {
         r.swatch = 0x2a2a2a + uint32_t(i * 0x0b0b0b);
         rows.push_back(std::move(r));
     }
+    if (covered_sample && !rows.empty()) {
+        CatalogRow r = rows.front();
+        r.id = "nexus-192";
+        r.nexus_mod_id = 192;
+        r.name = r.folder_name = "Rolar em qualquer direção (exemplo)";
+        r.description = "Deixa o personagem rolar para qualquer lado com a mira travada.";
+        r.downloads = 90000;
+        r.page_url = r.homepage = "https://www.nexusmods.com/demonssouls/mods/192";
+        rows.insert(rows.begin(), r);
+    }
     return rows;
 }
 
@@ -145,7 +155,7 @@ bool FixtureBackend::nexus_search(const NexusQuery& q, NexusPage& out, ErrorInfo
 }
 
 bool FixtureBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) {
-    const int at = index_of(mod_id);
+    const int at = covered_sample && mod_id == 192 ? 0 : index_of(mod_id);
     if (at < 0) {
         err.code = 3;
         err.message = "Nexus has no mod with that number for Demon's Souls.";
@@ -153,7 +163,7 @@ bool FixtureBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& e
     }
     out.row = nexus_catalog()[size_t(at)];
     out.row.detail_loaded = true;
-    out.row.description = kMods[at].summary;
+    if (!(covered_sample && mod_id == 192)) out.row.description = kMods[at].summary;
     out.row.details = "Este é um texto de exemplo para o painel lateral: ele vem da página do mod no Nexus, sem as imagens e sem a formatação.\n\n- Funciona com a versão atual do Soulbrandt.\n- Pode ser desligado a qualquer momento.";
     if (!nx_.signed_in) {
         out.row.files_note = "signin";

@@ -21,7 +21,8 @@ bool NexusView::operator==(const NexusView& o) const {
            open_browser == o.open_browser && later == o.later && premium == o.premium;
 }
 
-Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection) {
+Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection,
+                              const std::set<int64_t>& skip) {
     QueueState old = queue.state();
     if (old.running) return make_error(ErrorCode::AlreadyExists, "queue", "Another installation is still going on.", "Wait for it to finish.");
     if (old.active && old.finished && old.collection) old = queue.run();   // the files are in, the order is not yet
@@ -73,7 +74,7 @@ Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::ve
     }
     std::vector<int64_t> roots;
     for (const NexusInstallRequest& r : wanted) roots.push_back(r.mod_id);
-    auto plan = manager.plan_requirements(roots);
+    auto plan = manager.plan_requirements(roots, skip);
     if (!plan.ok()) return plan.error();
     QueueStart how;
     how.more = std::move(wanted);

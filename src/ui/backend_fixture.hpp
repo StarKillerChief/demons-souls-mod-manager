@@ -51,6 +51,9 @@ public:
     OpResult update(const std::string& name, bool allow_unverified, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     bool catalog_load(bool network, CatalogView& out, ErrorInfo& err) override;
     OpResult install_catalog(const CatalogRequest& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    // made-up requirements and a made-up queue (backend_fixture_requirements.cpp)
+    bool requirement_plan(int64_t mod_id, ReqPlanUi& out) override;
+    bool queue_ui(QueueUi& out) override;
     bool check_updates(std::vector<UpdateRow>& out, ErrorInfo& err, bool include_nexus) override;
     bool catalog_sources(std::vector<SourceCfgRow>& out, ErrorInfo& err) override;
     OpResult set_catalog_sources(const std::vector<SourceCfgRow>& sources) override;
@@ -125,6 +128,13 @@ public:
     void set_translation();
     /// A library whose rows carry every kind of label at once (the layout check and its pictures).
     void set_labels();
+    /// One sample mod with a requirement that is missing (the Library's "a mod is missing" panel).
+    void set_missing_requirement(const std::string& mod);
+    /// The req-* snapshot screens: what to make up, and the window actions that reach them.
+    void prepare_requirement_screen(const std::string& screen);
+    std::vector<std::string> requirement_steps(const std::string& screen) const;
+    bool covered_sample = false;                // Nexus lists "Gray outline removal", which Soulbrandt already does
+    QueueUi sample_queue;                       // what queue_ui() answers (snapshots set it; empty = none)
     void set_setup_override(const SetupInfo& si) { setup_ = si; }
     /// The fixture catalog: tests/fixtures/catalog/index.json (made-up example mods). Without a path the file is looked
     /// for next to the program, then through DESMM_FIXTURE_INDEX.

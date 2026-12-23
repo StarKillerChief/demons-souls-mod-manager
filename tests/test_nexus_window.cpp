@@ -764,6 +764,8 @@ TEST(nexus_window_app_the_program_does_not_update_itself_under_a_download) {
     a.act("sel|nexus-101");
     a.act("cinst|nexus-101");
     a.act("cinst|nexus-101");
+    CHECK(a.app->state().modal.kind == ModalKind::Needs);   // it asks before fetching what the mod needs
+    a.act("reqall");
     CHECK(a.win.open);
     a.act("selfupd");
     CHECK(a.app->state().modal.kind != ModalKind::SelfUpdate);
@@ -785,6 +787,9 @@ TEST(nexus_window_app_the_install_button_of_one_mod) {
     a.act("sel|nexus-101");
     a.act("cinst|nexus-101");
     a.act("cinst|nexus-101");   // the first click may only fetch the page's details
+    CHECK(a.app->state().modal.kind == ModalKind::Needs);
+    CHECK(!a.win.open);         // nothing starts before the answer
+    a.act("reqall");
     CHECK(a.win.open);
     CHECK_EQ(a.win.pages, std::vector<std::string>({page_of(103)}));   // what it needs first
     CHECK(a.deliver(103, 1030));

@@ -774,3 +774,30 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .actions .rndentry { white-space: nowrap; }
 .ic-shuffle { decorator: image(../icons/shuffle.png); }
 .ropt .rbox .ic-check { image-color: #efe3c4; }
+
+/* what a mod needs (approved mockups of 2026-12-23). Every text sits in its own block: RmlUi draws none placed directly in a flex box. */
+.qlist { display: block; margin: 8dp 0 12dp 0; }
+.qrow { display: flex; flex-direction: row; align-items: center; border-bottom: 1dp #2a2722; padding: 8dp 0; }
+.qrow .qn { width: 28dp; flex: none; color: #a8a088; }
+.qrow .qname { flex: 1 1 0; min-width: 0; }
+.qrow .qst { flex: none; width: 44%; margin-left: 12dp; text-align: right; font-size: 14dp; color: #d6c9ab; }
+.qrow .qst.ok { color: #9bb77f; }
+.qrow .qst.warn { color: #d8a653; }
+.qrow .qst.err { color: #d4705e; }
+.qrow .qst.info { color: #86a8cc; }
+.qrow .qst.muted { color: #a8a088; }
+.qchosen { color: #a8a088; }
+.nline span + span { margin-left: 6dp; }
+#modal.req { width: 720dp; max-width: 96%; }
+#modal.req .mb { justify-content: flex-start; }
+#modal.req .mb .btn { margin-left: 0; margin-right: 12dp; margin-bottom: 4dp; }
+#modal.req .qlist { flex: 0 1 auto; min-height: 0; overflow: hidden auto; }
+.infoc { color: #86a8cc; }
+.sbbox { display: block; border: 1dp #4d6988; background-color: #0e151bd0; padding: 8dp 12dp; margin: 8dp 0; font-size: 15dp; line-height: 1.35; }
+.sbbox b { color: #86a8cc; }
+.needs { display: flex; flex-direction: row; margin: 10dp 0; font-size: 15dp; }
+.needs .nk { width: 34%; flex: none; color: #a8a088; }
+.needs .nv { flex: 1; min-width: 0; }
+.nline { display: block; padding: 2dp 0; }
+.card .img .feat.sb { background-color: #0e2033e0; border-color: #4d6988; }
+.job .jn[data-act]:hover { color: #efe3c4; }

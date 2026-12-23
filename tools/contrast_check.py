@@ -30,7 +30,7 @@ args = ap.parse_args()
 
 SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus-signedout", "explore-variants", "explore-installing", "collections", "collections-code", "collections-paste", "collections-review", "collections-bad", "collections-installing", "collections-installed", "collections-empty", "collections-import",
            "restore", "about", "drop-review", "modal-pcpick", "setup", "setup-notfound", "toast-warn", "modal-options", "update-centre", "modal-uninstall",
-           "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "nexus-login", "nexus-account",
+           "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "req-panel", "req-modal", "req-queue", "req-manual", "req-soulbrandt", "req-library", "nexus-login", "nexus-account",
            "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report",
            "up-notices", "up-gameplay", "up-adapted", "up-soulbrandt", "up-soulbrandt-tested", "up-confirm", "up-progress", "up-failed", "up-done", "up-explore", "up-report-mod", "up-coop-share",
            "random", "random-custom", "random-done", "random-library", "random-spoiler", "random-above", "random-above-done"]

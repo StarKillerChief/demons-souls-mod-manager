@@ -11,12 +11,7 @@ bool App::begin_manual(std::vector<NexusInstallUi> requests, const std::string& 
     start_job(
         "catalog", name,
         [this, requests = std::move(requests), collection_text](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.queue_manual(requests, collection_text, pr, c); },
-        [this](const OpResult& res) {
-            refresh_library();
-            if (res.cancelled) return;
-            if (!res.ok) return show_error(res.error);
-            if (NexusFlow* f = nexus_flow()) f->resume();
-        },
+        [this](const OpResult& res) { queue_job_done(res); },
         "nexus-window", false);
     return true;
 }
@@ -50,7 +45,7 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
     const QueueItem* c = s.current();
     switch (end) {
         case NexusFlowEnd::Finished: {
-            if (state_.modal.kind == ModalKind::NexusSite) close_modal();
+            if (state_.modal.kind == ModalKind::NexusSite || state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
             state_.ex.waiting.clear();
             refresh_library();
             check_updates_async(true);
@@ -68,15 +63,13 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
             return;
         }
         case NexusFlowEnd::Later:
+            if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
             set_toast(loc_.tr("nxw.kept"));
             return refresh_library();
-        case NexusFlowEnd::Fallback: {   // the message the program already had: download it on the website
-            if (!c) return;
+        case NexusFlowEnd::Fallback: {   // no window: the file comes from the normal browser and is picked up from Downloads
+            if (!c || !be_.queue_ui(state_.req.queue)) return;
             Modal m;
-            m.kind = ModalKind::NexusSite;
-            m.arg = "nexus-" + std::to_string(c->mod_id);
-            m.install_name = c->mod_name;
-            m.input = c->page_url;
+            m.kind = ModalKind::QueueManual;
             return open_modal(std::move(m));
         }
         case NexusFlowEnd::NeedsVariant: {

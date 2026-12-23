@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+// Made-up requirements and a made-up download queue, so the requirement screens can be drawn without Nexus.
+#include "ui/backend_fixture.hpp"
+
+namespace desmm::ui {
+
+namespace {
+
+ReqItem item(int64_t id, const char* name, const char* action, bool main = false, uint64_t mb = 0, const char* why = "") {
+    ReqItem r;
+    r.mod_id = id;
+    r.name = name;
+    r.action = action;
+    r.main = main;
+    r.size = mb * 1024 * 1024;
+    r.why = why;
+    return r;
+}
+
+}  // namespace
+
+bool FixtureBackend::requirement_plan(int64_t mod_id, ReqPlanUi& out) {
+    out = {};
+    if (covered_sample && mod_id == 192) {
+        out.steps = {item(192, "Rolar em qualquer direção (exemplo)", "install", true, 4)};
+        return true;
+    }
+    if (mod_id == 3096) {   // "Dificuldade ajustável": one to fetch, one here already, one Soulbrandt does, one the manager does
+        out.steps = {item(2210, "Correção de cortes de luz (exemplo)", "install", false, 19), item(3096, "Dificuldade ajustável (exemplo)", "install", true, 12)};
+        out.others = {item(915, "Armaduras sem desbotar (exemplo)", "installed"), item(8, "Gray outline removal", "not_needed", false, 0, "soulbrandt"),
+                      item(0, "DeS-BNDBuild", "not_needed", false, 0, "manager")};
+        return true;
+    }
+    return false;
+}
+
+bool FixtureBackend::queue_ui(QueueUi& out) {
+    if (sample_queue.lines.empty()) {   // what "Install all" of the sample mod looks like half way
+        out = {};
+        out.active = true;
+        out.done = 1;
+        out.total = out.mods = 2;
+        out.lines = {{"Correção de cortes de luz (exemplo)", false, "done", 100, false}, {"Dificuldade ajustável (exemplo)", true, "installing", 64, true}};
+        out.file_name = "correcao-de-cortes-de-luz.zip";
+        out.page_url = "https://www.nexusmods.com/demonssouls/mods/2210?tab=files&file_id=1";
+        out.size = 19 * 1024 * 1024;
+        return true;
+    }
+    out = sample_queue;
+    return true;
+}
+
+void FixtureBackend::set_missing_requirement(const std::string& mod) {
+    for (ModRow& m : lib_.mods)
+        if (m.name == mod)
+            m.needs = {{915, "Armaduras sem desbotar (exemplo)", "ok"}, {2210, "Correção de cortes de luz (exemplo)", "missing"}};
+}
+
+void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
+    if (screen == "req-soulbrandt") {
+        covered_sample = true;
+        SetupInfo si = setup_info();
+        si.version = "0.2.2";   // the version whose own roll setting covers the sample mod
+        set_setup_override(si);
+    }
+    if (screen == "req-library") set_missing_requirement("Armas rebalanceadas (exemplo)");
+    if (screen == "req-manual") {
+        QueueUi q;
+        q.active = true;
+        q.total = q.mods = 2;
+        q.lines = {{"Correção de cortes de luz (exemplo)", false, "waiting", 0, false}, {"Dificuldade ajustável (exemplo)", true, "pending", 0, false}};
+        q.file_name = "correcao-de-cortes-de-luz.zip";
+        q.page_url = "https://www.nexusmods.com/demonssouls/mods/2210?tab=files&file_id=1";
+        q.size = 19 * 1024 * 1024;
+        sample_queue = q;
+    }
+}
+
+std::vector<std::string> FixtureBackend::requirement_steps(const std::string& screen) const {
+    if (screen == "req-library") return {"sel|Armas rebalanceadas (exemplo)"};
+    if (screen == "req-queue") return {"queueshow"};
+    if (screen == "req-manual") return {"queueshow|manual"};
+    if (screen == "req-soulbrandt") return {"go|explore", "bsel|nexus-192"};
+    if (screen == "req-panel") return {"go|explore", "bsel|nexus-3096"};
+    if (screen == "req-modal") return {"go|explore", "bsel|nexus-3096", "cinstgo|nexus-3096"};
+    return {};
+}
+
+}  // namespace desmm::ui

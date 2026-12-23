@@ -235,6 +235,7 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("modal")) {
         const ModalKind mk = state_.modal.kind;
         t->SetClass("wide", mk == ModalKind::Randomizer);
+        t->SetClass("req", mk == ModalKind::Needs || mk == ModalKind::Requirements || mk == ModalKind::Queue || mk == ModalKind::QueueManual);
         t->SetClass("rnd", mk == ModalKind::Randomizer || mk == ModalKind::RandoDone || mk == ModalKind::RandoSpoiler);
     }
     const std::string drop = view_drop(state_, loc_);
@@ -251,6 +252,7 @@ void App::rebuild_regions(bool keep_scroll) {
     rebuild_nav();
     refresh_ctx();
     dirty_ = true;
+    req_fetch_selected();
 }
 
 // --- the header always fits ---------------------------------------------------------------------------------------------
@@ -1053,6 +1055,7 @@ void App::do_action(const std::string& act) {
     const std::string a2 = p.size() > 2 ? p[2] : std::string();
     if (do_random_action(p)) return;
     if (do_catalog_action(p)) return;
+    if (do_requirement_action(p)) return;
     if (do_update_action(p)) return;
 
     // --- test hooks: only reachable from the snapshot driver's --do list ---
@@ -1653,6 +1656,7 @@ bool App::update(double dt) {
     const int ran = main_.drain();
     if (ran) dirty_ = true;
     tick_nexus_flow(dt);
+    tick_queue_dialog(dt);
     poll_in_ -= dt;
     if (poll_in_ <= 0 && state_.screen != Screen::Setup) {
         poll_in_ = 2.5;
@@ -1692,6 +1696,7 @@ int App::next_wake_ms() const {
     int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
     if (state_.screen == Screen::Setup) ms = -1;
     if (flow_ && flow_->active()) ms = ms < 0 ? 300 : std::min(ms, 300);
+    if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) ms = ms < 0 ? 300 : std::min(ms, 300);
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
     if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
     // the fog drifts a few pixels a second: ten frames a second look smooth and keep an idle window cheap on a weak PC
@@ -2078,6 +2083,7 @@ void App::handle_ui_action(UiAction a) {
                 break;
             }
             if (in_modal && state_.modal.kind == ModalKind::SelfUpdating) do_action("selfcancel");
+            else if (in_modal && state_.modal.kind == ModalKind::QueueManual) do_action("reqlater");
             else if (in_modal) close_modal();
             else if (state_.screen == Screen::Explore || state_.screen == Screen::Collections || state_.screen == Screen::Restore) go("lib");
             break;

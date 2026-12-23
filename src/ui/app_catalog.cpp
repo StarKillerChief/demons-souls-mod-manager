@@ -101,6 +101,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
     CatalogRequest rq;
     rq.id = id;
     rq.allow_unverified = allow_unverified;
+    rq.with_requirements = !state_.ex.only_this.count(id);
     rq.archive_variant = archive_variant;
     if (main_count(*r) > 1) {
         std::string pick;
@@ -533,6 +534,14 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
     if (k == "creqgo") {
         ex.confirmed_requirements.insert(a1);
+        ex.only_this.erase(a1);
+        close_modal();
+        start_catalog_install(a1, false);
+        return true;
+    }
+    if (k == "creqonly") {
+        ex.confirmed_requirements.insert(a1);
+        ex.only_this.insert(a1);
         close_modal();
         start_catalog_install(a1, false);
         return true;

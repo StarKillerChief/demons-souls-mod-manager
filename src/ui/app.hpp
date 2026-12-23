@@ -277,6 +277,22 @@ private:
     void nexus_flow_ended(NexusFlowEnd end, const QueueState& state);
     void tick_nexus_flow(double dt);
 
+    // --- what mods need, and the queue's dialogs (app_requirements.cpp) ---
+    struct PendingInstall {
+        std::string id;                    // the catalog row asked about
+        NexusInstallUi request;
+        std::string name;
+        std::function<void(bool)> run;     // the plain install; true: "only this mod"
+    };
+    PendingInstall req_pending_;
+    double queue_tick_ = 0;
+    bool do_requirement_action(const std::vector<std::string>& p);
+    void req_fetch_selected();
+    void install_with_requirements(const std::string& id, const NexusInstallUi& rq, const std::string& name, std::function<void(bool)> run);
+    void open_queue_dialog(const ReqPlanUi* plan);
+    void tick_queue_dialog(double dt);
+    void queue_job_done(const OpResult& res);
+
     // --- newer versions (app_updates.cpp) ---
     UpdateService* updates_ = nullptr;
     bool hold_self_update_ = false;

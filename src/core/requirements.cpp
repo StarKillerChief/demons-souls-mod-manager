@@ -170,6 +170,8 @@ Result<RequirementData> RequirementData::parse(const std::string& curated_json, 
             }
         if (const Json* n = v.get("not_required"); n && n->is_array())
             for (const Json& e : n->array) m.not_required.insert(e.integer);
+        if (const Json* h = v.get("handled"); h && h->is_array())
+            for (const Json& e : h->array) m.handled.push_back(e.str("name"));
         d.curated[id] = std::move(m);
     }
     for (const Json& e : list->array) {
@@ -280,6 +282,8 @@ void edges_of(const RequirementData& data, int64_t id, const ModRequirementInfo*
             if (seen.insert(r.mod_id).second) required->push_back({r.mod_id, ReqSource::Curated, r.name, {}, {}});
     if (!info) return;
     for (const OfficialRequirement& r : info->official) {
+        if (r.external && cur && std::any_of(cur->handled.begin(), cur->handled.end(), [&](const std::string& h) { return contains(ascii_lower(r.name + " " + r.url), ascii_lower(h).c_str()); }))
+            continue;   // listed once, by the walk below
         PlanEntry e;
         e.name = r.name;
         e.url = r.url;
@@ -380,6 +384,16 @@ struct Walk {
         std::vector<PlanEntry> aside;
         if (!stops(id)) edges_of(data, id, i, &req, &aside);
         for (PlanEntry& a : aside) plan.others.push_back(a);
+        if (auto c = data.curated.find(id); c != data.curated.end())
+            for (const std::string& tool : c->second.handled) {
+                PlanEntry h;
+                h.name = tool;
+                h.source = ReqSource::Curated;
+                h.action = ReqAction::NotNeeded;
+                h.by_manager = true;
+                h.needed_by = {id};
+                plan.others.push_back(std::move(h));
+            }
         for (const Edge& r : req) {
             needed_by[r.mod_id].push_back(id);
             visit(r.mod_id, &r);
@@ -456,7 +470,11 @@ std::vector<InstalledIssue> check_installed_requirements(const RequirementData& 
             const auto c = soulbrandt_covers(data, r.mod_id, version);
             if (c && c->whole && c->confirmed) continue;
             const auto have = installed.find(r.mod_id);
-            if (have != installed.end() && have->second.enabled) continue;
+            if (have != installed.end() && have->second.enabled) {
+                auto other = known.find(r.mod_id);
+                issue.present.emplace_back(r.mod_id, other != known.end() && !other->second.name.empty() ? other->second.name : r.name);
+                continue;
+            }
             MissingRequirement m;
             m.mod_id = r.mod_id;
             m.name = r.name;
@@ -542,6 +560,7 @@ Json to_json(const PlanEntry& e) {
     j.set("covered_pt", e.covered_pt);
     j.set("covered_en", e.covered_en);
     j.set("covered_part", e.covered_part);
+    j.set("by_manager", e.by_manager);
     j.set("url", e.url);
     j.set("notes", e.notes);
     j.set("folder", e.folder);
