@@ -288,6 +288,33 @@ bool FixtureBackend::load_library(LibraryView& out, ErrorInfo&) {
     return true;
 }
 
+RandoInfo FixtureBackend::randomizer_info() {
+    for (const auto& m : lib_.mods)
+        if (!m.rando_code.empty()) return {true, false, m.rando_code};
+    return {};
+}
+
+OpResult FixtureBackend::randomizer_apply(const std::string& code, const ProgressFn& progress, const std::atomic<bool>*) {
+    if (progress) progress({"extract", 100, 1, 1, "Item Randomizer"});
+    remove_mod("Item Randomizer");
+    ModRow m = mod("Item Randomizer", true, "Randomizer", "", false, {"param/gameparam/gameparamna.parambnd.dcx"});
+    m.rando_code = code;
+    m.reinstall_how.clear();
+    lib_.mods.insert(lib_.mods.begin(), m);
+    recompute_conflicts();
+    OpResult r;
+    r.name = m.name;
+    r.enabled = true;
+    return r;
+}
+
+bool FixtureBackend::randomizer_spoiler(std::vector<RandoRow>& out, ErrorInfo&) {
+    out = {{"key", "Chave de exemplo", "Poção de exemplo", "2-1"}, {"map", "Anel de exemplo", "Espada de exemplo", "1-1"}, {"map", "Escudo de exemplo", "Erva de exemplo x3", "5-1"},
+           {"enemy", "Pedra de exemplo", "Erva de exemplo", "1-1, 1-2"}, {"boss", "Alma de exemplo", "Outra alma de exemplo", ""}, {"shop", "Arco de exemplo", "Adaga de exemplo", ""},
+           {"start", "Lança de exemplo", "Espada de exemplo", "1000"}};
+    return true;
+}
+
 OpResult FixtureBackend::set_enabled(const std::string& name, bool on) {
     if (lib_.profile.usable) {   // the core refuses the same way (ErrorCode::ProfileActive)
         OpResult r;

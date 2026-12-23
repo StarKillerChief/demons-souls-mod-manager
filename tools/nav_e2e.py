@@ -909,7 +909,28 @@ def t15(size):
     check(T, size, "equal", "cards do Explorar: todos com a mesma largura (inclusive os da última linha)", len(cards) >= 2 and widths[-1] - widths[0] <= 1, "%d cards, larguras %s" % (len(cards), widths[:4]), shot=shot_of(r[-1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15)]
+def t16(size):
+    """The Item Randomizer: every control of its dialog and panel is reachable with the d-pad, and A / B do what they say."""
+    T = "T-16"
+    for screen, group in (("random", "modal|"), ("random-done", "modal|"), ("random-spoiler", "modal|"), ("random-library", "side|r")):
+        first = run(T, size, screen + "-nav", screen, ["pad down", "navdump", "edges"])
+        ids = [i for i in navdump_of(first) if i.startswith(group)]
+        ed = edges_of(first)
+        start = first[1]["focus"]
+        lost = [i for i in ids if i != start and path_to(ed, start, i) is None]
+        check(T, size, "reach-" + screen, "%s: every control reachable with the d-pad" % screen, bool(ids) and not lost,
+              "lost: %s (from %s, %d controls)" % (", ".join(lost), start, len(ids)))
+    first = run(T, size, "go-edges", "random", ["pad down", "edges"])
+    ed, start = edges_of(first), first[1]["focus"]
+    p = path_to(ed, start, "modal|rndgo")
+    if p is not None:
+        go = run(T, size, "go", "random", ["pad down"] + as_pad(p) + ["pad a", "navdump"])
+        check(T, size, "go", "A on Randomize ends on the ready dialog", "modal|rndspoil" in navdump_of(go), "", shot=shot_of(go[-1]))
+    back = run(T, size, "back", "random", ["pad down", "pad b", "navdump"])
+    check(T, size, "back", "B closes the dialog", not [i for i in navdump_of(back) if i.startswith("modal|")], "")
+
+
+TESTS = [("T-16", t16), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15)]
 
 
 def contact_sheet(test, size, shots):

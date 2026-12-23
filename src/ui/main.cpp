@@ -1432,6 +1432,15 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.next_job = 3;
                 app.dispatch("bsel|fog");
             }
+            if (screen.rfind("random", 0) == 0) {   // the Item Randomizer: random, random-custom, random-done, random-library, random-spoiler
+                app.dispatch("rnd"), settle();
+                st.rando.seed = 12345;
+                if (screen == "random-custom") app.dispatch("rndpre|custom"), app.dispatch("rndopt|16");
+                else app.rebuild();
+                if (screen == "random-done" || screen == "random-library" || screen == "random-spoiler") app.dispatch("rndgo"), settle();
+                if (screen == "random-library") app.dispatch("close"), app.dispatch("sel|Item Randomizer");
+                if (screen == "random-spoiler") app.dispatch("rndspoil"), settle();
+            }
             if (screen == "modal-options") app.dispatch("bsel|fog"), app.dispatch("cinst|fog");
             if (screen == "modal-requirements") {
                 app.dispatch("cinst|hdfont");

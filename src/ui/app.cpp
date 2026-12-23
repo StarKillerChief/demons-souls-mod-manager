@@ -3,6 +3,7 @@
 #include "ui/compat_ui.hpp"
 #include "desmm/version.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_random.hpp"
 
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Elements/ElementFormControl.h>
@@ -226,6 +227,11 @@ void App::rebuild_regions(bool keep_scroll) {
     const std::string modal = view_modal(state_, loc_);
     set_inner(element("modal"), modal);
     if (auto* t = element("scrim")) t->SetClass("show", !modal.empty());
+    if (auto* t = element("modal")) {
+        const ModalKind mk = state_.modal.kind;
+        t->SetClass("wide", mk == ModalKind::Randomizer);
+        t->SetClass("rnd", mk == ModalKind::Randomizer || mk == ModalKind::RandoDone || mk == ModalKind::RandoSpoiler);
+    }
     const std::string drop = view_drop(state_, loc_);
     set_inner(element("drop"), drop);
     set_inner(element("toastbox"), view_toast(state_, loc_));
@@ -609,6 +615,7 @@ void App::toggle_mod(const std::string& name) {
         if (m.name == name) {
             m.on = !m.on;
             now_on = m.on;
+            if (random_moves_keys(m)) set_toast(loc_.tr("rnd.keys.warn"));
         }
     rebuild_regions();
     ++busy_;
@@ -1015,6 +1022,7 @@ void App::do_action(const std::string& act) {
     const std::string& k = p[0];
     const std::string a1 = p.size() > 1 ? p[1] : std::string();
     const std::string a2 = p.size() > 2 ? p[2] : std::string();
+    if (do_random_action(p)) return;
     if (do_catalog_action(p)) return;
 
     // --- test hooks: only reachable from the snapshot driver's --do list ---

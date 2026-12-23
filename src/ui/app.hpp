@@ -196,6 +196,8 @@ private:
                    std::function<void(const OpResult&)> done, const std::string& key = {}, bool generated = false);
     // --- the catalog, updates, collections, header art (app_catalog.cpp) ---
     bool do_catalog_action(const std::vector<std::string>& p);
+    bool do_random_action(const std::vector<std::string>& p);   // app_random.cpp
+    void start_random(const std::string& code);
     void ensure_catalog();
     void catalog_load(bool network);
     void on_search_changed();

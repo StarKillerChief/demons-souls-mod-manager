@@ -129,6 +129,7 @@ add_library(desmm_ui_support STATIC
     src/ui/input.cpp
     src/ui/hero.cpp
     src/ui/views.cpp
+    src/ui/views_random.cpp
     src/ui/views_catalog.cpp
     src/ui/catalog_rows.cpp
     src/ui/compat_ui.cpp
@@ -173,6 +174,7 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/app.cpp
         src/ui/app_catalog.cpp
         src/ui/app_nexus.cpp
+        src/ui/app_random.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
         src/ui/backdrop_painter.cpp

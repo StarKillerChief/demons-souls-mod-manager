@@ -38,6 +38,9 @@ enum class ModalKind {
     NexusLink,        // link a hand-installed mod to its Nexus page (arg = mod folder)
     DropReview,       // files dropped on the window: "Install these mods?" with a status for each (drops)
     UpdateCentre,     // every update found: per-mod changelog, Update all, what cannot be updated and why
+    Randomizer,       // the Item Randomizer's options
+    RandoDone,        // arg = the code just applied
+    RandoSpoiler,     // where each item is (arg = the kind shown)
 };
 
 /// One file of the drop review.
@@ -136,7 +139,17 @@ struct CollectionsState {
     bool done = false;                  // the collection was installed (the rows show the new state)
 };
 
+/// The Item Randomizer's dialogs.
+struct RandoUi {
+    unsigned options = 15;              // RandoOption bits
+    unsigned seed = 0;
+    bool custom = false;                // "Custom" was chosen (also shown when the ticks match no preset)
+    std::vector<RandoRow> spoiler;
+    std::vector<std::string> others;    // mods that change the same item tables (after applying)
+};
+
 struct AppState {
+    RandoUi rando;
     Screen screen = Screen::Library;
     bool show_stepper = false;          // first run: "1 Find the game / 2 Your mods"
     bool found_notice = false;          // "I found N mods that were already in the folder"
