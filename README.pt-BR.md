@@ -1,0 +1,96 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-dark.png">
+    <img alt="Demon's Souls Mod Manager" src="assets/brand/logo-light.png" width="640">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="README.md"><img alt="English" src="https://img.shields.io/badge/English-3b424c?style=for-the-badge"></a>
+  <a href="README.pt-BR.md"><img alt="Português (Brasil) (atual)" src="https://img.shields.io/badge/Portugu%C3%AAs%20(Brasil)-b5342c?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <b>Instale, organize e desfaça mods no Soulbrandt, o port nativo de Demon's Souls para PC.</b><br>
+  Projeto de fã, não oficial. Nenhum arquivo do jogo incluso.
+</p>
+
+<p align="center">
+  <img alt="Situação: em testes" src="https://img.shields.io/badge/situa%C3%A7%C3%A3o-em%20testes-8d6b2f?style=flat-square">
+  <img alt="Windows 10 e 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2f5d86?style=flat-square">
+  <img alt="Interface em português do Brasil e inglês" src="https://img.shields.io/badge/interface-PT--BR%20%7C%20EN-2f5d86?style=flat-square">
+  <a href="LICENSE"><img alt="Licença MIT" src="https://img.shields.io/badge/licen%C3%A7a-MIT-4b5560?style=flat-square"></a>
+</p>
+
+![A Biblioteca: seus mods na ordem em que carregam, com o que cada um muda](docs/images/library-pt-BR.png)
+
+## O que ele faz
+
+- **Instala de qualquer lugar.** Solte um `.zip`, `.7z` ou `.rar` na janela, ou procure no Nexus Mods sem sair do programa.
+- **Mostra o que cada mod muda de verdade.** Cada um vem marcado como liberado para jogar online ou só offline, pelas mesmas regras do jogo.
+- **Resolve conflitos de um jeito simples.** Se dois mods mexem no mesmo arquivo, você vê qual vence e pode trocar a ordem.
+- **Desfaz qualquer coisa.** Antes de cada mudança ele salva um ponto de restauração, e os mods removidos ficam 7 dias na lixeira.
+- **Compartilha o seu jogo.** Um código leva os mods, as versões e a ordem. Seu amigo cola e fica com o mesmo conjunto.
+- **Funciona do sofá.** Dá para usar todas as telas com controle, teclado ou mouse.
+
+<table>
+  <tr>
+    <td width="50%"><img alt="Explorar mods" src="docs/images/explore-pt-BR.png"><br><sub><b>Explorar.</b> Busque, filtre e instale.</sub></td>
+    <td width="50%"><img alt="Coleções" src="docs/images/collections-pt-BR.png"><br><sub><b>Coleções.</b> O seu conjunto inteiro em um código.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img alt="Pontos de restauração" src="docs/images/restore-pt-BR.png"><br><sub><b>Restauração.</b> Volte para como estava antes.</sub></td>
+    <td width="50%"><img alt="Instalar a coleção de um amigo" src="docs/images/friend-pt-BR.png"><br><sub><b>De um amigo.</b> Veja o que vai ser instalado antes de instalar.</sub></td>
+  </tr>
+</table>
+
+<sub>Os mods que aparecem são páginas reais do Nexus Mods, usadas aqui como exemplo; os nomes e as imagens são dos autores: <a href="https://www.nexusmods.com/demonssouls/mods/11">Boletaria Reborn</a> e <a href="https://www.nexusmods.com/demonssouls/mods/19">Unofficial Patches</a> (Vahellis), <a href="https://www.nexusmods.com/demonssouls/mods/53">Hi-Res Font Update</a> (SJalltheway5, SonofUgly), <a href="https://www.nexusmods.com/demonssouls/mods/141">HD Equipment Textures</a> (Boczekek), <a href="https://www.nexusmods.com/demonssouls/mods/25">Xbox Controller GUI Prompts</a> (RockNRyder), <a href="https://www.nexusmods.com/demonssouls/mods/106">PC Remaster</a> (fromsoftserve) e <a href="https://www.nexusmods.com/demonssouls/mods/142">Demastered</a> (thegreatgramcracker). Eles não fazem parte deste projeto. A janela está com o visual neutro; quando o programa encontra o seu jogo, as molduras e a pedra vêm dos arquivos dele, lidos no seu PC.</sub>
+
+## Download
+
+Ainda não há versão pública: o programa está em testes. Para saber da primeira, use **Watch → Custom → Releases** nesta página.
+
+Você vai precisar do Windows 10 ou 11 e do [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt) 0.2.0 ou mais novo, configurado com a sua própria cópia do jogo.
+
+## Como configurar o Nexus Mods
+
+Para usar o Nexus Mods no programa você precisa de **uma conta no Nexus** (a gratuita serve) e, por enquanto, da **sua própria chave pessoal (API Key)**. Você procura e escolhe os mods sem sair do programa.
+
+1. Crie uma conta no [Nexus Mods](https://www.nexusmods.com), se ainda não tiver.
+2. No programa, escolha **Entrar no Nexus**.
+3. Abra a [página de chaves do Nexus](https://www.nexusmods.com/settings/api-keys) e entre na sua conta.
+4. No fim da página, em **Personal API Key**, copie a sua chave. Se não tiver nenhuma, crie ali mesmo.
+5. Cole a chave no programa.
+
+> [!IMPORTANT]
+> A chave funciona como uma senha da sua conta do Nexus. Nunca use a de outra pessoa e nunca mostre a sua em print, mensagem ou relatório de problema. Ela fica criptografada no seu PC e só é enviada ao Nexus. Se ela vazar, cancele nessa mesma página e crie outra.
+
+Contas Premium instalam com um clique. Contas gratuitas confirmam cada download no site.
+
+**Mais para frente:** o programa ainda não está registrado no Nexus, por isso este é um recurso de teste. Quando o Nexus aprovar, a ideia é entrar pelo próprio site, sem copiar chave nenhuma. A conta no Nexus continua sendo necessária.
+
+## Bom saber
+
+- **Co-op.** Todo mundo do grupo precisa ter os mesmos mods de jogabilidade. O código de coleção é o jeito mais fácil de conseguir isso.
+- **Os arquivos do seu jogo nunca são alterados.** Os mods ficam na pasta de mods do próprio Soulbrandt.
+- **Tradução.** O jogo em português é outro projeto: [demons-souls-pt-br](https://github.com/StarKillerChief/demons-souls-pt-br). Ele instala sozinho, sem precisar do gerenciador.
+
+## Para desenvolvedores
+
+Núcleo em C++ com uma C ABI estável, ferramenta de linha de comando e janela em RmlUi + SDL3. A documentação técnica está em inglês.
+
+[Compilar e testar](docs/development.md) · [Arquitetura](docs/architecture.md) · [Regras de mods do Soulbrandt](docs/soulbrandt-contract.md) · [Compatibilidade](docs/compatibility.md) · [Kit de interface](docs/ui-kit.md)
+
+## Contribuidores
+
+| [**StarKillerChief**](https://github.com/StarKillerChief) | [**Claude**](https://github.com/claude) |
+| :---: | :---: |
+| Direção, decisões de design e testes | Código, interface e documentação (IA, da Anthropic) |
+
+## Créditos e licença
+
+Licença MIT, veja [LICENSE](LICENSE). O código de terceiros está em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). A fonte é a Old Standard TT (SIL Open Font License 1.1).
+
+O Soulbrandt é feito por JonathanDC64 e é um projeto separado.
+
+<sub>Projeto de fã, não oficial, sem ligação com a Sony Interactive Entertainment, a FromSoftware ou a Atlus. Demon's Souls é marca do seu respectivo dono. Nenhum arquivo do jogo é incluído ou distribuído; você precisa da sua própria cópia.</sub>
