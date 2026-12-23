@@ -24,8 +24,8 @@ std::string update_modal_html(const AppState& s, const Localizer& loc);
 std::string adapted_card_html(const AppState& s, const Localizer& loc, const ModRow& m);
 /// The line above Explore's list on an untested Soulbrandt ("" otherwise).
 std::string untested_line_html(const AppState& s, const Localizer& loc);
-/// The fixed banner at the foot of the library list.
-std::string coop_banner_html(const Localizer& loc);
+/// The fixed banner at the foot of the library list. With a gameplay mod on it says what stays online and what does not.
+std::string coop_banner_html(const Localizer& loc, bool gameplay_on);
 
 /// What a problem report's prefilled issue carries. No paths, user names or keys: only versions, the mod's name and its page.
 struct IssueFacts {

@@ -119,6 +119,8 @@ public:
     void set_adapted();
     /// Adds the built-in PT-BR translation to the sample mods.
     void set_translation();
+    /// A library whose rows carry every kind of label at once (the layout check and its pictures).
+    void set_labels();
     void set_setup_override(const SetupInfo& si) { setup_ = si; }
     /// The fixture catalog: tests/fixtures/catalog/index.json (made-up example mods). Without a path the file is looked
     /// for next to the program, then through DESMM_FIXTURE_INDEX.

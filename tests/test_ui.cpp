@@ -259,10 +259,11 @@ TEST(views_offline_mod_warns_and_empty_library_shows_the_three_steps) {
     m.online = false;
     s.lib.mods = {m};
     s.sel = "Weapons";
-    CHECK(view_screen(s, l).find("servidor padr\xC3\xA3o desligado: 1 mod muda o gameplay") != std::string::npos);
-    s.lib.mods.push_back(m);
-    s.lib.mods.back().name = "Armor";
-    CHECK(view_screen(s, l).find("2 mods mudam o gameplay") != std::string::npos);
+    CHECK(view_screen(s, l).find("online s\xC3\xB3 no Seamless co-op") != std::string::npos);
+    CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") != std::string::npos);
+    CHECK(view_screen(s, l).find("N\xC3\xA3o, muda a jogabilidade") != std::string::npos);
+    s.lib.mods.front().on = false;   // nothing that changes gameplay is on: the look-only wording again
+    CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") == std::string::npos);
     s.lib.mods.clear();
     const std::string e = view_screen(s, l);
     CHECK(e.find("Nenhum mod instalado ainda") != std::string::npos);
@@ -890,7 +891,7 @@ TEST(the_library_says_what_stays_online_and_how_to_play_with_friends) {
     CHECK(h.find("servidor padr\xC3\xA3o liberado") != std::string::npos);
     CHECK(h.find("data-act=\"coopshare\"") != std::string::npos);
     CHECK(h.find("Servidor padr\xC3\xA3o") != std::string::npos);
-    CHECK(h.find("Sim, se todos tiverem o mod") != std::string::npos);
+    CHECK(h.find("Sim, online, se todos tiverem o mod") != std::string::npos);
     CHECK(h.find("co-op cont") == std::string::npos);
     s.lib.mods.front().online = false;
     h = view_screen(s, l);

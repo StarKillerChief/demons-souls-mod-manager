@@ -742,3 +742,54 @@ void FixtureBackend::remember_collection(const std::string& file_text) {
 }
 
 }  // namespace desmm::ui
+
+namespace desmm::ui {
+
+void FixtureBackend::set_labels() {
+    if (lib_.mods.empty()) return;
+    const ModRow base = lib_.mods.back();
+    auto row = [&](const char* name, const char* source, const char* version, bool online) {
+        ModRow m = base;
+        m.name = name;
+        m.source = source;
+        m.version = version;
+        m.on = true;
+        m.online = online;
+        m.group.clear();
+        m.color.clear();
+        m.note.clear();
+        m.catalog.clear();
+        m.variants.clear();
+        m.variant = -1;
+        m.lose = m.win_mods = 0;
+        m.problem.clear();
+        m.features.clear();
+        m.hints.clear();
+        m.update.clear();
+        m.why_offline = online ? std::vector<std::string>{} : std::vector<std::string>{"params"};
+        return m;
+    };
+    ModRow a = row("Better Archstones", "Arquivo", "", false);
+    a.adapted = true;
+    a.variants = {"Viajar para qualquer archstone liberada", "Original"};
+    a.variant = 0;
+    ModRow b = row("Unisex Armor Simplified", "Arquivo", "", false);
+    b.adapted = true;
+    b.nexus_mod_id = 4821;
+    ModRow c = row("Hi-Res Font Update with Button Glyphs", "Nexus", "1.00", true);
+    c.update = "2.0";
+    c.win_mods = 1;
+    c.note = "x";
+    ModRow d = row("Boletaria Reborn Graphics Pack - texturas, c\xC3\xA9u e n\xC3\xA9voa em alta defini\xC3\xA7\xC3\xA3o", "Nexus", "2.1", true);
+    d.lose = 2;
+    d.features = {"patches", "plugin"};
+    d.just_updated = true;
+    d.queued = true;
+    d.hints = {{"warning", "x", "x", "x"}};
+    d.variants = {"Suave", "Forte"};
+    d.variant = 1;
+    d.adapted = true;
+    lib_.mods = {a, b, c, d};
+}
+
+}  // namespace desmm::ui

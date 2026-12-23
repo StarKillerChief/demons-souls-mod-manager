@@ -148,8 +148,8 @@ std::string untested_line_html(const AppState& s, const Localizer& loc) {
     return "<div class=\"untested\"><span>" + html_escape(loc.tr("up.untested.line", {s.program_version})) + "</span> " + link("report", "main", loc.tr("report")) + "</div>";
 }
 
-std::string coop_banner_html(const Localizer& loc) {
-    return "<div class=\"coopb\"><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div><div class=\"cbd\">" + loc.tr("coop.body") + "</div></div>" +
+std::string coop_banner_html(const Localizer& loc, bool gameplay_on) {
+    return "<div class=\"coopb\"><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div><div class=\"cbd\">" + loc.tr(gameplay_on ? "coop.body.off" : "coop.body") + "</div></div>" +
            btn("sec", "coopshare", "main", html_escape(loc.tr("coop.btn"))) + "</div>";
 }
 

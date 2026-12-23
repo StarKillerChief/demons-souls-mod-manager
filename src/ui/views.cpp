@@ -670,11 +670,12 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
         // no picture (yet): the flat colour carries the mod's first letter, so it reads as a placeholder and not as a broken image
         h += "<div class=\"thumb\" style=\"" + ps + "\">" + (ps.find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div>";
     }
-    h += "<div class=\"rinfo\"><div class=\"rname\">" + html_escape(display_name(loc, m.name)) + "</div><div class=\"rmeta\">";
-    if (!m.version.empty()) h += "<span>" + html_escape(version_text(m.version)) + "</span>";
-    h += "<span class=\"tag\">" + html_escape(source_label(loc, m.source)) + "</span>";
-    if (!m.problem.empty()) h += "<span class=\"net attn\"><span class=\"orb\"></span>" + html_escape(loc.tr("tag.attention")) + "</span>";
-    else h += m.online ? "<span class=\"net on\"><span class=\"orb\"></span>" + html_escape(loc.tr("tag.online")) + "</span>" : "<span class=\"net off\"><span class=\"orb\"></span>" + html_escape(loc.tr("tag.offline")) + "</span>";
+    // name, then where it came from in small text beside it; the tags below, the online state first; the variation on its own line
+    const std::string origin = (m.version.empty() ? std::string() : version_text(m.version) + " \xC2\xB7 ") + source_label(loc, m.source);
+    h += "<div class=\"rinfo\"><div class=\"rname\"><span class=\"nm\">" + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
+    auto net = [&](const char* cls, const char* key) { return "<span class=\"net " + std::string(cls) + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(key)) + "</span></span>"; };
+    if (!m.problem.empty()) h += net("attn", "tag.attention");
+    else h += m.online ? net("on", "tag.online") : net("off", "tag.offline");
     if (!m.update.empty()) h += "<span class=\"tag upd\">" + html_escape(loc.tr("tag.newversion", {m.update})) + "</span>";
     if (has_feature(m, "patches") || has_feature(m, "program")) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.program")) + "</span>";
     if (has_feature(m, "plugin")) h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.plugin")) + "</span>";
@@ -684,10 +685,11 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     for (const auto& hn : m.hints)
         if (hn.severity == "warning") { h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.hint")) + "</span>"; break; }
     if (m.just_updated) h += "<span class=\"tag on\">" + html_escape(loc.tr("tag.updated")) + " " + ico("check") + "</span>";
-    if (m.variants.size() > 1 && m.variant >= 0 && size_t(m.variant) < m.variants.size())
-        h += "<span class=\"tag\">" + html_escape(loc.tr("tag.variant", {m.variants[size_t(m.variant)]})) + "</span>";
+    if (m.adapted) h += "<span class=\"tag\">" + html_escape(loc.tr("up.adapted.tag")) + "</span>";
     if (m.queued) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.queued")) + "</span>";
     h += "</div>";
+    if (m.variants.size() > 1 && m.variant >= 0 && size_t(m.variant) < m.variants.size())
+        h += "<div class=\"vr\">" + html_escape(loc.tr("tag.variant", {m.variants[size_t(m.variant)]})) + "</div>";
     for (const auto& j : s.jobs)
         if (j.mod == m.name && (j.kind == "update" || j.kind == "switch" || j.kind == "reinstall" || j.kind == "uninstall" || j.kind == "fix"))
             h += "<div class=\"rowbar\"><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span>" + std::to_string(job_percent(j)) + "%</span></div>";
@@ -921,7 +923,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
     h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
     h += "<span class=\"sp\"></span><span class=\"muted small libcount\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(s.lib.mods.size())})) + " · " +
-         (offline ? "<span class=\"warnc\">" + html_escape(plural(loc, "libsrv.off", offline)) + "</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
+         (offline ? "<span class=\"warnc\">" + html_escape(loc.tr("libsrv.off")) + "</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     h += "<div class=\"pane coop\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
     std::string last_group = "\x01";
     size_t n = 0;
@@ -932,7 +934,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         }
         h += row_html(s, loc, m, ++n);
     }
-    h += "</div>" + coop_banner_html(loc) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
+    h += "</div>" + coop_banner_html(loc, offline > 0) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const ModRow* sel = find_mod(s, s.sel);
     if (!sel) sel = &s.lib.mods.front();
     h += side_html(s, loc, *sel);

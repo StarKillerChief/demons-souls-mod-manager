@@ -165,7 +165,7 @@ void ensure_kit(const fs::path& usrdir, const fs::path& kit_dir, bool force_fall
 /// The fixture's answers for the pictures and the navigation checks: "--updates soulbrandt=0.3,manager=0.2,installed=0.3,adapted,ptbr,hold,fail=space".
 struct FakeUpdates {
     std::string installed;
-    bool adapted = false, ptbr = false, hold = false;
+    bool adapted = false, ptbr = false, hold = false, labels = false;
     void parse(const std::string& spec, FixtureUpdates& out) {
         std::stringstream ss(spec);
         std::string item;
@@ -184,6 +184,7 @@ struct FakeUpdates {
             } else if (key == "installed") installed = value;
             else if (key == "adapted") adapted = true;
             else if (key == "ptbr") ptbr = true;
+            else if (key == "labels") labels = true;
             else if (key == "hold") hold = out.hold = true;
             else if (key == "fail") {
                 using F = updates::Fail;
@@ -1054,6 +1055,31 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
                 list += std::string(shown++ ? "," : "") + describe_element(found[i], env.W, env.H);
             }
             extra += ",\"probe\":[" + list + "]";
+        } else if (verb == "tagcheck") {   // every visible label: its box in pixels and how many text lines it takes (tools/tag_check.py)
+            Rml::ElementList found;
+            if (app.document()) app.document()->QuerySelectorAll(found, ".tag, .net, .rsrc, .vr, .nm, .switch, .feat, .src");
+            std::string list;
+            for (Rml::Element* e : found) {
+                bool hidden = false;
+                for (Rml::Element* p = e; p; p = p->GetParentNode())
+                    if (p->GetComputedValues().display() == Rml::Style::Display::None) hidden = true;
+                const float line = e->GetLineHeight();
+                const Rml::Vector2f at = e->GetAbsoluteOffset(Rml::BoxArea::Border), size = e->GetBox().GetSize(Rml::BoxArea::Border);
+                if (hidden || size.x <= 0 || size.y <= 0) continue;
+                const float content = e->GetBox().GetSize(Rml::BoxArea::Content).y;
+                const int lines = line > 0 ? std::max(1, int(content / line + 0.5f)) : 1;
+                int group = 0;   // labels only clash with labels of the same panel or dialog
+                for (Rml::Element* p = e; p; p = p->GetParentNode())
+                    if (p->IsClassSet("row") || p->IsClassSet("card") || p->IsClassSet("crow") || p->GetId() == "side" || p->IsClassSet("side")) {
+                        group = int(reinterpret_cast<uintptr_t>(p) % 1000003);
+                        break;
+                    }
+                char b[256];
+                std::snprintf(b, sizeof b, "%s{\"cls\":\"%s\",\"x\":%.1f,\"y\":%.1f,\"w\":%.1f,\"h\":%.1f,\"lines\":%d,\"group\":%d,", list.empty() ? "" : ",",
+                              jesc(e->GetClassNames()).c_str(), at.x, at.y, size.x, size.y, lines, group);
+                list += b + std::string("\"text\":\"") + jesc(e->GetInnerRML().substr(0, 80)) + "\"}";
+            }
+            extra += ",\"tags\":[" + list + "]";
         } else if (verb == "edges") {
             // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
             // real d-pad press of the virtual pad moves it; the focus the screen had is put back at the end
@@ -1424,6 +1450,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             }
             if (spec.adapted) fixture->set_adapted();
             if (spec.ptbr) fixture->set_translation();
+            if (spec.labels) fixture->set_labels();
             app.set_hold_self_update(spec.hold);
             upd = std::move(fake);
         }
