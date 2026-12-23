@@ -167,7 +167,7 @@ void App::nexus_fetch_thumbs() {
             const std::string name = be_.nexus_thumb(url);
             if (name.empty()) continue;
             main_.push([this, id, name] {
-                CatalogRow* r = find_nexus_row(state_.ex, id);
+                CatalogRow* r = find_row(state_.ex, id);
                 if (!r) return;
                 r->thumb = name;
                 note_thumb(id, name);
@@ -232,8 +232,8 @@ void App::open_mod_page(const std::string& mod_name) {
 }
 
 void App::nexus_fetch_detail(const std::string& id) {
-    CatalogRow* r = find_nexus_row(state_.ex, id);
-    if (!r || r->detail_loaded || detail_pending_.count(id)) return;
+    CatalogRow* r = find_row(state_.ex, id);
+    if (!r || !r->from_nexus() || r->detail_loaded || detail_pending_.count(id)) return;
     detail_pending_.insert(id);
     ++busy_;
     const int64_t mod_id = r->nexus_mod_id;
@@ -245,7 +245,7 @@ void App::nexus_fetch_detail(const std::string& id) {
         main_.push([this, id, d, err, ok] {
             --busy_;
             detail_pending_.erase(id);
-            CatalogRow* r2 = find_nexus_row(state_.ex, id);
+            CatalogRow* r2 = find_row(state_.ex, id);
             if (!r2) return;
             r2->detail_loaded = true;
             if (*ok) {
@@ -549,7 +549,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "nxdetail") {
-        if (CatalogRow* r = find_nexus_row(ex, a1)) {
+        if (CatalogRow* r = find_row(ex, a1)) {
             r->detail_loaded = false;
             r->files_note.clear();
             rebuild_regions();

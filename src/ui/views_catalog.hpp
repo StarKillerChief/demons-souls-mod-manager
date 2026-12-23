@@ -16,7 +16,14 @@ std::string pick_text(const std::string& both, const std::string& lang);
 std::string format_count(uint64_t n, const std::string& lang);
 
 const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id);
-CatalogRow* find_nexus_row(ExploreState& ex, const std::string& id);
+/// The same row in any of the three lists, to fill in what arrives later (its picture, its page). What a row IS comes
+/// from the row itself (CatalogRow::from_nexus), never from being found here.
+CatalogRow* find_row(ExploreState& ex, const std::string& id);
+/// How "Install" installs this row: the Nexus page's own files, or the catalog's entry (which knows its source itself).
+enum class InstallRoute { Catalog, NexusPage };
+InstallRoute install_route(const CatalogRow& r);
+/// "Install" has to ask for the Nexus sign-in first: only for a mod whose files are on Nexus.
+bool install_needs_sign_in(const CatalogRow& r, bool signed_in);
 /// The file the player has picked for a Nexus mod (else the author's main file; never one that cannot be opened when another can).
 const CatalogVariantRow* selected_variant(const ExploreState& ex, const CatalogRow& r);
 /// The share code as the Collections tab shows it: the whole code (wrapped into lines inside its box).

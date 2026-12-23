@@ -141,6 +141,8 @@ public:
     std::string last_nexus_link;                // the last link install_nexus_link was given (tests)
     std::string last_revealed;                  // the last file reveal_in_folder was asked to show
     std::string last_url;                       // what open_url was asked to open
+    std::vector<std::string> catalog_installs;  // the catalog entries install_catalog was asked for (tests)
+    std::vector<int64_t> nexus_installs;        // the Nexus mods install_nexus was asked for (tests)
 
 private:
     void recompute_conflicts();

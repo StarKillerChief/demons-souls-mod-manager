@@ -18,7 +18,7 @@ import sys
 import zipfile
 import zlib
 
-BUILD = r"C:\BoletariaWork\build\desmm"
+BUILD = os.environ.get("DESMM_BUILD", r"C:\BoletariaWork\build\desmm")   # another build folder, when two checkouts work side by side
 cfg = sys.argv[1] if len(sys.argv) > 1 else "debug"
 EXE = os.path.join(BUILD, "Release" if cfg.lower() == "release" else "Debug", "desmm-ui.exe")
 ROOT = os.path.join(BUILD, "e2e")
@@ -225,6 +225,14 @@ def catalog_checks():
     check(st["mods"][extra]["source"].get("extra") == "sky", "the extra is recorded as an extra")
     check(not os.path.exists(os.path.join(MODS, "catalogs.json")) and "mods-manager" not in os.listdir(MODS), "nothing of the manager's is inside the mods folder")
 
+    print("11b. signed out, the card's Install button on a built-in and on a custom catalog entry: no Nexus sign-in")
+    one = os.path.join(ROOT, "data-builtin")
+    run("31b-builtin-signedout", ["go|explore", "bsel|ptbr", "cinst|ptbr"], data=one, extra=["--fake-net", NET, "--game", disc])
+    check(os.path.isfile(os.path.join(one, "mods", ptbr, "LEIA-ME.txt")), "the built-in translation installs signed out")
+    two = os.path.join(ROOT, "data-custom")
+    run("31c-custom-signedout", ["go|explore", "cinst|nodigest", "unvgo"], data=two, extra=net)
+    check(os.path.isfile(os.path.join(two, "mods", "Sem codigo", "menu", "nd.tpf.dcx")), "a custom catalog's GitHub mod installs signed out")
+
     print("12. a mod that needs another one: both come in one operation")
     run("32-requirements", ["go|explore", "cinst|hdfont"], extra=net)
     check(not os.path.isdir(os.path.join(MODS, hdfont)), "the question comes before anything is downloaded")
@@ -273,7 +281,7 @@ def catalog_checks():
     check(os.path.isdir(os.path.join(data2, "mods", fog)) and os.path.isdir(os.path.join(data2, "mods", ptbr)), "the second PC got the mods it was missing")
     check(order_of(data2) == [l for l in order_of() if l[l.index(" ") + 1:] in os.listdir(os.path.join(data2, "mods"))] or len(order_of(data2)) > 0, "...with a load order")
     data3 = os.path.join(ROOT, "data3")
-    run("45-open-code", ["go|coll", "copen", "focus|modal-input", "type|" + code, "copengo", "cplango"], data=data3, extra=net)
+    run("45-open-code", ["go|coll", "ctab|install", "testpaste|" + share + ".code", "cplango"], data=data3, extra=net)
     check(os.path.isdir(os.path.join(data3, "mods", fog)), "a third PC installed from the pasted code")
     cd = state_of(data3)["mods"]
     check(cd.get(fog, {}).get("version") == "v1.1" or cd.get(fog, {}).get("version") == "v1.0", "the version in the collection was used (%s)" % cd.get(fog, {}).get("version"))
@@ -306,7 +314,7 @@ def nexus_checks():
     import winreg
     NX = os.path.join(NET, "nexus")
     KEY = "E2E-FAKE-KEY-0123456789-abcdefghijklmnop"
-    cool, free, hand = "Cool Fog (e2e)", "Free thing (e2e)", "Hand-93-1-0-1700000000"
+    cool, free, hand = "Cool Fog (e2e)", "Free thing (e2e)", "Hand"
     z1, z2, z11 = zip_bytes({"menu/a.tpf.dcx": "fog v1"}), zip_bytes({"sfx/sky.bin": "sky"}), zip_bytes({"menu/a.tpf.dcx": "fog v1.1"})
     zfree, zhand = zip_bytes({"menu/free.tpf.dcx": "free"}), zip_bytes({"menu/hand.tpf.dcx": "hand"})
     z7n = make_7z(os.path.join(ROOT, "nexus-tex.7z"), {"menu/tex7z.tpf.dcx": "seven"})   # a .7z on Nexus
@@ -401,6 +409,13 @@ def nexus_checks():
     check(not any(KEY in open(os.path.join(dp, f), "rb").read().decode("latin-1") for dp, _, fs in os.walk(os.path.join(data, "mods-manager")) for f in fs if not f.endswith(".key")), "the key is nowhere in the manager's folder except its encrypted file")
     check("mods-manager" not in os.listdir(mods), "nothing of the manager's is inside the mods folder")
 
+    print("20b. signed in, a catalog mod that is not on Nexus still installs from the catalog")
+    ptbr = "Tradução PT-BR"
+    run("53b-catalog-signedin", ["go|explore", "bsel|ptbr", "cinst|ptbr"], data=data, extra=net + ["--game", os.path.join(ROOT, "disc")])   # a translation is built from the game
+    check(os.path.isfile(os.path.join(mods, ptbr, "LEIA-ME.txt")), "the built-in translation installs signed in")
+    run("53c-custom-signedin", ["go|explore", "cinst|nodigest", "unvgo"], data=data, extra=net + ["--catalog", os.path.join(ROOT, "index-e2e.json")])
+    check(os.path.isfile(os.path.join(mods, "Sem codigo", "menu", "nd.tpf.dcx")), "a custom catalog's GitHub mod installs signed in")
+
     print("21. Nexus: a free account is sent to the page; the website's nxm link installs the file")
     put(os.path.join(NX, "free"), b"1")
     run("54-nexus-free", ["go|explore", "bsel|nexus-92", "cinstgo|nexus-92"], data=data, extra=net)
@@ -423,7 +438,7 @@ def nexus_checks():
     check(state_of(data)["mods"][cool]["source"].get("nexus_file_id") == 1004 and state_of(data)["mods"][cool]["version"] == "1.1", "the recorded file and version moved")
 
     print("23. Nexus: a mod installed from a downloaded file is linked to its page")
-    zh = os.path.join(ROOT, hand + ".zip")
+    zh = os.path.join(ROOT, "Hand-93-1-0-1700000000.zip")   # Nexus's file name; the folder takes the clean name
     put(zh, zhand)
     run("58-nexus-link", ["testinstall|" + zh, "nxlink|" + hand, "nxlinkgo"], data=data, extra=net)
     sh = state_of(data)["mods"].get(hand, {})

@@ -52,7 +52,11 @@ const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id
     return nullptr;
 }
 
-CatalogRow* find_nexus_row(ExploreState& ex, const std::string& id) {
+InstallRoute install_route(const CatalogRow& r) { return r.from_nexus() ? InstallRoute::NexusPage : InstallRoute::Catalog; }
+
+bool install_needs_sign_in(const CatalogRow& r, bool signed_in) { return !signed_in && (r.from_nexus() || r.kind == "nexus"); }
+
+CatalogRow* find_row(ExploreState& ex, const std::string& id) {
     for (auto& r : ex.nexus_rows)
         if (r.id == id) return &r;
     for (auto& r : ex.page_rows)

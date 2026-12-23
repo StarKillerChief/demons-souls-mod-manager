@@ -269,6 +269,11 @@ struct CatalogRow {
     std::string details;              // the page's long text (plain), shown under "About this mod"
     std::string files_note;           // "" | signin (the files need the key) | error: why the files are not shown
     std::string page_url;
+
+    // Where the row comes from decides how it installs (see install_route in views_catalog.hpp). Only a row that Nexus
+    // itself listed (the search, a page opened from the Library) carries the mod's number; a catalog's entry does not,
+    // even when its file is downloaded from Nexus.
+    bool from_nexus() const { return nexus_mod_id > 0; }
 };
 
 struct SourceStatusRow {

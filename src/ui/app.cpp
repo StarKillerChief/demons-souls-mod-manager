@@ -428,7 +428,7 @@ void App::focus_panel_when_ready() {
         panel_focus_pending_ = false;
         return;
     }
-    if (r->kind == "nexus" && !r->detail_loaded && r->files_note.empty()) return;   // wait for the files
+    if (r->from_nexus() && !r->detail_loaded && r->files_note.empty()) return;   // wait for the files
     panel_focus_pending_ = false;
     for (const char* prefix : {"side|nxf|", "side|nxrec|", "side|cinstgo|", "side|"})
         for (const std::string& id : nav_order_)

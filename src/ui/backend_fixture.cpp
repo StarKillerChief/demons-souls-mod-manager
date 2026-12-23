@@ -519,6 +519,7 @@ void FixtureBackend::remove_mod(const std::string& name) {
 }
 
 OpResult FixtureBackend::install_catalog(const CatalogRequest& rq, const ProgressFn& progress, const std::atomic<bool>*) {
+    catalog_installs.push_back(rq.id);
     const CatalogData& d = catalog_data();
     const CatalogEntry* e = d.find(rq.id);
     OpResult r;

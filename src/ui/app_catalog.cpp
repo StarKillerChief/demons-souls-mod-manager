@@ -95,7 +95,7 @@ void App::begin_catalog_install(const std::string& id) {
 void App::start_catalog_install(const std::string& id, bool allow_unverified, std::optional<int> archive_variant) {
     const CatalogRow* r = find_catalog_row(state_.ex, id);
     if (!r) return;
-    if (find_nexus_row(state_.ex, id)) return start_nexus_install(id, archive_variant);   // found on Nexus; a catalog entry uses the catalog path
+    if (install_route(*r) == InstallRoute::NexusPage) return start_nexus_install(id, archive_variant);
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == id) return;   // already running
     CatalogRequest rq;
@@ -402,16 +402,17 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         });
         return true;
     }
-    if (k == "testopen") {   // opens a collection file the way the "Open a collection" dialog does: the plan appears
+    if (k == "testopen" || k == "testpaste") {   // a collection from a file, as "Open a collection" does (testpaste: the file holds a pasted code)
         ++busy_;
         auto text = std::make_shared<std::string>();
         auto res = std::make_shared<OpResult>();
-        worker_.submit([this, a1, text, res] {
+        const bool pasted = k == "testpaste";
+        worker_.submit([this, a1, text, res, pasted] {
             *res = be_.read_text_file(a1, *text);
-            main_.push([this, text, res] {
+            main_.push([this, text, res, pasted] {
                 --busy_;
                 if (!res->ok) show_error(res->error);
-                else plan_collection_from(*text, "file");
+                else plan_collection_from(*text, pasted ? "code" : "file");
             });
         });
         return true;
@@ -502,12 +503,12 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
             rebuild_regions();
             return true;
         }
-        if (r->kind == "nexus") {
-            if (!state_.nexus.signed_in) {
+            if (install_needs_sign_in(*r, state_.nexus.signed_in)) {
                 open_nexus_login(loc_.tr("nxa.need"));
                 return true;
             }
-            if (r->nexus_mod_id > 0 && !r->detail_loaded) {
+        if (r->kind == "nexus") {
+            if (r->from_nexus() && !r->detail_loaded) {
                 rebuild_regions();
                 nexus_fetch_detail(a1);
                 return true;

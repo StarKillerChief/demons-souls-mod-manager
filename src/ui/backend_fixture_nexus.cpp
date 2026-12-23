@@ -200,6 +200,7 @@ std::string FixtureBackend::nexus_thumb(const std::string& url) {
 }
 
 OpResult FixtureBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& progress, const std::atomic<bool>*) {
+    nexus_installs.push_back(rq.mod_id);
     OpResult r;
     if (!nx_.signed_in) {
         r.ok = false;

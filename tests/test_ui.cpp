@@ -951,3 +951,44 @@ TEST(english_ui_shows_no_portuguese_from_the_core_or_the_built_in_entry) {
     CHECK(display_name(en, "Tradução PT-BR") == "Brazilian Portuguese translation");
     CHECK(display_name(pt, "Tradução PT-BR") == "Tradução PT-BR");
 }
+
+}  // namespace
+
+TEST(ui_install_asks_for_the_nexus_sign_in_only_for_a_mod_on_nexus) {
+    const CatalogRow builtin = source_row("ptbr", "generated", "Incluído"), custom = source_row("my-fog", "github", "GitHub"),
+                     listed = source_row("listed-nexus", "nexus", "Nexus"), found = source_row("nexus-4821", "nexus", "Nexus", 4821);
+    CHECK(install_route(builtin) == InstallRoute::Catalog);
+    CHECK(install_route(custom) == InstallRoute::Catalog);
+    CHECK(install_route(listed) == InstallRoute::Catalog);   // a catalog's entry: the catalog fetches it from Nexus
+    CHECK(install_route(found) == InstallRoute::NexusPage);
+    CHECK(!install_needs_sign_in(builtin, false));
+    CHECK(!install_needs_sign_in(custom, false));
+    CHECK(install_needs_sign_in(listed, false));
+    CHECK(install_needs_sign_in(found, false));
+    for (const CatalogRow* r : {&builtin, &custom, &listed, &found}) CHECK(!install_needs_sign_in(*r, true));
+
+    Localizer l = load_loc();
+    for (const bool signed_in : {false, true}) {
+        // the button on the card (cinst) and the one in the panel (cinstgo), for a row of each source
+        for (const char* action : {"cinst|", "cinstgo|"})
+            for (const CatalogRow* r : {&builtin, &custom, &listed, &found}) {
+                FixtureBackend fb(Fixture::Library);
+                fb.set_nexus_account(signed_in, true);
+                App app(fb, l, AppSettings{}, Platform{}, true);
+                AppState& s = app.mutable_state();
+                s.nexus = fb.nexus_account();
+                s.screen = Screen::Explore;
+                s.ex.loaded = true;
+                (r->from_nexus() ? s.ex.nexus_rows : s.ex.view.rows) = {*r};
+                app.dispatch(std::string(action) + r->id);
+                app.update(0.05);
+                const bool asked = app.state().modal.kind == ModalKind::NexusLogin;
+                // "cinstgo" on a catalog entry that points at Nexus leaves the question to the catalog install itself
+                if (r->from_nexus() || r->kind != "nexus" || std::string(action) == "cinst|") CHECK_EQ(asked, install_needs_sign_in(*r, signed_in));
+                if (r->kind != "nexus") CHECK_EQ(fb.catalog_installs.size(), size_t(1));
+                if (r->kind != "nexus") CHECK(fb.nexus_installs.empty());
+                if (r->from_nexus()) CHECK(fb.catalog_installs.empty());
+                if (r->from_nexus()) CHECK_EQ(fb.nexus_installs.size(), size_t(signed_in ? 1 : 0));
+            }
+    }
+}
