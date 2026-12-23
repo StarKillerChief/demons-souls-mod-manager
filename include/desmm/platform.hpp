@@ -6,6 +6,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace desmm {
 
@@ -28,6 +29,8 @@ std::string local_appdata_dir();
 bool is_process_running(const std::string& image_name);
 /// Full path of a running process's image, if one runs and the path can be read (does not start or touch it).
 std::optional<std::string> running_process_path(const std::string& image_name);
+/// One entry per running process with that image name: its full path, or "" when it cannot be read.
+std::vector<std::string> running_process_paths(const std::string& image_name);
 
 /// Stands in for the two functions above while it lives, so a test does not depend on what runs on this PC (a game that is
 /// open). `running` answers for both; a program it reports has no readable path. The programs never make one.

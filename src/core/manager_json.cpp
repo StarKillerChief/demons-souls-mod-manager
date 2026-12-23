@@ -329,6 +329,15 @@ Json to_json(const ArchiveAnalysis& a) {
     j.set("variants", std::move(vs));
     j.set("needs_choice", a.needs_choice);
     j.set("loose", a.loose);
+    Json left = Json::array_();
+    for (const LeftOut& l : a.left_out) {
+        Json x = Json::object_();
+        x.set("folder", l.folder);
+        x.set("reason", l.reason);
+        x.set("files", l.files);
+        left.push(std::move(x));
+    }
+    j.set("left_out", std::move(left));
     j.set("files", a.files);
     j.set("bytes", a.bytes);
     j.set("compat", to_json(a.compat));
@@ -349,6 +358,16 @@ Json to_json(const InstallOutcome& o) {
     Json tool_warnings = Json::array_();
     for (const auto& w : o.warnings) tool_warnings.push(w);
     j.set("tool_warnings", std::move(tool_warnings));
+    Json notes = Json::array_();
+    for (const InstallNote& n : o.notes) {
+        Json x = Json::object_();
+        x.set("code", n.code);
+        x.set("list", n.list);
+        x.set("message", n.en);
+        x.set("message_pt", n.pt);
+        notes.push(std::move(x));
+    }
+    j.set("notes", std::move(notes));
     return j;
 }
 
@@ -607,6 +626,15 @@ Json to_json(const MergeReport& r) {
         hidden.push(std::move(x));
     }
     j.set("hidden", std::move(hidden));
+    if (!r.pair.state.empty()) {
+        Json p = Json::object_();
+        p.set("state", r.pair.state);
+        p.set("why", r.pair.why);
+        p.set("archstones", r.pair.archstones);
+        p.set("ruler", r.pair.ruler);
+        p.set("files", strings(r.pair.files));
+        j.set("pair", std::move(p));
+    }
     return j;
 }
 

@@ -50,8 +50,8 @@
       "en": "Only the button icons are already in Soulbrandt. The HD fonts and the outline fix are not covered by this.",
       "evidence": "Soulbrandt docs/138. Mod 53's page: HD fonts, gray outline changes and button glyphs." },
     { "id": 8, "covers": "all", "status": "likely", "since": "0.2.2",
-      "pt": "O Soulbrandt corrige um defeito parecido (linhas nas bordas do HUD e dos menus), mas não comparamos no jogo.",
-      "en": "Soulbrandt fixes a similar defect (lines along HUD and menu edges), but we have not compared it in game.",
-      "evidence": "Soulbrandt docs/37, 'Lines along HUD and menu edges': texture coordinates clamped at render scale." }
+      "pt": "Não vimos diferença visível com este mod no Soulbrandt 0.2.2 nas telas que comparamos.",
+      "en": "No visible difference was seen with this mod on Soulbrandt 0.2.2 in the screens we compared.",
+      "evidence": "In game, Soulbrandt 0.2.2 (menus, HUD, inventory): 0.42% of menu pixels differ, 0.50% with an unrelated mod. Soulbrandt docs/37 fixes a similar defect." }
   ]
 }

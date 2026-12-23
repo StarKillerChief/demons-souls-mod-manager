@@ -66,7 +66,10 @@ OpResult CoreBackend::install_catalog(const CatalogRequest& rq, const ProgressFn
     }
     out.names = res->names;
     out.notes = res->notes;
-    for (const auto& i : res->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+    for (const auto& i : res->installed) {
+        out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+        for (const InstallNote& n : i.notes) out.install_notes.push_back({"note." + n.code, n.list});
+    }
     auto_merge(m);
     // the mod itself is the last one that is not an extra: the names come requirements first, extras last
     const CatalogData cat = m->catalog_loaded();
@@ -185,7 +188,10 @@ OpResult CoreBackend::collection_install(const std::string& text, bool allow_unv
     out.names = r->names;
     out.notes = r->notes;
     for (const NexusInstallRequest& n : r->needs_website) out.manual.push_back(nexus_ui_request(n));
-    for (const auto& i : r->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+    for (const auto& i : r->installed) {
+        out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+        for (const InstallNote& n : i.notes) out.install_notes.push_back({"note." + n.code, n.list});
+    }
     auto_merge(m);
     remember_collection(collection_to_file_text(c.value()));
     if (!out.names.empty()) out.name = out.names.front();

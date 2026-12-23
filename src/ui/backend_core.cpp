@@ -242,8 +242,8 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         }
         if (mp->merged_mod_present && !mp->up_to_date)
             hints[kMergedModName].push_back({"warning", "merge.stale",
-                "As texturas combinadas n\xC3\xA3o batem mais com os mods (algum mudou). Elas s\xC3\xA3o refeitas na pr\xC3\xB3xima altera\xC3\xA7\xC3\xA3o.",
-                "The combined textures do not match the mods any more."});
+                "Os mods combinados n\xC3\xA3o batem mais com os mods (algum mudou). Eles s\xC3\xA3o refeitos na pr\xC3\xB3xima altera\xC3\xA7\xC3\xA3o.",
+                "The combined mods do not match the mods any more."});
     }
     std::map<std::string, const FileConflict*> by_path;
     if (cf.ok())
@@ -327,7 +327,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
             r.reinstall_why = rp->why;
         }
         if (v.info.problem != Problem::None) {
-            r.problem = problem_code(v.info.problem);
+            r.problem = v.info.problem == Problem::FixIt && v.info.moves.empty() ? "fix_compressed" : problem_code(v.info.problem);
             r.reason = v.info.reason;
             r.can_fix = v.info.problem == Problem::FixIt;
             // why it does not load, in the analysis's words (a package made for another tool); only for the few mods that need attention
@@ -478,8 +478,9 @@ OpResult outcome_result(const InstallOutcome& o) {
     r.queued = o.order_queued;
     r.profile_active = o.profile_active;
     r.warnings = o.warnings;
+    for (const InstallNote& n : o.notes) r.install_notes.push_back({"note." + n.code, n.list});
     if (o.info.problem != Problem::None) {
-        r.problem = problem_code(o.info.problem);
+        r.problem = o.info.problem == Problem::FixIt && o.info.moves.empty() ? "fix_compressed" : problem_code(o.info.problem);
         r.reason = o.info.reason;
     }
     return r;

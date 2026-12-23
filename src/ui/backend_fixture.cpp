@@ -33,7 +33,7 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     return m;
 }
 
-const char* kMergedName = "Merged textures (made by the manager)";
+const char* kMergedName = "Combined mods (made by the manager)";
 const char* kPtbr = "Tradução PT-BR";
 const char* kFlare = "Correção de reflexo de lente (exemplo)";
 const char* kFog = "Névoa e luz mais limpas (exemplo)";
@@ -179,12 +179,12 @@ FixtureBackend::FixtureBackend(Fixture f) {
         setup_.version = "0.2.2";
         const int64_t t0 = int64_t(std::time(nullptr)) - 3600;
         restore_ = {
-            {"h12", "Before installing Merged textures (made by the manager)", "merge", t0 + 600, true, 7, 6},
-            {"h11", "Before removing Merged textures (made by the manager)", "uninstall", t0 + 100, true, 7, 6},
-            {"h10", "Before updating Merged textures (made by the manager)", "merge", t0 + 99, true, 7, 6},
-            {"h9", "Before installing Merged textures (made by the manager)", "merge", t0 + 98, true, 7, 6},
-            {"h8", "Before removing Merged textures (made by the manager)", "uninstall", t0 + 97, true, 7, 6},
-            {"h7", "Before installing Merged textures (made by the manager)", "merge", t0 + 96, true, 7, 6},
+            {"h12", "Before installing Combined mods (made by the manager)", "merge", t0 + 600, true, 7, 6},
+            {"h11", "Before removing Combined mods (made by the manager)", "uninstall", t0 + 100, true, 7, 6},
+            {"h10", "Before updating Combined mods (made by the manager)", "merge", t0 + 99, true, 7, 6},
+            {"h9", "Before installing Combined mods (made by the manager)", "merge", t0 + 98, true, 7, 6},
+            {"h8", "Before removing Combined mods (made by the manager)", "uninstall", t0 + 97, true, 7, 6},
+            {"h7", "Before installing Combined mods (made by the manager)", "merge", t0 + 96, true, 7, 6},
             {"h6", "Before installing Dublagem Demon's Souls Oficial Para Playstation 3", "install", t0 - 4000, true, 6, 5},
             {"h5", "Before updating The Nexus Reimagined", "update", t0 - 9000, true, 5, 5},
             {"h4", "Depois de arrumar a ordem (tudo ok)", "manual", t0 - 20000, false, 5, 5},

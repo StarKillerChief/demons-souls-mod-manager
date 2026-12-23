@@ -573,7 +573,7 @@ TEST(pair_combined_textures_keep_their_row) {
     if (r) CHECK(r->hints.empty() || r->hints.front().code != "pair.combined");
     for (const char* lang : {"pt-BR", "en"}) {
         const std::string h = w.html(v, lang);
-        CHECK(has_text(h, std::string(lang) == "en" ? "Merged textures" : "Texturas combinadas"));
+        CHECK(has_text(h, std::string(lang) == "en" ? "Combined mods" : "Mods combinados"));
         CHECK(!has_text(shown_text(h), kMergedModName));   // the folder name is only in the elements' ids
         CHECK(has_text(h, std::string(lang) == "en" ? "2 of 2 on" : "2 de 2 ligados"));
     }

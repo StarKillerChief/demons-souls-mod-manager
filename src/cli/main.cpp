@@ -233,6 +233,10 @@ void print_analysis(const Json& a) {
         for (const Json& v : vs->array)
             std::printf("  %s%d: %-30s %6d files  %-10s  %s\n", vs->array.size() > 1 ? "variant " : "content ", get_int(v, "index"), v.str("label").c_str(), get_int(v, "files"),
                         bytes_human(v.int_or("bytes")).c_str(), v.bool_or("online") ? "online ok" : "OFFLINE (gameplay)");
+    if (const Json* lo = a.get("left_out"))
+        for (const Json& l : lo->array)
+            std::printf("  not installed: %s (%d files, %s)\n", l.str("folder").c_str(), get_int(l, "files"),
+                        l.str("reason") == "backup" ? "a backup of the game's own files" : "not part of any version on offer");
 }
 
 void print_compat(const Json& c) {
@@ -273,6 +277,11 @@ void print_restore_list(const Json& j) {
         std::printf("%s  %-9s %2zu folders  %s\n", p.str("id").c_str(), p.str("reason").c_str(), p.get("folders") ? p.get("folders")->array.size() : size_t(0), p.str("label").c_str());
 }
 
+const char* kQueuedMessage(bool pt) {
+    return pt ? "Salvo. O Soulbrandt est\xC3\xA1 aberto: a mudan\xC3\xA7" "a vale depois que voc\xC3\xAA fechar o jogo."
+              : "Saved. Soulbrandt is running: it applies after you close the game.";
+}
+
 bool g_pt = false;   // --pt: the plain PT-BR sentence where the core has one
 
 void print_check(const Json& j) {
@@ -288,7 +297,13 @@ void print_merge(const Json& j) {
     const Json* o = j.get("report") ? j.get("report") : &j;
     if (j.get("action")) {
         const std::string act = j.str("action");
-        if (act == "built") std::printf("Built \"%s\" with %zu combined file(s): each mod keeps its changes.\n", j.str("mod").c_str(), j.get("files") ? j.get("files")->array.size() : size_t(0));
+        if (act == "built") {
+            bool clash = false;
+            if (const Json* h = o->get("hidden"))
+                for (const Json& x : h->array) clash = clash || !x.bool_or("combinable");
+            std::printf("Built \"%s\" with %zu combined file(s)%s\n", j.str("mod").c_str(), j.get("files") ? j.get("files")->array.size() : size_t(0),
+                        clash ? ". Not everything of every mod is in it: see [hidden] below." : ": each mod's changes are in it.");
+        }
         else if (act == "removed") std::printf("Removed \"%s\": nothing needs combining any more.\n", j.str("mod").c_str());
         else std::printf("Nothing to do: %s\n", o->bool_or("up_to_date") ? "the combined files are up to date, or none are needed." : "see the plan below.");
     }
@@ -299,8 +314,19 @@ void print_merge(const Json& j) {
                 for (const Json& x : m->array) mods += (mods.empty() ? "" : ", ") + x.string;
             std::printf("  %s: changed by %s%s%s\n", i.str("path").c_str(), mods.c_str(), i.bool_or("needed") ? " (combining it keeps all of them)" : "", i.bool_or("combinable") || i.str("why_not").empty() ? "" : (" - " + i.str("why_not")).c_str());
         }
+    if (const Json* p = o->get("pair")) {
+        std::string files;
+        if (const Json* f = p->get("files"))
+            for (const Json& x : f->array) files += "\n      " + x.string;
+        if (p->str("state") == "combined")
+            std::printf("  script files made from %s and %s:%s\n", p->str("archstones").c_str(), p->str("ruler").c_str(), files.c_str());
+        else
+            std::printf("  %s and %s cannot be combined (%s).\n", p->str("archstones").c_str(), p->str("ruler").c_str(), p->str("why").c_str());
+    }
+    const bool built = j.str("action") == "built";
     if (const Json* hidden = o->get("hidden"))
-        for (const Json& h : hidden->array) std::printf("  [hidden] %s\n", (g_pt && !h.str("message_pt").empty() ? h.str("message_pt") : h.str("message")).c_str());
+        for (const Json& h : hidden->array)
+            if (!built || !h.bool_or("combinable")) std::printf("  [hidden] %s\n", (g_pt && !h.str("message_pt").empty() ? h.str("message_pt") : h.str("message")).c_str());
     if (const Json* notes = o->get("notes"))
         for (const Json& n : notes->array) std::printf("  note: %s\n", n.string.c_str());
 }
@@ -322,6 +348,8 @@ void print_install(const Json& j) {
     std::printf("%s \"%s\" (%s%s).\n", j.bool_or("replaced") ? "Updated" : "Installed", j.str("name").c_str(), j.bool_or("enabled") ? "on" : "off",
                 j.bool_or("order_queued") ? ", order change queued until the game closes" : "");
     if (const Json* m = j.get("mod")) print_mod_line(*m, false, 0);
+    if (const Json* ns = j.get("notes"))
+        for (const Json& n : ns->array) std::printf("  note: %s\n", n.str(g_pt ? "message_pt" : "message").c_str());
     std::printf("Restore point: %s\n", j.str("restore_id").c_str());
 }
 
@@ -419,7 +447,7 @@ void usage() {
         "  fix <name>                   move a loose mod's files into the right folders\n"
         "  conflicts [--all]            files changed by several mods, and who wins\n"
         "  merge [--plan]               where a mod hides another's changes in the same file (menu textures...); without --plan,\n"
-        "                               builds the \"Merged textures\" mod so both mods' textures show. --pt: plain Portuguese\n"
+        "                               builds the \"Combined mods\" mod from what two mods change apart. --pt: plain Portuguese\n"
         "  restore list | create [label] | apply <id>\n"
         "  check                        look for problems; exit code 1 if there is an error\n"
         "  requirements [mod]           what a Nexus mod needs, in install order (number, page or installed folder);\n"
@@ -649,6 +677,16 @@ int main(int argc, char** argv) {
         return code > 255 ? 255 : code;
     };
     auto ok_msg = [](const char* msg) { return [msg](const Json&) { std::printf("%s\n", msg); }; };
+    auto change_is_queued = [&] {   // the game we manage is open: the change is saved, not yet in load_order.txt
+        char* o = nullptr;
+        if (desmm_order(m, &o) != 0) {
+            desmm_free(o);
+            return false;
+        }
+        const Json j = parse(take(o));
+        const Json* p = j.get("pending");
+        return p && p->is_array();
+    };
     auto name_at = [&](size_t i) { return i < a.pos.size() ? a.pos[i] : std::string(); };
 
     if (cmd == "where") {
@@ -674,6 +712,7 @@ int main(int argc, char** argv) {
             out = nullptr;
             rc = desmm_set_enabled(m, a.pos[i].c_str(), cmd == "enable" ? 1 : 0, &out);
         }
+        if (rc == 0 && change_is_queued()) return finish(rc, ok_msg(kQueuedMessage(g_pt)));
         return finish(rc, ok_msg(cmd == "enable" ? "Turned on (takes effect the next time the game starts)." : "Turned off (takes effect the next time the game starts)."));
     }
     if (cmd == "move") {
@@ -694,6 +733,7 @@ int main(int argc, char** argv) {
             if (amount > 0) --amount;   // the list shows 1-based positions
         }
         rc = desmm_move(m, name.c_str(), w, amount, &out);
+        if (rc == 0 && change_is_queued()) return finish(rc, ok_msg(kQueuedMessage(g_pt)));
         return finish(rc, ok_msg("Moved."));
     }
     if (cmd == "analyze") {
@@ -779,7 +819,7 @@ int main(int argc, char** argv) {
     }
     if (cmd == "fix") {
         rc = desmm_fix(m, name_at(1).c_str(), on_progress, &prog, cancel, &out);
-        return finish(rc, ok_msg("Fixed: the files are in the right folders now."));
+        return finish(rc, ok_msg("Fixed: the game can read the files now."));
     }
     if (cmd == "merge") {
         rc = a.has("--plan") ? desmm_merge_plan(m, &out) : desmm_merge_apply(m, on_progress, &prog, cancel, &out);

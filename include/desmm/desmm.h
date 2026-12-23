@@ -115,7 +115,7 @@ DESMM_API int desmm_apply_pending(desmm_manager* m, char** out_json);
 DESMM_API int desmm_conflicts(desmm_manager* m, int only_enabled, char** out_json);
 /* Whole-file overlaps that hide a lower mod's changes, and what the manager can combine (texture packs). Reads only. */
 DESMM_API int desmm_merge_plan(desmm_manager* m, char** out_json);
-/* Builds, updates or removes the manager's "Merged textures" mod so each mod keeps its textures. Call after any change to the mods. */
+/* Builds, updates or removes the manager's "Combined mods" mod (what two mods change apart). Call after any change to the mods. */
 DESMM_API int desmm_merge_apply(desmm_manager* m, desmm_progress_fn cb, void* user, const desmm_cancel* cancel, char** out_json);
 
 /* Reads an archive's table of contents: its versions (variants), suggested folder name, kind. Extracts nothing. */

@@ -249,7 +249,7 @@ std::string when_text(const Localizer& loc, int64_t created, int64_t now) {
 
 /// A mod's name as the player reads it: the one mod the manager makes itself has a name of its own in the player's language.
 std::string display_name(const Localizer& loc, const std::string& name) {
-    if (name == kMergedModName) return loc.tr("merged.short");
+    if (is_merged_mod_name(name)) return loc.tr("merged.short");
     if (name == "Tradução PT-BR") return loc.tr("name.ptbr");   // the built-in translation: a display name only; the folder, ids, codes and the installed state keep the key
     return name;
 }
@@ -970,7 +970,7 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
     for (size_t i = 0; i < s.restore.size(); ++i) {
         const auto& r = s.restore[i];
         // the points the automatic texture merge made (an older version made one per step, several in one minute) read as one row
-        auto about_merge = [](const RestoreRow& x) { return x.automatic && x.label.find(kMergedModName) != std::string::npos; };
+        auto about_merge = [](const RestoreRow& x) { return x.automatic && (x.label.find(kMergedModName) != std::string::npos || x.label.find("Merged textures (made by the manager)") != std::string::npos); };
         const bool merge_row = about_merge(r);
         const std::string label = merge_row ? loc.tr("rp.merged.group") : restore_label(loc, r), when = when_text(loc, r.created_unix, now);
         size_t same = 0;
@@ -994,7 +994,7 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
         const auto& r = s.restore[size_t(s.rsel)];
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("rp.changes")) + "</div><h2 class=\"h20\">" + html_escape(restore_label(loc, r)) + "</h2><div class=\"by\">" + html_escape(when_text(loc, r.created_unix, now)) + "</div><div class=\"files\">";
         for (const auto& d : s.diff) {
-            if (d.name == kMergedModName) continue;   // made again from the mods, not restored
+            if (is_merged_mod_name(d.name)) continue;   // made again from the mods, not restored
             const char cls = d.sign == '+' ? 'w' : d.sign == '-' ? 'l' : d.sign == '~' ? 'g' : 'm';
             const char* shown = d.sign == '+' ? "+" : d.sign == '-' ? "−" : d.sign == '~' ? "~" : "=";
             h += std::string("<div><span class=\"") + cls + "\">" + shown + "</span><span class=\"fp\">" + html_escape(display_name(loc, d.name)) + "</span><span class=\"muted\">" + html_escape(loc.tr(d.detail_key)) + "</span></div>";
@@ -1067,7 +1067,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string h = "<h3>" + html_escape(loc.tr("rpa.title")) + "</h3>";
             if (i < s.restore.size()) h += "<p>" + html_escape(loc.tr("rpa.body", {restore_label(loc, s.restore[i])})) + "</p><div class=\"files modalfiles\">";
             for (const auto& d : s.diff) {
-                if (d.name == kMergedModName) continue;   // made again from the mods, not restored
+                if (is_merged_mod_name(d.name)) continue;   // made again from the mods, not restored
                 const char cls = d.sign == '+' ? 'w' : d.sign == '-' ? 'l' : d.sign == '~' ? 'g' : 'm';
                 const char* shown = d.sign == '+' ? "+" : d.sign == '-' ? "−" : d.sign == '~' ? "~" : "=";
                 h += std::string("<div><span class=\"") + cls + "\">" + shown + "</span><span class=\"fp\">" + html_escape(display_name(loc, d.name)) + "</span><span class=\"muted\">" + html_escape(loc.tr(d.detail_key)) + "</span></div>";

@@ -239,6 +239,24 @@ bool copy_reticle(std::string& into, const std::string& from) {
     return true;
 }
 
+bool changes_reticle(const TpfTexture* game, const TpfTexture& mine) {
+    if (!game || mine.name != "Menu00") return false;
+    std::string back = mine.data;
+    return copy_reticle(back, game->data) && back != mine.data;
+}
+
+Survives change_survives(const TpfTexture* game, const TpfTexture& mine, const TpfTexture& result) {
+    if (mine.data == result.data && entry_shape(mine.entry) == entry_shape(result.entry)) return Survives::All;
+    if (!game || mine.name != "Menu00" || entry_shape(mine.entry) != entry_shape(result.entry)) return Survives::None;
+    std::string mine_with_their_mark = mine.data;
+    if (copy_reticle(mine_with_their_mark, result.data) && mine_with_their_mark == result.data)   // only the mark differs
+        return changes_reticle(game, mine) ? Survives::AllButReticle : Survives::All;
+    std::string only_mark = game->data, result_with_my_mark = result.data;
+    if (copy_reticle(only_mark, mine.data) && only_mark == mine.data && copy_reticle(result_with_my_mark, mine.data) && result_with_my_mark == result.data)
+        return Survives::All;   // the mod changes nothing but the mark, and the mark is its
+    return Survives::None;
+}
+
 TpfMerge tpf_merge(const TpfFile& base, const std::vector<TpfLayer>& layers) {
     TpfMerge r;
     r.merged = base;

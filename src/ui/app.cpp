@@ -634,6 +634,11 @@ std::string App::with_warnings(std::string base, const std::vector<std::string>&
     return base;
 }
 
+std::string App::with_notes(std::string base, const std::vector<std::pair<std::string, std::string>>& notes) const {
+    for (const auto& [key, list] : notes) base += "\n" + loc_.tr(key, {list});
+    return base;
+}
+
 void App::toggle_mod(const std::string& name) {
     if (is_manager_mod(name)) return set_toast(loc_.tr("merged.fixed"));
     if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));   // the game ignores load_order.txt: nothing would change
@@ -912,7 +917,7 @@ void App::run_install(const std::string& path, const std::string& name, int vari
             // A changed program is read by the game's own Fix it, not here (docs/143 4g): say so instead of calling it an error.
             if (r.problem == "program") set_toast(loc_.tr("toast.program_fix", {r.name}));
             else if (r.profile_active) set_toast(loc_.tr("toast.installed_profile", {r.name}));
-            else set_toast(with_warnings(loc_.tr("toast.installed", {r.name}), r.warnings));
+            else set_toast(with_warnings(with_notes(loc_.tr("toast.installed", {r.name}), r.install_notes), r.warnings));
         });
 }
 

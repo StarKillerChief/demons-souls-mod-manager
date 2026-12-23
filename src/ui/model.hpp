@@ -104,7 +104,7 @@ struct ModRow {
     std::vector<FileRow> file_rows;   // the conflict view (conflicting files first, capped)
     size_t files_hidden = 0;          // files left out of file_rows
     uint32_t swatch = 0;              // a flat colour for the list thumbnail (0xRRGGBB)
-    bool made_by_manager = false;     // the "Merged textures" mod: built here from other mods, pinned above them, no handles
+    bool made_by_manager = false;     // the "Combined mods" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
     int64_t nexus_mod_id = 0;         // its Nexus page (0 = none), for a problem report's link
     std::string rando_code;           // the Item Randomizer this manager made: its code ("" = any other mod)
@@ -226,6 +226,7 @@ struct OpResult {
     std::vector<VariantChoice> variants;
     std::vector<std::string> related; // error: names / links the core attached (e.g. the author's page)
     std::vector<std::string> warnings;   // what a build tool asked the player to know, plain PT-BR as the tool printed it (shown with the "installed" message)
+    std::vector<std::pair<std::string, std::string>> install_notes;   // text key and its {0}: what was left out or will have no effect (same message)
     std::vector<NexusInstallUi> manual;  // Nexus files the API refused: for the download window
 };
 

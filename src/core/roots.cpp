@@ -27,11 +27,24 @@ std::vector<std::string> sorted(std::vector<std::string> v) {
 
 }  // namespace
 
+// A backup of the game's own files is named as one and nothing else: "Original", "Backup", "Original Files", "Vanilla (copy)".
+// A name that goes on to say something more is a version of the mod ("original-textures-dim": Restored 6th Archstone).
 bool is_backup_folder_name(const std::string& name) {
-    const std::string low = ascii_lower(name);
-    for (const char* w : {"original", "backup", "vanilla", "uninstall", "unmodded"})
-        if (low.rfind(w, 0) == 0) return true;
-    return false;
+    static const std::set<std::string> backup{"original", "originals", "backup", "backups", "vanilla", "uninstall", "uninstaller", "unmodded"};
+    static const std::set<std::string> filler{"file",    "files", "game", "games", "copy", "copies", "of",  "the",    "your",  "old",    "folder", "data",  "restore",
+                                              "to",      "mod",   "mods", "usrdir", "ps3", "disc",   "for", "and",    "bak",   "stock",  "default", "remove", "here"};
+    std::vector<std::string> words;
+    std::string w;
+    for (const char c : ascii_lower(name) + " ") {
+        if ((c >= 'a' && c <= 'z') || static_cast<unsigned char>(c) >= 0x80) {
+            w += c;
+        } else if (!w.empty()) {   // digits and punctuation only separate words
+            words.push_back(w);
+            w.clear();
+        }
+    }
+    if (words.empty() || !backup.count(words.front())) return false;
+    return std::all_of(words.begin(), words.end(), [&](const std::string& x) { return backup.count(x) || filler.count(x); });
 }
 
 RootSearch find_content_roots(const SubdirsFn& subdirs) {

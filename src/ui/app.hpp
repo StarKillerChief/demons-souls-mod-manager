@@ -251,6 +251,7 @@ private:
     void set_toast(const std::string& t);
     /// "Installed" plus what the build tool asked the player to know (the first two remarks, then "+N").
     std::string with_warnings(std::string base, const std::vector<std::string>& warnings) const;
+    std::string with_notes(std::string base, const std::vector<std::pair<std::string, std::string>>& notes) const;   // InstallNote texts
     bool is_manager_mod(const std::string& name) const;   // the combined texture pack: no toggle, move or uninstall
     Job* find_job(int id);
     void change_language(const std::string& lang);

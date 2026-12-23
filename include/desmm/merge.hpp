@@ -2,7 +2,7 @@
 // Mods that each change part of the SAME file, where the game takes the whole file from the higher mod and the lower
 // mod's part is hidden. Soulbrandt 0.2.2 merges params, texts and some equipment pieces itself (docs/143 4d) but not
 // texture packs, so two mods that change different textures of menu/menu.tpf.dcx hide each other's. The manager finds
-// those cases (merge_plan) and can build one more mod, "Merged textures", with a pack that has both mods' textures
+// those cases (merge_plan) and can build one more mod, "Combined mods", with a pack that has both mods' textures
 // (merge_apply). That mod is made on this PC from the mods' own files, sits above them in the order, and is never
 // shared. Everything else a whole-file overlap hides is reported as "hidden content" with the mods' names.
 #pragma once
@@ -17,7 +17,9 @@ namespace desmm {
 struct MergeWork;
 
 /// The folder the manager keeps its combined texture packs in (a mod like any other).
-inline constexpr const char* kMergedModName = "Merged textures (made by the manager)";
+inline constexpr const char* kMergedModName = "Combined mods (made by the manager)";
+/// The combined mod's folder name, today's or the one older versions used (restore points keep the old one).
+inline bool is_merged_mod_name(const std::string& name) { return name == kMergedModName || name == "Merged textures (made by the manager)"; }
 /// A file at the top of that folder: what it was built from, so a change in a source mod shows as out of date.
 inline constexpr const char* kMergeMarker = "desmm-merged.json";
 
