@@ -23,7 +23,8 @@ using FileSums = std::map<std::string, std::string>;   // path below the content
 struct PairRecipe {
     std::map<std::string, FileSums> archstones;   // Better Archstones, by version name
     FileSums ruler;                               // Storm Ruler Anywhere: its script archives
-    std::string base_version;                     // the Better Archstones version the ruler mod was made from
+    std::map<std::string, std::string> base_version;   // per mergeable version: the version of the same download the ruler lines are read against
+    std::set<std::string> keeps_unlocks;                // versions that already give the unlocks: nothing is dropped
     std::set<std::string> authors_own;            // versions for which the ruler mod's own files already are the combination
     std::set<std::string> mergeable;              // versions that get only the ruler's added lines
     std::set<std::string> unlock_files;           // ruler files that also unlock things: combined for a mergeable version even alone

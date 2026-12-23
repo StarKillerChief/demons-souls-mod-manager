@@ -352,13 +352,24 @@ Result<ConvertedVariant> convert_despatcher_variant(const fs::path& package_fold
         f.rel = t.target_rel;
         f.bytes = result->size();
         f.sha256 = sha256_hex(result.value());
-        if (!t.expected_sha256.empty()) {
+        // Some releases list checksums that match none of their files (Better Archstones 0.3) but also ship each result ready
+        // made beside the patches. The same bytes as the author's own copy are as good a proof as the checksum.
+        bool as_shipped = false;
+        if (!t.expected_sha256.empty() && f.sha256 != t.expected_sha256 && t.source_sha256.empty()) {
+            const fs::path ready = (package_folder / path_from_utf8(t.patch_rel)).parent_path() / path_from_utf8(t.target_rel);
+            if (fs::is_regular_file(ready, ec)) {
+                auto copy = read_text_file(ready, kMaxTargetBytes);
+                as_shipped = copy.ok() && copy.value() == result.value();
+            }
+        }
+        if (!t.expected_sha256.empty() && !as_shipped) {
             if (f.sha256 != t.expected_sha256)
                 return fail(make_error(t.source_sha256.empty() ? ErrorCode::ConvertMismatch : ErrorCode::ConvertDamaged, t.target_rel,
                                        "The file built for " + t.target_rel + " does not match the checksum the mod's author gave. Nothing was installed.",
                                        "Download the mod again; if it keeps happening, tell the author."));
             f.checked_against_author = true;
         }
+        f.matches_shipped_copy = as_shipped;
         const fs::path dest = out_folder / path_from_utf8(t.target_rel);
         fs::create_directories(dest.parent_path(), ec);
         if (auto st = write_file_atomic(dest, result.value()); !st.ok()) return fail(st.error());
@@ -381,7 +392,7 @@ Result<ConvertedVariant> convert_despatcher_variant(const fs::path& package_fold
         std::replace(d.begin(), d.end(), '\n', ' ');
         note += "author_description: " + d + "\n";
     }
-    for (const ConvertedFile& f : out.files) note += "file: " + f.rel + " sha256 " + f.sha256 + (f.checked_against_author ? " (matches the author's checksum)" : "") + "\n";
+    for (const ConvertedFile& f : out.files) note += "file: " + f.rel + " sha256 " + f.sha256 + (f.checked_against_author ? " (matches the author's checksum)" : f.matches_shipped_copy ? " (matches the copy the author ships; the listed checksum is out of date)" : "") + "\n";
     if (auto st = write_file_atomic(out_folder / kBuiltLocallyNote, note); !st.ok()) return fail(st.error());
     return out;
 }

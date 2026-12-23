@@ -133,7 +133,8 @@ void Manager::plan_pair_unlocked(const std::vector<ModView>& views, MergeReport&
     std::set<std::string> files;
     for (const auto& [rel, sum] : rc.archstones.at(version)) files.insert(rel);
     if (!own) {
-        for (const std::string& rel : rc.unlock_files) files.insert(rel);
+        if (!rc.keeps_unlocks.count(version))
+            for (const std::string& rel : rc.unlock_files) files.insert(rel);
         for (const std::string& rel : files)
             if (!rc.archstones.at(version).count(rel) && (loc_.game_usrdir.empty() || !fs::is_regular_file(loc_.game_usrdir / path_from_utf8(rel.substr(0, rel.size() - 5)), ec))) {
                 p.why = "game";
@@ -200,7 +201,11 @@ Status Manager::build_pair_unlocked(const std::vector<ModView>& views, const Pai
         }
         return ok_status();
     }
-    // the version the ruler mod was made from, built again from the Better Archstones download the manager kept
+    // the version the ruler lines are read against, built again from the Better Archstones download the manager kept
+    const auto from = rc.base_version.find(pair.version);
+    if (from == rc.base_version.end()) return make_error(ErrorCode::NotFound, pair.version, "This version cannot be combined.", "");
+    const std::string base_name_ = from->second;
+    const std::set<std::string> drop = rc.keeps_unlocks.count(pair.version) ? std::set<std::string>() : rc.unlock_lines;
     std::error_code ec;
     const fs::path cached = archive_cache_path(loc_.manager_dir / "cache", ba->meta.archive_sha256);
     auto an = ArchiveAnalysis{};
@@ -209,7 +214,7 @@ Status Manager::build_pair_unlocked(const std::vector<ModView>& views, const Pai
     else return a.error();
     size_t base_index = an.conversion.variants.size();
     for (size_t i = 0; i < an.conversion.variants.size(); ++i)
-        if (an.conversion.variants[i].name == rc.base_version) base_index = i;
+        if (an.conversion.variants[i].name == base_name_) base_index = i;
     if (base_index == an.conversion.variants.size()) return make_error(ErrorCode::NotFound, pair.archstones, "The kept download does not have the version the two mods share.", "");
     const fs::path base_dir = staging_dir() / path_from_utf8("pair-base-" + std::to_string(now()));
     fs::create_directories(staging_dir(), ec);
@@ -222,7 +227,7 @@ Status Manager::build_pair_unlocked(const std::vector<ModView>& views, const Pai
 
     // the shared script every map has: its base is the same in all of the base version's maps
     std::map<std::string, std::string> script_bases;
-    for (const auto& [rel, sum] : rc.archstones.at(rc.base_version)) {
+    for (const auto& [rel, sum] : rc.archstones.at(base_name_)) {
         auto b = read(base_dir / path_from_utf8(rel));
         if (!b.ok()) return b.error();
         auto plain = dcx_decode(b.value());
@@ -242,7 +247,7 @@ Status Manager::build_pair_unlocked(const std::vector<ModView>& views, const Pai
         if (!ours.ok()) return ours.error();
         if (!base.ok()) return base.error();
         if (!ruler.ok()) return ruler.error();
-        auto made = combine_script_archive(base.value(), ours.value(), ruler.value(), script_bases, rc.unlock_lines);
+        auto made = combine_script_archive(base.value(), ours.value(), ruler.value(), script_bases, drop);
         if (!made.ok()) return made.error();
         work.packs.push_back({rel, rel, std::move(made.value())});
     }

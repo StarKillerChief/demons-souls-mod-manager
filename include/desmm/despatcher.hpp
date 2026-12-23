@@ -74,6 +74,7 @@ struct ConvertedFile {
     uint64_t bytes = 0;
     std::string sha256;
     bool checked_against_author = false;   // data.json had a checksum and the result matched it
+    bool matches_shipped_copy = false;     // the listed checksum is wrong, but the package ships this very result
 };
 
 struct ConvertedVariant {

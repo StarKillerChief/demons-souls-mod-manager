@@ -82,6 +82,8 @@ void check_nothing(Env& env) {
     CHECK(subfolder_names(env.manager() / "staging").empty());
 }
 
+bool has_note(const fs::path& mod, const char* text) { return th::read_file(mod / "BUILT-LOCALLY.txt").find(text) != std::string::npos; }
+
 ErrorCode fails_with(const std::vector<th::ZEntry>& package) {
     Env env;
     Game game;
@@ -299,7 +301,7 @@ struct Pair {
         ruler_zip = zip_in(env, "Storm Ruler Anywhere", {file("script/m01.luabnd.dcx.sdat", ruler01, true), file("script/m02.luabnd.dcx.sdat", ruler02, true)});
         recipe->archstones = {{"warpmod_b_cheat", {{k2, sha256_hex(cheat)}}}, {"warpmod_b_nocheat", {{k2, sha256_hex(nocheat)}}}, {"warpmod_b+_cheat", {{k2, sha256_hex(other)}}}};
         recipe->ruler = {{k1, sha256_hex(ruler01)}, {k2, sha256_hex(ruler02)}};
-        recipe->base_version = "warpmod_b_cheat";
+        recipe->base_version = {{"warpmod_b_nocheat", "warpmod_b_cheat"}};
         recipe->authors_own = {"warpmod_b_cheat"};
         recipe->mergeable = {"warpmod_b_nocheat"};
         recipe->unlock_files = {k1};
@@ -403,7 +405,7 @@ TEST(pair_follows_on_off_update_remove_order_version_and_undo) {
     p.apply();
 
     // another version: rebuilt; one that cannot be combined: removed, and the conflict shows as usual
-    CHECK_OK(p.m->switch_variant("Better Archstones", 0));   // warpmod_b+_cheat sorts first
+    CHECK_OK(p.m->switch_variant("Better Archstones", 2));   // warpmod_b+_cheat comes last
     CHECK_EQ(p.m->state()->mods.at("Better Archstones").source.options, std::string("convert=warpmod_b+_cheat"));
     CHECK(p.apply().action == MergeOutcome::Action::Removed);
     bool shown = false;
@@ -413,7 +415,7 @@ TEST(pair_follows_on_off_update_remove_order_version_and_undo) {
     CHECK_OK(p.m->switch_variant("Better Archstones", 1));
     CHECK(p.apply().action == MergeOutcome::Action::Built);
     CHECK_EQ(th::read_file(p.combined() / Pair::k2), p.ruler02);
-    CHECK_OK(p.m->switch_variant("Better Archstones", 2));
+    CHECK_OK(p.m->switch_variant("Better Archstones", 0));
     CHECK(p.apply().action == MergeOutcome::Action::Built);
     CHECK_EQ(th::read_file(p.combined() / Pair::k2), nocheat2);
 
@@ -572,4 +574,66 @@ TEST(pair_combined_textures_keep_their_row) {
         CHECK(!has_text(shown_text(h), kMergedModName));   // the folder name is only in the elements' ids
         CHECK(has_text(h, std::string(lang) == "en" ? "2 of 2 on" : "2 de 2 ligados"));
     }
+}
+
+// ------------------------------------------------------------------------------- a release with out-of-date checksums (BA 0.3)
+
+namespace {
+
+// layout 1: data.json lists checksums of nothing; each version also ships its results ready made
+std::vector<th::ZEntry> ready_package(const std::vector<std::pair<std::string, std::string>>& versions) {   // version, ready copy
+    std::vector<th::ZEntry> e;
+    for (const auto& [v, ready] : versions) {
+        e.push_back(file("mods/" + v + "/data.json", "{\"hashes\":{\"2\":\"" + sha256_hex("an older build") + "\"}}", true));
+        e.push_back(file("mods/" + v + "/m02.patch", whole_patch("locked script two", "new script " + v), true));
+        e.push_back(file("mods/" + v + "/script/m02.luabnd.dcx.sdat", ready, true));
+    }
+    return e;
+}
+
+}  // namespace
+
+TEST(conversion_accepts_the_authors_own_copy_when_the_listed_checksum_is_out_of_date) {
+    Env env;
+    Game game;
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    const fs::path zip = zip_in(env, "Fixes", ready_package({{"warpmod_cheat", "new script warpmod_cheat"}, {"warpmod_nocheat", "new script warpmod_nocheat"}}));
+    auto a = m->analyze(zip);
+    CHECK_OK(a);
+    CHECK_EQ(a->conversion.variants.size(), size_t(2));
+    CHECK_EQ(a->conversion.variants[0].name, std::string("warpmod_nocheat"));   // normal progress is what comes selected
+    InstallRequest rq = rq_of(zip);
+    rq.variant_name = "warpmod_cheat";
+    CHECK_OK(m->install_archive(rq));
+    CHECK_EQ(th::read_file(env.mods() / "Fixes/script/m02.luabnd.dcx.sdat"), std::string("new script warpmod_cheat"));
+    CHECK(has_note(env.mods() / "Fixes", "matches the copy the author ships"));
+}
+
+TEST(conversion_refuses_when_neither_the_checksum_nor_the_authors_copy_matches) {
+    CHECK_EQ(int(fails_with(ready_package({{"only", "something else"}}))), int(ErrorCode::ConvertMismatch));
+}
+
+TEST(conversion_versions_are_offered_without_unlocks_and_extras_first) {
+    Env env;
+    Game game;
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    auto a = m->analyze(zip_in(env, "Order", patch_package({"warpmod_b+_cheat", "warpmod_b_cheat", "warpmod_a", "warpmod_b+_nocheat", "warpmod_b_nocheat"})));
+    CHECK_OK(a);
+    std::vector<std::string> names;
+    for (const auto& v : a->conversion.variants) names.push_back(v.name);
+    CHECK(names == std::vector<std::string>({"warpmod_b_nocheat", "warpmod_a", "warpmod_b_cheat", "warpmod_b+_nocheat", "warpmod_b+_cheat"}));
+}
+
+TEST(pair_a_cheat_version_that_is_combined_keeps_what_it_already_unlocks) {
+    Pair p;
+    p.recipe->authors_own.clear();
+    p.recipe->mergeable = {"warpmod_b_cheat"};
+    p.recipe->base_version = {{"warpmod_b_cheat", "warpmod_b_cheat"}};
+    p.recipe->keeps_unlocks = {"warpmod_b_cheat"};
+    p.install(p.ba_zip, "warpmod_b_cheat");
+    p.install(p.ruler_zip);
+    CHECK(p.apply().action == MergeOutcome::Action::Built);
+    CHECK(has_text(p.script(Pair::k2, 0), "AcquireRuler") && has_text(p.script(Pair::k2, 0), "Warp"));
+    CHECK(has_text(p.script(Pair::k2, 1), "Free()") && has_text(p.script(Pair::k2, 1), "Rule()"));
+    CHECK(!fs::exists(p.combined() / Pair::k1));   // nothing to combine there: the ruler mod's own file stays
 }

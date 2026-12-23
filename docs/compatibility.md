@@ -362,8 +362,16 @@ Real downloads on this PC (sandbox, game folder read only):
 * Unisex Armor Simplified: 153 files. The plain `gameparam*.parambnd` beside the `.dcx` are listed by `check` as not used by
   the game (section 8), and Soulbrandt's param merge (docs/143 4d) compares each path with the disc's own file on its own, so
   the pair is harmless. Seen from the docs and our classifier, not in game.
-* Better Archstones: the author's zip is no longer on this PC. The test used a package rebuilt from the earlier dry-run
-  outputs (which matched the author's checksums).
+* Better Archstones, both real downloads (2026-12-23):
+  * **0.3 "Warpmod (bug fixes)"** (the main file, the one to offer): `warpmod_nocheat`, `warpmod_cheat`, `warpmod+_nocheat`,
+    `warpmod+_cheat`. The checksums in its `data.json` match no file, neither the disc's nor its own. Each version also ships its
+    results ready made in `script/`, and the patches give exactly those bytes, so the manager accepts a result that is identical
+    to the author's copy. All 4 versions install (5, 6, 7 and 7 files).
+  * **0.2b "extra" (DeSPatcher bundle)**: 5 versions; all identical to the earlier rebuilt outputs; checksums match.
+  * 0.3 against 0.2b, by script text: the cheat version now also changes `m01`, and a typo in the `m02` code is fixed. In the
+    cheat `m01` the 8030 checks of the statue events are commented out, which 0.2b did not do.
+
+The first version offered is the one without unlocks and without the extra two-hand move.
 
 ## 12. Better Archstones together with Storm Ruler Anywhere
 
@@ -377,9 +385,10 @@ What the files are (decompressed and compared): the scripts are Lua source. Stor
 
 | Better Archstones version | What happens |
 |---|---|
-| `warpmod_b_cheat` | the ruler mod's own files, byte for byte |
-| `warpmod_b_nocheat`, `warpmod_a` | that version plus only the lines the ruler mod **adds**, script by script |
-| `warpmod_b+_cheat`, `warpmod_b+_nocheat` | not combined: these versions use the same action button (49999) as the ruler. The ordinary conflict display |
+| 0.2b `warpmod_b_cheat` | the ruler mod's own files, byte for byte |
+| 0.3 `warpmod_cheat` | that version plus only the lines the ruler mod **adds** (its `8030` line included: the version unlocks already) |
+| 0.3 `warpmod_nocheat`; 0.2b `warpmod_b_nocheat`, `warpmod_a` | that version plus only the added lines, without the unlock |
+| every `+` version (0.3 and 0.2b) | not combined: they use the same action button (49999) as the ruler. The ordinary conflict display |
 
 A player without the cheat never gets its unlocks: replaced lines are not carried (the only one is a typo fix inside the cheat
 code), and the line `proxy:SetEventFlag( 8030 , true );` the ruler mod adds to `m01` (flag 8030 opens the archstones) is
@@ -387,7 +396,7 @@ dropped. For the same reason `m01` and `m08`, which Better Archstones does not s
 neighbours are not in the player's version cannot be placed, and nothing is built.
 
 Only known releases are combined: every file is matched by SHA-256, so an edited or newer mod is an ordinary conflict until the
-table is updated. The `b_cheat` base needed by the other versions is rebuilt from the kept Better Archstones download; if that
+table is updated. The cheat version of the same download, against which the ruler lines are read, is rebuilt from the kept Better Archstones download; if that
 is gone before the patch was first made, there is no patch. The combined mod follows on/off, update, uninstall, order, version
 and restore points (it is rebuilt, never restored from a copy). A third mod above both keeps its file and shows as a conflict.
 The window does not list or count that folder while it holds only this patch: the player sees the note and nothing else to
@@ -395,5 +404,6 @@ manage. A patch that no longer matches is redone when the list is read. With com
 textures row shows as before. A collection carries the chosen version, so the receiver gets the same files. In the window this happens by itself; in the CLI,
 run `merge` (and `check` says so).
 
-Tested with the real downloads in a sandbox (game folder read only; Better Archstones as the rebuilt package of section 11).
+Tested with the real downloads of both releases and of Storm Ruler Anywhere in a sandbox (game folder read only): all 9
+versions, 5 combined and 4 left as conflicts.
 **Not yet seen in game.**

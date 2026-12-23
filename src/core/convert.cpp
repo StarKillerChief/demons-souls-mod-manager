@@ -158,7 +158,16 @@ Conversion find_conversion(const std::vector<std::string>& paths, const std::vec
             }
         if (v.files) c.variants.push_back(std::move(v));
     }
-    std::sort(c.variants.begin(), c.variants.end(), [](const ConversionVariant& a, const ConversionVariant& b) { return compare_ci(a.name, b.name) < 0; });
+    // the first one is what the window has selected: normal progress before unlocks, without the extra move before with it
+    auto rank = [](const std::string& n) {
+        const std::string l = ascii_lower(n);
+        const int extra = l.find('+') != std::string::npos ? 3 : 0;
+        if (l.find("nocheat") != std::string::npos) return extra;
+        return extra + (l.find("cheat") != std::string::npos ? 2 : 1);
+    };
+    std::sort(c.variants.begin(), c.variants.end(), [&](const ConversionVariant& a, const ConversionVariant& b) {
+        return rank(a.name) != rank(b.name) ? rank(a.name) < rank(b.name) : compare_ci(a.name, b.name) < 0;
+    });
     if (!c.variants.empty()) c.kind = "despatcher";
     return c;
 }
@@ -218,8 +227,13 @@ Status build_despatcher(ZipArchive& zip, const Conversion& conv, size_t variant,
     const std::string pre = cv.dir + "/";
     std::vector<std::string> wanted;
     for (const std::string& p : zip.file_paths())
-        if (p.compare(0, pre.size(), pre) == 0 && p.find('/', pre.size()) == std::string::npos && (ascii_lower(base_name(p)) == "data.json" || ends_with_(ascii_lower(p), ".patch")))
-            wanted.push_back(p);
+        if (p.compare(0, pre.size(), pre) == 0) {
+            const std::string rest = ascii_lower(p.substr(pre.size()));
+            const bool own = rest.find('/') == std::string::npos && (rest == "data.json" || ends_with_(rest, ".patch"));
+            // the author's ready made copies, only to compare the results with (despatcher.cpp)
+            const bool ready = rest.compare(0, 7, "script/") == 0 && rest.find('/', 7) == std::string::npos && ends_with_(rest, ".luabnd.dcx.sdat") && plain_name(base_name(p));
+            if (own || ready) wanted.push_back(p);
+        }
     auto files = zip.read_files(wanted, kMaxPackageFile);
     if (!files.ok()) return files.error();
     if (files->size() != wanted.size()) return make_error(ErrorCode::ConvertDamaged, title, "A patch file of this mod is far too big to be one.", "Download the mod again.");
@@ -227,8 +241,11 @@ Status build_despatcher(ZipArchive& zip, const Conversion& conv, size_t variant,
     const fs::path vdir = scratch / "mods" / path_from_utf8(cv.name);
     std::error_code ec;
     fs::create_directories(vdir, ec);
-    for (const auto& [path, bytes] : files.value())
-        if (auto st = write_file_atomic(vdir / path_from_utf8(base_name(path)), bytes); !st.ok()) return st;
+    for (const auto& [path, bytes] : files.value()) {
+        const bool ready = ascii_lower(path.substr(pre.size())).compare(0, 7, "script/") == 0;
+        if (ready) fs::create_directories(vdir / "script", ec);
+        if (auto st = write_file_atomic(ready ? vdir / "script" / path_from_utf8(ascii_lower(base_name(path))) : vdir / path_from_utf8(base_name(path)), bytes); !st.ok()) return st;
+    }
     auto pkg = read_despatcher_package(scratch);
     if (!pkg.ok() || pkg->variants.size() != 1)
         return make_error(ErrorCode::ConvertDamaged, title, "The mod's data.json could not be read.", "Download the mod again.");
