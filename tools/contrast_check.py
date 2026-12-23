@@ -41,7 +41,7 @@ _NEW_GAME = "installed=0.3,soulbrandt=0.3,adapted,ptbr"
 _FLARE = "Corre\u00e7\u00e3o de reflexo de lente (exemplo)"
 EXTRA = {
     "up-notices": ("library", ["--updates", _BOTH]),
-    "up-gameplay": ("library", ["--do", "tog|Reequil\u00edbrio de chefes (exemplo)"]),
+    "up-gameplay": ("library", ["--do", "tog|Armas rebalanceadas (exemplo)"]),
     "up-adapted": ("library", ["--updates", _NEW_GAME, "--do", "sel|" + _FLARE]),
     "up-soulbrandt": ("library", ["--updates", _BOTH + ",ptbr", "--do", "gameupd"]),
     "up-soulbrandt-tested": ("library", ["--updates", "installed=0.2.0,soulbrandt=0.2.2", "--do", "gameupd"]),
