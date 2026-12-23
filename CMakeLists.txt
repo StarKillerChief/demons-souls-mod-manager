@@ -71,6 +71,7 @@ add_library(desmm_core STATIC
     src/core/ui_kit.cpp
     src/core/requirements.cpp
     src/core/manager_requirements.cpp
+    src/core/requirement_queue.cpp
     "${CMAKE_BINARY_DIR}/generated/requirements_data.cpp"
 )
 # the two reviewed data files (data/) are compiled in
