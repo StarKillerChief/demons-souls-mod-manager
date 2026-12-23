@@ -58,6 +58,8 @@ std::string state_to_json(const ManagerState& st) {
         j.set("color", m.color);
         j.set("group", m.group);
         j.set("ignored_update_version", m.ignored_update_version);
+        if (m.adapted) j.set("adapted", true);
+        if (!m.adapted_for.empty()) j.set("adapted_for", m.adapted_for);
         j.set("installed_at", m.installed_at);
         j.set("archive_sha256", m.archive_sha256);
         j.set("variant", m.variant);
@@ -103,6 +105,8 @@ Result<ManagerState> state_from_json(const std::string& text) {
             m.color = j.str("color");
             m.group = j.str("group");
             m.ignored_update_version = j.str("ignored_update_version");
+            m.adapted = j.bool_or("adapted");
+            m.adapted_for = j.str("adapted_for");
             m.installed_at = j.str("installed_at");
             m.archive_sha256 = j.str("archive_sha256");
             m.variant = int(j.int_or("variant", -1));

@@ -700,6 +700,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
             const std::string text = state_.coll.share_text;
             worker_.submit([this, path, text, res] {
                 *res = be_.write_text_file(path, text);
+                if (res->ok) be_.remember_collection(text);
                 main_.push([this, res, path] {
                     --busy_;
                     if (!res->ok) show_error(res->error);

@@ -5,6 +5,7 @@
 #include "ui/compat_ui.hpp"
 #include "ui/views_detail.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_updates.hpp"
 #include "desmm/locator.hpp"
 #include "desmm/merge.hpp"
 
@@ -479,7 +480,8 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.toggle"));
         if (s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.opennexus"));
         h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
-        h += prompt_item(glyph(s, Pr::Select), loc.tr("prompt.pcpick"), true);
+        const bool pad_update = (s.prompt == "ps" || s.prompt == "xbox") && manager_update_available(s);   // View / Select opens the update then
+        h += prompt_item(glyph(s, Pr::Select), loc.tr(pad_update ? "up.mm.go" : "prompt.pcpick"), true);
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
     }
     h += "</div>";
@@ -491,7 +493,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
     if (s.reduce_motion) h += "<span class=\"link fogsw locked\" data-hint=\"" + html_escape(loc.tr("fog.os")) + "\">" + html_escape(loc.tr("fog.foot.os")) + "</span>";
     else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
-        h += "<span class=\"link\" data-act=\"report\" data-nav=\"foot\">" + html_escape(loc.tr("report")) + "</span>";
+        h += btn("small report", "report", "foot", ico("flag") + html_escape(loc.tr("report")));   // the highlighted way to ask for help
         h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
     }
     h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + html_escape(loc.tr("about")) + "</span>";
@@ -529,7 +531,7 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
 std::string view_toast(const AppState& s, const Localizer& loc) {
     (void)loc;
     if (s.toast.empty()) return "";
-    return "<div class=\"toastc\"><span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
+    return "<div class=\"toastc\">" + (s.toast_check ? detail::ico("check") : std::string()) + "<span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
 }
 
 std::string view_drop(const AppState& s, const Localizer& loc) {
@@ -772,8 +774,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
                 maps = maps || w == "maps";
             }
             if (!what.empty()) h += "<div></div><div class=\"muted small\">" + html_escape(loc.tr("offline.touches", {what})) + (maps ? " " + html_escape(loc.tr("offline.maps.note")) : std::string()) + "</div>";
-            h += "<div></div><div class=\"muted small\">" + html_escape(loc.tr("kv.online.coop")) + "</div>";
         }
+        h += "<div>" + html_escape(loc.tr("kv.coop")) + "</div><div><span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span></div>";
         if (!m.features.empty()) {
             std::string f;
             for (const auto& code : m.features)
@@ -781,7 +783,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             if (!f.empty()) h += "<div>" + html_escape(loc.tr("kv.brings")) + "</div><div>" + f + "</div>";
         }
         h += "<div>" + html_escape(loc.tr("kv.files")) + "</div><div>" + std::to_string(m.files) + "</div>";
-        h += "<div>" + html_escape(loc.tr("kv.folder")) + "</div><div class=\"muted\">mods\\" + html_escape(m.name) + "</div></div>";
+        h += "</div>";
+        h += adapted_card_html(s, loc, m);
 
         if (const Job* uj = job_for(s, m.name, "update")) {
             h += "<div class=\"sect\">" + html_escape_up(loc.tr("upd.progress", {m.update})) + "</div>" + job_bar(loc, *uj);
@@ -868,16 +871,10 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
 std::string library_html(const AppState& s, const Localizer& loc) {
     if (s.lib.mods.empty()) return empty_html(s, loc);
     size_t on = 0, offline = 0;
-    std::vector<std::string> offline_names, offline_why;
     for (const auto& m : s.lib.mods) {
         if (m.on) ++on;
-        if (m.on && !m.online && m.problem.empty()) {
-            offline_names.push_back(m.name);
-            for (const auto& w : m.why_offline)
-                if (std::find(offline_why.begin(), offline_why.end(), w) == offline_why.end()) offline_why.push_back(w);
-        }
+        if (m.on && !m.online && m.problem.empty()) ++offline;
     }
-    offline = offline_names.size();
 
     std::string h = "<div class=\"body\"><div class=\"main\">";
     if (s.found_notice) {
@@ -924,14 +921,8 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
     h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
     h += "<span class=\"sp\"></span><span class=\"muted small libcount\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(s.lib.mods.size())})) + " · " +
-         (offline ? "<span class=\"warnc\">offline</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
-    if (offline) {
-        std::string names;
-        for (size_t i = 0; i < offline_names.size(); ++i) names += (i ? ", " : "") + offline_names[i];
-        // what made it gameplay, in the words of the files (docs/143 section 3); then what stays online and the co-op rule
-        h += notice("warn", "!", loc.tr("offline.body", {html_escape(names)}));
-    }
-    h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
+         (offline ? "<span class=\"warnc\">" + html_escape(plural(loc, "libsrv.off", offline)) + "</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
+    h += "<div class=\"pane coop\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
     std::string last_group = "\x01";
     size_t n = 0;
     for (const auto& m : s.lib.mods) {
@@ -941,7 +932,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         }
         h += row_html(s, loc, m, ++n);
     }
-    h += "</div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
+    h += "</div>" + coop_banner_html(loc) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const ModRow* sel = find_mod(s, s.sel);
     if (!sel) sel = &s.lib.mods.front();
     h += side_html(s, loc, *sel);
@@ -1021,6 +1012,10 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::NexusLogin:
         case ModalKind::NexusSite:
         case ModalKind::NexusLink: return catalog_modal_html(s, loc);
+        case ModalKind::SoulbrandtUpdate:
+        case ModalKind::SelfUpdate:
+        case ModalKind::SelfUpdating:
+        case ModalKind::SelfUpdateFailed: return update_modal_html(s, loc);
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));
@@ -1138,13 +1133,13 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             if (!m.arg.empty()) {   // saved: the file is already in Downloads
                 return "<h3>" + html_escape(loc.tr("rep.saved.title")) + "</h3><div class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("rep.saved")) + "</span></div><p class=\"small fp\">" + html_escape(m.arg) + "</p><p class=\"small\">" +
                        html_escape(loc.tr("rep.issue.how")) + "</p><div class=\"sbtns\">" + btn("sec", "repshow", "modal", ico("folder") + html_escape(loc.tr("rep.show"))) + btn("sec", "repcopy", "modal", html_escape(loc.tr("rep.copy"))) +
-                       btn("sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" +
+                       btn("sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" + report_mods_html(s, loc, false) +
                        foot(btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "repissue", "modal", ico("globe") + html_escape(loc.tr("rep.issue"))));
             }
-            return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3><p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>" + html_escape(loc.tr("rep.l1")) + "</li><li>" + html_escape(loc.tr("rep.l2")) + "</li><li>" + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
-                   html_escape(loc.tr("rep.note")) + "</p>" + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
+            return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>" + html_escape(loc.tr("rep.l1")) + "</li><li>" + html_escape(loc.tr("rep.l2")) + "</li><li>" + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
+                   html_escape(loc.tr("rep.note")) + "</p>" + report_mods_html(s, loc, true) + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
-            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {"0.1.0"})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
+            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string("0.1.0") : s.upd.current})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
                    "<div class=\"optrow\"><span class=\"switch" + std::string(!s.fog_paused && !s.reduce_motion ? " on" : "") + (s.reduce_motion ? " locked" : "") + "\"" + (s.reduce_motion ? "" : " data-act=\"fogtog\" data-nav=\"modal\"") +
                    "><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("fog.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr(s.reduce_motion ? "fog.os" : "fog.hint")) + "</div></div></div>" +
                    foot(btn("ghost", "licenses", "modal", html_escape(loc.tr("about.licenses"))) + btn("primary", "close", "modal", html_escape(loc.tr("close"))));

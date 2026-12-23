@@ -66,7 +66,14 @@ public:
     bool restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) override;
     OpResult restore_create(const std::string& label, const ProgressFn& progress) override;
     OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
-    OpResult make_report(const std::string&) override { return {}; }
+    OpResult make_report(const std::string&, const std::string& mods_in_use) override {
+        last_report_mods = mods_in_use;
+        return {};
+    }
+    bool report_set(ReportSet& out) override;
+    void remember_collection(const std::string& file_text) override;
+    std::vector<Collection> saved_collections;   // what report_set matches against (tests)
+    std::string last_report_mods;                // the collection code text the last report was given
     OpResult launch_game() override { return {}; }
     std::vector<LocalFile> list_downloads(int) override {
         return {{"C:\\Fixture\\Downloads\\Névoa suave de Boletaria v1.2.zip", "Névoa suave de Boletaria v1.2.zip", 4404019, 1766300000},
@@ -108,6 +115,10 @@ public:
 
     void set_art_dir(std::string d) { art_dir_ = std::move(d); }
     void set_running(bool r) { running_ = r; }
+    /// Marks two sample mods as converted by the manager (as the real adapted mods are).
+    void set_adapted();
+    /// Adds the built-in PT-BR translation to the sample mods.
+    void set_translation();
     void set_setup_override(const SetupInfo& si) { setup_ = si; }
     /// The fixture catalog: tests/fixtures/catalog/index.json (made-up example mods). Without a path the file is looked
     /// for next to the program, then through DESMM_FIXTURE_INDEX.

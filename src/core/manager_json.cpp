@@ -147,6 +147,8 @@ Json to_json(const ModMeta& m) {
     j.set("color", m.color);
     j.set("group", m.group);
     j.set("ignored_update_version", m.ignored_update_version);
+    j.set("adapted", m.adapted);
+    j.set("adapted_for", m.adapted_for);
     j.set("installed_at", m.installed_at);
     j.set("archive_sha256", m.archive_sha256);
     j.set("variant", m.variant);

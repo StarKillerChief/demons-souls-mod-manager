@@ -4,6 +4,8 @@
 // (backend_fixture.cpp) invents made-up example mods, so every screen can be rendered without any real data.
 #pragma once
 
+#include "desmm/report_set.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -98,6 +100,9 @@ struct ModRow {
     uint32_t swatch = 0;              // a flat colour for the list thumbnail (0xRRGGBB)
     bool made_by_manager = false;     // the "Merged textures" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
+    bool adapted = false;             // the manager converted it to work on Soulbrandt
+    std::string adapted_for;          // the Soulbrandt version it was converted for
+    int64_t nexus_mod_id = 0;         // its Nexus page (0 = none), for a problem report's link
 };
 
 struct PluginRow {
@@ -446,7 +451,11 @@ public:
     virtual OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
 
     /// Builds the problem-report .zip at `out_path`. Nothing is sent anywhere.
-    virtual OpResult make_report(const std::string& out_path) = 0;
+    /// The current mod set for a problem report (nothing is saved as a collection).
+    virtual bool report_set(ReportSet&) { return false; }
+    /// A collection the player installed or saved: a report names it while it still matches what is on.
+    virtual void remember_collection(const std::string&) {}
+    virtual OpResult make_report(const std::string& out_path, const std::string& mods_in_use = {}) = 0;
     virtual OpResult launch_game() = 0;
     /// The .zip / .7z / .rar / .bmod files in the user's Downloads folder changed in the last `days` days, newest first (names, sizes and dates only: nothing is opened).
     virtual std::vector<LocalFile> list_downloads(int days) = 0;

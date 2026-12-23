@@ -141,6 +141,7 @@ void InputRouter::feed(const InputEvent& e, std::vector<UiAction>& out) {
             case Key::End: return UiAction::PageDown;
             case Key::R: return UiAction::Context;
             case Key::F: return UiAction::Search;
+            case Key::U: return UiAction::Update;
             default: return UiAction::None;
         }
     };

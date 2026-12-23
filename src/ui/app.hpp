@@ -147,6 +147,12 @@ public:
     /// Snapshot helpers: set what a screen needs without going through the backend.
     AppState& mutable_state() { return state_; }
     void rebuild_nav();
+    /// Newer versions (null = never asked). Call before start().
+    void set_updates(UpdateService* service);
+    /// The program was opened again by its own update: says how it went.
+    void show_update_result(bool ok);
+    /// Snapshots: the progress dialog stays open half way, for its picture.
+    void set_hold_self_update(bool hold) { hold_self_update_ = hold; }
     /// Test hook: the header's current squeeze level (0 = everything shown; see fit_header).
     int header_level() const { return header_level_; }
     int footer_level() const { return footer_level_; }
@@ -261,6 +267,17 @@ private:
     void drag_cancel();
     Rml::Element* element(const char* id) const;
 
+    // --- newer versions (app_updates.cpp) ---
+    UpdateService* updates_ = nullptr;
+    bool hold_self_update_ = false;
+    void check_releases_async();
+    bool do_update_action(const std::vector<std::string>& p);
+    void open_self_update();
+    void start_self_update();
+    void fit_ctx();
+    void load_report_mods();
+    std::string report_code_text() const;
+    void open_report_issue();
     Backend& be_;
     Localizer& loc_;
     AppSettings settings_;

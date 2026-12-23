@@ -28,7 +28,26 @@ args = ap.parse_args()
 SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus-signedout", "explore-variants", "explore-installing", "collections", "collections-code", "collections-paste", "collections-review", "collections-bad", "collections-installing", "collections-installed", "collections-empty", "collections-import",
            "restore", "about", "drop-review", "modal-pcpick", "setup", "setup-notfound", "toast-warn", "modal-options", "update-centre", "modal-uninstall",
            "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "nexus-login", "nexus-account",
-           "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report"]
+           "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report",
+           "up-notices", "up-gameplay", "up-adapted", "up-soulbrandt", "up-soulbrandt-tested", "up-confirm", "up-progress", "up-failed", "up-done", "up-explore", "up-report-mod", "up-coop-share"]
+# screens that need made-up newer versions (--updates) or a few actions first
+_BOTH = "installed=0.2.2,soulbrandt=0.3,manager=0.2"
+_NEW_GAME = "installed=0.3,soulbrandt=0.3,adapted,ptbr"
+_FLARE = "Corre\u00e7\u00e3o de reflexo de lente (exemplo)"
+EXTRA = {
+    "up-notices": ("library", ["--updates", _BOTH]),
+    "up-gameplay": ("library", ["--do", "tog|Reequil\u00edbrio de chefes (exemplo)"]),
+    "up-adapted": ("library", ["--updates", _NEW_GAME, "--do", "sel|" + _FLARE]),
+    "up-soulbrandt": ("library", ["--updates", _BOTH + ",ptbr", "--do", "gameupd"]),
+    "up-soulbrandt-tested": ("library", ["--updates", "installed=0.2.0,soulbrandt=0.2.2", "--do", "gameupd"]),
+    "up-confirm": ("library", ["--updates", _BOTH, "--do", "selfupd"]),
+    "up-progress": ("library", ["--updates", _BOTH + ",hold", "--do", "selfupd,selfgo"]),
+    "up-failed": ("library", ["--updates", _BOTH + ",fail=readonly", "--do", "selfupd,selfgo"]),
+    "up-done": ("library", ["--updates", "installed=0.2.2", "--after-update"]),
+    "up-explore": ("explore", ["--updates", _NEW_GAME]),
+    "up-report-mod": ("library", ["--updates", _NEW_GAME, "--do", "report|" + _FLARE]),
+    "up-coop-share": ("library", ["--updates", _BOTH, "--do", "coopshare"]),
+}
 if args.screens:
     SCREENS = [s for s in args.screens.split(",") if s]
 
@@ -58,12 +77,14 @@ def run(screen, size, kit, d):
     for old in os.listdir(d):
         if old.endswith(".png") or old.endswith(".jsonl"):
             os.remove(os.path.join(d, old))
-    cmd = [args.exe, "--snapshot", os.path.join(d, "u.png"), "--screen", screen, "--size", "%dx%d" % (w, h), "--scale", repr(sc), "--input-script", script, "--shots", d,
+    base, extra = EXTRA.get(screen, (screen, []))
+    cmd = [args.exe, "--snapshot", os.path.join(d, "u.png"), "--screen", base, "--size", "%dx%d" % (w, h), "--scale", repr(sc), "--input-script", script, "--shots", d,
            "--shot-prefix", "c", "--kit-dir", os.path.join(args.out, "_kit-" + kit)]
     if kit == "game" and args.kit_game:
         cmd += ["--kit-game", args.kit_game]
     if args.fixture_index:
         cmd += ["--fixture-index", args.fixture_index]
+    cmd += extra
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, stdin=subprocess.DEVNULL)
     log = os.path.join(d, "c.jsonl")
     if r.returncode != 0 or not os.path.exists(log):
