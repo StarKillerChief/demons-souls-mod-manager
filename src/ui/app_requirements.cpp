@@ -76,6 +76,7 @@ void App::open_queue_dialog(const ReqPlanUi* plan) {
         return;
     }
     state_.req.queue = std::move(q);
+    state_.req.refused.clear();
     Modal m;
     m.kind = ModalKind::Queue;
     open_modal(std::move(m));
@@ -99,6 +100,7 @@ void App::tick_queue_dialog(double dt) {
 
 /// The "queue" job ended: what the dialog and the window do next.
 void App::queue_job_done(const OpResult& res) {
+    state_.req.refused.clear();
     refresh_library();
     if (res.cancelled) return;
     if (!res.ok) {
@@ -197,9 +199,27 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         else if (k == "reqretry") run([q](const OpContext& c) { (void)q->retry(c); });
         else if (k == "reqanyway") run([q](const OpContext& c) { (void)q->install_main_anyway(c); });
         else if (plat_.pick_zip)
-            plat_.pick_zip([this, q, run](const std::string& path) {
+            plat_.pick_zip([this, q](const std::string& path) {
                 if (path.empty()) return;
-                main_.push([q, run, path] { run([q, path](const OpContext& c) { (void)q->choose_file(path_from_utf8(path), c); }); });
+                main_.push([this, q, path] {
+                    ++busy_;
+                    state_.req.refused.clear();
+                    worker_.submit([this, q, path, abort = abort_] {
+                        OpContext c;
+                        c.cancel = abort.get();
+                        const auto r = q->choose_file(path_from_utf8(path), c);
+                        const std::optional<ErrorCode> why = r.ok() ? std::nullopt : std::optional<ErrorCode>(r.error().code);
+                        main_.push([this, why, path] {
+                            --busy_;
+                            if (!why) return queue_job_done({});
+                            const std::string name = path_to_utf8(path_from_utf8(path).filename());
+                            const char* key = *why == ErrorCode::SizeMismatch ? "queue.refused_size" : *why == ErrorCode::NotFound ? "queue.refused_gone" : "queue.refused_name";
+                            state_.req.refused = loc_.tr(key, {name, state_.req.queue.file_name});
+                            rebuild_regions();
+                            dirty_ = true;
+                        });
+                    });
+                });
             });
         return true;
     }

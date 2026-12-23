@@ -826,6 +826,11 @@ TEST(ui_failed_requirement_offers_retry_in_the_window_language) {
         CHECK(h.find("reqretry") != std::string::npos && h.find("reqanyway") != std::string::npos && h.find("reqcancel") != std::string::npos);
         CHECK(h.find("English sentence") == std::string::npos && h.find("no longer") == std::string::npos && h.find("Try something") == std::string::npos);
     }
+    s.modal.kind = desmm::ui::ModalKind::QueueManual;   // a picked file that was not taken says why
+    s.req.refused = loc.tr("queue.refused_name", {"other.zip", "right.zip"});
+    const std::string manual = desmm::ui::requirement_modal_html(s, loc);
+    CHECK(manual.find("other.zip") != std::string::npos && manual.find("right.zip") != std::string::npos);
+    s.modal.kind = desmm::ui::ModalKind::Queue;
     q.failed_main = true;   // the chosen mod itself failed: "install it anyway" would mean nothing
     CHECK(desmm::ui::requirement_modal_html(s, loc).find("reqanyway") == std::string::npos);
 }

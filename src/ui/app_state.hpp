@@ -173,6 +173,7 @@ struct ReqState {
     std::map<std::string, ReqPlanUi> plans;   // catalog row id -> what it needs
     std::set<std::string> asked;              // row ids already asked about (also those with no answer)
     QueueUi queue;
+    std::string refused;                      // why the file the player picked was not taken
 };
 
 /// The Item Randomizer's dialogs.

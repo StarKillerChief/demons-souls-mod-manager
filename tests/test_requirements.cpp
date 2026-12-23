@@ -635,8 +635,12 @@ TEST(queue_offers_a_file_that_was_there_and_takes_a_chosen_one) {
 
     CHECK_OK(q->start(r.plan(102)));
     CHECK(q->run().needs_website);
+    // a file under another name is refused even with the right size: it could be another mod's
     th::write_file(r.env.root / "renamed by me.zip", r.net.zip_of(102));
-    auto c = q->choose_file(r.env.root / "renamed by me.zip");
+    CHECK_ERR(q->choose_file(r.env.root / "renamed by me.zip"), ErrorCode::InvalidArgument);
+    CHECK(q->state().current()->state == QueueItemState::NeedsManualDownload);
+    th::write_file(r.env.root / "mine" / r.net.file_name(102), r.net.zip_of(102));
+    auto c = q->choose_file(r.env.root / "mine" / r.net.file_name(102));
     CHECK_OK(c);
     CHECK(c->finished);
     CHECK_EQ(r.order().size(), size_t(2));

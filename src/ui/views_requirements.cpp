@@ -128,7 +128,7 @@ std::string queue_modal(const Localizer& loc, const QueueUi& q) {
     return h + buttons(btn("sec", "reqbg", "modal", t(loc, "queue.background")) + btn("sec", "reqcancel", "modal", t(loc, "cancel")));
 }
 
-std::string manual_modal(const Localizer& loc, const QueueUi& q) {
+std::string manual_modal(const Localizer& loc, const QueueUi& q, const std::string& refused) {
     std::string h = "<h3>" + t(loc, "queue.manual_title") + "</h3><p class=\"small muted\">" + html_escape(plural(loc, "queue.title", size_t(std::max(1, q.total)))) + " \xC2\xB7 " +
                     html_escape(queue_count(loc, q)) + "</p>";
     h += queue_rows(loc, q, true);
@@ -138,7 +138,8 @@ std::string manual_modal(const Localizer& loc, const QueueUi& q) {
     } else {
         body = "<b>" + t(loc, "queue.manual_head") + "</b><br/>" + t(loc, "queue.manual_why") + " " + loc.tr("queue.manual_click") + "<br/>" + t(loc, "queue.manual_then");
     }
-    if (q.mismatch) body += "<br/><span class=\"warnc\">" + t(loc, "queue.mismatch") + "</span>";
+    if (!refused.empty()) body += "<br/><span class=\"warnc\">" + html_escape(refused) + "</span>";
+    else if (q.mismatch) body += "<br/><span class=\"warnc\">" + t(loc, "queue.mismatch") + "</span>";
     h += notice("warn", "!", "<span class=\"small\">" + body + "</span>");
     if (!q.file_name.empty())
         h += "<p class=\"small muted\">" + html_escape(loc.tr("queue.file", {q.file_name})) + (q.size ? " \xC2\xB7 " + html_escape(human_size(q.size)) : std::string()) + "</p>";
@@ -230,7 +231,7 @@ std::string requirement_modal_html(const AppState& s, const Localizer& loc) {
             return c ? needs_modal(loc, catalog_plan(s, *c), "creqgo|" + c->id, "creqonly|" + c->id) : std::string();
         }
         case ModalKind::Queue: return queue_modal(loc, s.req.queue);
-        case ModalKind::QueueManual: return manual_modal(loc, s.req.queue);
+        case ModalKind::QueueManual: return manual_modal(loc, s.req.queue, s.req.refused);
         default: return {};
     }
 }

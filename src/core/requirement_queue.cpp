@@ -925,6 +925,11 @@ Result<QueueState> RequirementQueue::choose_file(const fs::path& file, const OpC
     uint64_t size = 0;
     int64_t time = 0;
     if (!stat_file(file, &size, &time)) return make_error(ErrorCode::NotFound, path_to_utf8(file.filename()), "That file is not there.", "Pick the file you downloaded.");
+    // the size alone is not proof (another mod's file can weigh the same) and Nexus gives no hash for a file: the name it
+    // was downloaded with says which mod and which version it is; the archive's content is checked by the install itself
+    if (!item.file_name.empty() && !matches_download_name(path_to_utf8(file.filename()), item.file_name))
+        return make_error(ErrorCode::InvalidArgument, path_to_utf8(file.filename()), "That is not the file this mod needs: its name is different.",
+                          "Pick \"" + item.file_name + "\", with the name it was downloaded with.");
     if (item.size_bytes && !size_matches(item, size))
         return make_error(ErrorCode::SizeMismatch, path_to_utf8(file.filename()), "That is not the file this mod needs: its size is different.",
                           "Download \"" + item.file_name + "\" from the page and pick it.");
