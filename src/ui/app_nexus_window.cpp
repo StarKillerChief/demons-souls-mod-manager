@@ -58,7 +58,11 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
                 e.message = s.collection_error;
                 show_error(e);
             } else {
-                set_toast(loc_.tr("nxw.done"));
+                std::string left;   // "install the chosen mod anyway" skipped what it needs: do not say everything is in
+                for (const QueueItem& i : s.items)
+                    if (i.state == QueueItemState::Skipped) left += (left.empty() ? "" : ", ") + i.mod_name;
+                set_toast(left.empty() ? loc_.tr("nxw.done") : loc_.tr("nxw.done_without", {left}));
+                if (!left.empty()) toast_left_ = 30;
             }
             return;
         }

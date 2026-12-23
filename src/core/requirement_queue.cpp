@@ -461,6 +461,7 @@ void RequirementQueue::fail_item(size_t i, const Diagnostic& d) {
         it.state = QueueItemState::Pending;
     } else {
         it.state = QueueItemState::Failed;
+        keys_.erase(i);   // a link's key is used once: "try again" goes back to the page
         it.error = d.code;
         it.message = d.message;
         it.hint = d.hint;

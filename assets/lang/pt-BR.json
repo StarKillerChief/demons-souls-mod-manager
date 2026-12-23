@@ -925,6 +925,7 @@
  "nxw.cannot_save": "Não deu para salvar {0}. Feche o que estiver usando o arquivo e clique de novo.",
  "nxw.interrupted": "O download parou antes do fim. Clique de novo na página.",
  "nxw.done": "Tudo instalado.",
+ "nxw.done_without": "Instalado. Ficaram de fora: {0}. Sem eles, o mod pode não funcionar por inteiro.",
  "nxw.kept": "Guardado para depois. Clique em Instalar de novo para continuar.",
  "nxw.order_kept": "Tudo instalado. Como você mudou a ordem ou ligou/desligou mods enquanto esperava, a ordem da coleção não foi aplicada. Abra a coleção de novo para aplicar.",
   "rnd.made": "Feito pelo Mod Manager",

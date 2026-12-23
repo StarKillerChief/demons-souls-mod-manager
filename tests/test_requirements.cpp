@@ -661,6 +661,23 @@ TEST(queue_takes_a_mod_manager_link) {
     CHECK_EQ(r.order().size(), size_t(3));
 }
 
+// A free account's link that led to a broken file: trying again asks the page again, not the same dead link.
+TEST(queue_try_again_after_a_failed_link_goes_back_to_the_page) {
+    Rig r;
+    r.chain();
+    r.net.refuse = {102};
+    r.net.bad = {102};
+    auto q = r.queue();
+    CHECK_OK(q->start(r.plan(101)));
+    CHECK(q->run().needs_website);
+    auto link = parse_nxm_link("nxm://demonssouls/mods/102/files/1020?key=abc&expires=1800003600");
+    CHECK(q->accept_link(link.value()));
+    CHECK(q->state().failed);
+    const size_t pages = r.opened.size();
+    CHECK(q->retry().needs_website);
+    CHECK_EQ(r.opened.size(), pages + 1);
+}
+
 TEST(requirements_abi_checks_installed_mods_without_network) {
     th::TempDir t;
     const std::string opts = R"({"mods_dir":")" + [&] {

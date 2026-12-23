@@ -1353,6 +1353,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 if (n > 0 && n < sizeof exe / sizeof exe[0]) bo.exe_path = fs::path(std::wstring(exe, n));
             }
 #endif
+            if (a.has("--downloads")) bo.downloads = path_from_utf8(a.get("--downloads"));   // a test run's own Downloads folder
             bo.locate.use_environment = false;
             bo.locate.probe_running_process = false;
             bo.locate.search_near_executable = false;
