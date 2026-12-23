@@ -686,7 +686,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     }
     // name, then where it came from in small text beside it; the tags below, the online state first; the variation on its own line
     const std::string origin = (m.version.empty() ? std::string() : version_text(m.version) + " \xC2\xB7 ") + source_label(loc, m.source);
-    h += "<div class=\"rinfo\"><div class=\"rname\"><span class=\"nm\">" + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
+    h += "<div class=\"rinfo\"><div class=\"rname split\"><span class=\"nm\">" + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
     auto net = [&](const char* cls, const char* key) { return "<span class=\"net " + std::string(cls) + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(key)) + "</span></span>"; };
     if (!m.problem.empty()) h += net("attn", "tag.attention");
     else h += m.online ? net("on", "tag.online") : net("off", "tag.offline");

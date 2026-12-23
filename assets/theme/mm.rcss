@@ -724,8 +724,10 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .rmrow .btn { flex: none; margin: 0 0 0 8dp; }
 .rmwhy { margin-top: 4dp; color: #a8a088; }
 .optrow.rtick { margin: 4dp 0; }
-/* a mod's row: the origin beside the name (whole, on the next line when the name is long), the variation on its own line */
-.rinfo .rname { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+/* a mod's row: the origin beside the name (whole, on the next line when the name is long), the variation on its own line.
+   Only the rows that have both as elements (.split): RmlUi draws no text placed directly in a flex box, and every other
+   list puts its name straight into .rname (tools/names_check.py) */
+.rinfo .rname.split { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
 .rname .nm { display: block; flex: 0 1 auto; min-width: 0; margin-right: 10dp; }
 .rname .rsrc { display: block; flex: none; white-space: nowrap; font-size: 13dp; font-weight: normal; line-height: 20dp; color: #a39a83; }
 .row.sel .rsrc, .row.kb .rsrc, .row.sel .vr, .row.kb .vr { color: #c9bd9f; }

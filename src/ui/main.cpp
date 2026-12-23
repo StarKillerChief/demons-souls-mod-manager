@@ -38,6 +38,7 @@
 #include "ui/hero_painter.hpp"
 #include "ui/platform_ui.hpp"
 #include "ui/render_sdl.hpp"
+#include "ui/text_check.hpp"
 #include "ui/update_service.hpp"
 #include "desmm/platform.hpp"
 #include "desmm/updates.hpp"
@@ -1081,6 +1082,11 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
                 list += rec + std::string("\"text\":\"") + jesc(e->GetInnerRML().substr(0, 80)) + "\"}";
             }
             extra += ",\"tags\":[" + list + "]";
+        } else if (verb == "textcheck") {   // names and other text that are in the document and never drawn (tools/names_check.py)
+            const TextCheck r = check_drawn_text(app.document());
+            std::string list;
+            for (const std::string& m : r.problems) list += std::string(list.empty() ? "" : ",") + "\"" + jesc(m) + "\"";
+            extra += ",\"names\":" + std::to_string(r.names) + ",\"undrawn\":[" + list + "]";
         } else if (verb == "edges") {
             // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
             // real d-pad press of the virtual pad moves it; the focus the screen had is put back at the end

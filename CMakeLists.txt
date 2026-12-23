@@ -216,6 +216,7 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
 
     add_library(desmm_ui_lib STATIC
         src/ui/app.cpp
+        src/ui/text_check.cpp
         src/ui/app_catalog.cpp
         src/ui/app_nexus.cpp
         src/ui/app_nexus_window.cpp
