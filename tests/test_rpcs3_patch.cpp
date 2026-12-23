@@ -36,3 +36,19 @@ TEST(rpcs3_patch_the_player_is_told_what_is_left_out_and_what_soulbrandt_already
     CHECK(f->message_pt.find("Roll toward the stick") != std::string::npos);
     CHECK(f->message_pt.find("Fix it") == std::string::npos);
 }
+
+// A download that is only a code patch Soulbrandt leaves out (DeS OmniRoll) would be listed "on" and change nothing.
+TEST(rpcs3_patch_a_download_that_is_only_a_code_cave_is_refused) {
+    const std::string cave = kYml.substr(0, kYml.find("  Data only:"));
+    CompatInput in;
+    in.files.push_back({"patches/Roll_US_BLUS30443.yml", cave.size()});
+    in.files.push_back({"README.md", 10});
+    in.probes["patches/Roll_US_BLUS30443.yml"] = cave;
+    const CompatReport r = analyze_compat(in);
+    CHECK(r.blocks_install());
+    const CompatFinding* f = r.find(CompatKind::Rpcs3Patch);
+    CHECK(f != nullptr);
+    if (f) CHECK(f->action == CompatAction::Block && f->message_pt.find("Settings > Controls") != std::string::npos);
+    in.files.push_back({"param/a.parambnd", 10});   // with game files the rest still installs
+    CHECK(!analyze_compat(in).blocks_install());
+}

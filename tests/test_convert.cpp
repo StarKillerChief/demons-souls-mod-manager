@@ -825,6 +825,21 @@ TEST(delta_package_builds_a_mod_from_the_players_own_files_and_no_other) {
     CHECK(!write_delta_package(mod, game.usr(), env.root / "no.zip", info).ok());   // only changes, no new files
 }
 
+TEST(delta_package_that_points_outside_the_game_is_refused_not_installed) {
+    Env env;
+    Game game;
+    const std::string h(64, 'a');
+    const fs::path pkg = env.root / "bad.zip";
+    th::write_zip(pkg, {th::file("desmm-difference.json", "{\"format\":\"desmm-difference\",\"format_version\":1,\"name\":\"Bad\",\"files\":[{\"path\":\"../../menu/a.tpf\",\"source_sha256\":\"" + h +
+                                                            "\",\"result_sha256\":\"" + h + "\",\"patch\":\"p/0.bin\",\"result_size\":4,\"wrap\":\"none\"}]}"),
+                        th::file("p/0.bin", "xxxx")});
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    auto r = m->install_archive(rq_of(pkg));
+    CHECK(!r.ok() && r.error().code == ErrorCode::ConvertDamaged);
+    CHECK(!fs::exists(env.mods() / "Bad"));
+    CHECK(th::mods_entries(env.mods()).empty());
+}
+
 TEST(delta_manifest_refuses_places_outside_the_game_folders) {
     DeltaManifest m;
     m.name = "x";

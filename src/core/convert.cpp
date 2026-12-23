@@ -165,6 +165,8 @@ Conversion find_conversion(const std::vector<std::string>& paths, const std::vec
     }
     if (auto it = probes.find(kDeltaManifest); it != probes.end()) {   // at the root of the package only
         auto m = parse_delta_manifest(it->second);
+        // a package that says it is a difference package and cannot be used is refused by the build step, never installed as plain files
+        if (!m.ok() && it->second.find("desmm-difference") != std::string::npos) c.kind = "difference", c.variants.emplace_back();   // one empty choice, so the build runs and says why
         if (m.ok()) {
             c.kind = "difference";
             c.title = m->name;

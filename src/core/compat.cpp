@@ -368,7 +368,7 @@ CompatReport analyze_compat(const CompatInput& in) {
     }
 
     // --- a difference package: the manager's own format, built from the player's files ---
-    if (auto it = in.probes.find(kDeltaManifest); it != in.probes.end() && parse_delta_manifest(it->second).ok()) {
+    if (auto it = in.probes.find(kDeltaManifest); it != in.probes.end() && (parse_delta_manifest(it->second).ok() || it->second.find("desmm-difference") != std::string::npos)) {   // a broken one is refused by the build
         CompatFinding f;
         f.kind = CompatKind::Difference;
         f.code = compat_kind_code(f.kind);
@@ -681,10 +681,17 @@ CompatReport analyze_compat(const CompatInput& in) {
             }
         }
         if (caves) {
-            f.action = CompatAction::Warn;
+            // nothing else in the download and every patch for this disc needs a code cave: installing it would change nothing
+            const bool nothing = caves == ours && !rep.has_game_files && !dll_has;
+            f.action = nothing ? CompatAction::Block : CompatAction::Warn;
+            if (nothing) f.button_pt = "Abrir p\xC3\xA1gina do mod";
             f.reason += " Needs new code (a code cave), which Soulbrandt leaves out: " + left + ".";
             f.message_pt = caves < ours ? "S\xC3\xB3 parte deste patch se aplica: o Soulbrandt deixa de fora o que precisa de c\xC3\xB3" "digo novo (" + left + ")."
                                         : "O Soulbrandt n\xC3\xA3o aplica este patch: ele precisa de c\xC3\xB3" "digo novo (code cave).";
+            if (nothing) {
+                f.reason += " There is nothing else in the download, so it would change nothing.";
+                f.message_pt += " Como n\xC3\xA3o h\xC3\xA1 mais nada no pacote, ele n\xC3\xA3o mudaria nada no jogo.";
+            }
             if (roll)
                 f.message_pt += " Voc\xC3\xAA j\xC3\xA1 tem isso no pr\xC3\xB3prio Soulbrandt: Settings > Controls > Roll toward the stick (ligado por padr\xC3\xA3o).";
         }
