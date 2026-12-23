@@ -20,6 +20,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--exe", required=True)
 ap.add_argument("--out", required=True)
 ap.add_argument("--only", default="")
+ap.add_argument("--assets", default="", help="another assets folder (to see the check fail on a broken stylesheet)")
 ap.add_argument("--sizes", default="1920x1080,1060x680,1808x1017@1.5")
 args = ap.parse_args()
 
@@ -48,7 +49,7 @@ def run(job):
     with open(script, "w") as f:
         f.write("textcheck\n")
     cmd = [args.exe, "--snapshot", os.path.join(d, tag + ".png"), "--screen", screen, "--size", dims, "--scale", scale or "1", "--lang", lang,
-           "--input-script", script, "--shots", d, "--shot-prefix", tag, "--kit-dir", os.path.join(args.out, "_kit")] + extra
+           "--input-script", script, "--shots", d, "--shot-prefix", tag, "--kit-dir", os.path.join(args.out, "_kit")] + extra + (["--assets", args.assets] if args.assets else [])
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, stdin=subprocess.DEVNULL)
     log = os.path.join(d, tag + ".jsonl")
     if r.returncode != 0 or not os.path.exists(log):

@@ -904,12 +904,14 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         size_t attn = 0;
         for (const auto& m : s.lib.mods)
             if (!m.problem.empty()) ++attn;
-        h += notice("info", "i", "<b>" + html_escape(plural(loc, "found.title", player_mods(s))) + "</b> " + html_escape(attn ? loc.tr("found.some", {std::to_string(attn), std::to_string(player_mods(s) - attn)}) : loc.tr("found.ready")) + " " + html_escape(loc.tr("found.source")),
+        h += notice("info", "i", "<b>" + html_escape(plural(loc, "found.title", player_mods(s))) + "</b> <span class=\"nlong\">" + html_escape(attn ? loc.tr("found.some", {std::to_string(attn), std::to_string(player_mods(s) - attn)}) : loc.tr("found.ready")) + " " + html_escape(loc.tr("found.source")) + "</span>",
                     btn("small", "foundok", "main", html_escape(loc.tr("understood"))));
+        size_t shown = 0;
         for (const auto& m : s.lib.mods)
             if (!m.problem.empty()) {
                 std::string extra = m.can_fix ? btn("small", "fix|" + m.name, "main", html_escape(loc.tr("fixit"))) : btn("small", "openfolder|" + m.name, "main", html_escape(loc.tr("openfolder")));
-                h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.named", {display_name(loc, m.name)})) + "</b> " + html_escape(problem_text(loc, m)), extra);
+                const std::string one = notice("warn", "!", "<b>" + html_escape(loc.tr("attn.named", {display_name(loc, m.name)})) + "</b> <span class=\"nlong\">" + html_escape(problem_text(loc, m)) + "</span>", extra);
+                h += shown++ ? std::string(one).replace(one.find("notice warn"), 11, "notice warn nextra") : one;   // a short window shows one; the rows are tagged
             }
     }
     if (s.first_done) {

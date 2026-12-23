@@ -661,7 +661,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
    frame's empty inner margin (negative margin) and the same amount is given back as padding: the first item still starts where it did,
    the last one keeps room below it, and anything scrolled away disappears exactly at the inner edge of the moulding, top and bottom. ---- */
 .pane > .scroll:first-child, .side > .sidein:first-child { margin-top: -22dp; padding-top: 22dp; margin-bottom: -13dp; padding-bottom: 25dp; }
-.pane > .scroll.clist { margin-bottom: -13dp; padding-bottom: 21dp; }
+/* only when nothing follows the list: pulled down over what follows, a notice was drawn on top of a mod's row */
+.pane > .scroll.clist:last-child { margin-bottom: -13dp; padding-bottom: 21dp; }
 
 /* ---- wave 6: the prompt bar's own density levels (see App::fit_footer): fl1 closer spacing, fl2 the "from this computer" hint goes,
    fl3 smaller type, fl4 the "open the mods folder" link goes. Each step also applies the ones before it. ---- */
@@ -801,3 +802,13 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .nline { display: block; padding: 2dp 0; }
 .card .img .feat.sb { background-color: #0e2033e0; border-color: #4d6988; }
 .job .jn[data-act]:hover { color: #efe3c4; }
+
+/* A short window (under 760dp: 1280x720, 1060x680, 150%). Notices keep their title and button on one line (the rest is in the
+   mod's panel and in the tooltip) so that two mods stay in view. #win.short is set by App::fit_height. */
+#win.short .nlong, #win.short .notice.nextra, #win.short .draghint, #win.short .pane.coop .hint { display: none; }
+#win.short .main > .notice { padding: 4dp 10dp; margin-bottom: 6dp; align-items: center; }
+#win.short .main > .actions { margin-bottom: 4dp; }
+#win.short .pane.coop { padding-top: 20dp; padding-bottom: 18dp; }
+#win.short .pane.coop > .scroll:first-child { margin-top: -12dp; padding-top: 12dp; }
+#win.short .pane.coop .row { padding-top: 4dp; padding-bottom: 4dp; }
+#win.short .pane.coop .sep { margin: 4dp 0 2dp 0; }

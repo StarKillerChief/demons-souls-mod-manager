@@ -301,6 +301,7 @@ private:
     void open_self_update();
     void start_self_update();
     void fit_ctx();
+    void fit_height();   // #win.short: notices fold to one line in a short window
     void load_report_mods();
     std::string report_code_text() const;
     void open_report_issue();

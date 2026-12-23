@@ -243,6 +243,7 @@ void App::rebuild_regions(bool keep_scroll) {
     set_inner(element("toastbox"), view_toast(state_, loc_));
     if (auto* t = element("drop")) t->SetClass("show", !drop.empty());
 
+    fit_height();
     if (ctx_) ctx_->Update();   // layout, so the scroll offsets and the nav rectangles are right
     if (keep_scroll) {
         if (auto* e = element("listscroll")) e->SetScrollTop(list_top);
@@ -356,6 +357,7 @@ void App::fit_footer() {
 
 void App::rebuild_nav() {
     if (!doc_) return;
+    fit_height();
     fit_header();
     fit_footer();
     nav_elements_.clear();
@@ -517,6 +519,13 @@ void App::refresh_ctx(Rml::Element* hover) {
     set_inner(element("ctxtext"), html_escape(text));
     fit_ctx();
     dirty_ = true;
+}
+
+void App::fit_height() {
+    Rml::Element* win = element("win");
+    if (!win || !ctx_) return;
+    const float ratio = ctx_->GetDensityIndependentPixelRatio();
+    win->SetClass("short", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 760.f);
 }
 
 // The line under the header with update notices: they never overlap or get cut. The profile name goes first, then (with both
