@@ -418,7 +418,8 @@ def nexus_checks():
 
     print("21. Nexus: a free account is sent to the page; the website's nxm link installs the file")
     put(os.path.join(NX, "free"), b"1")
-    run("54-nexus-free", ["go|explore", "bsel|nexus-92", "cinstgo|nexus-92"], data=data, extra=net)
+    r = run("54-nexus-free", ["go|explore", "bsel|nexus-92", "cinstgo|nexus-92"], data=data, extra=net)
+    check("not opened (test run): url https://www.nexusmods.com/demonssouls/mods/92" in r.stderr, "the mod's page was asked for and only written down (no browser)")
     check(not os.path.isdir(os.path.join(mods, free)), "nothing was installed: the API refused a free account")
     expires = int(time.time()) + 600
     run("55-nexus-nxm", ["testnxm|nxm://demonssouls/mods/92/files/2001?key=E2EDLKEY&expires=%d&user_id=5" % expires, "nxmok"], data=data, extra=net)

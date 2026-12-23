@@ -1928,6 +1928,10 @@ int main(int argc, char** argv) {
     }
     const fs::path assets = find_assets(args);
 
+    // a test run opens no address and no folder outside the program: the request is written down instead
+    for (const std::string& arg : argv8)
+        if (is_test_option(arg)) block_external_opens();
+
     if (args.has("--snapshot")) {
         desmm::never_open_dialogs();   // a snapshot or test-hook run must never leave a dialog on the desktop
         return run_snapshot(args, assets);

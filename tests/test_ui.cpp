@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The window's pure-CPU parts: string tables, the navigation graph, header baking and the RML views.
 // Synthetic data only: no art, no game files.
+#include "ui/platform_ui.hpp"
+#include <filesystem>
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -1035,3 +1037,49 @@ TEST(ui_requirements_ask_first_and_only_this_mod_leaves_the_others) {
     CHECK_EQ(be->nexus_installs.size(), size_t(1));
 }
 
+
+#ifdef _WIN32
+namespace {
+int g_spy_calls = 0;
+bool spy_shell(const wchar_t*, const wchar_t*) { return ++g_spy_calls > 0; }
+}  // namespace
+
+// A test run must never reach the system's opener: the spy stands where ShellExecute is.
+TEST(test_modes_record_instead_of_opening_anything_outside) {
+    namespace ui = desmm::ui;
+    for (const char* o : {"--fake-net", "--snapshot", "--bench", "--input-script"}) CHECK(ui::is_test_option(o));
+    CHECK(!ui::is_test_option("--nxm"));
+    const ui::ShellOpen old = ui::set_shell_open(spy_shell);
+    ui::reset_external_opens();
+    g_spy_calls = 0;
+    CHECK(ui::open_url("https://example.invalid/a"));   // not blocked: the spy is wired where the real call would be
+    CHECK_EQ(g_spy_calls, 1);
+    ui::block_external_opens();
+    CHECK(ui::open_url("https://example.invalid/b"));
+    CHECK(ui::open_folder("C:/nowhere"));
+    CHECK(ui::reveal_file("C:/nowhere/x.zip"));
+    CHECK_EQ(g_spy_calls, 1);
+    CHECK_EQ(ui::external_opens().size(), size_t(3));
+    if (ui::external_opens().empty()) return;
+    CHECK_EQ(ui::external_opens()[0], std::string("url https://example.invalid/b"));
+    CHECK(!ui::open_url("file:///C:/x"));   // still refused, and not recorded
+    CHECK_EQ(ui::external_opens().size(), size_t(3));
+    ui::set_shell_open(old);
+}
+
+// A new opener cannot slip past the gate: the shell is called in one place of the window's code only.
+TEST(test_modes_only_platform_ui_calls_the_shell) {
+    int calls = 0;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(std::filesystem::path(DESMM_SOURCE_DIR) / "src")) {
+        if (!e.is_regular_file()) continue;
+        std::ifstream f(e.path(), std::ios::binary);
+        const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        for (const char* api : {"ShellExecute", "SDL_OpenURL", "SHOpenFolderAndSelectItems", "WinExec(", "_wsystem", "std::system("})
+            for (size_t at = s.find(api); at != std::string::npos; at = s.find(api, at + 1)) {
+                CHECK_EQ(e.path().filename().string(), std::string("platform_ui.cpp"));
+                ++calls;
+            }
+    }
+    CHECK_EQ(calls, 1);
+}
+#endif

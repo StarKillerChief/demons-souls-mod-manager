@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+#ifdef DESMM_TEST_HAS_UI
+#include "ui/platform_ui.hpp"
+#endif
 #include <cstdio>
 #include <cstring>
 
@@ -22,6 +25,9 @@ void report_failure(const char* file, int line, const std::string& what) {
 
 int main(int argc, char** argv) {
     desmm::never_open_dialogs();
+#ifdef DESMM_TEST_HAS_UI
+    desmm::ui::block_external_opens();   // no test may open a browser or a folder window
+#endif
     // [name part] or --shard i/n (every n-th test starting at i, to run the suite in parallel processes)
     const char* filter = argc > 1 ? argv[1] : nullptr;
     int shard = 0, shards = 1;
