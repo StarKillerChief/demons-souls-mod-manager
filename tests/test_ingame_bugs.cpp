@@ -286,3 +286,17 @@ TEST(ingame_gray_outline_removal_says_what_was_seen_in_game) {
     for (const CheckIssue& i : c->issues) info = info || (i.code == "mod.no_visible_difference" && i.severity == "info");
     CHECK(info);
 }
+
+// The same with the game folder unknown: it must not read as fine, and Fix it must work.
+TEST(ingame_menu_tpf_alone_is_told_without_knowing_the_game_folder) {
+    Env env;
+    put(env.mods(), "Only/menu/menu.tpf", "plain menu pack");
+    ManagerOptions o = env.options();
+    auto m = Manager::open(o);
+    CHECK_OK(m);
+    auto views = m.value()->list();
+    CHECK_OK(views);
+    CHECK_EQ(views->front().info.needs_compressed, (std::vector<std::string>{"menu/menu.tpf"}));
+    CHECK_OK(m.value()->fix("Only"));
+    CHECK(fs::exists(env.mods() / "Only/menu/menu.tpf.dcx"));
+}

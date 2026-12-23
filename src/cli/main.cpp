@@ -328,7 +328,7 @@ void print_merge(const Json& j) {
             std::string mods;
             if (const Json* m = i.get("mods"))
                 for (const Json& x : m->array) mods += (mods.empty() ? "" : ", ") + x.string;
-            std::printf("  %s: changed by %s%s%s\n", i.str("path").c_str(), mods.c_str(), i.bool_or("needed") ? " (combining it keeps all of them)" : "", i.bool_or("combinable") || i.str("why_not").empty() ? "" : (" - " + i.str("why_not")).c_str());
+            std::printf("  %s: changed by %s%s%s\n", i.str("path").c_str(), mods.c_str(), !i.bool_or("needed") ? "" : i.get("clashes") && !i.get("clashes")->array.empty() ? " (combining it keeps everything except what they both change)" : " (combining it keeps all of them)", i.bool_or("combinable") || i.str("why_not").empty() ? "" : (" - " + i.str("why_not")).c_str());
         }
     if (const Json* p = o->get("pair")) {
         std::string files;

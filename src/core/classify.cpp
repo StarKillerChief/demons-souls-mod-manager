@@ -266,9 +266,10 @@ bool GameIndex::game_opens(const std::string& relIn) const {
 
 namespace {
 
-// A file the game could open by name but would not use, and why (only with the game's file list).
+// A file the game could open by name but would not use, and why (mostly only with the game's file list).
 const char* unread_code(const std::string& low, const GameIndex* game) {
-    if (!game || game->empty()) return nullptr;
+    // With the game folder unknown, one case is still certain: the menu textures are only ever opened as menu.tpf.dcx.
+    if (!game || game->empty()) return low == "menu/menu.tpf" ? "uncompressed_copy" : nullptr;
     const std::string name = low.substr(low.rfind('/') + 1);
     // Evidence: a run of the game with the PC Remaster mod opened param/drawparam/*.parambnd.dcx and never the uncompressed
     // .parambnd or the loose *bank.param beside them, although the disc has both (docs/compatibility.md, "Files the game does not use").
@@ -480,7 +481,7 @@ void walk(ModInfo& m, const ScanOptions& opt, const Skip& skip) {
         if (const char* why = unread_code(low, opt.game)) {
             std::error_code e3;
             const bool alone = std::string_view(why) == "uncompressed_copy" && !fs::exists(path_from_utf8(path_to_utf8(it->path()) + ".dcx"), e3) &&
-                               !same_as_disc(it->path(), *opt.game, rel);
+                               !(opt.game && same_as_disc(it->path(), *opt.game, rel));
             if (alone) m.needs_compressed.push_back(rel);
             note_unread(m, alone ? "uncompressed_only" : why, rel);
         }
