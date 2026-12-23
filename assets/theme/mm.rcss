@@ -182,6 +182,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .row.kb { background-color: #ffffff16; border: 1dp #e6d7b0; border-left: 3dp #e6d7b0; }
 .row.sel.kb { border-left: 3dp #e6d7b0; }
 .row.off { opacity: 0.84; }
+.row.off .rsrc { color: #bdb59b; }
 .row .colorbar { position: absolute; left: 0; top: 0; height: 100%; width: 3dp; }
 .row.droptop { border-top-color: #efe3c4; border-top-width: 3dp; }
 .row.dropbottom { border-bottom-color: #efe3c4; border-bottom-width: 3dp; }
