@@ -655,9 +655,16 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
             static const std::regex remake(R"(\bremake\b)");
             return *strong || std::regex_search(s, remake);
         };
+        // A description that only compares ("a mix of styles between the remake and the original", "inspired by Bluepoint's remake") does not
+        // make the mod a PS5 mod: the long text counts only when it names the PS5, or says the mod is made FOR the remake.
+        auto hint_text = [&](const std::string& s, bool* strong) {
+            *strong = contains(s, "ps5") || contains(s, "playstation 5") || contains(s, "ps 5");
+            static const std::regex for_remake(R"(\b(for|on|only works (on|with)|requires|made for)\s+(the\s+)?(demon'?s\s+souls\s+)?remake\b|\bremake\s+(version|only|mod|edition)\b)");
+            return *strong || std::regex_search(s, for_remake);
+        };
         bool strong_h = false, strong_t = false;
         const bool in_head = hint(head, &strong_h);
-        const bool in_text = hint(text, &strong_t);
+        const bool in_text = hint_text(text, &strong_t);
         if (in_head || in_text) {
             const Confidence c = (in_head && strong_h) ? Confidence::High : in_head ? Confidence::Medium : Confidence::Low;
             CompatFinding f = make(CompatKind::Ps5Remake, c >= Confidence::Medium ? CompatAction::Block : CompatAction::Warn, c,

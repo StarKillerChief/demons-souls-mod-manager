@@ -56,6 +56,8 @@ everything else still builds. To look at every screen without the game or any da
 tools\snapshots.bat release          # PNGs of every screen (add "en" for English) in ...\build\desmm\snapshots
 python tools\ui_e2e.py release       # drives the window over the real core on throw-away folders, checks the disk
 python tools\nav_e2e.py              # controller / keyboard / mouse navigation checks (scripted input, a picture per step), at 100/125/150 % Windows scale too (sizes like 1920x1080@1.5)
+python tools\contrast_check.py       # text contrast on every screen
+python tools\crop_sheet.py <exe> <outdir>   # how mod pictures of other shapes are cropped (own test pictures), at 100/125/150 % Windows scale too (sizes like 1920x1080@1.5)
 python tools\crop_sheet.py <exe> <outdir>   # how mod pictures of other shapes (16:9, 4:3, tall, tiny ...) are cropped (own test pictures)
 ```
 

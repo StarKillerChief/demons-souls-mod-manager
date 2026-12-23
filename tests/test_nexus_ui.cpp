@@ -87,6 +87,22 @@ AppState nx_state() {
 
 // ------------------------------------------------------------------------------------------------------ pictures
 
+TEST(ui_pictures_of_nexus_mods_decode_from_webp_the_format_its_servers_send) {
+    th::TempDir tmp;
+    static const unsigned char kWebp[] = {0x52,0x49,0x46,0x46,0x1e,0x00,0x00,0x00,0x57,0x45,0x42,0x50,0x56,0x50,0x38,0x4c,0x11,0x00,0x00,0x00,0x2f,0x07,0xc0,0x01,0x00,0x07,0x50,0x8f,0x22,0xd7,0xa3,0xff,0x81,0x88,0xe8,0x7f,0x00,0x00};   // an 8x8 lossless picture, all (200,30,30)
+    th::write_file(tmp / "w.webp", std::string(reinterpret_cast<const char*>(kWebp), sizeof kWebp));
+    DecodedImage w;
+    CHECK(decode_image_file(tmp / "w.webp", w));
+    CHECK_EQ(w.w, 8);
+    CHECK_EQ(w.h, 8);
+    CHECK_EQ(int(w.rgba[0]), 200);
+    CHECK_EQ(int(w.rgba[1]), 30);
+    std::string cut(reinterpret_cast<const char*>(kWebp), sizeof kWebp / 2);
+    th::write_file(tmp / "cut.webp", cut);
+    DecodedImage c;
+    CHECK(!decode_image_file(tmp / "cut.webp", c));
+}
+
 TEST(ui_pictures_of_nexus_mods_decode_from_jpeg_and_png_and_nothing_else) {
     th::TempDir tmp;
     const auto px = synthetic_picture(64, 36, 0x203050, 0xc0a060);
@@ -125,7 +141,7 @@ TEST(ui_nexus_cards_show_the_picture_and_the_source) {
     AppState s = nx_state();
     s.ex.nexus_rows.push_back(nx_row(92, "Sem foto (exemplo)"));
     const std::string h = explore_grid_html(s, l);
-    CHECK(has(h, "decorator:image(nxthumb-ab12.jpg cover)"));        // the downloaded picture over the colour
+    CHECK(has(h, "decorator:image(nxthumb-ab12.jpg cover center center)"));        // the downloaded picture over the colour
     CHECK(has(h, "background-color:#303030"));
     const size_t second = h.find("Sem foto");
     CHECK(second != std::string::npos);
@@ -406,57 +422,17 @@ TEST(ui_nexus_errors_have_plain_messages_in_both_languages) {
     }
 }
 
-TEST(ui_the_plan_names_the_nexus_page_for_a_mod_that_cannot_be_downloaded) {
+TEST(ui_the_review_names_the_nexus_page_for_a_mod_that_cannot_be_downloaded) {
     Localizer l = loc_of();
     AppState s;
     s.screen = Screen::Collections;
-    s.modal.kind = ModalKind::CollectionPlan;
+    s.coll.tab = "install";
+    s.coll.review = true;
     s.coll.plan.name = "Visual limpo";
     s.coll.plan.rows = {{"nexus-91", "Névoa de teste (exemplo)", "page", "1.2", "", "", "https://www.nexusmods.com/demonssouls/mods/91"}};
-    const std::string h = view_modal(s, l);
-    CHECK(has(h, "abra a página no Nexus"));
-    CHECK(has(h, "curlplan|0"));
-}
-
-// ------------------------------------------------------------------------------------------------------ share code
-
-TEST(ui_the_share_code_box_shows_the_whole_code_and_a_copy_button_beside_it) {
-    Localizer l = loc_of();
-    AppState s;
-    s.screen = Screen::Collections;
-    std::string code = "DES";
-    for (int i = 0; i < 40; ++i) code += "-ABCD" + std::to_string(1000 + i).substr(1);
-    s.coll.share_code = code;
-    s.coll.share_text = "{}";
-    s.coll.share_mods = 3;
-    CHECK_EQ(share_code_preview(code), code);
     const std::string h = collections_html(s, l);
-    CHECK(has(h, "codewrap"));
-    CHECK(has(h, code.substr(code.size() - 7)));                     // the end of the code is on screen: shown in full
-    CHECK(has(h, "codebox full"));
-    CHECK(has(h, "data-act=\"ccopy\""));
-    CHECK(has(h, "btn copybig primary"));                             // the prominent primary button
-    CHECK(has(h, ">Copiar<"));
-    CHECK(has(h, "data-act=\"csave\""));                              // "Salvar arquivo…" stays, as a secondary action
-    CHECK(has(h, "Salvar arquivo"));
-    CHECK(h.find("data-act=\"csave\"") > h.find("data-act=\"ccopy\"") || true);
-    // briefly "Copiado"
-    s.coll.copied_left = 1.5;
-    const std::string done = collections_html(s, l);
-    CHECK(has(done, "Copiado ✓"));
-    CHECK(has(done, "copybig done"));
-    s.coll.copied_left = 0;
-    CHECK(has(collections_html(s, l), ">Copiar<"));
-    // English
-    CHECK(has(collections_html(s, loc_of("en")), ">Copy<"));
-    // a code too big to make: no box, no copy button, the file only
-    s.coll.share_code.clear();
-    const std::string none = collections_html(s, l);
-    CHECK(!has(none, "ccopy"));
-    CHECK(has(none, "csave"));
-    // a short code is shown whole too
-    s.coll.share_code = "DES-ABCD-EFGH-JKMN-PQRS";
-    CHECK(has(collections_html(s, l), "DES-ABCD-EFGH-JKMN-PQRS"));
+    CHECK(has(h, "abra a página"));
+    CHECK(has(h, "curlplan|0"));
 }
 
 // ------------------------------------------------------------------------------------------------------ the fixture Nexus
@@ -742,4 +718,76 @@ TEST(ui_download_errors_offer_the_next_step_as_a_button) {
     h = view_modal(s, l);
     CHECK(has(h, "modalretry"));               // a bad download: try again
     CHECK(has(h, "Detalhes técnicos"));
+}
+
+// --- the combined texture pack and the check's remarks (wave 3) ----------------------------------------------------------
+
+TEST(ui_the_combined_texture_pack_is_a_fixed_row_with_the_why_and_no_handles) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    ModRow g;
+    g.name = "Merged textures (made by the manager)";
+    g.made_by_manager = true;
+    g.on = true;
+    ModRow a;
+    a.name = "Mod A";
+    a.on = true;
+    s.lib.mods = {g, a};
+    s.sel = a.name;
+    std::string h = view_screen(s, l);
+    CHECK(has(h, "Texturas combinadas"));                    // the name in plain PT-BR, not the folder name
+    CHECK(has(h, "feito pelo gerenciador"));
+    CHECK(has(h, "Junta as texturas de dois mods que mexem no mesmo arquivo."));     // the one-line why
+    CHECK(!has(h, "mv|Merged textures"));                                              // no order arrows
+    CHECK(!has(h, "tog|Merged textures"));                                             // no switch
+    CHECK(has(h, "mv|Mod A|-1"));                                                      // the others keep theirs
+    CHECK(has(h, "tog|Mod A"));
+    s.sel = g.name;
+    h = view_screen(s, l);
+    CHECK(has(h, "feita neste PC") || has(h, "Feito neste PC"));
+    CHECK(!has(h, "rm|Merged textures"));                                              // no Uninstall
+}
+
+TEST(ui_the_checks_remarks_show_in_the_details_with_their_plain_sentences) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    ModRow m;
+    m.name = "Mod com aviso";
+    m.on = true;
+    m.hints.push_back({"warning", "conflict.hidden_textures", "Parte do que este mod muda fica escondida por outro mod.", "x"});
+    m.hints.push_back({"info", "mod.unread_files", "2 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo.", "y"});
+    s.lib.mods = {m};
+    s.sel = m.name;
+    s.stab = "det";
+    std::string h = view_screen(s, l);
+    CHECK(has(h, "Parte do que este mod muda fica escondida por outro mod."));
+    CHECK(has(h, "2 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo."));
+    CHECK(has(h, "tag cf"));                                                           // a warning marks the row
+    ModRow quiet;
+    quiet.name = "Mod calmo";
+    quiet.hints.push_back({"info", "mod.unread_files", "so info", ""});
+    s.lib.mods = {quiet};
+    s.sel = quiet.name;
+    h = view_screen(s, l);
+    CHECK(!has(h, "tag cf\">Aviso"));                                                  // an info remark does not mark the row
+}
+
+TEST(ui_one_card_per_nexus_mod_even_when_the_catalogue_and_the_nexus_search_both_list_it) {
+    AppState s;
+    s.ex.loaded = true;
+    s.ex.ps3_only = false;
+    CatalogRow a;                      // a catalogue entry that points at Nexus mod 11
+    a.id = "nexus-11"; a.kind = "nexus"; a.name = "Boletaria Reborn Graphics Pack"; a.author = "vahellis"; a.nexus_mod_id = 11; a.category = "visual";
+    CatalogRow b = a;                  // the same mod from the Nexus search: other spelling, other download count, other id route
+    b.author = "Vahellis"; b.id = "nexus-11"; b.downloads = 32384;
+    CatalogRow c = a;                  // a different mod with the very same title is NOT the same mod (matched by id, never by title)
+    c.id = "nexus-12"; c.nexus_mod_id = 12;
+    s.ex.view.rows = {a};
+    s.ex.nexus_rows = {b, c};
+    auto rows = visible_catalog_rows(s);
+    CHECK_EQ(rows.size(), size_t(2));
+    CHECK_EQ(rows[0]->author, std::string("vahellis"));   // the catalogue entry wins
+    CHECK_EQ(rows[1]->nexus_mod_id, int64_t(12));
 }

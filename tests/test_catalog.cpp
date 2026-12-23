@@ -63,8 +63,17 @@ public:
     std::vector<ProcessSpec> runs;
     int exit_code = 0;
     bool wait_for_cancel = false;
+    bool knows_program = true;                         // an older tool rejects --program like argparse does
+    std::vector<std::string> extra_lines;              // printed before "done"
     Result<ProcessResult> run(const ProcessSpec& spec, const std::function<void(const std::string&)>& on_line, const std::atomic<bool>* cancel) override {
         runs.push_back(spec);
+        if (!knows_program && std::find(spec.args.begin(), spec.args.end(), "--program") != spec.args.end()) {
+            on_line("install_ptbr.py: error: unrecognized arguments: --program");
+            ProcessResult bad;
+            bad.exit_code = 2;
+            bad.tail = {"install_ptbr.py: error: unrecognized arguments: --program"};
+            return bad;
+        }
         std::string out, fonts;
         for (size_t i = 0; i + 1 < spec.args.size(); ++i) {
             if (spec.args[i] == "--mod-out") out = spec.args[i + 1];
@@ -82,6 +91,7 @@ public:
         th::put(fs::path(desmm::path_from_utf8(out)).parent_path(), path_to_utf8(fs::path(desmm::path_from_utf8(out)).filename()) + "/font/na_english/dsfont24.tpf.dcx", "font " + fonts);
         th::put(fs::path(desmm::path_from_utf8(out)).parent_path(), path_to_utf8(fs::path(desmm::path_from_utf8(out)).filename()) + "/msg/na_english/menu.msgbnd.dcx", "msg");
         th::put(fs::path(desmm::path_from_utf8(out)).parent_path(), path_to_utf8(fs::path(desmm::path_from_utf8(out)).filename()) + "/LEIA-ME.txt", "Tradução PT-BR");
+        for (const auto& l : extra_lines) on_line(l);
         on_line("done: the mod is in " + out);
         return r;
     }
@@ -624,6 +634,51 @@ TEST(the_ptbr_translation_is_built_on_this_pc_from_the_players_game) {
     rq.options["fonts"] = "../../evil";
     CHECK_OK(m.install_catalog(rq));
     CHECK_EQ(m.state()->mods["Tradução PT-BR"].source.options, std::string("fonts=novas"));
+}
+
+TEST(the_ptbr_build_gets_the_program_folder_and_its_warnings_reach_the_player) {
+    Env env;
+    MockHttp http;
+    FakeTool tool;
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/font/x.bin");
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/msg/x.bin");
+    th::put(env.root.path(), "prog/Soulbrandt.exe", "MZ");
+    add_release(http, kPtbrRepo, "v0.1.5", {{"PT-BR-Soulbrandt.zip", pack_zip()}});
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.runner = &tool;
+    o.locate.game_dir = path_to_utf8(env.root / "disc");
+    o.locate.program_dir = path_to_utf8(env.root / "prog");
+    tool.extra_lines = {"AVISO: as legendas dos filmes nao foram instaladas (avcodec-62.dll em uso).", "AVISO: as legendas dos filmes nao foram instaladas (avcodec-62.dll em uso).",
+                        "ATENCAO: feche o Soulbrandt e rode de novo.", "AVISOS: nao e um aviso", "tudo certo"};
+    auto mr = Manager::open(o);
+    CHECK_OK(mr);
+    auto& m = *mr.value();
+    CHECK_OK(m.catalog_refresh(false));
+    CatalogInstallRequest rq;
+    rq.id = "ptbr";
+    auto r = m.install_catalog(rq);
+    CHECK_OK(r);
+    const auto& args = tool.runs[0].args;
+    auto it = std::find(args.begin(), args.end(), "--program");
+    CHECK(it != args.end());
+    if (it != args.end() && it + 1 != args.end()) CHECK_EQ(*(it + 1), path_to_utf8((env.root.path() / "prog")));
+    CHECK_EQ(r->installed[0].warnings.size(), size_t(2));            // the repeated line is shown once
+    CHECK(r->installed[0].warnings[0].find("legendas dos filmes") != std::string::npos);
+    CHECK(r->installed[0].warnings[1].find("feche o Soulbrandt") != std::string::npos);
+    CHECK_EQ(r->notes.size(), size_t(2));
+    // an older tool that does not know --program still builds the mod
+    FakeTool old_tool;
+    old_tool.knows_program = false;
+    ManagerOptions o2 = o;
+    o2.runner = &old_tool;
+    auto m2r = Manager::open(o2);
+    auto& m2 = *m2r.value();
+    rq.replace = true;
+    CHECK_OK(m2.install_catalog(rq));
+    CHECK_EQ(old_tool.runs.size(), size_t(2));
+    CHECK(std::find(old_tool.runs[1].args.begin(), old_tool.runs[1].args.end(), "--program") == old_tool.runs[1].args.end());
+    CHECK(fs::exists(ptbr(env, "LEIA-ME.txt")));
 }
 
 TEST(a_generated_mod_that_fails_or_has_no_game_leaves_nothing_behind) {

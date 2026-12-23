@@ -6,6 +6,7 @@
 #include <ctime>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 
 #include "desmm/collection.hpp"
@@ -24,6 +25,7 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     m.source = src;
     m.version = ver;
     m.online = online;
+    if (!online) m.why_offline = {"params"};
     m.files = files.size();
     if (std::string(src) == "Pasta") m.reinstall_why = "no_copy";   // a folder somebody placed by hand: the manager kept no copy
     else m.reinstall_how = "cache";
@@ -31,6 +33,7 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     return m;
 }
 
+const char* kMergedName = "Merged textures (made by the manager)";
 const char* kPtbr = "Tradução PT-BR";
 const char* kFlare = "Correção de reflexo de lente (exemplo)";
 const char* kFog = "Névoa e luz mais limpas (exemplo)";
@@ -121,6 +124,77 @@ FixtureBackend::FixtureBackend(Fixture f) {
         }
         return;
     }
+    if (f == Fixture::Merged) {
+        // two texture mods that change different pictures of menu/menu.tpf.dcx, and the pack the manager made from them
+        ModRow mg = mod(kMergedName, true, "Pasta", "", true, {"menu/menu.tpf.dcx"});
+        mg.made_by_manager = true;
+        mg.reinstall_how.clear();
+        mg.reinstall_why.clear();
+        ModRow hd = mod(kHdui, true, "Nexus", "1.3", true, {"menu/menu.tpf.dcx", "menu/icon.tpf.dcx"});
+        hd.group = "Visual";
+        hd.hints.push_back({"warning", "conflict.hidden_textures",
+                            "Parte do que este mod muda no arquivo menu/menu.tpf.dcx fica escondida por outro mod: 12 textura(s). O gerenciador junta as duas em um mod pr\xC3\xB3prio.",
+                            "Some of this mod's changes in menu/menu.tpf.dcx are hidden by another mod."});
+        ModRow ic = mod("Iconos de itens em alta (exemplo)", true, "Arquivo", "2.0", true, {"menu/menu.tpf.dcx", "menu/readme.txt"});
+        ic.group = "Visual";
+        ic.hints.push_back({"info", "mod.unread_files", "1 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo: 1 (n\xC3\xA3o \xC3\xA9 do jogo). Eles n\xC3\xA3o mudam nada.", "1 of its files are not used by the game: 1 (not a game file). They change nothing."});
+        ModRow old = mod(kFog, true, "Nexus", "1.0", true, {"menu/menu.tpf.dcx"});
+        old.group = "Visual";
+        old.hints.push_back({"warning", "conflict.hidden_files", "Este mod muda o arquivo menu/menu.tpf.dcx, mas outro mod acima dele tamb\xC3\xA9m muda e o jogo usa s\xC3\xB3 o de cima. Nada a combinar aqui.", "This mod changes menu/menu.tpf.dcx, but another mod above it changes it too and the game uses only the higher one. Nothing to combine here."});
+        lib_.mods = {mg, hd, ic, old};
+        setup_.mods_present = lib_.mods.size();
+        return;
+    }
+    if (f == Fixture::His) {
+        // A library like the owner's: long names, two gameplay mods, one file two mods both change, the merged pack, and restore points
+        // that the automatic merge used to make several at a time (English labels, reason "merge").
+        ModRow mg = mod(kMergedName, true, "Pasta", "", true, {"menu/menu.tpf.dcx"});
+        mg.made_by_manager = true;
+        mg.reinstall_how.clear();
+        mg.reinstall_why.clear();
+        ModRow pt = mod(kPtbr, true, "GitHub", "0.1.7", true, {"font/na_english/dsfont24.tpf.dcx", "msg/na_english/menu.msgbnd.dcx", "menu/menu.tpf.dcx"});
+        pt.catalog = "ptbr";
+        pt.group = "Idioma";
+        ModRow dub = mod("Dublagem Demon's Souls Oficial Para Playstation 3", true, "Nexus", "1.1", true, {"sound/ds_bgm_m01.mowb", "sound/ds_vo_boss.mowb", "sfx/voice.fev"});
+        dub.group = "Som";
+        ModRow nex = mod("The Nexus Reimagined", true, "Nexus", "0.2.4", false, {"map/mapstudio/m00_00_00_00.msb", "obj/o0100.objbnd.dcx", "param/gameparam/gameparamna.parambnd.dcx", "sound/ds_bgm_m01.mowb", "sound/ds_sfx_m00.fsb", "menu/menu.tpf.dcx"});
+        nex.why_offline = {"maps", "objects", "params"};
+        nex.areas = {"map", "obj", "param", "sound", "sfx", "menu"};
+        nex.hints.push_back({"warning", "conflict.hidden_files", "\"Dublagem Demon's Souls Oficial Para Playstation 3\" esconde 1 arquivo de \"The Nexus Reimagined\" (sound/ds_bgm_m01.mowb): o jogo usa s\xC3\xB3 a c\xC3\xB3pia do mod de cima. Suba \"The Nexus Reimagined\" na ordem se preferir os arquivos dele.", "\"Dublagem Demon's Souls Oficial Para Playstation 3\" hides 1 file of \"The Nexus Reimagined\" (sound/ds_bgm_m01.mowb): the game uses only the higher mod's copy. Move \"The Nexus Reimagined\" up if you prefer its files."});
+        ModRow rem = mod("Demon's Souls PC Remaster", true, "Nexus", "1.0", false, {"map/mapstudio/m01_00_00_00.msb", "map/mapstudio/m02_00_00_00.msb", "menu/menu.tpf.dcx", "param/drawparam/m01.drawparam.dcx"});
+        rem.why_offline = {"maps"};
+        rem.areas = {"map", "menu", "param"};
+        ModRow arch = mod("Better Archstones", false, "Arquivo", "0.3", false, {"script/m01.luabnd.dcx"});
+        arch.why_offline = {"scripts"};
+        ModRow lens = mod("Lens Flare Fix for RPCS3 and Depth of Field disabled", true, "Nexus", "1.0", true, {"sfx/frpg_sfxbnd_commoneffects.ffxbnd.dcx", "param/drawparam/m01.drawparam.dcx"});
+        lens.group = "Visual";
+        lib_.mods = {mg, pt, dub, nex, rem, arch, lens};
+        for (auto& m : lib_.mods)
+            if (m.areas.empty())
+                for (const auto& r : m.file_rows) {
+                    const std::string top = r.path.substr(0, r.path.find('/'));
+                    if (std::find(m.areas.begin(), m.areas.end(), top) == m.areas.end()) m.areas.push_back(top);
+                }
+        setup_.mods_present = lib_.mods.size();
+        setup_.version = "0.2.2";
+        const int64_t t0 = int64_t(std::time(nullptr)) - 3600;
+        restore_ = {
+            {"h12", "Before installing Merged textures (made by the manager)", "merge", t0 + 600, true, 7, 6},
+            {"h11", "Before removing Merged textures (made by the manager)", "uninstall", t0 + 100, true, 7, 6},
+            {"h10", "Before updating Merged textures (made by the manager)", "merge", t0 + 99, true, 7, 6},
+            {"h9", "Before installing Merged textures (made by the manager)", "merge", t0 + 98, true, 7, 6},
+            {"h8", "Before removing Merged textures (made by the manager)", "uninstall", t0 + 97, true, 7, 6},
+            {"h7", "Before installing Merged textures (made by the manager)", "merge", t0 + 96, true, 7, 6},
+            {"h6", "Before installing Dublagem Demon's Souls Oficial Para Playstation 3", "install", t0 - 4000, true, 6, 5},
+            {"h5", "Before updating The Nexus Reimagined", "update", t0 - 9000, true, 5, 5},
+            {"h4", "Depois de arrumar a ordem (tudo ok)", "manual", t0 - 20000, false, 5, 5},
+            {"h3", "Before installing Demon's Souls PC Remaster", "install", t0 - 90000, true, 4, 4},
+            {"h2", "Before changing the version of Tradu\xC3\xA7\xC3\xA3o PT-BR", "variant", t0 - 170000, true, 4, 4},
+            {"h1", "Before installing Lens Flare Fix for RPCS3 and Depth of Field disabled", "install", t0 - 260000, true, 3, 3},
+        };
+        recompute_conflicts();
+        return;
+    }
     // the library of the mockup
     ModRow ptbr = mod(kPtbr, true, "GitHub", "0.1.2", true, {"font/na_english/dsfont24.tpf.dcx", "msg/na_english/menu.msgbnd.dcx", "menu/menu.tpf.dcx", "menu/menu.drb"});
     ptbr.color = "#5e7d3b";
@@ -179,11 +253,12 @@ void FixtureBackend::recompute_conflicts() {
     // same rule as the core: the higher mod wins a file; only mods that are on take part
     std::map<std::string, std::vector<std::string>> providers;
     for (auto& m : lib_.mods) {
-        m.lose = m.win = 0;
+        m.lose = m.win = m.win_mods = 0;
         m.lose_to.clear();
         if (!m.on) continue;
         for (const auto& r : m.file_rows) providers[r.path].push_back(m.name);
     }
+    std::map<std::string, std::set<std::string>> beaten;
     for (auto& m : lib_.mods) {
         for (auto& r : m.file_rows) {
             r.lost = false;
@@ -194,6 +269,7 @@ void FixtureBackend::recompute_conflicts() {
             if (p.front() == m.name) {
                 r.other = p[1];
                 ++m.win;
+                for (size_t k = 1; k < p.size(); ++k) beaten[m.name].insert(p[k]);
             } else {
                 r.lost = true;
                 r.other = p.front();
@@ -201,6 +277,7 @@ void FixtureBackend::recompute_conflicts() {
                 if (m.lose_to.empty()) m.lose_to = p.front();
             }
         }
+        m.win_mods = int(beaten[m.name].size());
         std::stable_sort(m.file_rows.begin(), m.file_rows.end(), [](const FileRow& a, const FileRow& b) { return a.lost > b.lost; });
     }
 }
@@ -496,7 +573,7 @@ OpResult FixtureBackend::collection_export(const std::string& name, const std::s
     c.name = name;
     c.author = author;
     for (const auto& m : lib_.mods) {
-        if (!m.extra.empty()) continue;
+        if (!m.extra.empty() || m.made_by_manager) continue;
         CollectionItem it;
         it.id = m.catalog;
         it.name = m.name;

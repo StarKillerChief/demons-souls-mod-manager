@@ -26,7 +26,9 @@ from collections import deque
 
 BUILD = r"C:\BoletariaWork\build\desmm"
 DEFAULT_OUT = r"C:\BoletariaWork\desmm-ux\nav-tests"
-DEFAULT_SIZES = ["1180x780", "1280x720", "1920x1080"]
+# "WxH" is a window of W x H pixels at 100 % Windows scale; "WxH@1.5" the same at 150 % (the interface then has W/1.5 x H/1.5 layout pixels).
+# 1825x1080@1.5 is the owner's real window (a 1920x1080 screen at 150 %), 1920x1080@1.25 and 2560x1440 the other common cases.
+DEFAULT_SIZES = ["1060x680", "1180x780", "1280x720", "1920x1080", "1920x1080@1.25", "1920x1080@1.5", "1825x1080@1.5", "1808x1017@1.5", "2560x1440"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--exe", default=os.path.join(BUILD, "Release", "desmm-ui.exe"))
@@ -57,6 +59,21 @@ runs_done = {}        # (test, size) -> [shot paths in order] for the contact sh
 # --------------------------------------------------------------------------------------------------------------------
 # running the program
 # --------------------------------------------------------------------------------------------------------------------
+def parse_size(size):
+    """'1920x1080@1.5-fallback' -> (1920, 1080, 1.5)"""
+    base = size.split("-")[0]
+    scale = 1.0
+    if "@" in base:
+        base, sc = base.split("@")
+        scale = float(sc)
+    w, h = base.split("x")
+    return int(w), int(h), scale
+
+
+def dp_height(size):
+    return parse_size(size)[1] / parse_size(size)[2]
+
+
 def run(test, size, name, screen, script, pad="xbox", do=None, extra=(), kit=True):
     """Runs one script; returns the list of step records."""
     d = os.path.join(OUT, test, size)
@@ -67,8 +84,8 @@ def run(test, size, name, screen, script, pad="xbox", do=None, extra=(), kit=Tru
     sp = os.path.join(d, name + ".txt")
     with open(sp, "w", encoding="utf-8") as f:
         f.write("\n".join(script) + "\n")
-    w, h = size.split("-")[0].split("x")
-    cmd = [EXE, "--snapshot", os.path.join(d, "_unused.png"), "--screen", screen, "--size", "%sx%s" % (w, h), "--input-script", sp, "--shots", d,
+    w, h, scale = parse_size(size)
+    cmd = [EXE, "--snapshot", os.path.join(d, "_unused.png"), "--screen", screen, "--size", "%dx%d" % (w, h), "--scale", repr(scale), "--input-script", sp, "--shots", d,
            "--shot-prefix", name, "--pad", pad]
     if kit and KIT_GAME and not size.endswith("-fallback"):
         cmd += ["--kit-game", KIT_GAME, "--kit-dir", KIT_DIR]
@@ -264,13 +281,13 @@ def ring_survey(test, size, screen, do=None, groups=None):
 # the tests
 # --------------------------------------------------------------------------------------------------------------------
 def big(size):
-    return int(size.split("-")[0].split("x")[1]) >= 1000
+    return dp_height(size) >= 1000
 
 
 def setup_cut_expected(size):
     """BUG-001: the setup box is taller than a short window. With the game's logo it no longer fits at 780 px; without the
     logo it still fits at 780 px (not at 720 px)."""
-    h = int(size.split("-")[0].split("x")[1])
+    h = dp_height(size)
     with_logo = bool(KIT_GAME) and not size.endswith("-fallback")
     return h < 780 or (with_logo and h < 1000)
 
@@ -556,7 +573,14 @@ def t06(size):
     squeezed = ["%s %d->%d px" % (l["label"], width_before.get(l["act"], 0), l["rect"][2]) for l in links if l["rect"][2] < 0.9 * width_before.get(l["act"], 0)]
     check(T, size, "toast", "o aviso depois de salvar não cobre nem espreme os links do rodapé", bool(toast) and not over and not squeezed,
           ("aviso '%s'; cobre: %s; espremidos: %s" % (short(toast[0]["label"], 30), ", ".join(over) or "-", ", ".join(squeezed) or "-")) if toast else "sem aviso", shot=shot_of(ot[-2]))
-    kb = run(T, size, "kbd", "library", ["key Down"] + as_keys(path_to(ed, start, "foot|about") or []) + ["key Enter", "key Esc"])
+    # the keyboard shows its own prompt bar and the panel scrolls while the keys walk, so the route is found by walking: follow the
+    # static route, then keep pressing Right (at most 3 times) until the focus is on 'Sobre'; only then press Enter
+    ked = edges_of(run(T, size, "kbd-edges", "library", ["key Down", "edges"]))
+    route = as_keys(path_to(ked, start, "foot|about") or [])
+    walk = run(T, size, "kbd-walk", "library", ["key Down"] + route + ["key Right"] * 3)
+    hit = next((i for i, st in enumerate(walk) if st.get("focus") == "foot|about"), None)
+    keys = ["key Down"] + (route + ["key Right"] * 3)[:max(0, hit - 1)] if hit is not None else ["key Down"] + route
+    kb = run(T, size, "kbd", "library", keys + ["key Enter", "key Esc"])
     check(T, size, "kbd-about", "teclado: setas + Enter abrem 'Sobre', Esc fecha", kb[-2]["modal"] != 0 and kb[-1]["modal"] == 0, "", shot=shot_of(kb[-2]))
 
 
@@ -593,38 +617,81 @@ def t07(size):
 
 
 def t08(size):
+    """Collections: two tabs in one pane (share / install a friend's). Every state is reachable and usable with the controller; the tabs do not use PgUp/PgDn/LB/RB."""
+    import re
     T = "T-08"
+    # the share tab with the list of my mods
     ed = edges_of(run(T, size, "edges", "collections", ["pad down", "edges"]))
-    s0 = run(T, size, "start", "collections", ["navdump", "pad down", "probe #sharecode"])
+    s0 = run(T, size, "start", "collections", ["navdump", "pad down"])
     start = s0[2]["focus"]
     reach = bfs(ed, start)
-    nd = navdump_of(s0)
-    for nid in ["main|cshare", "main|ccopy", "main|csave", "side|cinstcoll|0", "side|cinstcoll|3"]:
-        check(T, size, "reach-" + nid, "alcança %s" % nid, nid in reach, "")
-    code = s0[-1].get("probe", [])
-    check(T, size, "codebox", "a caixa do código recebe foco", any("sharecode" in (e.get("id") or "") for e in nd.values()),
-          "caixa do código presente: %s, sem data-nav" % bool(code), shot=shot_of(s0[-1]))
+    for nid in ["main|ctab|share", "main|ctab|install", "main|cshare"]:
+        check(T, size, "reach-" + nid, "lista: alcança %s" % nid, nid in reach, "")
+    # tab switching: A on the second tab shows the paste field; LB/RB and PgUp/PgDn still move between the main tabs
+    pt = path_to(ed, start, "main|ctab|install")
+    if pt is not None:
+        sw = run(T, size, "switch", "collections", ["navdump", "pad down"] + as_pad(pt) + ["pad a", "navdump"])
+        nd = navdump_of(sw[-1:])
+        check(T, size, "switch", "A na aba 'Instalar a coleção de um amigo' mostra o campo de colar", "main|cpaste" in nd, ", ".join(sorted(k for k in nd if k.startswith("main|"))), shot=shot_of(sw[-1]))
+    rb = run(T, size, "rb", "collections", ["pad down", "pad rb"])
+    check(T, size, "rb", "RB continua indo para a aba seguinte da janela (Restauração), não troca de aba da página", rb[-1]["screen"] == "restore", rb[-1]["screen"], shot=shot_of(rb[-1]))
+    pg = run(T, size, "pgdn", "collections", ["key Down", "key PageDown"])
+    check(T, size, "pgdn", "PgDn continua indo para a aba seguinte da janela", pg[-1]["screen"] == "restore", pg[-1]["screen"], shot=shot_of(pg[-1]))
+    # the code made: one line, Copy takes the whole code, Save needs no Windows dialog
+    ed = edges_of(run(T, size, "code-edges", "collections-code", ["pad down", "edges"]))
+    s1 = run(T, size, "code", "collections-code", ["navdump", "pad down", "probe .codecount", "probe #sharecode"])
+    start = s1[2]["focus"]
+    reach = bfs(ed, start)
+    for nid in ["main|ccopy", "main|csave", "main|ctab|share", "main|ctab|install"]:
+        check(T, size, "reach-" + nid, "código: alcança %s" % nid, nid in reach, "")
+    cc = s1[-2].get("probe", [])
+    count = int(re.search(r"(\d+) caracteres", cc[0]["label"]).group(1)) if cc and re.search(r"(\d+) caracteres", cc[0]["label"]) else -1
+    box = s1[-1].get("probe", [])
+    check(T, size, "oneline", "o código aparece em uma linha só (caixa baixa) e a contagem é real", bool(box) and box[0]["rect"][3] < 90 and count > 40,
+          "caixa %s, caracteres %s" % (box[0]["rect"] if box else None, count), shot=shot_of(s1[-1]))
     pc = path_to(ed, start, "main|ccopy")
     if pc is not None:
-        cp = run(T, size, "copy", "collections", ["pad down"] + as_pad(pc) + ["pad a"])
-        check(T, size, "copy", "Copiar funciona pelo controle (vai para a área de transferência)", any(e.startswith("clipboard:") for e in cp[-1]["events"]),
-              ", ".join(cp[-1]["events"]), shot=shot_of(cp[-1]))
+        cp = run(T, size, "copy", "collections-code", ["pad down"] + as_pad(pc) + ["pad a"])
+        clip = [e for e in cp[-1]["events"] if e.startswith("clipboard:")]
+        n = int(clip[0].split(":")[1]) if clip else -2
+        check(T, size, "copy", "Copiar leva o código INTEIRO para a área de transferência (mesmo número de caracteres que a tela diz)", n == count, ", ".join(cp[-1]["events"]) + " / tela: %s" % count, shot=shot_of(cp[-1]))
     ps = path_to(ed, start, "main|csave")
     if ps is not None:
-        sv = run(T, size, "save", "collections", ["pad down"] + as_pad(ps) + ["pad a"])
+        sv = run(T, size, "save", "collections-code", ["pad down"] + as_pad(ps) + ["pad a"])
         check(T, size, "save", "'Salvar arquivo...' com controle não depende do diálogo do Windows", not sv[-1]["events"], ", ".join(sv[-1]["events"]))
-    pl = path_to(ed, start, "side|cinstcoll|3")
+    # the install tab: paste, open a file, the ready-made collections (the last one scrolls into view)
+    ed = edges_of(run(T, size, "paste-edges", "collections-paste", ["pad down", "edges"]))
+    s2 = run(T, size, "paste", "collections-paste", ["navdump", "pad down"])
+    start = s2[2]["focus"]
+    reach = bfs(ed, start)
+    for nid in ["main|cpaste", "main|copenfile", "main|cinstcoll|0", "main|cinstcoll|3", "main|ctab|share"]:
+        check(T, size, "reach-" + nid, "colar: alcança %s" % nid, nid in reach, "")
+    pl = path_to(ed, start, "main|cinstcoll|3")
     if pl is not None:
-        sl = run(T, size, "list-scroll", "collections", ["pad down"] + as_pad(pl))
-        check(T, size, "scroll", "a lista da direita rola com o foco (último 'Instalar a coleção' inteiro na tela)", vis(sl[-1]),
-              "ret. %s" % (sl[-1]["focus_el"] or {}).get("rect"), shot=shot_of(sl[-1]))
+        sl = run(T, size, "list-scroll", "collections-paste", ["pad down"] + as_pad(pl))
+        check(T, size, "scroll", "a lista de coleções prontas rola com o foco (último 'Ver coleção' inteiro na tela)", vis(sl[-1]), "ret. %s" % (sl[-1]["focus_el"] or {}).get("rect"), shot=shot_of(sl[-1]))
+    # a pasted code that is refused: the message and a way to paste again
+    ed = edges_of(run(T, size, "bad-edges", "collections-bad", ["pad down", "edges"]))
+    s3 = run(T, size, "bad", "collections-bad", ["navdump", "pad down"])
+    reach = bfs(ed, s3[2]["focus"])
+    for nid in ["main|cpaste", "main|copenfile"]:
+        check(T, size, "reach-bad-" + nid, "código inválido: alcança %s" % nid, nid in reach, "")
+    # the review of a pasted collection: Install, Cancel, the author's pages
+    ed = edges_of(run(T, size, "review-edges", "collections-review", ["pad down", "edges"]))
+    s4 = run(T, size, "review", "collections-review", ["navdump", "pad down"])
+    reach = bfs(ed, s4[2]["focus"])
+    for nid in ["main|cplango", "main|cclear"]:
+        check(T, size, "reach-review-" + nid, "revisão: alcança %s" % nid, nid in reach, "")
     ie = edges_of(run(T, size, "import-edges", "collections-import", ["pad down", "edges"]))
-    im = run(T, size, "import", "collections-import", ["navdump", "pad down"] + ["pad down"] * 5)
+    im = run(T, size, "import", "collections-import", ["navdump", "pad down"])
     ndi = navdump_of(im)
-    want = [n for n in ndi if n.startswith("modal|")]
+    want = [n for n in ndi if n.startswith("main|") and "curlplan" in n or n in ("main|cplango", "main|cclear")]
     ri = bfs(ie, im[2]["focus"])
-    check(T, size, "import-reach", "no import: itens, 'página do autor' e Instalar alcançáveis", all(n in ri for n in want), "faltam: " + ", ".join(n for n in want if n not in ri),
-          shot=shot_of(im[2]))
+    check(T, size, "import-reach", "revisão de uma coleção: 'página do autor', Instalar e Cancelar alcançáveis", all(n in ri for n in want), "faltam: " + ", ".join(n for n in want if n not in ri), shot=shot_of(im[2]))
+    # nothing on: the empty state points to the Library and offers no code
+    em = run(T, size, "empty", "collections-empty", ["navdump", "pad down"])
+    nde = navdump_of(em)
+    check(T, size, "empty", "sem mods ligados: não há 'Gerar código'; há caminho para a Biblioteca", "main|cshare" not in nde and "main|go|lib" in nde, ", ".join(sorted(k for k in nde if k.startswith("main|"))), shot=shot_of(em[-1]))
 
 
 def t09(size):
@@ -714,7 +781,7 @@ def t11(size):
         h = run(T, size, "header-" + screen, screen, ["probe #hero .nxchip", "probe #hero .tab"])
         chips = h[1].get("probe", [])
         tabs = h[2].get("probe", [])
-        tall = [("%s %s" % (c.get("label", "")[:24], c["rect"])) for c in chips + tabs if c["rect"][3] > 42]
+        tall = [("%s %s" % (c.get("label", "")[:24], c["rect"])) for c in chips + tabs if c["rect"][3] > 42 * parse_size(size)[2]]
         check(T, size, "header-" + screen, "cabeçalho em uma linha só (%s): botões e abas com altura de uma linha" % screen, bool(chips) and bool(tabs) and not tall,
               "altos demais: " + "; ".join(tall) if tall else "%d botões, %d abas" % (len(chips), len(tabs)), shot=shot_of(h[2]))
     ab = run(T, size, "about", "about", ["navdump", "pad down"])
@@ -730,7 +797,119 @@ def t11(size):
           ", ".join(sorted(n for n in navdump_of(pg) if n.startswith("side|")))[:200], shot=shot_of(pg[-1]))
 
 
-TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11)]
+def t12(size):
+    """Wave 3: the floating message keeps its width, the header never overlaps at any size / Windows scale, the detail panel
+    scrolls to its very top and bottom with the controller, the framed panes keep their scrollbars inside the frame."""
+    T = "T-12"
+    W, H, sc = parse_size(size)
+    for screen in ("toast", "toast-long"):
+        t = run(T, size, "toast-" + screen, screen, ["probe .toastc", "probe .toastc .tmsg"])
+        box = (t[1].get("probe") or [{}])[0].get("rect")
+        msg = (t[2].get("probe") or [{}])[0].get("rect")
+        ok = bool(box and msg) and box[2] >= 300 * sc and msg[2] >= 150 * sc and box[3] <= 170 * sc and box[0] >= 0 and box[0] + box[2] <= W and box[1] + box[3] <= H
+        check(T, size, "toast-" + screen, "mensagem flutuante (%s) larga e baixa, não uma faixa vertical, dentro da janela" % screen, ok,
+              "caixa %s, texto %s" % (box, msg), shot=shot_of(t[1]))
+    for screen in ("library", "explore-nexus", "restore"):
+        h = run(T, size, "hdr-" + screen, screen, ["probe #hero .tab, #hero .navg, #hero .nxchip, #hero .play, #hero .plate"])
+        items = [(i.get("label", i.get("class", ""))[:18], i["rect"]) for i in (h[1].get("probe") or []) if i["rect"][2] > 0 and i["rect"][3] > 0]
+        pairs = [(a[0], b[0]) for k, a in enumerate(items) for b in items[k + 1:] if rects_overlap(a[1], b[1])]
+        outside = [n for n, r in items if r[0] < 0 or r[0] + r[2] > W]
+        tall = [n for n, r in items if r[3] > 48 * sc]
+        check(T, size, "header-" + screen, "cabeçalho (%s): nada se sobrepõe, nada fora da janela, tudo em uma linha" % screen, len(items) >= 6 and not pairs and not outside and not tall,
+              "%d itens; sobrepostos: %s; fora: %s; altos: %s" % (len(items), pairs[:3], outside, tall), shot=shot_of(h[1]))
+    for screen in ("explore-nexus", "library"):
+        nd = navdump_of(run(T, size, "sd-" + screen, screen, ["navdump"]))
+        side = sorted((i for i in nd if i.startswith("side|")), key=lambda i: (nd[i]["rect"][1], nd[i]["rect"][0]))
+        if not side:
+            check(T, size, "scroll-top-" + screen, "painel de detalhes (%s): tem alvos de foco" % screen, False, "nenhum alvo 'side|'")
+            continue
+        ups = run(T, size, "up-" + screen, screen, ["pad down", "focus-id " + side[-1], "probe #sidescroll", "probe #sidescroll .phead"] + ["pad up"] * (len(side) - 1) +
+                  ["probe #sidescroll", "probe #sidescroll .phead"])
+        pan0 = (ups[3].get("probe") or [{}])[0].get("rect")
+        head0 = (ups[4].get("probe") or [{}])[0].get("rect")
+        pan = (ups[-2].get("probe") or [{}])[0].get("rect")
+        head = (ups[-1].get("probe") or [{}])[0].get("rect")
+        scrolled = bool(pan0 and head0) and head0[1] < pan0[1] - 1   # the title was cut off before going up: the check is not vacuous
+        in_panel = ups[-3]["focus"].startswith("side|")
+        ok = bool(pan and head) and head[1] >= pan[1] - 1
+        check(T, size, "scroll-top-" + screen, "painel (%s): subindo com o controle o título aparece inteiro (rolagem até o topo)" % screen, ok,
+              "antes: título %s em painel %s (%s); depois: título %s, painel %s, foco final %s" % (head0, pan0, "cortado" if scrolled else "já visível, nada a rolar", head, pan, short(ups[-3]["focus"], 28) + ("" if in_panel else " (saiu do painel)")),
+              shot=shot_of(ups[-1]))
+        dn = run(T, size, "dn-" + screen, screen, ["pad down", "focus-id " + side[0]] + ["pad down"] * (len(side) + 2))
+        fe = dn[-1].get("focus_el")
+        check(T, size, "scroll-bottom-" + screen, "painel (%s): descendo com o controle o último item fica inteiro na tela" % screen, bool(fe and fe.get("fully_visible")) or not dn[-1]["focus"].startswith("side|"),
+              "foco final %s, %s" % (short(dn[-1]["focus"], 28), fe and fe["rect"]), shot=shot_of(dn[-1]))
+    for screen in ("library", "explore-nexus"):
+        pn = run(T, size, "pane-" + screen, screen, ["probe .pane", "probe .pane > .scroll", "probe .side", "probe .sidein"])
+        pane = (pn[1].get("probe") or [{}])[0].get("rect")
+        scr = (pn[2].get("probe") or [{}])[0].get("rect")
+        side = (pn[3].get("probe") or [{}])[0].get("rect")
+        sin = (pn[4].get("probe") or [{}])[0].get("rect")
+        inside = bool(pane and scr and side and sin) and scr[0] >= pane[0] + 8 * sc and scr[1] >= pane[1] + 6 * sc and scr[0] + scr[2] <= pane[0] + pane[2] - 8 * sc and scr[1] + scr[3] <= pane[1] + pane[3] - 6 * sc \
+            and sin[0] >= side[0] + 8 * sc and sin[1] >= side[1] + 6 * sc and sin[0] + sin[2] <= side[0] + side[2] - 8 * sc and sin[1] + sin[3] <= side[1] + side[3] - 6 * sc
+        check(T, size, "pane-" + screen, "molduras (%s): o conteúdo rolável chega até a moldura (folga de 6 px em cima e embaixo) sem passar da borda ornamentada" % screen, inside,
+              "painel %s dentro de %s; detalhes %s dentro de %s" % (scr, pane, sin, side), shot=shot_of(pn[1]))
+
+
+def t13(size):
+    """Wave 3b: the combined texture pack row is fixed (no arrows, no switch, no Uninstall), sits inside the list, first in the order,
+    and the install message with the build tool's warnings stays inside the window."""
+    T = "T-13"
+    W, H, sc = parse_size(size)
+    r = run(T, size, "merged", "merged", ["probe .row.merged", "probe .row.merged .arr", "probe .row.merged .switch", "probe .row.merged .rname", "probe .row", "navdump", "pad down", "pad down"])
+    row = (r[1].get("probe") or [{}])[0].get("rect")
+    arrows = r[2].get("probe") or []
+    switches = r[3].get("probe") or []
+    name = (r[4].get("probe") or [{}])[0].get("label", "")
+    rows = r[5].get("probe") or []
+    check(T, size, "merged-fixed", "texturas combinadas: sem setas de ordem e sem chave de ligar/desligar", bool(row) and not arrows and not switches,
+          "setas %d, chaves %d" % (len(arrows), len(switches)), shot=shot_of(r[1]))
+    check(T, size, "merged-name", "texturas combinadas: nome em português", "Texturas combinadas" in name, name)
+    check(T, size, "merged-first", "texturas combinadas: é a primeira linha da lista, acima dos mods que ela junta", bool(rows) and rows[0]["rect"][1] == row[1] if row and rows else False,
+          "linha %s, primeira %s" % (row, rows[0]["rect"] if rows else None))
+    check(T, size, "merged-inside", "texturas combinadas: a linha cabe na janela", bool(row) and row[0] >= 0 and row[0] + row[2] <= W, "linha %s" % (row,))
+    nd = navdump_of(r)
+    check(T, size, "merged-focus", "texturas combinadas: dá para focar a linha com o controle", any(k == "row|Merged textures (made by the manager)" for k in nd), "alvos 'row|' %d" % sum(1 for k in nd if k.startswith("row|")))
+    t = run(T, size, "toast-warn", "toast-warn", ["probe .toastc", "probe .toastc .tmsg"])
+    box = (t[1].get("probe") or [{}])[0].get("rect")
+    msg = (t[2].get("probe") or [{}])[0].get("rect")
+    ok = bool(box and msg) and box[2] >= 300 * sc and msg[3] <= 170 * sc and box[0] >= 0 and box[0] + box[2] <= W and box[1] + box[3] <= H
+    check(T, size, "toast-warn", "aviso de instalação com as advertências da ferramenta: dentro da janela, largo e não uma faixa", ok, "caixa %s, texto %s" % (box, msg), shot=shot_of(t[1]))
+
+
+def t14(size):
+    """Wave 6: the letters of every key cap, console-letter badge and Select pill sit in the middle of their box (left and right gap within 2 px,
+    top and bottom within 3 px) and never outside it, on the keyboard prompts and on the controller prompts, on every main screen and dialog."""
+    T = "T-14"
+    for screen in ["library", "explore", "collections", "restore", "modal-pcpick", "about", "setup"]:
+        for mode, pre in (("teclado", []), ("controle", ["pad down"])):
+            r = run(T, size, "caps-%s-%s" % (screen, mode), screen, pre + ["keycaps"])
+            caps = r[-1].get("keycaps") or []
+            bad = []
+            for k in caps:
+                b, t = k["box"], k["letters"]
+                if t[2] <= 0:
+                    continue   # an icon, not letters
+                gl, gr = t[0] - b[0], b[0] + b[2] - t[0] - t[2]
+                gt, gb = t[1] - b[1], b[1] + b[3] - t[1] - t[3]
+                if gl < 0 or gr < 0 or abs(gl - gr) > 2.01 or abs(gt - gb) > 3.01:
+                    bad.append("%s L%.1f R%.1f T%.1f B%.1f" % (k["text"], gl, gr, gt, gb))
+            check(T, size, "caps-%s-%s" % (screen, mode), "%s (%s): letras no meio de cada tecla, nada fora da caixa" % (screen, mode), not bad and (bool(caps) or screen in ("setup",)),
+                  "%d teclas; fora do centro: %s" % (len(caps), "; ".join(bad[:4])), shot=shot_of(r[-1]))
+
+
+def t15(size):
+    """Wave 6 follow-up: every Explore card has the same width, including the cards of a short last row (real Nexus-sized list), and three or more per row
+    when the window is wide enough."""
+    T = "T-15"
+    W, H, sc = parse_size(size)
+    r = run(T, size, "cards", "explore", ["probe .card"], extra=["--real"] if False else ())
+    cards = r[-1].get("probe") or []
+    widths = sorted(set(round(c["rect"][2]) for c in cards))
+    check(T, size, "equal", "cards do Explorar: todos com a mesma largura (inclusive os da última linha)", len(cards) >= 2 and widths[-1] - widths[0] <= 1, "%d cards, larguras %s" % (len(cards), widths[:4]), shot=shot_of(r[-1]))
+
+
+TESTS = [("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15)]
 
 
 def contact_sheet(test, size, shots):

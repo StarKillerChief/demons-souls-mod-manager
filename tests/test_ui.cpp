@@ -13,7 +13,9 @@
 #include "ui/input.hpp"
 #include "ui/loc.hpp"
 #include "ui/nav.hpp"
+#include "ui/app.hpp"
 #include "ui/views.hpp"
+#include "desmm/merge.hpp"
 #include "ui/views_catalog.hpp"
 #include "ui/catalog_rows.hpp"
 #include "ui/backend_fixture.hpp"
@@ -230,7 +232,8 @@ TEST(views_library_shows_conflict_tags_and_groups) {
     a.name = "A";
     a.on = true;
     a.group = "Visual";
-    a.win = 2;
+    a.win = 40;   // files; the tag counts mods
+    a.win_mods = 2;
     b.name = "B";
     b.on = true;
     b.group = "Visual";
@@ -256,7 +259,7 @@ TEST(views_offline_mod_warns_and_empty_library_shows_the_three_steps) {
     m.online = false;
     s.lib.mods = {m};
     s.sel = "Weapons";
-    CHECK(view_screen(s, l).find("offline</b> enquanto") != std::string::npos);
+    CHECK(view_screen(s, l).find("joga <b>offline</b>") != std::string::npos);
     s.lib.mods.clear();
     const std::string e = view_screen(s, l);
     CHECK(e.find("Nenhum mod instalado ainda") != std::string::npos);
@@ -526,48 +529,152 @@ TEST(explore_modals_say_what_they_do) {
     CHECK(m.find("Embutido no programa") != std::string::npos);
 }
 
-TEST(collections_screen_and_the_plan_of_an_imported_collection) {
+namespace {
+std::string long_code() {
+    std::string code = "DES";
+    for (int i = 0; i < 80; ++i) code += "-AB" + std::to_string(1000 + i).substr(1) + "X";
+    return code;
+}
+size_t count_of(const std::string& h, const std::string& what) {
+    size_t n = 0;
+    for (size_t at = h.find(what); at != std::string::npos; at = h.find(what, at + 1)) ++n;
+    return n;
+}
+}  // namespace
+
+TEST(collections_two_tabs_and_the_share_states) {
     Localizer l = load_loc();
     AppState s = explore_state();
     s.screen = Screen::Collections;
+    ModRow a, b, merged;
+    a.name = "Tradução";
+    a.on = true;
+    a.version = "0.1";
+    b.name = "Fog";
+    b.on = false;
+    merged.name = desmm::kMergedModName;
+    merged.on = true;
+    merged.made_by_manager = true;
+    s.lib.mods = {a, b, merged};
     std::string h = view_screen(s, l);
-    // the layout the owner asked for: the two buttons and the share section on the left, the list on the right
-    const size_t share = h.find("cshare"), open = h.find("copen"), section = h.find("COMPARTILHAR COLEÇÃO"), list = h.find("COLEÇÕES</div>");
-    CHECK(share != std::string::npos && open != std::string::npos && section != std::string::npos && list != std::string::npos);
-    CHECK(share < open && open < section && section < list);
-    CHECK(h.find("class=\"codebox empty\"") != std::string::npos);                    // no code yet
-    CHECK(h.find("cinstcoll|3") != std::string::npos);                                 // four collections from the fixture index
-    CHECK(h.find("Só a tradução") != std::string::npos);
+    CHECK(h.find("ctab|share") != std::string::npos && h.find("ctab|install") != std::string::npos);
+    CHECK(h.find("Seus 2 mods, na ordem em que carregam") != std::string::npos);        // the combined pack is not counted
+    CHECK(h.find("Texturas combinadas") == std::string::npos && h.find(desmm::kMergedModName) == std::string::npos);
+    CHECK(h.find("data-act=\"cshare\"") != std::string::npos && h.find("Gerar código") != std::string::npos);
+    CHECK(h.find("código curto") == std::string::npos && h.find("Continuum") == std::string::npos);
+    CHECK(h.find("COLEÇÕES</div>") == std::string::npos);                                 // no ready-made list on the share tab
+    // the code: one line with the start and an ellipsis, the real count, a red Copy
     s.coll.share_text = "{}";
-    s.coll.share_code = "DES-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH-IIII";
-    s.coll.share_mods = 3;
+    s.coll.share_code = long_code();
+    s.coll.share_mods = 2;
     h = view_screen(s, l);
-    CHECK(h.find("id=\"sharecode\"") != std::string::npos);
-    CHECK(h.find("DES-AAAA-BBBB") != std::string::npos);                         // the whole code is shown (approved: no half-and-fade) ...
-    CHECK(h.find("HHHH-IIII") != std::string::npos);                                  // ... down to its last group
-    CHECK(h.find("ccopy") != std::string::npos && h.find("csave") != std::string::npos);
-    s.coll.share_code.clear();                                                         // too long for a code: the file only
+    const std::string n = std::to_string(s.coll.share_code.size());
+    CHECK(h.find(n + " caracteres. O botão Copiar leva o código inteiro.") != std::string::npos);
+    CHECK(h.find("…</div>") != std::string::npos);
+    CHECK(h.find(s.coll.share_code) == std::string::npos);                               // never the whole code on screen
+    CHECK(h.find("class=\"btn primary\" data-act=\"ccopy\"") != std::string::npos);      // Copy is the red primary action
+    CHECK(h.find("data-act=\"csave\"") != std::string::npos);
+    CHECK(count_of(h, "btn primary") == 1);
+    s.coll.share_code.clear();                                                           // too big: the file only
     h = view_screen(s, l);
-    CHECK(h.find("ccopy") == std::string::npos && h.find("csave") != std::string::npos);
-    CHECK(h.find("São mods demais") != std::string::npos);
-    // the plan
-    s.modal = Modal{};
-    s.modal.kind = ModalKind::CollectionPlan;
+    CHECK(h.find("data-act=\"ccopy") == std::string::npos && h.find("csave") != std::string::npos);
+    CHECK(h.find("mods demais para um código") != std::string::npos);
+    // nothing on: the empty state sends to the Library
+    s.lib.mods = {b};
+    s.coll.share_text.clear();
+    h = view_screen(s, l);
+    CHECK(h.find("Nenhum mod ligado") != std::string::npos && h.find("go|lib") != std::string::npos);
+    CHECK(h.find("cshare") == std::string::npos);
+}
+
+TEST(collections_install_tab_states_and_the_ready_made_list) {
+    Localizer l = load_loc();
+    AppState s = explore_state();
+    s.screen = Screen::Collections;
+    s.coll.tab = "install";
+    std::string h = view_screen(s, l);
+    CHECK(h.find("Cole o código do seu amigo") != std::string::npos);
+    CHECK(h.find("cpaste") != std::string::npos && h.find("copenfile") != std::string::npos);
+    CHECK(h.find("cinstcoll|3") != std::string::npos);                                   // the catalogue's four collections, under the paste field
+    CHECK(h.find("Só a tradução") != std::string::npos);
+    CHECK(h.find("OU ESCOLHA UMA COLEÇÃO PRONTA") != std::string::npos);
+    AppState none = s;
+    none.ex.view.collections.clear();
+    h = view_screen(none, l);
+    CHECK(h.find("COLEÇÃO PRONTA") == std::string::npos && h.find("Nenhuma coleção") == std::string::npos);   // none in the catalogue: nothing at all
+    // an invalid code: the plain message, the start of what was pasted, a way to paste again
+    s.coll.paste = long_code();
+    s.coll.error = "Parece cortado no final.";
+    h = view_screen(s, l);
+    CHECK(h.find("Esse código não vale.") != std::string::npos && h.find("Parece cortado no final.") != std::string::npos);
+    CHECK(h.find("Colar de novo") != std::string::npos);
+    CHECK(h.find(std::to_string(s.coll.paste.size()) + " caracteres colados.") != std::string::npos);
+    // the review: rows with what happens to each, red Install with the count, Cancel
+    s.coll.error.clear();
+    s.coll.review = true;
     s.coll.plan.name = "Visual";
     s.coll.plan.rows = {{"fog", "Névoa", "install", "1.0", "", "", ""},
                         {"", "Meu ajuste", "unknown", "", "", "no", "https://example.invalid/x"},
                         {"hdui", "Ícones", "unavailable", "", "", "", "https://www.nexusmods.com/demonssouls/mods/1"},
-                        {"ptbr", "Tradução", "differs", "v0.1.2", "v0.1.1", "", ""}};
+                        {"ptbr", "Tradução", "differs", "v0.1.2", "v0.1.1", "", ""},
+                        {"x", "Outro", "present", "", "", "", ""}};
     s.coll.plan.to_install = 1;
-    const std::string m = view_modal(s, l);
-    CHECK(m.find("Instalar a coleção (1)") != std::string::npos);
-    CHECK(m.find("será baixado e instalado") != std::string::npos);
-    CHECK(m.find("curlplan|1") != std::string::npos);                                  // a way to the author's page for the unknown one
-    CHECK(m.find("curlplan|2") != std::string::npos);
-    CHECK(m.find("1 mod não está em nenhum catálogo") != std::string::npos);
-    CHECK(m.find("instalado na versão v0.1.1 (a coleção testou v0.1.2)") != std::string::npos);
+    h = view_screen(s, l);
+    CHECK(h.find("Coleção de um amigo: 5 mods") != std::string::npos);
+    CHECK(h.find("Instalar 1 mod") != std::string::npos && h.find("cplango") != std::string::npos && h.find("cclear") != std::string::npos);
+    CHECK(h.find("será baixado") != std::string::npos && h.find("já instalado") != std::string::npos);
+    CHECK(h.find("curlplan|1") != std::string::npos && h.find("curlplan|2") != std::string::npos);
+    CHECK(h.find("instalado v0.1.1 (a coleção usa v0.1.2)") != std::string::npos);
+    CHECK(h.find("COLEÇÃO PRONTA") == std::string::npos);                                // the ready-made list is for the empty tab only
+    CHECK(h.find("Nada muda até você clicar em Instalar") != std::string::npos);
     s.coll.plan.to_install = 0;
-    CHECK(view_modal(s, l).find("Aplicar a coleção") != std::string::npos);
+    CHECK(view_screen(s, l).find("Aplicar a coleção") != std::string::npos);
+    // installing: the bar, no install button; installed: see it in the Library
+    Job j;
+    j.kind = "collection";
+    j.percent = 42;
+    s.jobs.push_back(j);
+    h = view_screen(s, l);
+    CHECK(h.find("Instalando… 42 %") != std::string::npos && h.find("cplango") == std::string::npos);
+    s.jobs.clear();
+    s.coll.done = true;
+    h = view_screen(s, l);
+    CHECK(h.find("Coleção instalada") != std::string::npos && h.find("go|lib") != std::string::npos);
+    // English has every key
+    l.set_language("en");
+    CHECK(view_screen(s, l).find("coll.") == std::string::npos);
+}
+
+TEST(collections_copy_takes_the_whole_code_and_paste_reads_it_back) {
+    Localizer l = load_loc();
+    FixtureBackend fb(Fixture::Library);
+    std::string clip;
+    Platform plat;
+    plat.set_clipboard = [&clip](const std::string& t) { clip = t; };
+    plat.get_clipboard = [&clip] { return clip; };
+    App app(fb, l, AppSettings{}, plat, true);
+    app.dispatch("cshare");
+    app.update(0.05);
+    app.dispatch("ccopy");
+    const std::string code = app.state().coll.share_code;
+    CHECK(code.size() > 40);
+    CHECK_EQ(clip, code);                                                                // the whole code, not the shortened line on screen
+    app.dispatch("ctab|install");
+    app.dispatch("cpaste");
+    app.update(0.05);
+    CHECK_EQ(app.state().coll.paste, code);                                              // the pasted field keeps the full text
+    CHECK(app.state().coll.review);
+    CHECK(app.state().coll.error.empty());
+    // a cut code is refused in plain words and nothing is on the review
+    clip = code.substr(0, code.size() / 2);
+    app.dispatch("cpaste");
+    app.update(0.05);
+    CHECK(!app.state().coll.review);
+    CHECK(!app.state().coll.error.empty());
+    // nothing copied
+    clip.clear();
+    app.dispatch("cpaste");
+    CHECK(app.state().coll.error.find("Não há nada copiado") != std::string::npos);
 }
 
 TEST(the_footer_shows_the_header_art_progress_and_the_library_the_update_tags) {
@@ -623,11 +730,11 @@ TEST(the_fixture_catalog_parses_through_the_real_parser_and_in_english) {
     s.lang = "en";
     s.ex.sel = "fog";
     const std::string h = view_screen(s, l);
-    CHECK(h.find("Most downloaded") != std::string::npos);
+    CHECK(h.find("Popular") != std::string::npos);
     CHECK(h.find("Example mod with three variations") != std::string::npos);
     CHECK(h.find("3 variations") != std::string::npos);
     s.screen = Screen::Collections;
-    CHECK(view_screen(s, l).find("SHARE A COLLECTION") != std::string::npos);
+    CHECK(view_screen(s, l).find("Share my game") != std::string::npos);
 }
 
 TEST(views_the_licences_modal_shows_the_text_and_the_memory_error_is_plain) {
@@ -682,4 +789,129 @@ TEST(drop_review_and_update_centre_are_drawn_with_a_status_for_each_item) {
     s.modal.kind = ModalKind::UpdateCentre;
     s.updates_checked = true;
     CHECK(view_modal(s, l).find("Tudo em dia") != std::string::npos);
+}
+
+// --- wave 4: prompts, fog switch, co-op wording -------------------------------------------------------------------------
+
+TEST(ui_the_pc_dialog_footer_names_the_other_folder_shortcut_for_pad_and_keyboard) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    s.modal.kind = ModalKind::PcPick;
+    s.prompt = "ps";
+    const std::string pad = view_foot(s, l);
+    CHECK(pad.find("Outra pasta") != std::string::npos);
+    CHECK(pad.find("g-tri") != std::string::npos);        // the Triangle glyph, not a text box
+    s.prompt = "kb";
+    const std::string kb = view_foot(s, l);
+    CHECK(kb.find("Outra pasta") != std::string::npos);
+    CHECK(kb.find("Ctrl+O") != std::string::npos);
+}
+
+TEST(ui_the_footer_carries_the_fog_switch_and_the_windows_setting_locks_it) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    CHECK(view_foot(s, l).find("Névoa: ligada") != std::string::npos);
+    CHECK(view_foot(s, l).find("data-act=\"fogtog\"") != std::string::npos);
+    s.fog_paused = true;
+    CHECK(view_foot(s, l).find("Névoa: pausada") != std::string::npos);
+    s.reduce_motion = true;
+    const std::string f = view_foot(s, l);
+    CHECK(f.find("parada pelo Windows") != std::string::npos);
+    CHECK(f.find("data-act=\"fogtog\"") == std::string::npos);
+}
+
+TEST(ui_select_and_start_are_drawn_as_plates_and_the_coop_wording_is_true_to_the_rules) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Library;
+    s.prompt = "ps";
+    s.lib.mods.clear();
+    CHECK(view_foot(s, l).find(">Y<") == std::string::npos);
+    const std::string body = l.tr("offline.body", {"X"});
+    CHECK(body.find("todos precisam ter os mesmos mods") != std::string::npos);
+    CHECK(body.find("funciona com qualquer mod") == std::string::npos);
+    CHECK(l.tr("offline.maps.note").find("objetos novos") != std::string::npos);
+    CHECK(l.tr("offline.body", {"X"}).find("muda a jogabilidade") == std::string::npos);
+}
+
+TEST(restore_rows_are_in_portuguese_and_the_merges_steps_read_as_one_row) {
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Restore;
+    const int64_t now = int64_t(std::time(nullptr));
+    auto mk = [&](const char* id, const char* label, const char* reason, int64_t t) {
+        RestoreRow r;
+        r.id = id;
+        r.label = label;
+        r.reason = reason;
+        r.created_unix = t;
+        r.automatic = true;
+        return r;
+    };
+    for (int i = 0; i < 5; ++i) s.restore.push_back(mk(("m" + std::to_string(i)).c_str(), "Before installing Merged textures (made by the manager)", "merge", (now / 60) * 60 - 1800 + 20 + i));   // inside one minute, whatever the clock says
+    s.restore.push_back(mk("a", "Before installing Weapons", "install", now - 7200));
+    const std::string html = view_screen(s, l);
+    CHECK(html.find("Before ") == std::string::npos);                       // nothing of the stored English shows
+    CHECK(html.find("Merged textures") == std::string::npos);               // and neither does the merged pack's folder name
+    CHECK(html.find("Antes de instalar") != std::string::npos);
+    CHECK(html.find("5 pontos") != std::string::npos);                      // five in one minute: one row
+    size_t rows = 0;
+    for (size_t at = html.find("class=\"rp"); at != std::string::npos; at = html.find("class=\"rp", at + 1)) ++rows;
+    CHECK(rows <= 4);                                                       // the rows (and their inner parts), not seven
+    CHECK_EQ(s.restore.size(), size_t(6));                                  // nothing was deleted
+    // the folded row goes back to the OLDEST of its five points (the state before that batch), never the newest
+    CHECK(html.find("rpgo|4") != std::string::npos);
+    CHECK(html.find("rpgo|0") == std::string::npos && html.find("rpgo|1") == std::string::npos);
+    CHECK(html.find("volta ao mais antigo") != std::string::npos);
+}
+
+TEST(the_combined_pack_has_a_short_plain_name_everywhere) {
+    Localizer l = load_loc();
+    CHECK(l.tr("merged.short") == "Texturas combinadas");
+    l.set_language("en");
+    CHECK(l.tr("merged.short") != "merged.short");
+}
+
+TEST(the_offline_notice_is_short_and_names_the_mods) {
+    Localizer l = load_loc();
+    const std::string t = l.tr("offline.body", {"X, Y"});
+    CHECK(t.find("X, Y") != std::string::npos);
+    CHECK(t.size() < 220);
+    CHECK(t.find("{0}") == std::string::npos);
+}
+
+// --- the English UI never shows Portuguese from the data layer -----------------------------------------------------------------
+
+TEST(english_ui_shows_no_portuguese_from_the_core_or_the_built_in_entry) {
+    Localizer en = load_loc("en");
+    Localizer pt = load_loc("pt-BR");
+    FixtureBackend be(Fixture::His);
+    AppState s;
+    ErrorInfo err;
+    CHECK(be.load_library(s.lib, err));
+    s.screen = Screen::Library;
+    s.sel = s.lib.mods.empty() ? std::string() : s.lib.mods.front().name;
+    bool ok = false;
+    s.ex.view = fixture_catalog(&ok);
+    s.ex.loaded = true;
+    s.ex.ps3_only = false;
+    const char* portuguese[] = {"esconde", "Incluído", "Tradução PT-BR", " arquivo(s)", "não são usados", "o jogo usa só", "Nada a combinar"};
+    for (const ModRow& m : s.lib.mods) {          // every mod's side panel, every hint the core made
+        s.sel = m.name;
+        const std::string h = std::regex_replace(view_screen(s, en), std::regex("=\"[^\"]*\"|mods\\\\[^<]*"), "");   // attributes carry keys and the folder path shows the real folder name: neither is translated text
+        for (const char* w : portuguese) { if (h.find(w) != std::string::npos) std::printf("    leak \"%s\" in the panel of %s\n", w, m.name.c_str()); CHECK(h.find(w) == std::string::npos); }
+    }
+    s.screen = Screen::Explore;
+    const std::string ex = std::regex_replace(view_screen(s, en), std::regex("=\"[^\"]*\""), "");
+    for (const char* w : portuguese) { if (ex.find(w) != std::string::npos) std::printf("    leak \"%s\" in Explore\n", w); CHECK(ex.find(w) == std::string::npos); }
+    CHECK(ex.find("Brazilian Portuguese translation") != std::string::npos);
+    CHECK(ex.find("Included") != std::string::npos);
+    // Portuguese keeps its own names, and the key (folder, id, installed state) is the same in both
+    const std::string exp = view_screen(s, pt);
+    CHECK(exp.find("Tradução PT-BR") != std::string::npos);
+    CHECK(exp.find("Incluído") != std::string::npos);
+    CHECK(display_name(en, "Tradução PT-BR") == "Brazilian Portuguese translation");
+    CHECK(display_name(pt, "Tradução PT-BR") == "Tradução PT-BR");
 }

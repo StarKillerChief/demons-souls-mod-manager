@@ -5,7 +5,7 @@
 // Why it is not in the stylesheet: as an RmlUi animation the fog dirtied the whole document ten times a second, so every
 // fog frame drew every widget again. Here a fog frame is four quads (backdrop + the cached interface texture) and the
 // interface is drawn only when it really changes. The look is the stylesheet's: the smoke fills the window, each fog
-// layer is twice the window wide and slides by one window width (fog_a to the left in 150 s, fog_b to the right in 240 s),
+// layer is twice the window wide and slides by one window width (fog_a to the left in 36 s, fog_b to the right in 56 s: the owner found 70 s / 110 s too slow to notice),
 // and a still fog stands where the old "fogoff" rule put it (-20 % and -60 %). Pausing now freezes the fog where it is
 // instead of jumping back.
 #pragma once
@@ -36,8 +36,8 @@ public:
     /// size (three window-sized textures, rebuilt on resize); a fog frame is then one copy and two plain blends.
     void set_cached(bool cached);
 
-    static constexpr double kPeriodA = 150.0;   // seconds for fog_a to slide one window width to the left
-    static constexpr double kPeriodB = 240.0;   // seconds for fog_b to slide one window width to the right
+    static constexpr double kPeriodA = 36.0;   // seconds for fog_a to slide one window width to the left
+    static constexpr double kPeriodB = 56.0;   // seconds for fog_b to slide one window width to the right
 
 private:
     SDL_Renderer* r_;
@@ -50,6 +50,8 @@ private:
     SDL_Texture* period_b_ = nullptr;
     int cw_ = 0, ch_ = 0;
     void drop_cache();
+    void veil(float w, float h);
+    static constexpr Uint8 kVeilAlpha = 175;
     bool build_cache(int w, int h);
     double phase_a_ = 0.2;   // in window widths: fog_a's left edge is at -phase_a (the old still place, -20 %)
     double phase_b_ = 0.4;   // fog_b's left edge is at -1 + phase_b (the old still place, -60 %)

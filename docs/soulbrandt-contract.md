@@ -167,3 +167,9 @@ Each rule says where it comes from. "(inferred)" marks what the document does no
   the manager cannot see.
 * **Memory limits, the old NPC param check, the load list line check** (4): the game checks these when it starts; the
   manager does not.
+
+## Texture packs are not merged (checked against docs/143 4d/4e and a clone run, December 2026)
+
+Soulbrandt 0.2.2 merges params, texts and equipment pieces; a `.tpf` / `.tpf.dcx` shared by two mods is given whole by the
+higher one, and there is no per-texture override input (`mod_textures` is only its cache of cut-down big textures). The
+manager combines texture packs itself: docs/compatibility.md section 7.

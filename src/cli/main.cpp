@@ -37,7 +37,7 @@ struct Args {
 };
 
 const std::set<std::string> kValueOpts = {"--out", "--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version"};
-const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--force", "--no-env", "--help", "-h"};
+const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--force", "--no-env", "--pt", "--plan", "--help", "-h"};
 
 std::vector<std::string> utf8_args(int argc, char** argv) {
     std::vector<std::string> out;
@@ -265,12 +265,36 @@ void print_restore_list(const Json& j) {
         std::printf("%s  %-9s %2zu folders  %s\n", p.str("id").c_str(), p.str("reason").c_str(), p.get("folders") ? p.get("folders")->array.size() : size_t(0), p.str("label").c_str());
 }
 
+bool g_pt = false;   // --pt: the plain PT-BR sentence where the core has one
+
 void print_check(const Json& j) {
     const Json* issues = j.get("issues");
     if (!issues || issues->array.empty()) std::printf("Everything looks fine.\n");
     else
-        for (const Json& i : issues->array) std::printf("[%-7s] %s%s%s\n", i.str("severity").c_str(), i.str("subject").empty() ? "" : (i.str("subject") + ": ").c_str(), i.str("message").c_str(), "");
+        for (const Json& i : issues->array) std::printf("[%-7s] %s%s%s\n", i.str("severity").c_str(), i.str("subject").empty() ? "" : (i.str("subject") + ": ").c_str(),
+                                (g_pt && !i.str("message_pt").empty() ? i.str("message_pt") : i.str("message")).c_str(), "");
     std::printf("%d error(s), %d warning(s).\n", get_int(j, "errors"), get_int(j, "warnings"));
+}
+
+void print_merge(const Json& j) {
+    const Json* o = j.get("report") ? j.get("report") : &j;
+    if (j.get("action")) {
+        const std::string act = j.str("action");
+        if (act == "built") std::printf("Built \"%s\" with %zu texture pack(s): each mod keeps its textures.\n", j.str("mod").c_str(), j.get("files") ? j.get("files")->array.size() : size_t(0));
+        else if (act == "removed") std::printf("Removed \"%s\": no texture pack needs combining any more.\n", j.str("mod").c_str());
+        else std::printf("Nothing to do: %s\n", o->bool_or("up_to_date") ? "the combined textures are up to date, or none are needed." : "see the plan below.");
+    }
+    if (const Json* items = o->get("items"))
+        for (const Json& i : items->array) {
+            std::string mods;
+            if (const Json* m = i.get("mods"))
+                for (const Json& x : m->array) mods += (mods.empty() ? "" : ", ") + x.string;
+            std::printf("  %s: changed by %s%s%s\n", i.str("path").c_str(), mods.c_str(), i.bool_or("needed") ? " (combining it keeps all of them)" : "", i.bool_or("combinable") || i.str("why_not").empty() ? "" : (" - " + i.str("why_not")).c_str());
+        }
+    if (const Json* hidden = o->get("hidden"))
+        for (const Json& h : hidden->array) std::printf("  [hidden] %s\n", (g_pt && !h.str("message_pt").empty() ? h.str("message_pt") : h.str("message")).c_str());
+    if (const Json* notes = o->get("notes"))
+        for (const Json& n : notes->array) std::printf("  note: %s\n", n.string.c_str());
 }
 
 void print_install(const Json& j) {
@@ -310,6 +334,8 @@ void usage() {
         "  uninstall <name>             move the mod to the trash (kept 7 days)\n"
         "  fix <name>                   move a loose mod's files into the right folders\n"
         "  conflicts [--all]            files changed by several mods, and who wins\n"
+        "  merge [--plan]               where a mod hides another's changes in the same file (menu textures...); without --plan,\n"
+        "                               builds the \"Merged textures\" mod so both mods' textures show. --pt: plain Portuguese\n"
         "  restore list | create [label] | apply <id>\n"
         "  check                        look for problems; exit code 1 if there is an error\n"
         "  apply-pending                apply an order change queued while the game ran\n"
@@ -343,6 +369,7 @@ int main(int argc, char** argv) {
     }
     const std::string cmd = a.pos[0];
     const bool json = a.has("--json");
+    g_pt = a.has("--pt");
 
     Json opts = Json::object_();
     if (a.opt.count("--mods")) opts.set("mods_dir", a.get("--mods"));
@@ -491,6 +518,10 @@ int main(int argc, char** argv) {
     if (cmd == "fix") {
         rc = desmm_fix(m, name_at(1).c_str(), on_progress, &prog, cancel, &out);
         return finish(rc, ok_msg("Fixed: the files are in the right folders now."));
+    }
+    if (cmd == "merge") {
+        rc = a.has("--plan") ? desmm_merge_plan(m, &out) : desmm_merge_apply(m, on_progress, &prog, cancel, &out);
+        return finish(rc, print_merge);
     }
     if (cmd == "conflicts") {
         rc = desmm_conflicts(m, a.has("--all") ? 0 : 1, &out);

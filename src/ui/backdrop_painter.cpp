@@ -115,6 +115,7 @@ void BackdropPainter::draw(int w, int h) {
         };
         layer(period_a_, -phase_a_);
         layer(period_b_, -1.0 + phase_b_);
+        veil(W, H);
         return;
     }
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_NONE);
@@ -131,6 +132,16 @@ void BackdropPainter::draw(int w, int h) {
         const SDL_FRect d{float(-1.0 + phase_b_) * W, 0, 2 * W, H};
         SDL_RenderTexture(r_, fog_b_, nullptr, &d);
     }
+    veil(W, H);
+}
+
+// A dark veil over smoke and fog: the fog stays visible and moving, but its brightest frame stays dark enough for the text that sits near it
+// (the owner could not read the text over the wave-4 fog). Strength: see docs/ui-kit.md, "Contrast".
+void BackdropPainter::veil(float W, float H) {
+    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(r_, 6, 5, 5, kVeilAlpha);
+    const SDL_FRect all{0, 0, W, H};
+    SDL_RenderFillRect(r_, &all);
 }
 
 }  // namespace desmm::ui

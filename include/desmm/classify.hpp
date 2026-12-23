@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "desmm/error.hpp"
+#include "desmm/util.hpp"
 
 namespace desmm {
 
@@ -53,6 +54,8 @@ public:
     bool empty() const { return paths_.empty(); }
     /// Would the game ever open this path (below the content root, any case)?
     bool game_opens(const std::string& rel) const;
+    /// The game has exactly this file (any case).
+    bool has_path(const std::string& rel) const { return paths_.count(ascii_lower(rel)) != 0; }
     const std::map<std::string, std::vector<std::string>>& by_name() const { return by_name_; }
 
 private:
@@ -69,6 +72,16 @@ struct ModFile {
     std::string rel;        // below the content root, '/' separated, original case
 };
 
+/// Files of a mod that the game would not use although the game could open that name: shown as "not used by the game"
+/// with a short reason. Informational: they still count as the mod's files for its kind.
+struct UnreadGroup {
+    std::string code;       // "backup_copy" | "uncompressed_copy" | "loose_param"
+    std::string reason;     // English, one clause
+    std::string reason_pt;  // PT-BR
+    size_t count = 0;
+    std::vector<std::string> samples;
+};
+
 struct ModInfo {
     std::string name;
     std::filesystem::path folder;
@@ -80,6 +93,8 @@ struct ModInfo {
     std::string reason;                // plain-language reason for the problem
     size_t files = 0;                  // files the game uses
     size_t unused_files = 0;           // files the game never opens (not counted in `files`)
+    size_t unread_files = 0;           // files in `files` the game still would not use (backup copies, files it reads in another form)
+    std::vector<UnreadGroup> unread;   // by reason; needs the game's file list
     std::vector<std::string> areas;    // top folders touched, sorted; "(top)" for files beside them
     std::vector<std::string> gameplay_samples, unused_samples, locked_samples;
     std::vector<std::string> variants; // content-root candidates (relative to folder) when problem == TwoVersions

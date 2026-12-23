@@ -46,7 +46,8 @@ ConflictIndex build_conflicts(const std::vector<ModInfo>& mods, bool only_enable
         fc.path = path;
         for (size_t i : idxs) fc.providers.push_back(taking[i]->name);
         fc.winner = fc.providers.front();
-        if (merged_by_the_game(path)) {
+        // the manager's combined mod above the others: it has both mods' changes, so nobody loses the file
+        if (merged_by_the_game(path) || taking[idxs.front()]->has_feature("desmm_merge")) {
             fc.merged = true;
             for (size_t i : idxs) ++out.mods[i].merged;
             out.files.push_back(std::move(fc));

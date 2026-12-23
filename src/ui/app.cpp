@@ -242,8 +242,109 @@ void App::rebuild_regions(bool keep_scroll) {
     dirty_ = true;
 }
 
+// --- the header always fits ---------------------------------------------------------------------------------------------
+//
+// The header (tabs, the key hints, "install from this computer", the Nexus account, Play) used to be squeezed by media queries on the window
+// width. Its real width also depends on the text (a long Nexus name, a longer translation), so it is now measured: after every layout the
+// pieces' real boxes are checked and the header goes one step tighter until nothing overflows, overlaps or spills its text out of its own box.
+// Steps (classes hl1..hl5 on #win, cumulative; see the end of mm.rcss): 1 key hints go (the prompt bar shows them), the title plate gets narrower;
+// 2 the plate goes; 3 "install from this computer" keeps its icon; 4 tabs and chips tighten; 5 the Nexus chip shows only its name.
+
+/// Laid out now: neither it nor an ancestor is display:none (a hidden element keeps its last box, which would fool the measurements).
+static bool laid_out(Rml::Element* e) {
+    for (; e; e = e->GetParentNode())
+        if (e->GetComputedValues().display() == Rml::Style::Display::None) return false;
+    return true;
+}
+
+bool App::header_fits() const {
+    Rml::Element* host = element("navhost");
+    if (!host) return true;
+    Rml::Element* nav = host->GetFirstChild();
+    if (!nav) return true;
+    const float host_left = host->GetAbsoluteLeft(), host_right = host_left + host->GetClientWidth();
+    float prev_right = -1e9f;
+    for (int i = 0; i < nav->GetNumChildren(); ++i) {
+        Rml::Element* c = nav->GetChild(i);
+        if (!laid_out(c) || c->GetOffsetWidth() <= 0.5f || c->IsClassSet("sp")) continue;
+        const float l = c->GetAbsoluteLeft(), r = l + c->GetOffsetWidth();
+        if (l < host_left - 0.5f || r > host_right + 0.5f) return false;   // runs out of the host (the host clips it)
+        if (l < prev_right - 0.5f) return false;                           // sits on its neighbour
+        prev_right = r;
+    }
+    // text that is wider than its own box (a key hint); the tabs and chips have children that stick out on purpose (badge, dashed frame), and a
+    // text that spilled out of a tab would sit on its neighbour, which the check above already catches
+    Rml::ElementList boxes;
+    host->QuerySelectorAll(boxes, ".kc");
+    for (Rml::Element* b : boxes) {
+        if (!laid_out(b) || b->GetOffsetWidth() <= 0.5f) continue;
+        if (b->GetScrollWidth() > b->GetClientWidth() + 1.5f) return false;
+    }
+    Rml::Element* play = element("play");
+    Rml::Element* hero = element("hero");
+    if (play && hero && play->GetOffsetWidth() > 0.5f && play->GetAbsoluteLeft() + play->GetOffsetWidth() > hero->GetAbsoluteLeft() + hero->GetOffsetWidth() + 0.5f) return false;
+    return true;
+}
+
+void App::fit_header() {
+    Rml::Element* win = element("win");
+    if (!win || !ctx_) return;
+    static const char* const kLevels[] = {"hl1", "hl2", "hl3", "hl4", "hl5"};
+    int level = 0;
+    for (;; ++level) {
+        for (int i = 0; i < 5; ++i) win->SetClass(kLevels[i], i < level);
+        ctx_->Update();
+        if (header_fits() || level >= 5) break;
+    }
+    header_level_ = level;
+}
+
+// The prompt bar always fits too: key hints, verbs and links no longer shrink (a shrunk key cap pushed its letters against the right edge and
+// glued the verbs to the next cap), so when the bar is too wide it goes one step tighter: fl1 closer spacing, fl2 the "from this computer" hint
+// goes (the header button does the same), fl3 smaller type, fl4 the "open the mods folder" link goes.
+bool App::footer_fits() const {
+    Rml::Element* foot = element("foot");
+    if (!foot) return true;
+    const float left = foot->GetAbsoluteLeft(), right = left + foot->GetClientWidth();
+    float prev_right = -1e9f;
+    bool in_prompts = false;
+    std::function<bool(Rml::Element*)> walk = [&](Rml::Element* group) {
+        for (int i = 0; i < group->GetNumChildren(); ++i) {
+            Rml::Element* c = group->GetChild(i);
+            if (!laid_out(c) || c->GetOffsetWidth() <= 0.5f || c->IsClassSet("sp")) continue;
+            if (c->IsClassSet("prompts")) {
+                in_prompts = true;
+                if (!walk(c)) return false;
+                in_prompts = false;
+                continue;
+            }
+            const float l = c->GetAbsoluteLeft(), r = l + c->GetOffsetWidth();
+            if (l < left - 0.5f || r > right + 0.5f) return false;
+            if (l < prev_right + (in_prompts ? -0.5f : 12.f)) return false;   // the links keep a clear gap from the prompts and from each other
+            prev_right = r;
+        }
+        return true;
+    };
+    return walk(foot);
+}
+
+void App::fit_footer() {
+    Rml::Element* win = element("win");
+    if (!win || !ctx_) return;
+    static const char* const kLevels[] = {"fl1", "fl2", "fl3", "fl4"};
+    int level = 0;
+    for (;; ++level) {
+        for (int i = 0; i < 4; ++i) win->SetClass(kLevels[i], i < level);
+        ctx_->Update();
+        if (footer_fits() || level >= 4) break;
+    }
+    footer_level_ = level;
+}
+
 void App::rebuild_nav() {
     if (!doc_) return;
+    fit_header();
+    fit_footer();
     nav_elements_.clear();
     nav_order_.clear();
     nav_.begin_rebuild();
@@ -333,8 +434,27 @@ void App::focus_node(const std::string& id) {
     kb_focus_ = id;
     it->second->SetClass("kb", true);
     it->second->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
+    scroll_to_edges(it->second);
     refresh_ctx(it->second);
     dirty_ = true;
+}
+
+// "Nearest" only brings the focused element into view, so the title above the first button of a panel stays cut off. The first
+// focusable thing of a scrolling box shows the very top of it, the last one the very bottom (the mouse wheel reaches both).
+void App::scroll_to_edges(Rml::Element* el) {
+    Rml::Element* sc = el ? el->GetParentNode() : nullptr;
+    while (sc && !(sc->GetScrollHeight() > sc->GetClientHeight() + 1 && sc->GetClientHeight() > 0 && sc->GetTagName() != "body" && sc->GetId() != "win")) sc = sc->GetParentNode();
+    if (!sc) return;
+    const float y = el->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+    bool first = true, last = true;
+    for (const auto& [id, e] : nav_elements_) {
+        if (e == el || !sc->Contains(e)) continue;
+        const float ey = e->GetAbsoluteOffset(Rml::BoxArea::Border).y;
+        if (ey < y - 0.5f) first = false;
+        if (ey > y + 0.5f) last = false;
+    }
+    if (first) sc->SetScrollTop(0);
+    else if (last) sc->SetScrollTop(sc->GetScrollHeight() - sc->GetClientHeight());
 }
 
 // --- the context line and the prompt glyphs ------------------------------------------------------------------------------
@@ -370,7 +490,7 @@ void App::refresh_ctx(Rml::Element* hover) {
             case Screen::Setup: key = "ctx.setup"; break;
             case Screen::Library: key = "ctx.lib"; break;
             case Screen::Explore: key = "ctx.explore"; break;
-            case Screen::Collections: key = "ctx.coll"; break;
+            case Screen::Collections: key = state_.coll.tab == "install" ? "ctx.coll.install" : "ctx.coll.share"; break;
             case Screen::Restore: key = "ctx.restore"; break;
         }
         text = loc_.tr(state_.modal.kind != ModalKind::None ? "ctx.modal" : key);
@@ -410,6 +530,7 @@ void App::after_setup_info(const SetupInfo& si) {
 void App::start() {
     if (!loc_.set_language(settings_.lang)) loc_.set_language("pt-BR");
     state_.lang = loc_.language();
+    load_thumb_index();
     after_setup_info(be_.setup_info());
     if (!state_.setup.program_found || !state_.setup.mods_supported || !settings_.setup_done) {
         state_.screen = Screen::Setup;
@@ -445,6 +566,7 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
                 for (const auto& m : state_.lib.mods) have = have || m.name == state_.sel;
                 if (!have) state_.sel = state_.lib.mods.empty() ? std::string() : state_.lib.mods.front().name;
                 rebuild_regions();
+                library_fetch_thumbs();
             } else {
                 show_error(*err);
             }
@@ -459,7 +581,28 @@ void App::select_mod(const std::string& name) {
     rebuild_regions();
 }
 
+bool App::is_manager_mod(const std::string& name) const {
+    for (const auto& m : state_.lib.mods)
+        if (m.name == name) return m.made_by_manager;
+    return false;
+}
+
+std::string App::with_warnings(std::string base, const std::vector<std::string>& w) const {
+    size_t shown = 0;
+    for (const auto& line : w) {
+        if (line.empty() || shown == 2) continue;
+        base += "\n" + line;
+        ++shown;
+    }
+    size_t rest = 0;
+    for (const auto& line : w)
+        if (!line.empty()) ++rest;
+    if (rest > shown) base += "\n" + loc_.tr("toast.more_warnings", {std::to_string(rest - shown)});
+    return base;
+}
+
 void App::toggle_mod(const std::string& name) {
+    if (is_manager_mod(name)) return set_toast(loc_.tr("merged.fixed"));
     if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));   // the game ignores load_order.txt: nothing would change
     bool now_on = false;
     for (auto& m : state_.lib.mods)
@@ -481,6 +624,7 @@ void App::toggle_mod(const std::string& name) {
 }
 
 void App::move_mod(const std::string& name, int how, unsigned amount) {
+    if (is_manager_mod(name)) return set_toast(loc_.tr("merged.fixed"));
     if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));
     // optimistic local move for up / down by one
     auto& v = state_.lib.mods;
@@ -734,7 +878,7 @@ void App::run_install(const std::string& path, const std::string& name, int vari
             // A changed program is read by the game's own Fix it, not here (docs/143 4g): say so instead of calling it an error.
             if (r.problem == "program") set_toast(loc_.tr("toast.program_fix", {r.name}));
             else if (r.profile_active) set_toast(loc_.tr("toast.installed_profile", {r.name}));
-            else set_toast(loc_.tr("toast.installed", {r.name}));
+            else set_toast(with_warnings(loc_.tr("toast.installed", {r.name}), r.warnings));
         });
 }
 
@@ -1034,6 +1178,7 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "rm") {
+        if (is_manager_mod(a1)) return set_toast(loc_.tr("merged.fixed"));
         Modal m;
         m.kind = ModalKind::Uninstall;
         m.arg = a1;
@@ -1746,6 +1891,11 @@ bool App::text_field_focused() const {
 bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
     if (ctrl && k == Key::O) {
         if (down && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup) do_action("pcpick");
+        else if (down && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // the same shortcut inside the dialog: look in another folder
+        return true;
+    }
+    if (ctrl && k == Key::V && state_.screen == Screen::Collections && state_.coll.tab == "install" && state_.modal.kind == ModalKind::None && !text_field_focused()) {
+        if (down) do_action("cpaste");   // Ctrl+V on the install tab pastes the code from the clipboard
         return true;
     }
     if (text_field_focused()) {
@@ -1765,7 +1915,6 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
         if (k == Key::Enter && ctx_->GetFocusElement()->GetTagName() == "input") {
             if (state_.modal.kind == ModalKind::RestoreNew) do_action("rpok");
             else if (state_.modal.kind == ModalKind::NewGroup) do_action("ngok");
-            else if (state_.modal.kind == ModalKind::CollectionOpen) do_action("copengo");
             else if (state_.modal.kind == ModalKind::CatalogSources) do_action("srcadd");
             else if (state_.modal.kind == ModalKind::NexusLogin) do_action("nxlogingo");
             else if (state_.modal.kind == ModalKind::NexusLink) do_action("nxlinkgo");
@@ -1821,7 +1970,20 @@ void App::move_focus(Dir d) {
         if (!nav_.focused().empty()) focus_node(nav_.focused());
         return;
     }
-    if (nav_.move(d)) focus_node(nav_.focused());
+    if (nav_.move(d)) {
+        focus_node(nav_.focused());
+        return;
+    }
+    // nothing further in that direction: a scrolling box still shows what is above / below the focused thing
+    if ((d == Dir::Up || d == Dir::Down) && nav_elements_.count(nav_.focused())) {
+        Rml::Element* sc = nav_elements_[nav_.focused()]->GetParentNode();
+        while (sc && !(sc->GetScrollHeight() > sc->GetClientHeight() + 1 && sc->GetClientHeight() > 0 && sc->GetId() != "win")) sc = sc->GetParentNode();
+        if (sc) {
+            const float max_top = sc->GetScrollHeight() - sc->GetClientHeight();
+            sc->SetScrollTop(d == Dir::Up ? 0.f : max_top);
+            dirty_ = true;
+        }
+    }
 }
 
 void App::tab_focus(bool forward) {
@@ -1891,7 +2053,8 @@ void App::handle_ui_action(UiAction a) {
             break;
         }
         case UiAction::Context:
-            if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
+            if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // Triangle / Y: look in another folder
+            else if (kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
             else if (!in_modal && state_.screen == Screen::Explore && kb_focus_.rfind("side|", 0) == 0 && !state_.ex.sel.empty()) do_action("nxpage|" + state_.ex.sel);   // Y: open on Nexus
             break;
         case UiAction::Primary:   // Start: the screen's main action

@@ -208,6 +208,7 @@ Key to_key(SDL_Keycode k) {
         case SDLK_R: return Key::R;
         case SDLK_F: return Key::F;
         case SDLK_O: return Key::O;
+        case SDLK_V: return Key::V;
         default: return Key::Other;
     }
 }
@@ -460,6 +461,7 @@ bool save_surface(SDL_Surface* s, const std::string& path) { return SDL_SavePNG(
 struct ScriptHooks {
     std::vector<std::string> events;   // dialogs asked for, clipboard, raise ... since the last step
     std::string answer;                // what a dialog answers ("" = cancelled)
+    std::string clip;                  // what the clipboard holds (the script's "setclip")
     std::vector<std::pair<std::function<void(const std::string&)>, std::string>> pending;
 };
 
@@ -569,6 +571,69 @@ std::string describe_element(Rml::Element* e, int W, int H) {
     return o;
 }
 
+/// Every piece of visible text with its box, colour, size and the opacity it is drawn with (for tools/contrast_check.py: the contrast of the
+/// text against the brightest background it can get). `px` is in layout pixels (dp x scale).
+std::string utf8_cut(const std::string& s, size_t n) {   // at most n bytes, never inside a character
+    if (s.size() <= n) return s;
+    size_t k = n;
+    while (k > 0 && (static_cast<unsigned char>(s[k]) & 0xC0) == 0x80) --k;
+    return s.substr(0, k);
+}
+
+std::string text_dump(Rml::Context* ctx, Rml::Element* root, int W, int H) {
+    std::string out;
+    int n = 0;
+    std::function<void(Rml::Element*)> walk = [&](Rml::Element* e) {
+        bool own = false;
+        std::string text;
+        Rml::ElementText* first_text = nullptr;
+        for (int i = 0; i < e->GetNumChildren(true); ++i)
+            if (auto* t = dynamic_cast<Rml::ElementText*>(e->GetChild(i))) {
+                own = true;
+                text += t->GetText();
+                if (!first_text) first_text = t;
+            }
+        if (own && e->IsVisible(true)) {
+            size_t b = text.find_first_not_of(" \t\r\n");
+            if (b != std::string::npos) {
+                BoxF full, seen;
+                element_boxes(first_text ? static_cast<Rml::Element*>(first_text) : e, W, H, full, seen);   // the text's own box (its lines), not the block it sits in
+                if (area(full) < 4.f) element_boxes(e, W, H, full, seen);
+                {   // the content box: the element's own border and padding (a button's outline) are not the ground its letters are read on
+                    const Rml::Vector2f co = e->GetAbsoluteOffset(Rml::BoxArea::Content), cs = e->GetBox().GetSize(Rml::BoxArea::Content);
+                    BoxF c{std::max(co.x, seen.x0), std::max(co.y, seen.y0), std::min(co.x + cs.x, seen.x1), std::min(co.y + cs.y, seen.y1)};
+                    if (area(c) >= 4.f) seen = c;
+                    // an icon (a badge, an orb) in front of the words is not their ground: the words are measured to the right of the last such child
+                    for (int i = 0; i < e->GetNumChildren(); ++i) {
+                        Rml::Element* ch = e->GetChild(i);
+                        if (dynamic_cast<Rml::ElementText*>(ch)) continue;
+                        const Rml::Vector2f o = ch->GetAbsoluteOffset(Rml::BoxArea::Border), z = ch->GetBox().GetSize(Rml::BoxArea::Border);
+                        if (z.x > 0 && o.x + z.x > seen.x0 && o.x + z.x < seen.x1 - 4.f && o.x < seen.x0 + (seen.x1 - seen.x0) * 0.5f) seen.x0 = o.x + z.x;
+                    }
+                }
+                std::string by_;
+                if (area(full) > 0 && area(seen) >= 0.9f * area(full) && unobscured_points(e, seen, by_) >= 3) {
+                    const auto& cv = e->GetComputedValues();
+                    const auto c = cv.color();
+                    float op = 1.f;
+                    for (Rml::Element* p = e; p; p = p->GetParentNode()) op *= p->GetComputedValues().opacity();
+                    char buf[320];
+                    std::snprintf(buf, sizeof buf, "{\"rect\":[%.0f,%.0f,%.0f,%.0f],\"color\":[%d,%d,%d,%d],\"px\":%.1f,\"bold\":%s,\"opacity\":%.2f,", seen.x0, seen.y0, seen.x1 - seen.x0, seen.y1 - seen.y0,
+                                  int(c.red), int(c.green), int(c.blue), int(c.alpha), cv.font_size(), cv.font_weight() == Rml::Style::FontWeight::Bold ? "true" : "false", op);
+                    std::string cls;
+                    for (Rml::Element* p = e; p && cls.size() < 80; p = p->GetParentNode())
+                        if (!p->GetClassNames().empty() || !p->GetId().empty()) cls += p->GetTagName() + (p->GetId().empty() ? "" : "#" + p->GetId()) + (p->GetClassNames().empty() ? "" : "." + p->GetClassNames()) + " < ";
+                    out += std::string(n++ ? "," : "") + buf + "\"text\":\"" + jesc(utf8_cut(text.substr(b), 40)) + "\",\"cls\":\"" + jesc(cls) + "\"}";
+                }
+            }
+        }
+        for (int i = 0; i < e->GetNumChildren(); ++i) walk(e->GetChild(i));
+    };
+    (void)ctx;
+    walk(root);
+    return "[" + out + "]";
+}
+
 const char* screen_name(Screen s) {
     switch (s) {
         case Screen::Setup: return "setup";
@@ -621,6 +686,7 @@ struct ScriptEnv {
     std::function<SDL_Surface*()> grab;   // draws the frame off screen and returns a new surface (caller frees)
     ScriptHooks& hooks;
     std::function<std::string()> last_url;
+    std::function<void(double)> fog_advance;   // moves the fog by so many seconds (the contrast check samples several positions)
 };
 
 int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::path& shots, const std::string& prefix, const std::string& first_pad) {
@@ -834,7 +900,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_Keycode> kc = {
                 {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Enter", SDLK_RETURN}, {"Esc", SDLK_ESCAPE},
                 {"Space", SDLK_SPACE}, {"Backspace", SDLK_BACKSPACE}, {"Tab", SDLK_TAB}, {"PageUp", SDLK_PAGEUP}, {"PageDown", SDLK_PAGEDOWN},
-                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"Delete", SDLK_DELETE}};
+                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"V", SDLK_V}, {"Delete", SDLK_DELETE}};
             std::string k = arg;
             SDL_Keymod mod = SDL_KMOD_NONE;
             if (k.rfind("Shift+", 0) == 0) mod = SDL_KMOD_LSHIFT, k = k.substr(6);
@@ -870,6 +936,46 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             ev.wheel.mouse_x = mx;
             ev.wheel.mouse_y = my;
             send(ev);
+        } else if (verb == "textdump") {
+            extra += ",\"texts\":" + text_dump(env.ctx, env.app.document(), env.W, env.H);
+        } else if (verb == "keycaps") {   // every key cap: its box, the box of its letters and the gaps (the automatic centring check)
+            std::string list;
+            std::function<void(Rml::Element*)> walk = [&](Rml::Element* e) {
+                if ((e->IsClassSet("kc") || e->IsClassSet("ksel") || e->IsClassSet("xb")) && e->IsVisible(true)) {
+                    const Rml::Vector2f bo = e->GetAbsoluteOffset(Rml::BoxArea::Border), bz = e->GetBox().GetSize(Rml::BoxArea::Border);
+                    for (int i = 0; i < e->GetNumChildren(true); ++i)
+                        if (auto* t = dynamic_cast<Rml::ElementText*>(e->GetChild(i))) {
+                            BoxF full{0, 0, 0, 0};
+                            if (!t->GetLines().empty()) {   // the first line: where the letters really are
+                                const auto& ln = t->GetLines().front();
+                                const Rml::Vector2f to = t->GetAbsoluteOffset(Rml::BoxArea::Border);
+                                const float lh = t->GetComputedValues().font_size() * 0.7f;   // cap height: what the eye centres
+                                full = {to.x + ln.position.x, to.y + ln.position.y - lh, to.x + ln.position.x + ln.width, to.y + ln.position.y};
+                            }
+                            char buf[256];
+                            std::snprintf(buf, sizeof buf, "%s{\"text\":\"%s\",\"box\":[%.1f,%.1f,%.1f,%.1f],\"letters\":[%.1f,%.1f,%.1f,%.1f]}", list.empty() ? "" : ",", jesc(t->GetText()).c_str(),
+                                          bo.x, bo.y, bz.x, bz.y, full.x0, full.y0, full.x1 - full.x0, full.y1 - full.y0);
+                            list += buf;
+                            break;
+                        }
+                }
+                for (int i = 0; i < e->GetNumChildren(); ++i) walk(e->GetChild(i));
+            };
+            if (env.app.document()) walk(env.app.document());
+            extra += ",\"keycaps\":[" + list + "]";
+        } else if (verb == "hidetext") {   // the same screen without any glyph: what the text is drawn on
+            std::function<void(Rml::Element*)> hide = [&](Rml::Element* e) {
+                e->SetProperty("color", "#00000000");
+                for (int i = 0; i < e->GetNumChildren(); ++i) hide(e->GetChild(i));
+            };
+            if (env.app.document()) hide(env.app.document());
+            env.ctx->Update();
+            env.settle();
+        } else if (verb == "fogadv") {
+            if (env.fog_advance) env.fog_advance(std::atof(arg.c_str()));
+            env.settle();
+        } else if (verb == "setclip") {   // what the clipboard holds from now on (a code to paste)
+            env.hooks.clip = arg;
         } else if (verb == "wait") {
             const double secs = std::atof(arg.c_str());
             for (double t = 0; t < secs; t += 1.0 / 30.0) app.update(1.0 / 30.0);
@@ -886,7 +992,14 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             Rml::ElementList found;
             if (app.document()) app.document()->QuerySelectorAll(found, arg);
             std::string list;
-            for (size_t i = 0; i < found.size(); ++i) list += std::string(i ? "," : "") + describe_element(found[i], env.W, env.H);
+            size_t shown = 0;
+            for (size_t i = 0; i < found.size(); ++i) {
+                bool hidden = false;   // display:none (itself or an ancestor) keeps a stale box: it is not on screen, so it is not described
+                for (Rml::Element* e = found[i]; e; e = e->GetParentNode())
+                    if (e->GetComputedValues().display() == Rml::Style::Display::None) hidden = true;
+                if (hidden) continue;
+                list += std::string(shown++ ? "," : "") + describe_element(found[i], env.W, env.H);
+            }
             extra += ",\"probe\":[" + list + "]";
         } else if (verb == "edges") {
             // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
@@ -1052,10 +1165,14 @@ int run_bench(App& app, FramePainter& painter, SDL_Renderer* renderer, int W, in
 }
 
 int run_snapshot(const Args& a, const fs::path& assets) {
-    const std::string screen = a.get("--screen", "library");
+    // "his-<screen>": the same screen on a library like the owner's (long names, conflicts, merged textures, many restore points)
+    const bool his = a.get("--screen", "library").rfind("his-", 0) == 0;
+    const std::string screen = his ? a.get("--screen").substr(4) : a.get("--screen", "library");
     const std::string out = a.get("--snapshot");
     int W = kDefaultW, H = kDefaultH;
     if (a.has("--size")) std::sscanf(a.get("--size").c_str(), "%dx%d", &W, &H);
+    // --scale N: the Windows display scale (1, 1.25, 1.5 ...): the interface is laid out in W/N x H/N density-independent pixels, as in the real window
+    const float snap_scale = std::max(0.5f, std::min(4.f, float(std::atof(a.get("--scale", "1").c_str()))));
 
     // Rendering: a hidden window with the same SDL renderer the real window uses (Direct3D 11 on a normal PC), drawn to an
     // off-screen texture and read back; nothing is ever shown on screen. DESMM_SNAPSHOT_RENDERER=software (or a machine with
@@ -1104,6 +1221,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         Rml::Initialise();
         if (!load_fonts(assets)) std::fprintf(stderr, "fonts not found in %s\n", (assets / "fonts").string().c_str());
         Rml::Context* ctx = Rml::CreateContext("snapshot", Rml::Vector2i(W, H));
+        ctx->SetDensityIndependentPixelRatio(snap_scale);
 
         Localizer loc;
         loc.set_fallback("en");
@@ -1114,12 +1232,14 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         Fixture fx = Fixture::Library;
         bool setup_done = true;
         if (screen == "setup" || screen == "setup-old" || screen == "setup-notfound") setup_done = false;
-        if (screen == "empty" || screen == "setup-art") fx = Fixture::Empty;
+        if (screen == "empty" || screen == "setup-art" || screen == "collections-empty") fx = Fixture::Empty;
         else if (screen == "found") fx = Fixture::Found;
         else if (screen == "firstdone") fx = Fixture::FirstDone;
         else if (screen == "open") fx = Fixture::Open;
         else if (screen == "program" || screen == "program-detail") fx = Fixture::Program;
         else if (screen == "profile") fx = Fixture::Profile;
+        else if (screen == "merged") fx = Fixture::Merged;
+        if (his) fx = Fixture::His;
         // --real: the real core on test folders (--mods / --data / --program), for end-to-end checks; never the player's data
         // unless the caller points it there.
         std::unique_ptr<Backend> owned;
@@ -1194,6 +1314,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         // --input-script: the dialogs, the clipboard and window requests are only written down (and answered by the script)
         const bool scripted = a.has("--input-script");
         ScriptHooks hooks;
+        if (!scripted) {   // a plain snapshot: the clipboard is just a string (the Collections states copy and paste through it)
+            plat.set_clipboard = [&hooks](const std::string& t) { hooks.clip = t; };
+            plat.get_clipboard = [&hooks] { return hooks.clip; };
+        }
         if (scripted) {
             using Cb = std::function<void(const std::string&)>;
             auto ask = [&hooks](const std::string& what, const Cb& cb) {
@@ -1205,7 +1329,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             plat.pick_json = [ask](const Cb& cb) { ask("pick_json", cb); };
             plat.pick_save_zip = [ask](const std::string& name, const Cb& cb) { ask("pick_save_zip:" + name, cb); };
             plat.pick_save_json = [ask](const std::string& name, const Cb& cb) { ask("pick_save_json:" + name, cb); };
-            plat.set_clipboard = [&hooks](const std::string& t) { hooks.events.push_back("clipboard:" + t.substr(0, 40)); };
+            plat.set_clipboard = [&hooks](const std::string& t) {
+                hooks.events.push_back("clipboard:" + std::to_string(t.size()) + ":" + t.substr(0, 40));
+                hooks.clip = t;
+            };
+            plat.get_clipboard = [&hooks] { return hooks.clip; };
             plat.minimize = [&hooks] { hooks.events.push_back("minimize"); };
             plat.maximize = [&hooks] { hooks.events.push_back("maximize"); };
             plat.close = [&hooks] { hooks.events.push_back("close"); };
@@ -1221,6 +1349,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             BackdropPainter backdrop(renderer);
             backdrop.set_cached(is_software(renderer));
             backdrop.load(kit);
+            if (a.has("--fog-t")) backdrop.advance(std::atof(a.get("--fog-t").c_str()), true);   // the contrast check looks at several fog positions
             std::error_code kec;
             app.set_art_present(fs::exists(kit / "logo.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
@@ -1231,6 +1360,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 for (int i = 0; i < 6; ++i) app.update(0);
             };
             const bool fx_mode = !real;
+            if (fx_mode)   // made-up cached pictures for some of the sample mods (the others keep the placeholder), as when their Nexus pictures were fetched before
+                for (const auto& [cid, n] : {std::pair<const char*, int>{"flare", 21}, {"fog", 22}, {"hdui", 23}}) {
+                    const std::string f = backend.nexus_thumb("https://staticdelivery.nexusmods.com/fixture/" + std::to_string(n) + (n % 2 ? ".jpeg" : ".png"));
+                    if (!f.empty()) st.thumb_index[cid] = f;
+                }
             if (fx_mode && screen == "empty") st.show_stepper = true;
             if (screen == "found") st.found_notice = true;
             if (screen == "firstdone") st.first_done = true;
@@ -1322,10 +1456,43 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.updates_checked = true;
                 app.dispatch("sel|Correção de reflexo de lente (exemplo)");
             }
-            if (screen == "collections" || screen == "collections-import" || screen == "modal-sources") {
+            const bool coll_screen = screen.rfind("collections", 0) == 0;
+            if (coll_screen || screen == "modal-sources") {
                 app.dispatch("go|coll");
                 settle();
+            }
+            // the page's states: collections (the list of my mods), -code (a code made), -paste (the install tab), -review (a pasted code read back),
+            // -bad (a cut code), -installing, -installed, -empty (nothing to share); -import is a friend's list made up by hand
+            const bool made = screen == "collections-code" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed";
+            if (made || screen == "modal-sources") {
                 app.dispatch("cshare");
+                settle();
+            }
+            if (screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed") {
+                app.dispatch("ccopy");   // the real way a friend gets it: copy here, paste there
+                if (fixture) {            // the friend does not have two of the mods
+                    fixture->remove_mod("Névoa e luz mais limpas (exemplo)");
+                }
+                if (screen == "collections-bad") hooks.clip = hooks.clip.substr(0, hooks.clip.size() * 3 / 5);
+                app.dispatch("ctab|install");
+                app.dispatch("cpaste");
+                settle();
+            }
+            if (screen == "collections-paste") {
+                app.dispatch("ctab|install");
+                settle();
+            }
+            if (screen == "collections-installing") {
+                Job j;
+                j.id = 1;
+                j.kind = "collection";
+                j.mod = "Meu jogo";
+                j.percent = 42;
+                st.jobs.push_back(j);
+            }
+            if (screen == "collections-installed") {
+                app.dispatch("cplango");
+                settle();
             }
             if (screen == "collections-import") {
                 // a collection from someone else: one mod is installed, one is to be downloaded, one is Nexus only, one is in no catalog
@@ -1336,15 +1503,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                            {"fog", "Névoa e luz mais limpas (exemplo)", "1.0", "soft", {}, "", true, ""},
                            {"hdui", "Ícones de interface em HD (exemplo)", "1.3", "", {}, "", true, ""},
                            {"", "Meu ajuste de texturas", "", "", {}, "", false, "https://example.invalid/meu-ajuste"}};
-                PlanView pv;
-                ErrorInfo pe;
-                if (fixture && fixture->collection_plan(collection_to_file_text(c), pv, pe)) {
-                    st.coll.plan = pv;
-                    st.coll.plan_source = "code";
-                    Modal m;
-                    m.kind = ModalKind::CollectionPlan;
-                    st.modal = m;
-                }
+                hooks.clip = collection_to_code(c);
+                app.dispatch("ctab|install");
+                app.dispatch("cpaste");
+                settle();
             }
             if (screen == "modal-sources") {
                 st.ex.sources = {{"https://catalogo.exemplo.invalid/index.json", true}, {"C:\\Users\\Fábio\\mods-teste\\index.json", false}};
@@ -1402,6 +1564,12 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.modal.kind = ModalKind::Error;
                 st.modal.error.code = 21;
             }
+            if (screen == "toast-warn")
+                app.show_install_toast(loc.tr("toast.installed", {"Mapa HD"}), {"AVISO: 3 arquivos do pacote n\xC3\xA3o foram lidos pela ferramenta e ficaram de fora.", "ATEN\xC3\x87\xC3\x83O: o arquivo da fonte vem de outra vers\xC3\xA3o do jogo.", "AVISO: um terceiro aviso."});
+            if (screen == "modal-pcpick") {
+                app.dispatch("pcpick");
+                settle();
+            }
             if (screen == "modal-uninstall") app.dispatch("rm|Correção de reflexo de lente (exemplo)");
             if (screen == "modal-restore-new") {
                 app.dispatch("go|restore");
@@ -1454,6 +1622,8 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 st.updates_checked = true;
                 st.modal.kind = ModalKind::UpdateCentre;
             }
+            if (screen == "toast") app.show_toast(loc.tr("toast.installed", {"Tradução PT-BR"}));   // the message the owner saw as a tall strip
+            if (screen == "toast-long") app.show_toast(loc.tr("toast.report", {"C:\\Users\\Jogador\\Documents\\Demon's Souls Mod Manager\\Relatórios\\relatorio-2026-12-21-1432.zip"}));
             if (screen == "modal-newgroup") app.dispatch("newgroup");
             if (a.has("--do")) {
                 std::stringstream ss(a.get("--do"));
@@ -1491,13 +1661,13 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     SDL_SetRenderTarget(renderer, target);
                     SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
                     SDL_RenderClear(renderer);
-                    hero.draw(W, 1.f, 32.f);
+                    hero.draw(W, snap_scale, 32.f * snap_scale);
                     backdrop.draw(W, H);
                     SDL_RenderTexture(renderer, layer, nullptr, nullptr);
                 } else {
                     SDL_SetRenderDrawColor(renderer, 11, 10, 8, 255);
                     SDL_RenderClear(renderer);
-                    hero.draw(W, 1.f, 32.f);
+                    hero.draw(W, snap_scale, 32.f * snap_scale);
                     backdrop.draw(W, H);
                     render.begin_frame();
                     ctx->Render();
@@ -1530,7 +1700,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 } else {
                     SDL_Window* input_win = hidden ? hidden : SDL_CreateWindow("snapshot-input", W, H, SDL_WINDOW_HIDDEN);
                     const fs::path shots = a.has("--shots") ? path_from_utf8(a.get("--shots")) : path_from_utf8(out).parent_path();
-                    ScriptEnv env{app, ctx, input_win, renderer, W, H, settle, grab, hooks, [fixture]() { return fixture ? fixture->last_url : std::string(); }};
+                    ScriptEnv env{app, ctx, input_win, renderer, W, H, settle, grab, hooks, [fixture]() { return fixture ? fixture->last_url : std::string(); }, [&backdrop](double t) { backdrop.advance(t, true); }};
                     rc = run_input_script(env, a.get("--input-script"), shots, a.get("--shot-prefix", "step"), a.get("--pad", "xbox"));
                     if (input_win != hidden) SDL_DestroyWindow(input_win);
                 }
@@ -1713,6 +1883,14 @@ int main(int argc, char** argv) {
         SDL_ShowSaveFileDialog(dialog_cb, new Chosen(cb), window, filters, 1, name.c_str());
     };
     plat.set_clipboard = [](const std::string& text) { SDL_SetClipboardText(text.c_str()); };
+    plat.get_clipboard = [] {
+        std::string out;
+        if (char* t = SDL_GetClipboardText()) {
+            out = t;
+            SDL_free(t);
+        }
+        return out;
+    };
     plat.raise = [window] {
         SDL_RestoreWindow(window);
         SDL_RaiseWindow(window);

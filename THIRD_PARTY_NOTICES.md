@@ -104,3 +104,9 @@ for the contract (`docs/soulbrandt-contract.md`).
 | Component | Where | Licence | Notes |
 |---|---|---|---|
 | **stb_image** 2.34 and **stb_image_write** (Sean Barrett and contributors) | `third_party/stb/` | MIT or public domain (the choice is stated at the end of each header) | stb_image reads the JPEG and PNG pictures of Nexus mods that the window shows on the cards (JPEG is not covered by SDL's reader); stb_image_write is used by the tests only, to make a synthetic JPEG |
+
+## libwebp (vendored, decoder only)
+
+| Component | Where | Licence | Notes |
+|---|---|---|---|
+| **libwebp** 1.5.0 (Google Inc.), the decoder part (`src/dec`, `src/dsp`, `src/utils`, `src/webp`, and the `src/enc` headers that `dsp/lossless.h` includes) | `third_party/libwebp/` | BSD-3-Clause (`third_party/libwebp/COPYING`, patent grant in `PATENTS`) | Nexus Mods' picture servers send every thumbnail as WebP, so the cards, the side panel and the Library need a WebP reader. No encoder is built. |

@@ -81,6 +81,7 @@ struct Platform {
     std::function<void(const std::function<void(const std::string&)>& chosen)> pick_json;           // a collection file to open
     std::function<void(const std::string& default_name, const std::function<void(const std::string&)>& chosen)> pick_save_json;
     std::function<void(const std::string& text)> set_clipboard;
+    std::function<std::string()> get_clipboard;                  // the text on the clipboard ("" if none)
     std::function<void()> art_ready;     // the header pictures were just made: load them
     std::function<void()> raise;         // bring the window to the front (a download link arrived from the browser)
 };
@@ -130,6 +131,9 @@ public:
     void set_live_motion(bool live);
     /// How often the moving fog is redrawn (100 ms; the window asks for 200 ms on the software renderer, where a frame
     /// costs CPU time).
+    /// Shows the floating message (snapshots and tests; the program itself calls this when something finishes).
+    void show_toast(const std::string& text) { set_toast(text); }
+    void show_install_toast(const std::string& text, const std::vector<std::string>& warnings) { set_toast(with_warnings(text, warnings)); }
     void set_fog_interval_ms(int ms) { fog_interval_ms_ = ms > 0 ? ms : 100; }
     /// The background fog is moving now (not paused by the player, by Windows' setting, or by an inactive window).
     bool fog_running() const;
@@ -143,6 +147,9 @@ public:
     /// Snapshot helpers: set what a screen needs without going through the backend.
     AppState& mutable_state() { return state_; }
     void rebuild_nav();
+    /// Test hook: the header's current squeeze level (0 = everything shown; see fit_header).
+    int header_level() const { return header_level_; }
+    int footer_level() const { return footer_level_; }
     /// Test hook (scripted input runs, desmm-ui --input-script): the navigation graph, the id that has the focus ring and the
     /// element behind a navigation id. Read only; nothing a player can reach.
     const NavGraph& nav() const { return nav_; }
@@ -200,6 +207,8 @@ private:
     void ensure_nexus();
     void nexus_search(bool reset);
     void nexus_fetch_thumbs();
+    void library_fetch_thumbs();
+    void ensure_nexus_stub(const ModRow& m);
     void nexus_fetch_detail(const std::string& id);
     void refresh_nexus_account(bool validate);
     void open_nexus_login(const std::string& note = {});
@@ -213,7 +222,7 @@ private:
     void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name, const std::string& retry = {});
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);
-    void plan_collection_from(const std::string& text, const std::string& source);
+    void plan_collection_from(const std::string& text, const std::string& source, bool after_install = false);
     void start_collection_install(bool allow_unverified);
     void open_catalog_sources();
     void maybe_prepare_art();
@@ -226,6 +235,9 @@ private:
     void apply_game_state(bool running);
     void poll_game();
     void set_toast(const std::string& t);
+    /// "Installed" plus what the build tool asked the player to know (the first two remarks, then "+N").
+    std::string with_warnings(std::string base, const std::vector<std::string>& warnings) const;
+    bool is_manager_mod(const std::string& name) const;   // the combined texture pack: no toggle, move or uninstall
     Job* find_job(int id);
     void change_language(const std::string& lang);
     void after_setup_info(const SetupInfo& si);
@@ -236,6 +248,9 @@ private:
     void tab_focus(bool forward);   // Tab / Shift+Tab: the next / previous focusable thing in document order
     void click_focused();
     void focus_node(const std::string& id);
+    void scroll_to_edges(Rml::Element* el);
+    void load_thumb_index();
+    void note_thumb(const std::string& id, const std::string& file);
     void clear_kb_focus();
     /// The line under the header band: what the focused (or hovered) thing does, or the screen's own sentence.
     void refresh_ctx(Rml::Element* hover = nullptr);
@@ -278,12 +293,19 @@ private:
     double poll_in_ = 2.5;            // seconds until the next "is the game running" check
     bool poll_inflight_ = false;
     bool dirty_ = false;
+    void fit_header();
+    bool header_fits() const;
+    void fit_footer();
+    bool footer_fits() const;
+    int footer_level_ = 0;
+    int header_level_ = 0;
     bool window_active_ = true;
     int fog_interval_ms_ = 100;
     bool snapshot_mode_ = false;
     double toast_left_ = 0;
     std::string assets_dir_;              // the folder holding ui/, lang/, licenses/ (the parent of the ui folder)
     std::string pending_catalog_id_;      // a catalog install waiting for the player's answer about a missing SHA-256
+    std::set<std::string> library_thumbs_tried_;   // installed Nexus mods whose picture was asked for
     std::set<std::string> thumbs_tried_;  // Nexus rows whose picture was asked for (one try each)
     std::set<std::string> detail_pending_;   // Nexus rows whose page is being fetched
     std::string pending_nxm_;                // a download link that arrived before the player was signed in (kept in memory only, used once)

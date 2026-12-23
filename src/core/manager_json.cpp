@@ -53,6 +53,18 @@ Json mod_info_json(const ModInfo& m) {
     j.set("problem", std::move(p));
     j.set("files", m.files);
     j.set("unused_files", m.unused_files);
+    j.set("unread_files", m.unread_files);
+    Json unread = Json::array_();
+    for (const UnreadGroup& g : m.unread) {
+        Json x = Json::object_();
+        x.set("code", g.code);
+        x.set("reason", g.reason);
+        x.set("reason_pt", g.reason_pt);
+        x.set("count", g.count);
+        x.set("samples", strings(g.samples));
+        unread.push(std::move(x));
+    }
+    j.set("unread", std::move(unread));
     j.set("areas", strings(m.areas));
     j.set("gameplay_samples", strings(m.gameplay_samples));
     j.set("unused_samples", strings(m.unused_samples));
@@ -330,6 +342,9 @@ Json to_json(const InstallOutcome& o) {
     j.set("restore_id", o.restore_id);
     if (o.status == InstallOutcome::Status::Installed) j.set("mod", mod_info_json(o.info));
     j.set("analysis", to_json(o.analysis));
+    Json tool_warnings = Json::array_();
+    for (const auto& w : o.warnings) tool_warnings.push(w);
+    j.set("tool_warnings", std::move(tool_warnings));
     return j;
 }
 
@@ -552,6 +567,54 @@ Json to_json(const RestoreReport& r) {
     return j;
 }
 
+Json to_json(const MergeReport& r) {
+    Json j = Json::object_();
+    j.set("disc_known", r.disc_known);
+    j.set("merged_mod_present", r.merged_mod_present);
+    j.set("merged_mod_on", r.merged_mod_on);
+    j.set("up_to_date", r.up_to_date);
+    j.set("notes", strings(r.notes));
+    Json items = Json::array_();
+    for (const MergeItem& i : r.items) {
+        Json x = Json::object_();
+        x.set("path", i.path);
+        x.set("mods", strings(i.mods));
+        Json given = Json::array_();
+        for (const auto& g : i.given) given.push(strings(g));
+        x.set("given", std::move(given));
+        x.set("clashes", strings(i.clashes));
+        x.set("needed", i.needed);
+        x.set("combinable", i.combinable);
+        x.set("why_not", i.why_not);
+        items.push(std::move(x));
+    }
+    j.set("items", std::move(items));
+    Json hidden = Json::array_();
+    for (const HiddenContent& h : r.hidden) {
+        Json x = Json::object_();
+        x.set("winner", h.winner);
+        x.set("loser", h.loser);
+        x.set("paths", strings(h.paths));
+        x.set("count", h.count);
+        x.set("textures", strings(h.textures));
+        x.set("combinable", h.combinable);
+        x.set("message", h.message);
+        x.set("message_pt", h.message_pt);
+        hidden.push(std::move(x));
+    }
+    j.set("hidden", std::move(hidden));
+    return j;
+}
+
+Json to_json(const MergeOutcome& o) {
+    Json j = Json::object_();
+    j.set("action", o.action == MergeOutcome::Action::Built ? "built" : o.action == MergeOutcome::Action::Removed ? "removed" : "nothing");
+    j.set("mod", o.mod);
+    j.set("files", strings(o.files));
+    j.set("report", to_json(o.report));
+    return j;
+}
+
 Json to_json(const CheckReport& r) {
     Json j = Json::object_();
     j.set("ok", r.ok());
@@ -562,6 +625,7 @@ Json to_json(const CheckReport& r) {
         x.set("code", i.code);
         x.set("subject", i.subject);
         x.set("message", i.message);
+        x.set("message_pt", i.message_pt);
         a.push(std::move(x));
     }
     j.set("issues", std::move(a));

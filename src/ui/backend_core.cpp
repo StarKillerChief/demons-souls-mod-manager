@@ -190,6 +190,16 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         return false;
     }
     auto cf = m->conflicts(true);
+    // the same remarks the check makes about mods that hide each other's files (hidden textures / files, a stale combined pack)
+    std::map<std::string, std::vector<ModHint>> hints;
+    if (auto mp = m->merge_plan(); mp.ok()) {
+        for (const HiddenContent& h : mp->hidden)
+            hints[h.loser].push_back({"warning", h.combinable ? "conflict.hidden_textures" : "conflict.hidden_files", h.message_pt.empty() ? h.message : h.message_pt, h.message});
+        if (mp->merged_mod_present && !mp->up_to_date)
+            hints[kMergedModName].push_back({"warning", "merge.stale",
+                "As texturas combinadas n\xC3\xA3o batem mais com os mods (algum mudou). Elas s\xC3\xA3o refeitas na pr\xC3\xB3xima altera\xC3\xA7\xC3\xA3o.",
+                "The combined textures do not match the mods any more."});
+    }
     std::map<std::string, const FileConflict*> by_path;
     if (cf.ok())
         for (const auto& f : cf->files)
@@ -226,9 +236,39 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.files = v.info.files;
         r.areas = v.info.areas;
         r.features = v.info.features;
+        if (!r.online) {   // which of the files made it a gameplay mod (the first few the classifier kept), in words the window can use
+            auto add = [&](const char* code) {
+                if (std::find(r.why_offline.begin(), r.why_offline.end(), code) == r.why_offline.end()) r.why_offline.push_back(code);
+            };
+            for (const std::string& f : v.info.gameplay_samples) {
+                std::string low;
+                for (char c : f) low += (c >= 'A' && c <= 'Z') ? char(c + 32) : (c == '\\' ? '/' : c);
+                if (low.rfind("map/", 0) == 0) add("maps");
+                else if (low.rfind("param/", 0) == 0) add("params");
+                else if (low.rfind("chr/", 0) == 0) add("chars");
+                else if (low.rfind("obj/", 0) == 0) add("objects");
+                else if (low.rfind("script/", 0) == 0) add("scripts");
+                else add("other");
+            }
+            for (const std::string& f : v.info.features)
+                if (f == "program" || f == "patches" || f == "plugin") add("program");
+            if (r.why_offline.empty()) add("other");
+        }
         r.program_problem = v.info.program_problem;
         r.outside = v.outside_mods;
         r.swatch = swatch_of(r.name);
+        r.made_by_manager = r.name == kMergedModName;
+        if (auto ht = hints.find(r.name); ht != hints.end()) r.hints = ht->second;
+        if (v.info.usable() && v.info.unread_files > 0) {
+            std::string en, pt;
+            for (const UnreadGroup& g : v.info.unread) {
+                en += (en.empty() ? "" : "; ") + std::to_string(g.count) + " (" + g.reason + ")";
+                pt += (pt.empty() ? "" : "; ") + std::to_string(g.count) + " (" + g.reason_pt + ")";
+            }
+            r.hints.push_back({"info", "mod.unread_files",
+                               std::to_string(v.info.unread_files) + " arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo: " + pt + ". Eles n\xC3\xA3o mudam nada.",
+                               std::to_string(v.info.unread_files) + " of its files are not used by the game: " + en + "."});
+        }
         if (auto rp = m->reinstall_plan(r.name); rp.ok()) {
             r.reinstall_how = rp->possible ? rp->how : std::string();
             r.reinstall_why = rp->why;
@@ -250,6 +290,12 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
                 r.merged = int(it->merged);
                 r.lose = int(it->loses.size());
                 r.win = int(it->wins.size());
+                std::set<std::string> beaten;   // the tag says how many MODS it goes in front of, not how many files
+                for (const auto& f : cf->files)
+                    if (!f.merged && f.winner == r.name)
+                        for (const auto& pv : f.providers)
+                            if (pv != r.name) beaten.insert(pv);
+                r.win_mods = int(beaten.size());
                 if (!it->loses.empty()) r.lose_to = it->loses.front().winner;
             }
         }
@@ -288,11 +334,21 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     return true;
 }
 
+void CoreBackend::auto_merge(Manager* m) {
+    // plug and play: when two mods change different textures of one pack, the manager makes the combined pack by itself, with no question
+    // asked; nothing is written when no pack needs it, and an error here never fails the change the player asked for
+    if (!m) return;
+    auto r = m->merge_apply();
+    if (!r.ok()) log("merge skipped: " + r.error().message);
+    else if (r->action != MergeOutcome::Action::Nothing) log(std::string("merged textures ") + (r->action == MergeOutcome::Action::Built ? "built" : "removed"));
+}
+
 OpResult CoreBackend::set_enabled(const std::string& name, bool on) {
     ErrorInfo err;
     Manager* m = mgr(&err);
     if (!m) return {false, false, err};
     OpResult r = to_result(m->set_enabled(name, on));
+    if (r.ok) auto_merge(m);
     return r;
 }
 
@@ -309,7 +365,9 @@ OpResult CoreBackend::move(const std::string& name, int how, unsigned amount) {
         case 3: spec.kind = MoveSpec::Kind::Bottom; break;
         default: spec.kind = MoveSpec::Kind::ToIndex; break;
     }
-    return to_result(m->move(name, spec));
+    OpResult r = to_result(m->move(name, spec));
+    if (r.ok) auto_merge(m);
+    return r;
 }
 
 OpResult CoreBackend::set_meta(const std::string& name, const MetaChange& c) {
@@ -359,6 +417,7 @@ OpResult outcome_result(const InstallOutcome& o) {
     r.enabled = o.enabled;
     r.queued = o.order_queued;
     r.profile_active = o.profile_active;
+    r.warnings = o.warnings;
     if (o.info.problem != Problem::None) {
         r.problem = problem_code(o.info.problem);
         r.reason = o.info.reason;
@@ -382,6 +441,7 @@ OpResult CoreBackend::install(const std::string& archive_path, const std::string
     auto res = m->install_archive(rq, make_ctx(progress, cancel));
     if (!res.ok()) return to_result(Status(res.error()));
     log("installed " + res->name);
+    auto_merge(m);
     return outcome_result(res.value());
 }
 
@@ -391,6 +451,7 @@ OpResult CoreBackend::switch_variant(const std::string& name, int variant, const
     if (!m) return {false, false, err};
     auto res = m->switch_variant(name, variant, make_ctx(progress, cancel));
     if (!res.ok()) return to_result(Status(res.error()));
+    auto_merge(m);
     return outcome_result(res.value());
 }
 
@@ -400,6 +461,7 @@ OpResult CoreBackend::uninstall(const std::string& name, const ProgressFn& progr
     if (!m) return {false, false, err};
     OpResult r = to_result(m->uninstall(name, make_ctx(progress, cancel)));
     r.name = name;
+    if (r.ok) auto_merge(m);
     return r;
 }
 
@@ -409,6 +471,7 @@ OpResult CoreBackend::fix(const std::string& name, const ProgressFn& progress, c
     if (!m) return {false, false, err};
     OpResult r = to_result(m->fix(name, make_ctx(progress, cancel)));
     r.name = name;
+    if (r.ok) auto_merge(m);
     return r;
 }
 
@@ -419,6 +482,7 @@ OpResult CoreBackend::reinstall(const std::string& name, const ProgressFn& progr
     auto res = m->reinstall(name, make_ctx(progress, cancel));
     if (!res.ok()) return to_result(Status(res.error()));
     log("reinstalled " + res->name);
+    auto_merge(m);
     return outcome_result(res.value());
 }
 
@@ -433,6 +497,7 @@ OpResult CoreBackend::update(const std::string& name, bool allow_unverified, con
         return out;
     }
     log("updated " + res->name);
+    auto_merge(m);
     return outcome_result(res.value());
 }
 
@@ -539,6 +604,7 @@ OpResult CoreBackend::restore_apply(const std::string& id, const ProgressFn& pro
     if (!m) return {false, false, err};
     auto r = m->apply_restore_point(id, make_ctx(progress, cancel));
     if (!r.ok()) return to_result(Status(r.error()));
+    auto_merge(m);
     return {};
 }
 

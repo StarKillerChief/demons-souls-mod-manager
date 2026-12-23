@@ -139,7 +139,7 @@ TEST(the_look_alike_kit_is_complete_and_deterministic) {
     CHECK(!r->game_found);
     CHECK_EQ(r->from_game, 0);
     CHECK(r->fallback >= 14);
-    for (const char* f : {"sheet.png", "band.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"}) CHECK(fs::is_regular_file(kit / f));
+    for (const char* f : {"sheet.png", "band.png", "plate.png", "plate_red.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"}) CHECK(fs::is_regular_file(kit / f));
     CHECK(ui_kit_current(kit, {}));
     CHECK(!ui_kit_current(t.path() / "nowhere", {}));
     // a second build writes the same bytes (the smoke has a fixed seed)
@@ -158,14 +158,14 @@ TEST(every_sprite_of_the_sheet_fits_and_has_pixels) {
     auto r = build_ui_kit({}, t.path() / "kit");
     CHECK(r.ok());
     const Image sheet = load_png(t.path() / "kit" / "sheet.png");
-    CHECK_EQ(sheet.w, kKitSheetW);
-    CHECK_EQ(sheet.h, kKitSheetH);
+    CHECK_EQ(sheet.w, kKitSheetW * kKitSheetScale);   // saved at 2x: the stylesheet says resolution: 2x
+    CHECK_EQ(sheet.h, kKitSheetH * kKitSheetScale);
     CHECK_EQ(sheet.ch, 4);
     for (const auto& s : kit_sprites()) {
         CHECK(s.x >= 0 && s.y >= 0 && s.x + s.w <= kKitSheetW && s.y + s.h <= kKitSheetH);
         int seen = 0;
-        for (int y = s.y; y < s.y + s.h; ++y)
-            for (int x = s.x; x < s.x + s.w; ++x) seen += sheet.at(x, y)[3] > 24;
+        for (int y = s.y * kKitSheetScale; y < (s.y + s.h) * kKitSheetScale; ++y)
+            for (int x = s.x * kKitSheetScale; x < (s.x + s.w) * kKitSheetScale; ++x) seen += sheet.at(x, y)[3] > 24;
         CHECK(seen > 20);
     }
 }
@@ -176,6 +176,7 @@ TEST(the_kit_is_cut_from_a_synthetic_menu_pack_and_rebuilt_when_it_changes) {
     // Menu00 pure green: the glyph cells must come out green; the others get distinct colours
     write_pack(usr, build_tpf({{"Menu00", 512, 512, 5, solid_dxt5(512, 512, 0x07E0)},
                                {"Menu03", 1024, 1024, 5, solid_dxt5(1024, 1024, 0xF800)},
+                               {"Menu03_2", 1024, 512, 5, solid_dxt5(1024, 512, 0x4208)},
                                {"Menu04", 1024, 128, 0, solid_dxt1(1024, 128, 0x39E7)},
                                {"Menu19", 256, 256, 0, solid_dxt1(256, 256, 0x4208)}}));
     const fs::path kit = t.path() / "kit";
@@ -190,7 +191,7 @@ TEST(the_kit_is_cut_from_a_synthetic_menu_pack_and_rebuilt_when_it_changes) {
     for (const auto& s : kit_sprites())
         if (std::string(s.name) == "g_circ") g = &s;
     CHECK(g != nullptr);
-    const uint8_t* px = sheet.at(g->x + 15, g->y + 15);
+    const uint8_t* px = sheet.at((g->x + 15) * kKitSheetScale, (g->y + 15) * kKitSheetScale);
     CHECK(px[1] > 200 && px[0] < 60);   // green, from Menu00
     CHECK(ui_kit_current(kit, usr));
     CHECK(!ui_kit_current(kit, usr, true));   // asking for the look-alike is a different kit
@@ -216,4 +217,30 @@ TEST(a_game_folder_without_the_menu_pack_gives_the_look_alike_and_the_red_tint_i
     const Image red = tint_red(grey);
     CHECK(red.px[0] > red.px[1] + 60);
     CHECK_EQ(red.ch, 4);
+}
+
+TEST(the_pane_frame_has_one_uniform_dark_fill_up_to_the_moulding) {
+    // The panes used to show a lighter translucent rectangle inside a black band (a step on every side). The fill is now one tone,
+    // opaque enough that the fog never shows through it, from the moulding inwards.
+    TempDir t;
+    auto r = build_ui_kit({}, t.path() / "kit");
+    CHECK(r.ok());
+    const Image sheet = load_png(t.path() / "kit" / "sheet.png");
+    const KitSprite* d = nullptr;
+    for (const auto& s : kit_sprites())
+        if (std::string(s.name) == "dlg") d = &s;
+    CHECK(d != nullptr);
+    const int k = kKitSheetScale, mid = d->w / 2;
+    const uint8_t* ref = sheet.at((d->x + mid) * k, (d->y + mid) * k);
+    CHECK(ref[3] >= 230);
+    CHECK(ref[0] < 24 && ref[1] < 24 && ref[2] < 24);
+    // along the middle row and column, from 20 px inside the edge to the centre: the same pixel
+    for (int i = 20; i <= mid; ++i) {
+        const uint8_t* a = sheet.at((d->x + i) * k, (d->y + mid) * k);
+        const uint8_t* b = sheet.at((d->x + mid) * k, (d->y + i) * k);
+        for (int c = 0; c < 4; ++c) {
+            CHECK_EQ(a[c], ref[c]);
+            CHECK_EQ(b[c], ref[c]);
+        }
+    }
 }

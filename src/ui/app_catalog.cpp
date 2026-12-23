@@ -46,6 +46,7 @@ void App::catalog_load(bool network) {
             if (*ok) {
                 state_.ex.view = std::move(*view);
                 state_.ex.loaded = true;
+                nexus_fetch_thumbs();   // the pictures of entries that name one
                 if (!find_catalog_row(state_.ex, state_.ex.sel)) {
                     const auto rows = visible_catalog_rows(state_);
                     state_.ex.sel = rows.empty() ? std::string() : rows.front()->id;
@@ -170,7 +171,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
             refresh_library(res.name);
             std::string msg = loc_.tr("toast.installed", {res.name.empty() ? name : res.name});
             if (!res.notes.empty()) msg += " " + res.notes.front();
-            set_toast(msg);
+            set_toast(with_warnings(msg, res.warnings));
         },
         id, generated);
 }
@@ -247,27 +248,32 @@ void App::start_update(const std::string& name, bool allow_unverified) {
 
 // --- collections ----------------------------------------------------------------------------------------------------
 
-void App::plan_collection_from(const std::string& text, const std::string& source) {
+void App::plan_collection_from(const std::string& text, const std::string& source, bool after_install) {
     ++busy_;
     auto plan = std::make_shared<PlanView>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, text, source, plan, err, ok] {
+    worker_.submit([this, text, source, after_install, plan, err, ok] {
         *ok = be_.collection_plan(text, *plan, *err);
-        main_.push([this, source, plan, err, ok] {
+        main_.push([this, text, source, after_install, plan, err, ok] {
             --busy_;
+            CollectionsState& c = state_.coll;
+            c.tab = "install";
             if (*ok) {
-                state_.coll.plan = std::move(*plan);
-                state_.coll.plan_source = source;
-                Modal m;
-                m.kind = ModalKind::CollectionPlan;
-                open_modal(std::move(m));
-            } else if (state_.modal.kind == ModalKind::CollectionOpen) {
-                state_.modal.note = error_text(loc_, *err);
-                rebuild_regions();
+                c.plan = std::move(*plan);
+                c.plan_source = source;
+                c.review = true;
+                c.error.clear();
+                c.done = after_install;
+                if (!after_install) c.paste = source == "code" ? text : std::string();   // after an install the field keeps what the friend sent, not the plan's file text
             } else {
-                show_error(*err);
+                c.review = false;
+                c.done = false;
+                c.error = loc_.tr(source == "file" ? "coll.bad.file" : "coll.bad.code");   // the core's own sentence is English and about the format
+                if (source == "code") c.paste = text;
             }
+            state_.screen = Screen::Collections;
+            rebuild_regions();
         });
     });
 }
@@ -277,7 +283,7 @@ void App::start_collection_install(bool allow_unverified) {
     const std::string name = state_.coll.plan.name;
     start_job(
         "collection", loc_.tr("coll.job", {name}), [this, text, allow_unverified](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.collection_install(text, allow_unverified, pr, c); },
-        [this, name](const OpResult& r) {
+        [this, name, text](const OpResult& r) {
             if (!r.ok && !r.cancelled) {
                 if (r.error.code == 44) {
                     Modal m;
@@ -290,6 +296,7 @@ void App::start_collection_install(bool allow_unverified) {
                 }
             } else if (r.ok) {
                 set_toast(loc_.tr("coll.done", {name}));
+                plan_collection_from(text, state_.coll.plan_source, true);   // the same list again: every row now reads "already installed"
             }
             refresh_library();
         });
@@ -720,10 +727,33 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         });
         return true;
     }
-    if (k == "copen") {
-        Modal m;
-        m.kind = ModalKind::CollectionOpen;
-        open_modal(std::move(m));
+    if (k == "ctab") {
+        if (a1 == "share" || a1 == "install") {
+            state_.coll.tab = a1;
+            rebuild_regions();
+        }
+        return true;
+    }
+    if (k == "cpaste") {
+        const std::string text = trim(plat_.get_clipboard ? plat_.get_clipboard() : std::string());
+        if (text.empty()) {
+            state_.coll.error = loc_.tr("coll.paste.empty");
+            state_.coll.review = false;
+            state_.coll.paste.clear();
+            rebuild_regions();
+            return true;
+        }
+        plan_collection_from(text, "code");
+        return true;
+    }
+    if (k == "cclear") {
+        CollectionsState& c = state_.coll;
+        c.paste.clear();
+        c.error.clear();
+        c.review = false;
+        c.done = false;
+        c.plan = PlanView{};
+        rebuild_regions();
         return true;
     }
     if (k == "copenfile") {
@@ -739,7 +769,9 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
                     main_.push([this, text, res] {
                         --busy_;
                         if (!res->ok) {
-                            state_.modal.note = error_text(loc_, res->error);
+                            state_.coll.tab = "install";
+                            state_.coll.error = error_text(loc_, res->error);
+                            state_.coll.review = false;
                             rebuild_regions();
                         } else {
                             plan_collection_from(*text, "file");
@@ -750,24 +782,13 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         });
         return true;
     }
-    if (k == "copengo") {
-        std::string text = trim(typed_text("modal-input"));
-        if (text.empty()) text = trim(state_.modal.input);
-        if (text.empty()) {
-            state_.modal.note = loc_.tr("coll.open.empty");
-            rebuild_regions();
-            return true;
-        }
-        plan_collection_from(text, "code");
-        return true;
-    }
     if (k == "cinstcoll") {
         const size_t i = size_t(std::atoi(a1.c_str()));
         if (i < ex.view.collections.size()) plan_collection_from(ex.view.collections[i].text, "catalog");
         return true;
     }
     if (k == "cplango") {
-        close_modal();
+        state_.coll.done = false;
         start_collection_install(false);
         return true;
     }

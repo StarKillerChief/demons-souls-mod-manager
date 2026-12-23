@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 3;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 6;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -113,6 +113,106 @@ float fbm(float x, float y, uint32_t seed, int octaves = 5) {
 
 int clamp8(float v) { return int(std::min(255.f, std::max(0.f, v))); }
 
+// --- cleaning toolbox for the game cuts (wave 4) ------------------------------------------------------------------------------
+
+/// Per-channel median of a list of values.
+uint8_t median_of(std::vector<uint8_t>& v) {
+    std::nth_element(v.begin(), v.begin() + std::ptrdiff_t(v.size() / 2), v.end());
+    return v[v.size() / 2];
+}
+
+/// Every column of `strip` replaced by its median over the rows: a strip for the long left/right sides of a frame. A 9-slice stretches
+/// such a strip along the whole side, so any one-off bump on its outer columns would become a long thin line (the stray lines of wave 3).
+Image median_down(const Image& strip) {
+    Image o = to_rgba(strip);
+    std::vector<uint8_t> v(size_t(o.h));
+    for (int x = 0; x < o.w; ++x)
+        for (int c = 0; c < 4; ++c) {
+            for (int y = 0; y < o.h; ++y) v[size_t(y)] = strip.at(x, y)[c];
+            const uint8_t m = median_of(v);
+            for (int y = 0; y < o.h; ++y) o.at(x, y)[c] = m;
+        }
+    return o;
+}
+
+/// The same for the top/bottom sides: every row replaced by its median over the columns.
+Image median_across(const Image& strip) {
+    Image o = to_rgba(strip);
+    std::vector<uint8_t> v(size_t(o.w));
+    for (int y = 0; y < o.h; ++y)
+        for (int c = 0; c < 4; ++c) {
+            for (int x = 0; x < o.w; ++x) v[size_t(x)] = strip.at(x, y)[c];
+            const uint8_t m = median_of(v);
+            for (int x = 0; x < o.w; ++x) o.at(x, y)[c] = m;
+        }
+    return o;
+}
+
+/// Removes the slow brightness drift of a texture (a wide moving average along x, and along y when ry > 0) and keeps the overall mean,
+/// so two copies of it laid side by side do not show a brightness step. Detail is kept.
+Image flatten(const Image& in, int rx, int ry) {
+    Image o = to_rgba(in);
+    auto pass = [&](bool horizontal, int r) {
+        if (r <= 0) return;
+        const int n = horizontal ? o.w : o.h, lines = horizontal ? o.h : o.w;
+        std::vector<double> ps(size_t(n) + 1);
+        Image src = o;
+        for (int l = 0; l < lines; ++l)
+            for (int c = 0; c < 3; ++c) {
+                ps[0] = 0;
+                for (int i = 0; i < n; ++i) ps[size_t(i) + 1] = ps[size_t(i)] + (horizontal ? src.at(i, l)[c] : src.at(l, i)[c]);
+                const double line_mean = ps[size_t(n)] / double(n);   // each line keeps its own mean: a vertical gradient survives the horizontal pass
+                for (int i = 0; i < n; ++i) {
+                    const int a = std::max(0, i - r), b = std::min(n, i + r + 1);
+                    const double avg = (ps[size_t(b)] - ps[size_t(a)]) / double(b - a);
+                    uint8_t& d = horizontal ? o.at(i, l)[c] : o.at(l, i)[c];
+                    d = uint8_t(clamp8(float(double(d) - avg + line_mean)));
+                }
+            }
+    };
+    pass(true, rx);
+    pass(false, ry);
+    return o;
+}
+
+/// Makes `in` wrap around horizontally without a seam: the last `b` columns are cross-faded into the first `b`, and the picture is `b`
+/// narrower. (The same along y for `seamless_y`.) The cross-fade is a plain linear blend of the two overlapping pieces of the texture.
+Image seamless_x(const Image& in, int b) {
+    const Image s = to_rgba(in);
+    const int P = s.w - b;
+    Image o = blank(P, s.h);
+    for (int y = 0; y < s.h; ++y)
+        for (int x = 0; x < P; ++x)
+            for (int c = 0; c < 4; ++c) {
+                if (x >= b) o.at(x, y)[c] = s.at(x, y)[c];
+                else {
+                    const float t = float(x) / float(b);   // 0 at the wrap point (continues the last column), 1 where the plain picture starts
+                    o.at(x, y)[c] = uint8_t(clamp8(float(s.at(P + x, y)[c]) * (1.f - t) + float(s.at(x, y)[c]) * t + 0.5f));
+                }
+            }
+    return o;
+}
+
+/// `in` repeated (not mirrored) to w x h.
+Image repeat_to(const Image& in, int w, int h) {
+    Image o = blank(w, h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) std::memcpy(o.at(x, y), in.at(x % in.w, y % in.h), 4);
+    return o;
+}
+
+/// A fine mineral grain (a few grey levels, per pixel, deterministic) over a stone: hides the blockiness that remains after a small
+/// texture is enlarged, and gives a clean rendering instead of the compression squares of the original.
+Image add_grain(Image im, float amp, uint32_t seed) {
+    for (int y = 0; y < im.h; ++y)
+        for (int x = 0; x < im.w; ++x) {
+            const float n = (hash01(uint32_t(x), uint32_t(y), seed) - 0.5f) * amp + (value_noise(float(x) * 0.35f, float(y) * 0.35f, seed + 3) - 0.5f) * amp * 0.8f;
+            uint8_t* p = im.at(x, y);
+            for (int c = 0; c < 3; ++c) p[c] = uint8_t(clamp8(float(p[c]) + n));
+        }
+    return im;
+}
+
 // --- look-alike pieces (ours, no game data) ------------------------------------------------------------------------------
 
 /// A 20 x 20 corner flourish drawn into `im` at (ox, oy), mirrored by (fx, fy). Thin gold-brown, like a small leaf cluster.
@@ -156,7 +256,7 @@ Image fallback_frame() {   // 64 x 64, corners 20, thin line, transparent middle
 
 Image fallback_dlg() {   // 80 x 80, heavier ring with knobbed corners, dark opaque middle
     Image im = blank(80, 80);
-    fill_rect(im, 0, 0, 80, 80, 12, 11, 14, 236);
+    fill_rect(im, 0, 0, 80, 80, 12, 11, 15, 238);
     auto ring = [&](int t, int r, int g, int b) {
         for (int i = 0; i < t; ++i) {
             for (int x = 8; x < 72; ++x) {
@@ -184,24 +284,23 @@ Image fallback_dlg() {   // 80 x 80, heavier ring with knobbed corners, dark opa
     return im;
 }
 
-Image fallback_cell() {   // 64 x 40, stone bevel with a dark inset
+/// The bevel of a button as a 9-patch picture (64 x 40, corners 12): a dark outline, then a light top/left edge and a dark bottom/right edge.
+Image bevel_sprite(bool red) {
     Image im = blank(64, 40);
-    for (int y = 0; y < 40; ++y)
-        for (int x = 0; x < 64; ++x) {
-            const float n = (hash01(uint32_t(x), uint32_t(y), 3) - 0.5f) * 10.f;
-            const bool inset = x >= 7 && x < 57 && y >= 7 && y < 33;
-            float v = inset ? 22.f : 50.f;
-            if (!inset) {
-                if (y < 2 || x < 2) v += 14;
-                if (y >= 38 || x >= 62) v -= 12;
-            } else if (y == 32 || x == 56) {
-                v += 14;
-            } else if (y == 7 || x == 7) {
-                v -= 8;
-            }
-            const int g = clamp8(v + n);
-            plot(im, x, y, g + 2, g, g - 2, 255);
-        }
+    const int W = 64, H = 40;
+    const int hl[3] = {red ? 205 : 150, red ? 96 : 145, red ? 88 : 130}, sh[3] = {red ? 40 : 14, red ? 8 : 13, red ? 8 : 11};
+    for (int x = 0; x < W; ++x) {
+        plot(im, x, 0, 6, 5, 5, 235);
+        plot(im, x, H - 1, 6, 5, 5, 235);
+        plot(im, x, 1, hl[0], hl[1], hl[2], 170);
+        plot(im, x, H - 2, sh[0], sh[1], sh[2], 210);
+    }
+    for (int y = 0; y < H; ++y) {
+        plot(im, 0, y, 6, 5, 5, 235);
+        plot(im, W - 1, y, 6, 5, 5, 235);
+        plot(im, 1, y, hl[0], hl[1], hl[2], 170);
+        plot(im, W - 2, y, sh[0], sh[1], sh[2], 210);
+    }
     return im;
 }
 
@@ -370,7 +469,7 @@ bool load_pack(const fs::path& usrdir, Pack& out, uint64_t* stamp) {
     auto entries = tpf_entries(tpf);
     if (!entries.ok()) return false;
     for (const auto& e : entries.value()) {
-        if (e.name != "Menu00" && e.name != "Menu03" && e.name != "Menu04" && e.name != "Menu19" && e.name != "Title") continue;
+        if (e.name != "Menu00" && e.name != "Menu03" && e.name != "Menu03_2" && e.name != "Menu04" && e.name != "Menu19" && e.name != "Title") continue;
         const bool dxt5 = e.format == 5, dxt1 = e.format == 0;
         if (!dxt5 && !dxt1) continue;
         auto im = dxt_decode_rgba(tpf.data() + e.offset, e.size, e.w, e.h, dxt5);
@@ -383,6 +482,41 @@ Image gain(Image im, float k) {
     for (size_t i = 0; i + 3 < im.px.size(); i += 4)
         for (int c = 0; c < 3; ++c) im.px[i + size_t(c)] = uint8_t(clamp8(float(im.px[i + size_t(c)]) * k));
     return im;
+}
+
+/// Catmull-Rom (bicubic) enlargement by an integer factor: the game's textures are small (PS3), and a window at 125-200 %
+/// Windows scale shows them blocky when the renderer stretches them; the kit is therefore saved at 2x and drawn at half size.
+Image upscale(const Image& in, int k) {
+    if (in.empty() || k <= 1) return in;
+    const Image src = to_rgba(in);
+    auto cr = [](float t, float p0, float p1, float p2, float p3) {
+        return 0.5f * ((2.f * p1) + (-p0 + p2) * t + (2.f * p0 - 5.f * p1 + 4.f * p2 - p3) * t * t + (-p0 + 3.f * p1 - 3.f * p2 + p3) * t * t * t);
+    };
+    Image mid = blank(src.w * k, src.h);
+    for (int y = 0; y < src.h; ++y)
+        for (int X = 0; X < mid.w; ++X) {
+            const float fx = (float(X) + 0.5f) / float(k) - 0.5f;
+            const int x1 = int(std::floor(fx));
+            const float t = fx - float(x1);
+            for (int c = 0; c < 4; ++c) {
+                float p[4];
+                for (int i = 0; i < 4; ++i) p[i] = float(src.at(std::clamp(x1 - 1 + i, 0, src.w - 1), y)[c]);
+                mid.at(X, y)[c] = uint8_t(clamp8(cr(t, p[0], p[1], p[2], p[3])));
+            }
+        }
+    Image out = blank(src.w * k, src.h * k);
+    for (int Y = 0; Y < out.h; ++Y) {
+        const float fy = (float(Y) + 0.5f) / float(k) - 0.5f;
+        const int y1 = int(std::floor(fy));
+        const float t = fy - float(y1);
+        for (int X = 0; X < out.w; ++X)
+            for (int c = 0; c < 4; ++c) {
+                float p[4];
+                for (int i = 0; i < 4; ++i) p[i] = float(mid.at(X, std::clamp(y1 - 1 + i, 0, mid.h - 1))[c]);
+                out.at(X, Y)[c] = uint8_t(clamp8(cr(t, p[0], p[1], p[2], p[3])));
+            }
+    }
+    return out;
 }
 
 }  // namespace
@@ -433,7 +567,7 @@ static Image make_fog(int w, int h, unsigned seed, int alpha_max) {
         const float fx = x / float(h) * 2.6f, fy = y / float(h) * 2.6f;
         const float wx = fbm(fx + 1.1f, fy + 4.2f, seed, 4), wy = fbm(fx + 6.3f, fy + 7.8f, seed + 3, 4);
         const float n = fbm(fx + 2.2f * wx, fy + 2.2f * wy, seed + 7, 5);
-        return std::pow(std::max(0.f, n - 0.32f) * 2.0f, 1.4f);
+        return std::pow(std::max(0.f, n - 0.30f) * 2.3f, 1.3f);
     };
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -448,19 +582,6 @@ static Image make_fog(int w, int h, unsigned seed, int alpha_max) {
             o[3] = uint8_t(clamp8(c * fade * float(alpha_max)));
         }
     return im;
-}
-
-/// `src` laid side by side `copies` times, every other copy mirrored: the stone keeps its size (no stretching) and has no seam.
-static Image tile_mirrored(const Image& src, int copies) {
-    Image o;
-    o.w = src.w * copies;
-    o.h = src.h;
-    o.ch = src.ch;
-    o.px.assign(size_t(o.w) * size_t(o.h) * size_t(o.ch), 0);
-    for (int c = 0; c < copies; ++c)
-        for (int y = 0; y < src.h; ++y)
-            for (int x = 0; x < src.w; ++x) std::memcpy(o.at(c * src.w + x, y), src.at((c % 2) ? src.w - 1 - x : x, y), size_t(src.ch));
-    return o;
 }
 
 /// The picture twice, side by side (not mirrored: a periodic cloud repeats exactly).
@@ -480,8 +601,10 @@ static Image twice(const Image& a) {
 
 const std::vector<KitSprite>& kit_sprites() {
     static const std::vector<KitSprite> k = {
-        {"frame", 0, 0, 64, 64},     {"dlg", 64, 0, 80, 80},      {"cell", 144, 0, 64, 40},   {"cellred", 208, 0, 64, 40},
-        {"orb_blue", 272, 0, 34, 35}, {"orb_red", 306, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 30, 96, 30, 30},
+        // 8 px (1x) gutters between the big pieces: a 9-slice's outer column is sampled with bilinear filtering and would otherwise pick up the
+        // neighbouring sprite's edge (the thin vertical lines beside every frame in wave 3 were the button bevel's and the old frame's edges)
+        {"frame", 0, 0, 64, 64},     {"dlg", 72, 0, 80, 80},      {"cell", 160, 0, 64, 40},   {"cellred", 232, 0, 64, 40},
+        {"orb_blue", 304, 0, 34, 35}, {"orb_red", 346, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 30, 96, 30, 30},
         {"g_lr", 60, 96, 30, 30},    {"g_l1", 90, 96, 30, 30},    {"g_circ", 120, 96, 30, 30}, {"g_cross", 150, 96, 30, 30},
         {"g_ud", 180, 96, 30, 30},   {"g_r1", 210, 96, 30, 30},   {"rule", 0, 136, 256, 31},
     };
@@ -511,7 +634,7 @@ std::string stamp_text(const fs::path& usrdir, bool force_fallback) {
 
 bool all_files_present(const fs::path& dir) {
     std::error_code ec;
-    for (const char* n : {"sheet.png", "band.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"})
+    for (const char* n : {"sheet.png", "band.png", "plate.png", "plate_red.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"})
         if (!fs::is_regular_file(dir / n, ec)) return false;
     return true;
 }
@@ -596,43 +719,49 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         const Image* t = tex("Menu03");
         if (!t) return false;
         o = blank(80, 80);
-        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 238);
+        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 238);   // nearly opaque: the fog only hints at itself under a pane
         const int c = 30, X = 761, Y = 4, W = 258, H = 138;
         blit(o, 0, 0, *t, X, Y, c, c);
         blit(o, 80 - c, 0, *t, X + W - c, Y, c, c);
         blit(o, 0, 80 - c, *t, X, Y + H - c, c, c);
         blit(o, 80 - c, 80 - c, *t, X + W - c, Y + H - c, c, c);
-        blit(o, c, 0, *t, X + 120, Y, 20, c);
-        blit(o, c, 80 - c, *t, X + 120, Y + H - c, 20, c);
-        blit(o, 0, c, *t, X, Y + 62, c, 20);
-        blit(o, 80 - c, c, *t, X + W - c, Y + 62, c, 20);
+        // the four stretched side strips are cleaned: each is replaced by its median row / column, so no one-off ornament pixel on an
+        // outer column is stretched into a long thin line beside the frame (the stray lines seen in wave 3)
+        auto side = [&](int dx, int dy, int sx, int sy, int w, int h, bool vertical) {
+            Image strip = blank(w, h);
+            blit(strip, 0, 0, *t, sx, sy, w, h);
+            blit(o, dx, dy, vertical ? median_down(strip) : median_across(strip), 0, 0, w, h);
+        };
+        side(c, 0, X + 120, Y, 20, c, false);
+        side(c, 80 - c, X + 120, Y + H - c, 20, c, false);
+        side(0, c, X, Y + 62, c, 20, true);
+        side(80 - c, c, X + W - c, Y + 62, c, 20, true);
+        // One uniform fill up to the moulding: the game's frame has a black band inside its border, and the translucent middle was lighter than
+        // that band, so a hard-edged rectangle showed inside every pane (wave 4). Every dark, non-ornament pixel gets the same colour and alpha.
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 80; ++x) {
+                uint8_t* d = o.at(x, y);
+                if (d[3] > 0 && d[0] < 48 && d[1] < 48 && d[2] < 52) {
+                    d[0] = 12; d[1] = 11; d[2] = 15; d[3] = 238;
+                }
+            }
         return true;
     }, fallback_dlg);
 
-    // cell: Menu19's stone bar with its dark inset (0,0 256x74), corners 14
-    const int before_cell = st.from_game;
-    const Image cell = piece("cell", [&](Image& o) {
-        const Image* t = tex("Menu19");
-        if (!t) return false;
-        o = blank(64, 40);
-        const int c = 14, W = 256, H = 74;
-        blit(o, 0, 0, *t, 0, 0, c, c);
-        blit(o, 64 - c, 0, *t, W - c, 0, c, c);
-        blit(o, 0, 40 - c, *t, 0, H - c, c, c);
-        blit(o, 64 - c, 40 - c, *t, W - c, H - c, c, c);
-        blit(o, c, 0, *t, 110, 0, 64 - 2 * c, c);
-        blit(o, c, 40 - c, *t, 110, H - c, 64 - 2 * c, c);
-        blit(o, 0, c, *t, 0, 30, c, 40 - 2 * c);
-        blit(o, 64 - c, c, *t, W - c, 30, c, 40 - 2 * c);
-        blit(o, c, c, *t, 110, 30, 64 - 2 * c, 40 - 2 * c);
-        o = gain(o, 1.5f);
-        return true;
-    }, fallback_cell);
-    place("cellred", tint_red(cell));   // the focused button: the same cell, tinted red (counts with its source)
-    if (st.from_game > before_cell) ++st.from_game;
-    else {
-        ++st.fallback;
-        st.fell_back.push_back("cellred");
+    // cell / cellred: only the bevel of a button (a dark outline and a light / dark inner edge, 9-patch, drawn by us in both modes). The stone
+    // behind it is plate.png / plate_red.png, laid by the stylesheet underneath: a clean texture that is cover-scaled, never stretched
+    // (wave 3 stretched the 24 px middle of the game's plate and it came out streaky).
+    {
+        const bool have = st.game_found && tex("Menu04") != nullptr;
+        place("cell", bevel_sprite(false));
+        place("cellred", bevel_sprite(true));
+        for (const char* n : {"cell", "cellred"}) {
+            if (have) ++st.from_game;
+            else {
+                ++st.fallback;
+                st.fell_back.push_back(n);
+            }
+        }
     }
 
     // orbs: Menu03 (570,226 34x35 red) and (570,265 34x35 blue)
@@ -676,22 +805,35 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         return true;
     }, fallback_rule);
 
-    // header stone: Menu04 (1024 x 108), brightened 2x (the game draws it dark under its own lighting)
-    Image band;
+    // The stone: Menu04's upper 66 rows (1024 wide; the game's own title plate sits below them and is left out). It is cleaned before anything
+    // is laid: the outer 6 columns are dropped (texture padding: they made the double line at every mirror seam of wave 3), a light blur removes
+    // the DXT squares, the slow left-right brightness drift is flattened and the last 96 columns are cross-faded into the first 96, so the stone
+    // repeats without a seam. The header / footer band is that unit repeated (never mirrored, never stretched), the button plate is the same stone
+    // flattened in both directions and lighter. Both get a fine grain after the 2x enlargement.
+    Image stone_unit;   // wraps around horizontally, 916 x 66
     {
         bool ok = false;
         if (const Image* t = tex("Menu04")) {
-            band = blank(1024, 66);   // the upper part: the stone without the game's own title plate (ours sits on top)
-            blit(band, 0, 0, *t, 0, 0, 1024, 66);
-            band = gain(band, 3.0f);
-            ok = coverage(band) > 0.5;
+            Image raw = blank(1012, 66);
+            blit(raw, 0, 0, *t, 6, 0, 1012, 66);
+            stone_unit = seamless_x(flatten(gain(gaussian_blur(raw, 1.1), 3.0f), 70, 0), 96);
+            ok = coverage(stone_unit) > 0.5;
         }
         if (ok) ++st.from_game;
         else {
-            band = fallback_band(1024, 66);
+            stone_unit = seamless_x(flatten(fallback_band(1012, 66), 70, 0), 96);
             ++st.fallback;
             st.fell_back.push_back("band");
         }
+    }
+    const Image band = stone_unit;
+    const bool stone_from_game = st.fell_back.empty() || std::find(st.fell_back.begin(), st.fell_back.end(), "band") == st.fell_back.end();
+    Image plate;   // the button stone: flat, 58 rows
+    {
+        Image rows = blank(stone_unit.w, 58);
+        blit(rows, 0, 0, stone_unit, 0, 4, stone_unit.w, 58);
+        plate = flatten(rows, 0, 14);
+        plate = gain(plate, stone_from_game ? 1.0f : 1.6f);
     }
     // the focus band: the same stone, tinted red (a plain strip of it, no plate)
     Image red = blank(512, 64);
@@ -699,7 +841,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         bool ok = false;
         if (const Image* t = tex("Menu04")) {
             blit(red, 0, 0, *t, 300, 40, 512, 64);
-            red = tint_red(gain(red, 1.6f));
+            red = tint_red(gain(gaussian_blur(red, 0.8), 1.6f));
             ok = true;
         }
         if (ok) ++st.from_game;
@@ -740,14 +882,22 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         }
         if (!made) fs::remove(kit_dir / "logo.png", ec);
     }
-    if (auto w = save_png(kit_dir, "sheet.png", sheet); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "sheet.png", upscale(sheet, kKitSheetScale)); !w.ok()) return w.error();
     // the stone is laid at its own size, mirrored, as wide as the widest window (never stretched): 4 x 1024 = 4096 px
-    if (auto w = save_png(kit_dir, "band.png", tile_mirrored(band, 4)); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "redband.png", red); !w.ok()) return w.error();
+    {
+        const int copies = 5;   // 5 x 916 x 2 = 9160 px: wider than any window, the stylesheet covers (scales) it by height
+        Image b2 = upscale(band, kKitSheetScale);
+        if (auto w = save_png(kit_dir, "band.png", add_grain(repeat_to(b2, b2.w * copies, b2.h), 7.f, 41)); !w.ok()) return w.error();
+        Image p2 = add_grain(upscale(plate, kKitSheetScale), 6.f, 57);
+        const Image p3 = repeat_to(p2, p2.w * 2, p2.h);
+        if (auto w = save_png(kit_dir, "plate.png", p3); !w.ok()) return w.error();
+        if (auto w = save_png(kit_dir, "plate_red.png", tint_red(gain(p3, 0.8f))); !w.ok()) return w.error();
+    }
+    if (auto w = save_png(kit_dir, "redband.png", upscale(red, kKitSheetScale)); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();
     // two drifting cloud layers (our own noise, in both modes): each holds the same cloud twice, so sliding it by half loops
-    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 96))); !w.ok()) return w.error();
-    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 72))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_a.png", twice(make_fog(512, 288, 21, 205))); !w.ok()) return w.error();
+    if (auto w = save_png(kit_dir, "fog_b.png", twice(make_fog(512, 288, 77, 160))); !w.ok()) return w.error();
     {
         const std::string t = stamp_text(usrdir, force_fallback);
         std::ofstream f(kit_dir / "kit.txt", std::ios::binary | std::ios::trunc);

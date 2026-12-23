@@ -322,6 +322,8 @@ OpResult CoreBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& 
     }
     out.names = res->names;
     out.notes = res->notes;
+    for (const auto& i : res->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+    auto_merge(m);
     if (!out.names.empty()) out.name = out.names.front();
     for (const auto& i : res->installed)
         if (i.name == out.name) {
@@ -356,6 +358,8 @@ OpResult CoreBackend::install_nexus_link(const std::string& link, const Progress
         return out;
     }
     out.names = res->names;
+    for (const auto& i : res->installed) out.warnings.insert(out.warnings.end(), i.warnings.begin(), i.warnings.end());
+    auto_merge(m);
     if (!out.names.empty()) out.name = out.names.front();
     for (const auto& i : res->installed)
         if (i.name == out.name) {

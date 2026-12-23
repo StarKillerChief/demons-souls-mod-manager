@@ -44,6 +44,8 @@ add_library(desmm_core STATIC
     src/core/compat.cpp
     src/core/despatcher.cpp
     src/core/conflicts.cpp
+    src/core/texmerge.cpp
+    src/core/merge.cpp
     src/core/zip_reader.cpp
     src/core/archive_la.cpp
     src/core/roots.cpp
@@ -129,7 +131,15 @@ add_library(desmm_ui_support STATIC
     src/ui/backend_fixture_nexus.cpp
     src/ui/image_decode.cpp
 )
+# libwebp (BSD-3-Clause), decoder only: Nexus serves every picture as WebP
+file(GLOB DESMM_WEBP_SRC CONFIGURE_DEPENDS third_party/libwebp/src/dec/*.c third_party/libwebp/src/dsp/*.c third_party/libwebp/src/utils/*.c)
+add_library(desmm_webp STATIC ${DESMM_WEBP_SRC})
+target_include_directories(desmm_webp PUBLIC third_party/libwebp)
+if(MSVC)
+    target_compile_options(desmm_webp PRIVATE /w)
+endif()
 target_include_directories(desmm_ui_support PRIVATE third_party/stb)
+target_link_libraries(desmm_ui_support PUBLIC desmm_webp)
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
 target_compile_features(desmm_ui_support PUBLIC cxx_std_20)
@@ -205,6 +215,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_compat.cpp
         tests/test_soulbrandt022.cpp
         tests/test_conflicts.cpp
+        tests/test_merge.cpp
         tests/test_zip.cpp
         tests/test_archives.cpp
         tests/test_install.cpp
@@ -218,6 +229,9 @@ if(DESMM_BUILD_TESTS)
         tests/test_nexus_ui.cpp
     )
     target_link_libraries(desmm_tests PRIVATE desmm_capi desmm_miniz desmm_ui_support)
+    if(TARGET desmm_ui_lib)
+        target_link_libraries(desmm_tests PRIVATE desmm_ui_lib)   # the window controller itself (no window): the Collections tests drive App::dispatch
+    endif()
     if(DESMM_ARCHIVE_DEPS_OK)
         target_link_libraries(desmm_tests PRIVATE desmm_archive_writer)   # the 7-Zip writer: the tests build .7z files themselves
     endif()

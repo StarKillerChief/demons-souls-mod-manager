@@ -5,6 +5,8 @@
 #include <fstream>
 #include <iterator>
 
+#include "src/webp/decode.h"
+
 #define STBI_ONLY_JPEG
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
@@ -24,6 +26,19 @@ bool decode_image_file(const std::filesystem::path& file, DecodedImage& out) {
     std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     if (bytes.empty() || bytes.size() > (8u << 20)) return false;
     int w = 0, h = 0, n = 0;
+    if (bytes.size() > 12 && std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0) {   // what Nexus's picture servers send
+        uint8_t* px = WebPDecodeRGBA(bytes.data(), bytes.size(), &w, &h);
+        if (!px) return false;
+        if (w <= 0 || h <= 0 || w > 8192 || h > 8192) {
+            WebPFree(px);
+            return false;
+        }
+        out.w = w;
+        out.h = h;
+        out.rgba.assign(px, px + size_t(w) * size_t(h) * 4);
+        WebPFree(px);
+        return true;
+    }
     unsigned char* px = stbi_load_from_memory(bytes.data(), int(bytes.size()), &w, &h, &n, 4);
     if (!px) return false;
     out.w = w;
