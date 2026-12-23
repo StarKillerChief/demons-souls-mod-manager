@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Adaptations that need the player's game (docs/compatibility.md sections 12 and 13). Made-up bytes only.
+// Adaptations that need the player's game (docs/compatibility.md sections 13 and 14). Made-up bytes only.
 #include "desmm/adapt.hpp"
 #include "desmm/texmerge.hpp"
 #include "helpers.hpp"

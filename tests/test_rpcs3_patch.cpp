@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What of a patch file Soulbrandt can use (docs/compatibility.md section 15). Made-up patches only.
+// What of a patch file Soulbrandt can use (docs/compatibility.md section 16). Made-up patches only.
 #include "desmm/compat.hpp"
 #include "desmm/rpcs3_patch.hpp"
 #include "helpers.hpp"

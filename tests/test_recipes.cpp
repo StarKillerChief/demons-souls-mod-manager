@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The manager's own mods and the parameter reader (docs/compatibility.md section 14). Made-up tables only.
+// The manager's own mods and the parameter reader (docs/compatibility.md section 15). Made-up tables only.
 #include <cstring>
 
 #include "desmm/param.hpp"

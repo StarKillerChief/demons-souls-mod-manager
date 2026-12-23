@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Adaptations that need the player's own game to be recognised (docs/compatibility.md sections 12 and 13):
+// Adaptations that need the player's own game to be recognised (docs/compatibility.md sections 13 and 14):
 //   "data_patch"    VCDIFF / xdelta3 patches made for a game file (not the program): applied to the player's file, whose
 //                   identity every window's checksum proves. Patches of the program are Soulbrandt's to read (docs/143 4g).
 //   "locked_files"  files locked for the PS3 (NPD), which Soulbrandt does not read: a copy of the game's own file is left

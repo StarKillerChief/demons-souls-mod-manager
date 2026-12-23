@@ -129,7 +129,7 @@ DESMM_API int desmm_compat(desmm_manager* m, const char* archive_or_folder, char
 DESMM_API int desmm_convert(desmm_manager* m, const char* request_json, desmm_progress_fn progress, void* user,
                             const desmm_cancel* cancel, char** out_json);
 
-/* The manager's own small mods, made from the player's game files (docs/compatibility.md section 14).
+/* The manager's own small mods, made from the player's game files (docs/compatibility.md section 15).
  * desmm_recipes: [{"id","name","name_pt","summary","summary_pt","credit","credit_mod"}].
  * desmm_make_recipe request: {"id","enable","replace","out_dir"}; the result is an install outcome. */
 DESMM_API int desmm_recipes(desmm_manager* m, char** out);

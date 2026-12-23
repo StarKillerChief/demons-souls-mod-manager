@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The manager's own small gameplay mods (docs/compatibility.md section 14): each is a short list of values changed in the
+// The manager's own small gameplay mods (docs/compatibility.md section 15): each is a short list of values changed in the
 // player's own parameter files, built on this PC. No file, text or picture of another mod is used; where a mod gave the idea
 // it is credited. Every value is one the game's own tables show (row numbers and field names of the game's definitions).
 #pragma once
