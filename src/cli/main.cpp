@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "desmm/delta.hpp"
+#include "desmm/util.hpp"
 #include "desmm/platform.hpp"
 #include "desmm/desmm.h"
 #include "desmm/no_dialogs.hpp"
@@ -37,7 +39,7 @@ struct Args {
     }
 };
 
-const std::set<std::string> kValueOpts = {"--out", "--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version"};
+const std::set<std::string> kValueOpts = {"--out", "--mods", "--data", "--program", "--game", "--name", "--variant", "--tag", "--asset", "--note", "--color", "--group", "--version", "--author", "--link", "--credit"};
 const std::set<std::string> kFlagOpts = {"--json", "--on", "--off", "--replace", "--files", "--all", "--allow-unverified", "--force", "--no-env", "--pt", "--plan", "--help", "-h"};
 
 std::vector<std::string> utf8_args(int argc, char** argv) {
@@ -311,6 +313,41 @@ void print_install(const Json& j) {
     std::printf("Restore point: %s\n", j.str("restore_id").c_str());
 }
 
+int make_difference(const Args& a) {
+    namespace fs = std::filesystem;
+    if (a.pos.size() < 3 || a.get("--game").empty() || a.get("--name").empty()) {
+        std::fprintf(stderr, "make-difference needs a mod folder, the package to write, --game and --name.\n");
+        return 2;
+    }
+    fs::path usr = desmm::path_from_utf8(a.get("--game"));
+    std::error_code ec;
+    if (fs::is_directory(usr / "PS3_GAME" / "USRDIR", ec)) usr = usr / "PS3_GAME" / "USRDIR";
+    desmm::DeltaManifest info;
+    info.name = a.get("--name");
+    info.author = a.get("--author");
+    info.version = a.get("--version");
+    info.link = a.get("--link");
+    info.credit = a.get("--credit");
+    auto r = desmm::write_delta_package(desmm::path_from_utf8(a.pos[1]), usr, desmm::path_from_utf8(a.pos[2]), info);
+    if (!r.ok()) {
+        std::fprintf(stderr, "%s %s\n", r.error().message.c_str(), r.error().hint.c_str());
+        return 1;
+    }
+    uint64_t result = 0, literal = 0, shared = 0;
+    for (const auto& f : r->files) {
+        std::printf("%s: result %llu bytes, carried %llu, of which also in your game's file %llu\n", f.path.c_str(), static_cast<unsigned long long>(f.result),
+                    static_cast<unsigned long long>(f.literal), static_cast<unsigned long long>(f.shared));
+        result += f.result;
+        literal += f.literal;
+        shared += f.shared;
+    }
+    for (const std::string& s : r->skipped) std::printf("left out: %s\n", s.c_str());
+    std::printf("total: %zu files, %llu bytes built, %llu carried, %llu (%.2f%% of carried) also in the game's files (runs of 16 bytes)\n", r->files.size(),
+                static_cast<unsigned long long>(result), static_cast<unsigned long long>(literal), static_cast<unsigned long long>(shared),
+                literal ? 100.0 * double(shared) / double(literal) : 0.0);
+    return 0;
+}
+
 void usage() {
     std::fputs(
         "desmm - Demon's Souls mod manager (core CLI)\n"
@@ -328,6 +365,8 @@ void usage() {
         "  convert <package> [--variant V] [--name N] [--on] [--replace] [--out DIR]\n"
         "                               build a DeSPatcher mod from your own game files (--out: only build there, install nothing)\n"
         "  install <archive> [--name N] [--variant N] [--on] [--replace]\n"
+        "  make-difference <mod folder> <out.zip> --game DIR --name N [--author A] [--version V] [--link URL] [--credit T]\n"
+        "                               a package with only the mod's changes, and how much of its data is also the game's\n"
         "  install-github <owner/repo> [--tag T] [--asset A] [--name N] [--variant N] [--off] [--replace]\n"
         "                               [--allow-unverified]   (HTTPS, SHA-256 verified)\n"
         "  switch <name> <variant>      change the version of an installed mod\n"
@@ -379,6 +418,7 @@ int main(int argc, char** argv) {
     if (a.opt.count("--program")) opts.set("program_dir", a.get("--program"));
     if (a.opt.count("--game")) opts.set("game_dir", a.get("--game"));
     if (a.has("--no-env")) opts.set("use_environment", false);
+    if (cmd == "make-difference") return make_difference(a);   // reads two folders, needs no manager
     desmm_manager* m = nullptr;
     char* out = nullptr;
     int rc = desmm_open(opts.dump(0).c_str(), &m, &out);

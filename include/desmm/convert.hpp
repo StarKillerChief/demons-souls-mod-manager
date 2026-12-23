@@ -4,6 +4,7 @@
 // read as data, and the result is written to a staging folder that is installed like any other mod.
 //   "despatcher"  data.json + diff-match-patch patches (both DeSPatcher layouts), one or more versions to choose from
 //   "copy_list"   filelist-*.txt + *.mod files (Unisex Armor Simplified): copies of the player's files under new names
+//   "difference"  a difference package (delta.hpp, docs/difference-packages.md)
 //   "menu_textures"  a .bat with menu texture templates (Customizable Keyboard and Mouse Icons): the templates are laid over the
 //                    player's own menu texture pack. The key icons the script draws one by one are not made.
 #pragma once
@@ -54,9 +55,11 @@ struct ConversionVariant {
 };
 
 struct Conversion {
-    std::string kind;      // "" (none) | "despatcher" | "copy_list" | "menu_textures"
+    std::string kind;      // "" (none) | "despatcher" | "copy_list" | "menu_textures" | "difference"
     std::string list_path; // copy_list: the list inside the archive; menu_textures: the MENU BACKUP folder
     std::vector<ConversionVariant> variants;
+    std::vector<std::string> outputs;   // the game files it will make, when the package says (menu_textures, difference)
+    std::string title;                  // difference: the mod's name
 };
 
 Conversion find_conversion(const std::vector<std::string>& paths, const std::vector<uint64_t>& sizes, const std::map<std::string, std::string>& probes);

@@ -18,6 +18,7 @@ namespace desmm {
 enum class CompatKind {
     DesPatcher,       // DeSPatcher program + data.json + mNN.patch (Better Archstones): Convert
     CopyList,         // a script's list of copies + *.mod files (Unisex Armor Simplified): Convert
+    Difference,       // a difference package (delta.hpp): Convert
     MenuTextures,     // a script that lays menu texture templates over the game's pack (keyboard and mouse icons): Convert
     ExternalProgram,  // an installer or tool (.exe, .bat, .msi ...) that has to be run: Block
     ReshadePreset,    // ReShade preset (.ini with Techniques=) or effect files (.fx): needs ReShade, a separate program

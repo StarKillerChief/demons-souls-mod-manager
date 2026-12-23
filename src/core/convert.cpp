@@ -5,6 +5,7 @@
 #include <cctype>
 #include <set>
 
+#include "desmm/delta.hpp"
 #include "desmm/despatcher.hpp"
 #include "desmm/json.hpp"
 #include "desmm/sha256.hpp"
@@ -161,8 +162,24 @@ Conversion find_conversion(const std::vector<std::string>& paths, const std::vec
         c.variants.push_back(std::move(v));
         return c;
     }
+    if (auto it = probes.find(kDeltaManifest); it != probes.end()) {   // at the root of the package only
+        auto m = parse_delta_manifest(it->second);
+        if (m.ok()) {
+            c.kind = "difference";
+            c.title = m->name;
+            ConversionVariant v;
+            v.files = m->files.size();
+            for (const DeltaFile& f : m->files) {
+                v.bytes += f.result_size;
+                c.outputs.push_back(f.path);
+            }
+            c.variants.push_back(std::move(v));
+        }
+        return c;
+    }
     if (const std::string templates = find_menu_templates(paths); !templates.empty()) {
         c.kind = "menu_textures";
+        c.outputs = {"menu/menu.tpf.dcx", "menu/menu.tpf"};
         c.list_path = templates;
         for (const char* name : {"reticle", "reticle_greyfix", "greyfix"}) {   // the first is the one selected
             ConversionVariant v;
@@ -329,6 +346,48 @@ Status build_menu_textures(ZipArchive& zip, const Conversion& conv, size_t varia
     return write_file_atomic(out / kBuiltLocallyNote, note);
 }
 
+// A difference package: every file is made from the player's own, which must be the very file the author had.
+Status build_difference(ZipArchive& zip, const fs::path& usr, const fs::path& out, const std::string& title, const OpContext& ctx) {
+    auto text = zip.read_files({kDeltaManifest}, 4u << 20);
+    if (!text.ok()) return text.error();
+    if (!text->count(kDeltaManifest)) return make_error(ErrorCode::ConvertDamaged, title, "The package's description is missing or too big.", "Download it again.");
+    auto m = parse_delta_manifest(text->at(kDeltaManifest));
+    if (!m.ok()) return m.error();
+    std::error_code ec;
+    std::string made;
+    size_t done = 0;
+    for (const DeltaFile& f : m->files) {
+        if (ctx.cancelled()) return make_error(ErrorCode::Cancelled, title, "The build was cancelled.");
+        ctx.report_step("convert", 0, 100, done++, m->files.size(), f.path);
+        const fs::path disc = usr / path_from_utf8(f.path);
+        Diagnostic other = make_error(ErrorCode::ConvertMismatch, f.path,
+                                      "Your copy of " + f.path + " is not the one this package was made from (another region, another game update or a changed file). Your game was not changed.",
+                                      "Look for a version of the mod made for your copy of the game.");
+        if (!fs::is_regular_file(disc, ec)) return other;
+        auto bytes = read_text_file(disc, kDeltaMaxFile);
+        if (!bytes.ok()) return bytes.error();
+        if (sha256_hex(bytes.value()) != f.source_sha256) return other;
+        auto plain = dcx_decode(bytes.value());
+        if (!plain.ok()) return other;
+        auto ops = zip.read_files({f.patch}, f.result_size + (64u << 20));
+        if (!ops.ok()) return ops.error();
+        if (!ops->count(f.patch)) return make_error(ErrorCode::ConvertDamaged, f.patch, "A part of this package is missing or too big.", "Download it again.");
+        auto result = apply_delta(plain.value(), ops->at(f.patch), f.result_size);
+        if (!result.ok()) return result.error();
+        if (sha256_hex(result.value()) != f.result_sha256)
+            return make_error(ErrorCode::ConvertDamaged, f.path, "The file built for " + f.path + " does not match the package's checksum. Nothing was installed.", "Download it again.");
+        const fs::path dest = out / path_from_utf8(f.path);
+        fs::create_directories(dest.parent_path(), ec);
+        if (auto st = write_file_atomic(dest, f.dcx ? dcx_encode_edge(result.value()) : result.value()); !st.ok()) return st;
+        made += "file: " + f.path + "\n";
+    }
+    ctx.report_step("convert", 0, 100, m->files.size(), m->files.size(), "");
+    const std::string note = "This mod was built on this PC by the Demon's Souls Mod Manager from a difference package and from your own copy of the game.\n"
+                             "Do not share this folder (it contains parts of the game).\n\nbuilt_locally: yes\nmod: " +
+                             m->name + "\nauthor: " + m->author + "\nversion: " + m->version + "\nlink: " + m->link + "\ncredit: " + m->credit + "\n" + made;
+    return write_file_atomic(out / kBuiltLocallyNote, note);
+}
+
 Status build_despatcher(ZipArchive& zip, const Conversion& conv, size_t variant, const fs::path& usr, const fs::path& out, const fs::path& scratch, const std::string& title,
                         const OpContext& ctx) {
     const ConversionVariant& cv = conv.variants[variant];
@@ -385,6 +444,7 @@ Status build_conversion(ZipArchive& zip, const Conversion& conv, size_t variant,
     remove_all_quiet(out);
     fs::create_directories(out, ec);
     Status st = conv.kind == "copy_list"       ? build_copy_list(zip, conv, usr, out, title, ctx)
+                : conv.kind == "difference"    ? build_difference(zip, usr, out, title, ctx)
                 : conv.kind == "menu_textures" ? build_menu_textures(zip, conv, variant, usr, out, title, ctx)
                                                : build_despatcher(zip, conv, variant, usr, out, scratch, title, ctx);
     remove_all_quiet(scratch);

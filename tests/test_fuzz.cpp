@@ -7,6 +7,7 @@
 #include "desmm/collection.hpp"
 #include "desmm/compat.hpp"
 #include "desmm/convert.hpp"
+#include "desmm/delta.hpp"
 #include "desmm/despatcher.hpp"
 #include "desmm/json.hpp"
 #include "desmm/nexus.hpp"
@@ -143,4 +144,15 @@ TEST(fuzz_archive_listings) {
         auto z = ZipArchive::open(cut);
         if (z.ok()) (void)z->read_files(z->file_paths(), 1u << 20);
     });
+}
+
+TEST(fuzz_difference_packages) {
+    const std::string src(4000, 's'), dst = src.substr(0, 1000) + "changed here" + src.substr(1000);
+    const std::string ops = make_delta(src, dst);
+    CHECK_OK(apply_delta(src, ops, dst.size()));
+    batter(ops, 4000, [&](const std::string& s) { (void)apply_delta(src, s, dst.size()); });
+    DeltaManifest m;
+    m.name = "x";
+    m.files.push_back({"param/a.parambnd", std::string(64, 'a'), std::string(64, 'b'), 10, false, "delta/000.bin"});
+    batter(delta_manifest_json(m), 3000, [](const std::string& s) { (void)parse_delta_manifest(s); });
 }

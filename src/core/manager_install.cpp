@@ -153,20 +153,24 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
                 v.files = cv.files;
                 v.bytes = cv.bytes;
                 v.kind = Kind::Gameplay;
-                if (a.conversion.kind == "menu_textures") {   // what it makes is known: the classifier's word on those names
-                    v.bytes = 0;
+                if (!a.conversion.outputs.empty()) {   // what it makes is known: the classifier's word on those names
                     v.kind = Kind::Look;
-                    for (const char* rel : {"menu/menu.tpf.dcx", "menu/menu.tpf"}) {
+                    for (const std::string& rel : a.conversion.outputs)
                         if (is_gameplay_file(rel)) v.kind = Kind::Gameplay;
-                        std::error_code none;
-                        const auto size = fs::file_size(loc_.game_usrdir / path_from_utf8(rel), none);
-                        if (!none && !loc_.game_usrdir.empty()) v.bytes += size;
+                    if (a.conversion.kind == "menu_textures") {
+                        v.bytes = 0;
+                        for (const std::string& rel : a.conversion.outputs) {
+                            std::error_code none;
+                            const auto size = fs::file_size(loc_.game_usrdir / path_from_utf8(rel), none);
+                            if (!none && !loc_.game_usrdir.empty()) v.bytes += size;
+                        }
                     }
                 }
                 a.variants.push_back(std::move(v));
             }
             a.loose = false;
             a.needs_choice = a.variants.size() > 1;
+            if (!a.conversion.title.empty()) a.suggested_name = sanitize_mod_name(a.conversion.title);
         }
     }
     // an archive of only a patch file, a changed program or a plugin is a valid mod, not "loose files"

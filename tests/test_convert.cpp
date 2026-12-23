@@ -2,6 +2,7 @@
 // Conversions done inside Install (docs/compatibility.md section 11). Made-up bytes only.
 #include <atomic>
 
+#include "desmm/delta.hpp"
 #include "desmm/convert.hpp"
 #include "desmm/despatcher.hpp"
 #include "desmm/merge.hpp"
@@ -746,4 +747,89 @@ TEST(a_downloaded_file_installs_under_the_mods_name_and_an_old_folder_keeps_its_
     a = m->analyze(zip);
     CHECK_OK(a);
     CHECK_EQ(a->suggested_name, std::string("Royal HUD-57-1-5-2-1745425010"));
+}
+
+// ------------------------------------------------------------------------------- difference packages
+
+namespace {
+
+std::string varied(size_t n, unsigned seed) {   // data with no long repeats
+    std::string s(n, '\0');
+    for (size_t i = 0; i < n; ++i) s[i] = char((seed = seed * 1103515245u + 12345u) >> 16);
+    return s;
+}
+
+}  // namespace
+
+TEST(delta_operations_rebuild_the_result_and_stay_inside_the_source) {
+    const std::string src = varied(5000, 1), added = varied(300, 2), dst = src.substr(100, 2000) + added + src.substr(3000);
+    std::string literal;
+    const std::string ops = make_delta(src, dst, &literal);
+    CHECK_EQ(literal, added);
+    CHECK(ops.size() < 400);
+    auto r = apply_delta(src, ops, dst.size());
+    CHECK_OK(r);
+    CHECK(r.value() == dst);
+    CHECK(!apply_delta(src, ops, dst.size() - 1).ok());                  // more than it declares
+    CHECK(!apply_delta(src.substr(0, 4000), ops, dst.size()).ok());      // a copy outside the file
+    CHECK(!apply_delta(src, ops.substr(0, ops.size() - 3), dst.size()).ok());
+    CHECK(!apply_delta(src, "DSD1\\x07", 1).ok());
+    CHECK_EQ(bytes_also_in_source(added, src), uint64_t(0));
+    CHECK_EQ(bytes_also_in_source("x" + src.substr(7, 40) + "y", src), uint64_t(40));   // at any position, not only aligned
+    CHECK_EQ(bytes_also_in_source(std::string(100, '\0'), src + std::string(100, '\0')), uint64_t(0));
+}
+
+TEST(delta_package_builds_a_mod_from_the_players_own_files_and_no_other) {
+    Env env;
+    Game game;
+    const std::string table = varied(6000, 3), changed = table.substr(0, 3000) + "new values" + table.substr(3000);
+    const std::string anim = varied(9000, 4), moved = anim.substr(0, 100) + varied(50, 5) + anim.substr(100);
+    th::write_file(game.usr() / "param/a.parambnd", table);
+    th::write_file(game.usr() / "chr/c.anibnd.dcx", dcx_encode_edge(anim));
+    const fs::path mod = env.root / "author";
+    th::write_file(mod / "param/a.parambnd", changed);
+    th::write_file(mod / "chr/c.anibnd.dcx", dcx_encode_edge(moved));
+    th::write_file(mod / "readme.txt", "hi");
+    const fs::path pkg = env.root / "pkg.zip";
+    DeltaManifest info;
+    info.name = "Faster Things";
+    info.author = "Someone";
+    info.link = "https://www.nexusmods.com/demonssouls/mods/1";
+    auto made = write_delta_package(mod, game.usr(), pkg, info);
+    CHECK_OK(made);
+    CHECK_EQ(made->files.size(), size_t(2));
+    CHECK_EQ(made->skipped.size(), size_t(1));
+    CHECK(th::read_file(pkg).size() < 2000);
+
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    auto a = m->analyze(pkg);
+    CHECK_OK(a);
+    CHECK_EQ(a->conversion.kind, std::string("difference"));
+    CHECK_EQ(a->suggested_name, std::string("Faster Things"));
+    CHECK(a->variants[0].kind == Kind::Gameplay);
+    CHECK_OK(m->install_archive(rq_of(pkg)));
+    CHECK_EQ(th::read_file(env.mods() / "Faster Things/param/a.parambnd"), changed);
+    CHECK(dcx_decode(th::read_file(env.mods() / "Faster Things/chr/c.anibnd.dcx")).value() == moved);
+    CHECK(has_note(env.mods() / "Faster Things", "author: Someone"));
+
+    th::write_file(game.usr() / "param/a.parambnd", table + "!");   // another copy of the game
+    InstallRequest rq = rq_of(pkg);
+    rq.replace = true;
+    auto r = m->install_archive(rq);
+    CHECK(!r.ok() && r.error().code == ErrorCode::ConvertMismatch);
+    CHECK_EQ(th::read_file(env.mods() / "Faster Things/param/a.parambnd"), changed);   // the old build stays
+
+    th::write_file(mod / "param/new.parambnd", "the author's own");
+    CHECK(!write_delta_package(mod, game.usr(), env.root / "no.zip", info).ok());   // only changes, no new files
+}
+
+TEST(delta_manifest_refuses_places_outside_the_game_folders) {
+    DeltaManifest m;
+    m.name = "x";
+    m.files.push_back({"param/a.parambnd", std::string(64, 'a'), std::string(64, 'b'), 10, false, "delta/000.bin"});
+    CHECK_OK(parse_delta_manifest(delta_manifest_json(m)));
+    for (const char* bad : {"../a", "param/../../a", "a.parambnd", "savedata/a", "C:/a", "param/NUL", "param/a:b", "param/A~1.BIN"}) {
+        m.files[0].path = bad;
+        CHECK(!parse_delta_manifest(delta_manifest_json(m)).ok());
+    }
 }

@@ -9,6 +9,7 @@
 
 #include "desmm/classify.hpp"
 #include "desmm/convert.hpp"
+#include "desmm/delta.hpp"
 #include "desmm/json.hpp"
 #include "desmm/roots.hpp"
 #include "desmm/util.hpp"
@@ -24,6 +25,7 @@ const char* compat_kind_code(CompatKind k) {
         case CompatKind::DesPatcher: return "despatcher";
         case CompatKind::CopyList: return "copy_list";
         case CompatKind::MenuTextures: return "menu_textures";
+        case CompatKind::Difference: return "difference";
         case CompatKind::ExternalProgram: return "external_program";
         case CompatKind::ReshadePreset: return "reshade_preset";
         case CompatKind::DllInjector: return "dll_injector";
@@ -209,7 +211,7 @@ std::vector<std::string> compat_probe_paths(const std::vector<CompatFile>& files
         const std::string low = ascii_lower(f.rel);
         const std::string b = base_of(low);
         if (f.size > compat_probe_limit() || is_junk_path(low)) continue;
-        const bool want = b == "data.json" || b == "param.sfo" || b == "patch.yml" || ends_with(b, "_patch.yml") || (ends_with(b, ".yml") && low.find("patches/") != std::string::npos) || ends_with(b, ".ini") || b == "readme.txt" || (b.compare(0, 8, "filelist") == 0 && ends_with(b, ".txt"));
+        const bool want = low == kDeltaManifest || b == "data.json" || b == "param.sfo" || b == "patch.yml" || ends_with(b, "_patch.yml") || (ends_with(b, ".yml") && low.find("patches/") != std::string::npos) || ends_with(b, ".ini") || b == "readme.txt" || (b.compare(0, 8, "filelist") == 0 && ends_with(b, ".txt"));
         if (want && out.size() < 40) out.push_back(f.rel);
     }
     return out;
@@ -360,6 +362,19 @@ CompatReport analyze_compat(const CompatInput& in) {
                 rep.findings.push_back(std::move(f));
             }
         }
+    }
+
+    // --- a difference package: the manager's own format, built from the player's files ---
+    if (auto it = in.probes.find(kDeltaManifest); it != in.probes.end() && parse_delta_manifest(it->second).ok()) {
+        CompatFinding f;
+        f.kind = CompatKind::Difference;
+        f.code = compat_kind_code(f.kind);
+        f.action = CompatAction::Convert;
+        f.confidence = Confidence::High;
+        f.reason = "A difference package: only the author's changes. The manager builds the mod from your own game files.";
+        f.message_pt = "Este pacote traz s\xC3\xB3 as mudan\xC3\xA7" "as do autor. O Mod Manager monta o mod com os arquivos do seu jogo.";
+        add_evidence(f, kDeltaManifest);
+        rep.findings.push_back(std::move(f));
     }
 
     // --- menu texture templates applied by a .bat (keyboard and mouse icons): built by the manager, the script is never run ---

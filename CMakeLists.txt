@@ -31,6 +31,7 @@ endif()
 add_library(desmm_core STATIC
     src/core/util.cpp
     src/core/write_plan.cpp
+    src/core/delta.cpp
     src/core/error.cpp
     src/core/json.cpp
     src/core/json_write.cpp
@@ -114,7 +115,7 @@ if(MSVC)
     target_link_options(desmm_shared PRIVATE /DEPENDENTLOADFLAG:0x800)
 endif()
 set_target_properties(desmm_cli PROPERTIES OUTPUT_NAME desmm)
-target_link_libraries(desmm_cli PRIVATE desmm_capi)
+target_link_libraries(desmm_cli PRIVATE desmm_capi desmm_core)
 if(WIN32)
     target_link_libraries(desmm_cli PRIVATE shell32)
 endif()
