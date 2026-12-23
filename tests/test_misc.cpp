@@ -577,3 +577,20 @@ TEST(abi_catalog_sources_refresh_plan_and_errors_as_json) {
     take(out);
     desmm_close(m);
 }
+
+TEST(mod_title_of_a_downloaded_file_drops_what_nexus_added) {
+    const std::pair<const char*, const char*> cases[] = {
+        {"Icons And Fonts V1.2 990 v1.2 2026-09-13T17-14Z 5e86luEcm", "Icons And Fonts"},
+        {"Royal HUD - Big Status Icons-57-1-5-2-1745425225", "Royal HUD - Big Status Icons"},
+        {"Rusted Embers 0.6.8 122 1 2026-08-06T19-50Z 2wBf7yStH", "Rusted Embers"},
+        {"soul-values.7z-51-1-2-0-1637676369", "soul-values"},
+        {"Pickup Icons 1737 2.1 2026-09-26T19-15Z nUt1ZkvO (2)", "Pickup Icons"},
+        {"Warpmod (bug fixes)-32-0-3-1677202759", "Better Archstones"},
+        {"DeSPatcher-44-v0-1-1620368001", "Storm Ruler Anywhere"},
+        {"Customizable Keyboard And Mouse Icons V1.2 179 v1.2 2026-09-13T17-14Z 5e86luEcm", "Customizable Keyboard and Mouse Icons for Demon's Souls"},
+        {"My mod v2", "My mod v2"},
+        {"Dark Souls 2", "Dark Souls 2"},
+        {"backup-2024-01-05", "backup-2024-01-05"},
+    };
+    for (const auto& [file, title] : cases) CHECK_EQ(mod_title_of_file(file), std::string(title));
+}

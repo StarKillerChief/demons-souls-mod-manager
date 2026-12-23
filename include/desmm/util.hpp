@@ -46,6 +46,10 @@ std::optional<int64_t> parse_stamp(std::string_view stamp);
 bool valid_mod_name(std::string_view name, std::string* why = nullptr);
 /// Turns an archive file stem into a folder name (invalid characters replaced, ends trimmed). Never empty.
 std::string sanitize_mod_name(std::string_view stem);
+/// The mod's name from a downloaded file's name without its extension. Nexus adds the mod id, the version, the date and a
+/// token ("Royal HUD-57-1-5-2-1745425010", "Icons V1.2 179 v1.2 2026-09-13T17-14Z 5e86luEcm"): those are cut, and for the
+/// mods whose file name is not their title the Nexus title is given. Any other name comes back as it is.
+std::string mod_title_of_file(std::string_view stem);
 
 /// The immediate sub folders of `dir`, sorted A to Z (case-insensitive). Does not follow into them.
 std::vector<std::string> subfolder_names(const std::filesystem::path& dir);

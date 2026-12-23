@@ -95,7 +95,12 @@ Result<ArchiveAnalysis> Manager::analyze_unlocked(const fs::path& archive, ZipAr
         }
     ArchiveAnalysis a;
     a.archive = path_to_utf8(archive.filename());
-    a.suggested_name = sanitize_mod_name(stem_of(archive));
+    a.suggested_name = sanitize_mod_name(mod_title_of_file(stem_of(archive)));
+    // an install made under the file's whole name keeps it: a new copy of that file is that mod, not a second one
+    const std::string whole = sanitize_mod_name(stem_of(archive));
+    std::error_code named;
+    if (whole != a.suggested_name && fs::is_directory(loc_.mods_dir / path_from_utf8(whole), named) && !fs::is_directory(loc_.mods_dir / path_from_utf8(a.suggested_name), named))
+        a.suggested_name = whole;
     const RootSearch rs = find_content_roots(subdirs_from_paths(paths));
     std::vector<std::string> roots = rs.candidates;
     if (rs.loose || roots.empty()) {
@@ -205,7 +210,7 @@ Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpCo
     if (fs::is_directory(rq.package, ec)) {
         if (base.empty()) base = sanitize_mod_name(path_to_utf8(rq.package.filename()));
     } else {
-        if (base.empty()) base = sanitize_mod_name(stem_of(rq.package));
+        if (base.empty()) base = sanitize_mod_name(mod_title_of_file(stem_of(rq.package)));
         auto zr = ZipArchive::open(rq.package, opt_.zip_limits);
         if (!zr.ok()) return zr.error();
         scratch = (build_only ? rq.out_dir : staging_dir()) / path_from_utf8("convert-src-" + std::to_string(now()));

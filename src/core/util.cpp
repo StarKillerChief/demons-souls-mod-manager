@@ -2,6 +2,8 @@
 #include "desmm/util.hpp"
 
 #include <algorithm>
+#include <map>
+#include <regex>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -164,6 +166,22 @@ bool valid_mod_name(std::string_view name, std::string* why) {
         (stem.size() == 4 && (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) && stem[3] >= '0' && stem[3] <= '9'))
         return bad("the name is a reserved Windows device name");
     return true;
+}
+
+std::string mod_title_of_file(std::string_view stem) {
+    const std::string s(stem);
+    static const std::regex dated(R"(^(.+?) (\d{1,6}) \S+ \d{4}-\d\d-\d\dT\d\d-\d\dZ \S+( \(\d+\))?$)");
+    static const std::regex stamped(R"(^(.+?)-(\d{1,6})(-[A-Za-z0-9]+)*-\d{9,11}( \(\d+\))?$)");
+    static const std::regex tail(R"(([ _-]+[vV]\.?\d+(\.\d+)*|[ _]+\d+(\.\d+)+|\.(7z|zip|rar))$)");
+    std::smatch m;
+    if (s.size() > 200 || (!std::regex_match(s, m, dated) && !std::regex_match(s, m, stamped))) return s;
+    // files of these mods are named after a tool or one release of theirs
+    static const std::map<std::string, const char*> titles = {
+        {"32", "Better Archstones"}, {"44", "Storm Ruler Anywhere"}, {"114", "Unisex Armor Simplified"}, {"179", "Customizable Keyboard and Mouse Icons for Demon's Souls"}};
+    if (auto t = titles.find(m[2].str()); t != titles.end()) return t->second;
+    std::string name = m[1].str();
+    for (std::smatch v; std::regex_search(name, v, tail) && v.position(0) > 0;) name.resize(size_t(v.position(0)));
+    return name;
 }
 
 std::string sanitize_mod_name(std::string_view stem) {

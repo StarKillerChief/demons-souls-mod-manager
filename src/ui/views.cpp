@@ -1043,15 +1043,13 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string h = "<h3>" + html_escape(loc.tr("vm.title", {std::to_string(m.variants.size())})) + "</h3><p>" + loc.tr("vm.body", {html_escape(m.install_name)}) + "</p>";
             h += "<div class=\"sect\">" + html_escape_up(loc.tr("vm.pick")) + "</div>";
             for (const auto& v : m.variants)
-                h += std::string("<div class=\"opt") + (m.pick == v.index ? " cur" : "") + "\" data-act=\"vpick|" + std::to_string(v.index) + "\" data-nav=\"modal\"><span class=\"rad\"></span><div><b>" + html_escape(variant_name(loc, v.label)) + "</b> " +
-                     (v.online ? "<span class=\"tag on\">" + html_escape(loc.tr("tag.online")) + "</span>" : "<span class=\"tag off\">" + html_escape(loc.tr("tag.offline")) + "</span>") + "<div>" +
-                     html_escape(plural(loc, "vm.files", v.files, {human_size(v.bytes)})) + "</div></div></div>";   // (converted: files it makes)
-            std::string chosen;
-            for (const auto& v : m.variants)
-                if (v.index == m.pick) chosen = v.label;
+                h += std::string("<div class=\"opt") + (m.pick == v.index ? " cur" : "") + "\" data-act=\"vpick|" + std::to_string(v.index) + "\" data-nav=\"modal\"><span class=\"rad\"></span><div><b>" + html_escape(variant_name(loc, v.label)) + "</b><div class=\"vmeta\">" +
+                     (v.online ? "<span class=\"tag on\">" + html_escape(loc.tr("tag.online")) + "</span>" : "<span class=\"tag off\">" + html_escape(loc.tr("tag.offline")) + "</span>") +
+                     (v.label == "reticle" ? "<span class=\"tag\">" + html_escape(loc.tr("tag.recommended")) + "</span>" : std::string()) + "<span class=\"vsize\">" +
+                     html_escape(plural(loc, "vm.files", v.files, {human_size(v.bytes)})) + "</span></div></div></div>";   // (converted: files it makes)
             if (std::any_of(m.variants.begin(), m.variants.end(), [](const auto& v) { return v.label == "reticle_greyfix"; }))
                 h += "<p>" + html_escape(loc.tr("variants.note.menu_textures")) + "</p>";
-            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "vok", "modal", ico("down") + html_escape(loc.tr("vm.install", {variant_name(loc, chosen)}))));
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "vok", "modal", ico("down") + html_escape(loc.tr("vm.install"))));
         }
         case ModalKind::RestoreNew:
             return "<h3>" + html_escape(loc.tr("rpn.title")) + "</h3><p>" + html_escape(loc.tr("rpn.body")) + "</p><input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +

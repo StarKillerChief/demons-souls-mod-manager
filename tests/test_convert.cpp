@@ -734,3 +734,16 @@ TEST(menu00_with_only_a_new_reticle_keeps_the_lower_mods_art) {
     const TpfMerge under = tpf_merge(base, {{"reticle", &b}, {"hud", &a}});   // the higher mod's own reticle is the one seen
     CHECK_EQ(under.merged.textures[0].data, hud);
 }
+
+TEST(a_downloaded_file_installs_under_the_mods_name_and_an_old_folder_keeps_its_own) {
+    Env env;
+    auto m = std::move(Manager::open(env.options()).value());
+    const fs::path zip = zip_in(env, "Royal HUD-57-1-5-2-1745425010", {file("menu/menu.tpf.dcx", "pack", true)});
+    auto a = m->analyze(zip);
+    CHECK_OK(a);
+    CHECK_EQ(a->suggested_name, std::string("Royal HUD"));
+    fs::create_directories(env.mods() / "Royal HUD-57-1-5-2-1745425010");
+    a = m->analyze(zip);
+    CHECK_OK(a);
+    CHECK_EQ(a->suggested_name, std::string("Royal HUD-57-1-5-2-1745425010"));
+}
