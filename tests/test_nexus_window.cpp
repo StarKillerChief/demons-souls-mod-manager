@@ -18,6 +18,7 @@
 #include "desmm/platform.hpp"
 #include "desmm/collection.hpp"
 #include "fake_nexus.hpp"
+#include "ui/update_service.hpp"
 #include "ui/nexus_flow.hpp"
 #include "ui/nexus_window_logic.hpp"
 #include "ui/nexus_window_win32.hpp"
@@ -736,7 +737,44 @@ struct AppRig {
     std::string page(int64_t mod, int64_t file_id) const { return "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(mod) + "?tab=files&file_id=" + std::to_string(file_id); }
 };
 
+struct NewerProgram final : UpdateService {
+    std::string current_version() const override { return "0.1.0"; }
+    ReleaseCheck check() override {
+        ReleaseCheck r;
+        r.manager_version = "9.0.0";
+        return r;
+    }
+    updates::StageResult prepare(const UpdateProgress&, const std::atomic<bool>*) override { return {}; }
+    bool apply() override { return false; }
+};
+
 }  // namespace
+
+TEST(nexus_window_app_the_program_does_not_update_itself_under_a_download) {
+    NewerProgram newer;
+    AppRig a;
+    a.p.chain();
+    a.p.net.refuse = {101, 102, 103};
+    a.open();
+    a.app->set_updates(&newer);
+    a.act("updcentre");   // asks what is new
+    a.act("close");
+    a.settle();
+    a.act("go|explore");
+    a.act("sel|nexus-101");
+    a.act("cinst|nexus-101");
+    a.act("cinst|nexus-101");
+    CHECK(a.win.open);
+    a.act("selfupd");
+    CHECK(a.app->state().modal.kind != ModalKind::SelfUpdate);
+    a.act("selfgo");
+    CHECK(a.app->state().modal.kind != ModalKind::SelfUpdating);
+    CHECK(a.deliver(103, 1030));
+    CHECK(a.deliver(102, 1020));
+    CHECK(a.deliver(101, 1010));
+    a.act("selfupd");   // the queue is over: now it may
+    CHECK(a.app->state().modal.kind == ModalKind::SelfUpdate);
+}
 
 TEST(nexus_window_app_the_install_button_of_one_mod) {
     AppRig a;

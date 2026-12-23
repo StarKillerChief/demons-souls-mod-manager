@@ -46,7 +46,8 @@ void App::show_update_result(bool ok) {
 
 void App::open_self_update() {
     if (!updates_ || !manager_update_available(state_) || state_.upd.busy) return;
-    if (!state_.jobs.empty()) return set_toast(loc_.tr("up.busy"));   // never while a mod is being changed
+    // never while a mod is being changed (the Nexus window's downloads are not among the jobs)
+    if (!state_.jobs.empty() || (flow_ && flow_->active())) return set_toast(loc_.tr("up.busy"));
     Modal m;
     m.kind = ModalKind::SelfUpdate;
     open_modal(std::move(m));
@@ -54,7 +55,7 @@ void App::open_self_update() {
 
 void App::start_self_update() {
     if (!updates_ || state_.upd.busy) return;
-    if (!state_.jobs.empty()) {
+    if (!state_.jobs.empty() || (flow_ && flow_->active())) {
         close_modal();
         return set_toast(loc_.tr("up.busy"));
     }
