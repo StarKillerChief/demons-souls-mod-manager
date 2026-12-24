@@ -257,6 +257,7 @@ void App::rebuild_regions(bool keep_scroll) {
     dirty_ = true;
     req_fetch_selected();
     fetch_shown_media();
+    fetch_missing_covers();
 }
 
 // --- the header always fits ---------------------------------------------------------------------------------------------
@@ -388,7 +389,7 @@ void App::rebuild_nav() {
         const Rml::Vector2f off = e->GetAbsoluteOffset(Rml::BoxArea::Border);
         const Rml::Vector2f size = e->GetBox().GetSize(Rml::BoxArea::Border);
         // The modal (when open) is the only reachable group; the rest are left out of the graph.
-        nav_.add_node(key, group, Rect{off.x, off.y, size.x, size.y}, size.x > 0 && size.y > 0);
+        nav_.add_node(key, group, Rect{off.x, off.y, size.x, size.y}, size.x > 0 && size.y > 0 && laid_out(e));   // a hidden element keeps the size it had
         nav_elements_[key] = e;
         nav_order_.push_back(key);
     }
@@ -411,6 +412,13 @@ void App::rebuild_nav() {
             last_of[chain] = id;
         }
     }
+    // Explore: Down from the picture is the first thing to install; the author's links are between them, on the way up
+    if (state_.screen == Screen::Explore && state_.modal.kind == ModalKind::None && nav_elements_.count("side|photo"))
+        for (const std::string& id : nav_order_)
+            if (id.rfind("side|nxf|", 0) == 0 || id.rfind("side|nxrec|", 0) == 0 || id.rfind("side|cinst", 0) == 0) {
+                nav_.link("side|photo", Dir::Down, id);
+                break;
+            }
     // Explore: Down from a tab is the search field, the first thing of the page, also when the field is so wide that something else is nearer
     if (state_.screen == Screen::Explore && state_.modal.kind == ModalKind::None && nav_elements_.count("filters|input"))
         for (const auto& [id, e] : nav_elements_)
@@ -434,6 +442,45 @@ void App::rebuild_nav() {
             if (id.rfind("list|rpgo|", 0) == 0) nav_.link(id, Dir::Right, "");
         }
     }
+    // Collections: Down from the page's two tabs is the first thing under them, and its row of buttons ends at the last one
+    if (state_.screen == Screen::Collections && state_.modal.kind == ModalKind::None) {
+        for (const char* to : {"crow|0", "main|ccopy|box", "main|cpaste|box", "main|go|lib"})
+            if (nav_elements_.count(to)) {
+                for (const char* tab : {"main|ctab|share", "main|ctab|install"}) nav_.link(tab, Dir::Down, to);
+                nav_.link(to, Dir::Up, state_.coll.tab == "install" ? "main|ctab|install" : "main|ctab|share");
+                break;
+            }
+        nav_.link("main|ctab|share", Dir::Left, "");
+        nav_.link("main|ctab|share", Dir::Right, "main|ctab|install");
+        nav_.link("main|ctab|install", Dir::Left, "main|ctab|share");
+        nav_.link("main|ctab|install", Dir::Right, "");
+        // the list: Down from its last mod is the page's main button, and Right of any mod too, so a long list never has to be walked to its end
+        size_t rows = 0;
+        while (nav_elements_.count("crow|" + std::to_string(rows))) ++rows;
+        const std::string go = nav_elements_.count("main|cplango") ? "main|cplango" : nav_elements_.count("main|cshare") ? "main|cshare" : "";
+        if (rows && !go.empty()) {
+            for (size_t r = 0; r < rows; ++r) {
+                const std::string n = std::to_string(r), page = "main|curlplan|" + n;
+                nav_.link("crow|" + n, Dir::Left, "");
+                nav_.link("crow|" + n, Dir::Right, nav_elements_.count(page) ? page : go);
+                if (nav_elements_.count(page)) {
+                    nav_.link(page, Dir::Left, "crow|" + n);
+                    nav_.link(page, Dir::Right, go);
+                }
+            }
+            const std::string last = "crow|" + std::to_string(rows - 1);
+            nav_.link(last, Dir::Down, go);
+            for (const std::string& b : {go, std::string("main|collclear")})
+                if (nav_elements_.count(b)) nav_.link(b, Dir::Up, last);
+            nav_.link(go, Dir::Left, last);
+            nav_.link(go, Dir::Right, nav_elements_.count("main|collclear") ? "main|collclear" : "");
+            if (nav_elements_.count("main|collclear")) nav_.link("main|collclear", Dir::Right, "");
+        }
+        if (nav_elements_.count("main|ccopy")) {
+            nav_.link("main|ccopy|box", Dir::Down, "main|ccopy");
+            nav_.link("main|cshare", Dir::Right, "");
+        }
+    }
     // The bar at the top and the one at the bottom are read sideways: Left and Right walk along the bar and stop at its ends. On a wide
     // window the gaps inside a bar are larger than the way to the filters or the panel, which would look nearer.
     {
@@ -441,10 +488,19 @@ void App::rebuild_nav() {
         for (const auto& [id, e] : nav_elements_) {
             const std::string g = nav_.group_of(id);
             const int bar = g == "tabs" || g == "top" ? 0 : g == "foot" ? 1 : -1;
-            if (bar >= 0 && e->GetBox().GetSize(Rml::BoxArea::Border).x > 0) bars[bar].emplace_back(e->GetAbsoluteOffset(Rml::BoxArea::Border).x, id);
+            if (bar >= 0 && laid_out(e) && e->GetBox().GetSize(Rml::BoxArea::Border).x > 0) bars[bar].emplace_back(e->GetAbsoluteOffset(Rml::BoxArea::Border).x, id);
         }
         for (auto& bar : bars) {
             std::sort(bar.begin(), bar.end());
+            if (&bar == &bars[1] && !bar.empty() && state_.screen == Screen::Library && state_.modal.kind == ModalKind::None) {   // the list ends in the bottom bar
+                std::string last;
+                for (const std::string& id : nav_order_)
+                    if (id.rfind("row|", 0) == 0) {
+                        nav_.link(id, Dir::Left, "");
+                        last = id;
+                    }
+                if (!last.empty()) nav_.link(last, Dir::Down, bar.front().second);
+            }
             for (size_t i = 0; i < bar.size(); ++i) {
                 nav_.link(bar[i].second, Dir::Left, i ? bar[i - 1].second : std::string());
                 nav_.link(bar[i].second, Dir::Right, i + 1 < bar.size() ? bar[i + 1].second : std::string());
@@ -489,6 +545,9 @@ void App::mark_active_panel() {
     doc_->QuerySelectorAll(marked, ".pane, .side");
     for (Rml::Element* e : marked) e->SetClass("act", e == panel);
     marked.clear();
+    doc_->QuerySelectorAll(marked, ".clist");
+    for (Rml::Element* e : marked) e->SetClass("act", focus && e->Contains(focus));
+    marked.clear();
     doc_->QuerySelectorAll(marked, ".stkon");
     for (Rml::Element* e : marked)
         if (e != sc) e->SetClass("stkon", false);
@@ -507,7 +566,11 @@ void App::focus_panel_when_ready() {
         panel_focus_pending_ = false;
         return;
     }
-    if (r->from_nexus() && !r->detail_loaded && r->files_note.empty()) return;   // wait for the files
+    if (nav_.has_node("side|photo") && nav_.focus("side|photo")) {   // the pictures first; Down goes on to Install
+        panel_focus_pending_ = false;
+        return focus_node("side|photo");
+    }
+    if (r->from_nexus() && !r->detail_loaded && r->files_note.empty()) return;   // no picture: wait for the files
     panel_focus_pending_ = false;
     for (const char* prefix : {"side|nxf|", "side|nxrec|", "side|cinstgo|", "side|"})
         for (const std::string& id : nav_order_)
@@ -531,6 +594,11 @@ void App::focus_node(const std::string& id) {
     if (const bool photo = id == "side|photo"; photo != state_.photo_focus) {
         state_.photo_focus = photo;
         refresh_prompts();
+    }
+    if (state_.screen == Screen::Restore && (id.rfind("rp|", 0) == 0 || id.rfind("list|rpgo|", 0) == 0)) {   // the panel follows: only one row is ever lit
+        const std::string act = it->second->GetAttribute<Rml::String>("data-act", "");
+        const int at = std::atoi(act.substr(act.find('|') + 1).c_str());
+        if (at != state_.rsel) return do_action("rsel|" + std::to_string(at));
     }
     mark_active_panel();
     dirty_ = true;
@@ -614,6 +682,7 @@ void App::fit_height() {
     const float ratio = ctx_->GetDensityIndependentPixelRatio();
     win->SetClass("short", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 760.f);
     win->SetClass("narrow", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1300.f);
+    win->SetClass("tiny", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1160.f);
 }
 
 // The line under the header with update notices: they never overlap or get cut. The profile name goes first, then (with both
@@ -637,7 +706,9 @@ void App::sync_prompt_style() {
     std::string style = "kbm";
     if (t.device() == Device::Controller) style = (t.family() == PadFamily::Xbox || t.family() == PadFamily::Nintendo) ? "xbox" : "ps";
     prompt_gen_ = t.generation();
-    if (style == state_.prompt) return;
+    const bool options = t.family() == PadFamily::PS4 || t.family() == PadFamily::PS5;
+    if (style == state_.prompt && options == state_.pad_options) return;
+    state_.pad_options = options;
     state_.prompt = style;
     rebuild_regions();
 }
@@ -1278,6 +1349,10 @@ void App::do_action(const std::string& act) {
     if (k == "testdrop") {   // test hook: what a drop of these files (| separated) does
         for (size_t i = 1; i < p.size(); ++i) drop_batch_.push_back(p[i]);
         return review_drops();
+    }
+    if (k == "quick") {   // a line of the quick menu: the menu goes away, then the thing happens
+        close_modal();
+        return do_action(a1);
     }
     if (k == "updcentre") {
         Modal m;
@@ -2241,7 +2316,9 @@ void App::move_focus(Dir d) {
     }
     const char* tab = state_.screen == Screen::Library ? "lib" : state_.screen == Screen::Explore ? "explore" : state_.screen == Screen::Collections ? "coll" : "restore";
     const std::string current_tab = std::string("tabs|go|") + tab, from = nav_.focused();
+    if (d == Dir::Up && from.rfind("foot|", 0) == 0 && nav_.has_node(foot_origin_)) return focus_node(foot_origin_);   // back to where the bar was entered from
     if (nav_.move(d)) {
+        if (nav_.focused().rfind("foot|", 0) == 0 && from.rfind("foot|", 0) != 0) foot_origin_ = from;
         // coming up from the page, the tabs are entered at the current one, not at whichever happens to be above
         const bool enters = d == Dir::Up && from.rfind("tabs|", 0) != 0 && nav_.focused().rfind("tabs|", 0) == 0 && nav_elements_.count(current_tab);
         focus_node(enters ? current_tab : nav_.focused());
@@ -2323,6 +2400,14 @@ void App::handle_ui_action(UiAction a) {
         return;
     }
     const bool in_modal = state_.modal.kind != ModalKind::None;
+    if (state_.modal.kind == ModalKind::Quick) {   // each line's own button
+        const char* act = a == UiAction::Context ? "report" : a == UiAction::Search ? "coopshare" : a == UiAction::TabPrev ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::PageDown ? "about" : nullptr;
+        if (act) {
+            if (nav_elements_.count(std::string("modal|quick|") + act)) do_action(std::string("quick|") + act);
+            return;
+        }
+        if (a == UiAction::Primary) return close_modal();
+    }
     switch (a) {
         case UiAction::Up: move_focus(Dir::Up); break;
         case UiAction::Down: move_focus(Dir::Down); break;
@@ -2371,7 +2456,11 @@ void App::handle_ui_action(UiAction a) {
             break;
         case UiAction::Primary:   // Start: the screen's main action
             if (in_modal) break;
-            if (state_.screen == Screen::Setup && state_.setup.mods_supported) do_action("setup_continue");
+            if (state_.screen != Screen::Setup) {
+                Modal m;
+                m.kind = ModalKind::Quick;
+                open_modal(std::move(m));
+            } else if (state_.setup.mods_supported) do_action("setup_continue");
             break;
         case UiAction::Select:    // View / Share: the program's update while there is one, else install from the computer
             if (!in_modal && state_.screen != Screen::Setup) do_action(manager_update_available(state_) ? "selfupd" : "pcpick");

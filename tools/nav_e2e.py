@@ -506,7 +506,7 @@ def t05(size):
     tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "probe #foot .pv", "pad x", "pad rt", "pad lt"])
     a, y = tog[3], tog[5]
     pv = [b["label"] for b in tog[4].get("probe", [])]
-    check(T, size, "a-selects", "A na linha só seleciona (mostra os detalhes); a barra de baixo diz isso e mostra X para ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Detalhes" in pv and "Ligar/desligar" in pv,
+    check(T, size, "a-selects", "A na linha só seleciona; a barra de baixo diz isso e mostra X para ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Selecionar" in pv and "Ligar/desligar" in pv,
           "barra: %s" % ", ".join(pv), shot=shot_of(a))
     check(T, size, "y-toggles", "X (quadrado) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de X %s" % mod_on(y, name), shot=shot_of(y))
     nx = run(T, size, "nexus-page", "library", ["pad down", "pad y", "pad down", "pad y"], pad="ps5")
@@ -553,10 +553,20 @@ def t06(size):
     reach = bfs(ed, start)
     for nid, what in [("foot|report", "Relatório de problema"), ("foot|openmods", "Abrir a pasta de mods"), ("foot|about", "Sobre")]:
         p = path_to(ed, start, nid)
+        if nid != "foot|report" and nid not in reach:
+            # a narrow bar with the controller hides this link and offers the quick menu instead: its button must do the same thing
+            q = run(T, size, "quick-" + nid[5:], "library", ["pad down", "probe #foot [data-act]", "pad start", "pad " + ("rt" if nid == "foot|about" else "rb"), "wait 200"])
+            hidden = nid[5:] not in [l["act"] for l in q[2].get("probe", [])]
+            done = q[4]["modal"] not in (0, q[3]["modal"]) if nid == "foot|about" else q[4]["modal"] == 0   # the demo has no folder to open: only that the button acts and the menu closes
+            check(T, size, "reach-" + nid, "'%s' fora da barra estreita: Menu rápido faz o mesmo" % what, hidden and q[3]["modal"] != 0 and done,
+                  "escondido %s, menu %s, depois %s, pedido %s" % (hidden, q[3]["modal"], q[4]["modal"], q[4]["events"]), shot=shot_of(q[4]))
+            continue
         check(T, size, "reach-" + nid, "alcança '%s' (controle e setas)" % what, nid in reach, "caminho: " + (" ".join(p) if p else "-"))
-    p = path_to(ed, start, "foot|report")
-    if p is None:
-        return
+    # down the list into the bar, then Right to the link: the way a person goes (the list remembers its row, so a route that leaves it and comes back is not repeatable)
+    p, at = ["down"] * 5, "foot|fogtog" if "foot|fogtog" in reach else "foot|report"
+    while at != "foot|report" and len(p) < 9:
+        at = ed.get(at, {}).get("right", "")
+        p.append("right")
     go = run(T, size, "report", "library", ["pad down"] + as_pad(p) + ["pad a", "navdump"])
     check(T, size, "ring-foot", "o link do rodapé mostra o anel de foco", go[len(p) + 1]["ring"], "", shot=shot_of(go[len(p) + 1]))
     check(T, size, "report-open", "A abre o relatório", go[-2]["modal"] != 0, "modal %s" % go[-2]["modal"], shot=shot_of(go[-2]))
@@ -579,15 +589,12 @@ def t06(size):
     squeezed = ["%s %d->%d px" % (l["label"], width_before.get(l["act"], 0), l["rect"][2]) for l in links if l["rect"][2] < 0.9 * width_before.get(l["act"], 0)]
     check(T, size, "toast", "o aviso depois de salvar não cobre nem espreme os links do rodapé", bool(toast) and not over and not squeezed,
           ("aviso '%s'; cobre: %s; espremidos: %s" % (short(toast[0]["label"], 30), ", ".join(over) or "-", ", ".join(squeezed) or "-")) if toast else "sem aviso", shot=shot_of(ot[-2]))
-    # the keyboard shows its own prompt bar and the panel scrolls while the keys walk, so the route is found by walking: follow the
-    # static route, then keep pressing Right (at most 3 times) until the focus is on 'Sobre'; only then press Enter
-    ked = edges_of(run(T, size, "kbd-edges", "library", ["key Down", "edges"]))
-    route = as_keys(path_to(ked, start, "foot|about") or [])
-    walk = run(T, size, "kbd-walk", "library", ["key Down"] + route + ["key Right"] * 3)
+    # the keyboard shows its own bar, with every link ("edges" measures with the controller), so the route is walked for real:
+    # Down through the five mods into the bar, then Right to its end
+    walk = run(T, size, "kbd-walk", "library", ["key Down"] * 6 + ["key Right"] * 3)
     hit = next((i for i, st in enumerate(walk) if st.get("focus") == "foot|about"), None)
-    keys = ["key Down"] + (route + ["key Right"] * 3)[:max(0, hit - 1)] if hit is not None else ["key Down"] + route
-    kb = run(T, size, "kbd", "library", keys + ["key Enter", "key Esc"])
-    check(T, size, "kbd-about", "teclado: setas + Enter abrem 'Sobre', Esc fecha", kb[-2]["modal"] != 0 and kb[-1]["modal"] == 0, "", shot=shot_of(kb[-2]))
+    kb = run(T, size, "kbd", "library", (["key Down"] * 6 + ["key Right"] * 3)[:hit or 0] + ["key Enter", "key Esc"])
+    check(T, size, "kbd-about", "teclado: setas + Enter abrem 'Sobre', Esc fecha", hit is not None and kb[-2]["modal"] != 0 and kb[-1]["modal"] == 0, " > ".join(st["focus"] for st in walk[-4:]), shot=shot_of(kb[-2]))
 
 
 def t07(size):
@@ -721,12 +728,12 @@ def t08(size):
     ed = edges_of(run(T, size, "review-edges", "collections-review", ["pad down", "edges"]))
     s4 = run(T, size, "review", "collections-review", ["navdump", "pad down"])
     reach = bfs(ed, s4[2]["focus"])
-    for nid in ["main|cplango", "main|cclear"]:
+    for nid in ["main|cplango", "main|collclear"]:
         check(T, size, "reach-review-" + nid, "revisão: alcança %s" % nid, nid in reach, "")
     ie = edges_of(run(T, size, "import-edges", "collections-import", ["pad down", "edges"]))
     im = run(T, size, "import", "collections-import", ["navdump", "pad down"])
     ndi = navdump_of(im)
-    want = [n for n in ndi if n.startswith("main|") and "curlplan" in n or n in ("main|cplango", "main|cclear")]
+    want = [n for n in ndi if n.startswith("main|") and "curlplan" in n or n in ("main|cplango", "main|collclear")]
     ri = bfs(ie, im[2]["focus"])
     check(T, size, "import-reach", "revisão de uma coleção: 'página do autor', Instalar e Cancelar alcançáveis", all(n in ri for n in want), "faltam: " + ", ".join(n for n in want if n not in ri), shot=shot_of(im[2]))
     # nothing on: the empty state points to the Library and offers no code
@@ -1097,7 +1104,37 @@ def t21(size):
     check(T, size, "photo-left", "esquerda na primeira foto volta para a lista", st[-1]["focus"].startswith("card|"), st[-1]["focus"])
 
 
-TESTS = [("T-21", t21), ("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
+def t22(size):
+    """The owner's round of 24/12: the quick menu, Cancel of a collection, the lists' focus, pictures first."""
+    T = "T-22"
+    st = run(T, size, "bar", "library", ["pad down", "pad up", "navdump"], pad="ps5")
+    nd = navdump_of(st)
+    y = [round(nd[k]["rect"][3]) for k in ("main|updall", "main|rnd", "main|coopshare") if k in nd]
+    check(T, size, "bar", "Biblioteca: Atualizar todos, Item Randomizer e Compartilhar existem e têm a mesma altura", len(y) == 3 and max(y) - min(y) <= 1, str(y), shot=shot_of(st[2]))
+    check(T, size, "bar-up", "cima no primeiro mod chega a um dos três botões", st[2]["focus"] in ("main|updall", "main|rnd", "main|coopshare"), st[2]["focus"])
+    st, n = boxes(size, "quick", "library", ["pad down", "pad start"], [".btn.qline", ".qk"], pad="ps5")
+    check(T, size, "quick", "Options abre o menu rápido com cinco linhas, cada uma com o seu botão", n == [5, 5], str(n), shot=shot_of(st[2]))
+    for key, want in (("y", "modal|close"), ("b", None), ("x", None)):
+        st = run(T, size, "quick-" + key, "library", ["pad down", "pad start", "pad " + key, "wait 200"], pad="ps5")
+        if key == "y":
+            check(T, size, "quick-y", "Options e triângulo abrem o relato de problema", st[3]["focus"].startswith("modal|") and "quick" not in st[3]["focus"], st[3]["focus"], shot=shot_of(st[3]))
+        elif key == "b":
+            check(T, size, "quick-b", "círculo fecha o menu", not st[3]["focus"].startswith("modal|"), st[3]["focus"])
+        else:
+            check(T, size, "quick-x", "Options e quadrado vão para Compartilhar", st[4]["screen"] == "collections", st[4]["screen"], shot=shot_of(st[4]))
+    st, n = boxes(size, "cancel", "collections-review", ["pad down", "focus-id main|collclear", "pad a", "wait 100"], [".crow .tag", "#pastebox"], pad="ps5")
+    check(T, size, "cancel", "Cancelar tira o código e volta para a colagem", n == [0, 1] and st[4]["focus"] == "main|cpaste", "%s %s" % (n, st[4]["focus"]), shot=shot_of(st[4]))
+    st, n = boxes(size, "clist", "collections-review", ["pad down", "focus-id main|ctab|install", "pad down", "pad down"], [".clist.act", ".crow.kb"], pad="ps5")
+    check(T, size, "clist", "a lista da coleção mostra a linha escolhida e o contorno", n == [1, 1] and st[4]["focus"] == "crow|1", "%s %s" % (n, st[4]["focus"]), shot=shot_of(st[4]))
+    st = run(T, size, "clist-right", "collections-review", ["pad down", "focus-id crow|1", "pad right"], pad="ps5")
+    check(T, size, "clist-right", "direita em um mod vai para Instalar e aplicar", st[-1]["focus"] == "main|cplango", st[-1]["focus"])
+    st, n = boxes(size, "rp", "restore", ["pad down", "pad down", "pad down", "wait 100"], [".rp.sel", ".rp.sel.kb"], pad="ps5")
+    check(T, size, "rp", "Restauração: só a linha escolhida fica vermelha", n == [1, 1], str(n), shot=shot_of(st[4]))
+    st = run(T, size, "photo-first", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "pad down"], pad="ps5")
+    check(T, size, "photo-first", "abrir um mod já deixa a foto escolhida; baixo segue para o resto", st[4]["focus"] == "side|photo" and st[5]["focus"].startswith("side|") and st[5]["focus"] != "side|photo", "%s > %s" % (st[4]["focus"], st[5]["focus"]), shot=shot_of(st[4]))
+
+
+TESTS = [("T-22", t22), ("T-21", t21), ("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
 
 
 def contact_sheet(test, size, shots):

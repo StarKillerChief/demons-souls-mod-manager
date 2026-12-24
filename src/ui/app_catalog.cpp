@@ -795,7 +795,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         plan_collection_from(text, "code");
         return true;
     }
-    if (k == "cclear") {
+    if (k == "collclear") {   // not "cclear": that one empties the filters of Explore
         CollectionsState& c = state_.coll;
         c.paste.clear();
         c.error.clear();
@@ -803,6 +803,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         c.done = false;
         c.plan = PlanView{};
         rebuild_regions();
+        if (kb_mode_ && nav_.has_node("main|cpaste")) focus_node("main|cpaste");
         return true;
     }
     if (k == "copenfile") {

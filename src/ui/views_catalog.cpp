@@ -761,7 +761,7 @@ std::string source_label_of(const Localizer& loc, const std::string& src) {
 }
 
 std::string coll_row(const Localizer& loc, size_t i, const std::string& name, const std::string& version, const std::string& tag_cls, const std::string& tag, const std::string& link) {
-    return "<div class=\"crow\"><span class=\"n\">" + std::to_string(i + 1) + "</span><span class=\"cn\" title=\"" + html_escape(display_name(loc, name)) + "\">" + html_escape(display_name(loc, name)) +
+    return "<div class=\"crow\" data-nav=\"list\" data-key=\"crow|" + std::to_string(i) + "\"><span class=\"n\">" + std::to_string(i + 1) + "</span><span class=\"cn\" title=\"" + html_escape(display_name(loc, name)) + "\">" + html_escape(display_name(loc, name)) +
            (version.empty() ? "" : " <span class=\"muted small\">" + html_escape(version) + "</span>") + "</span>" + link + "<span class=\"tag " + tag_cls + "\">" + html_escape(tag) + "</span></div>";
 }
 
@@ -816,14 +816,14 @@ std::string share_tab(const AppState& s, const Localizer& loc) {
     h += "<p class=\"cp2\">" + html_escape(loc.tr("coll.coop")) + "</p>";
     if (!cs.share_code.empty()) {
         h += "<div class=\"codebox one\" id=\"sharecode\" data-act=\"ccopy|box\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("hint.ccopy")) + "\">" + html_escape(code_line(cs.share_code)) + "</div>" + char_count_line(loc, cs.share_code);
-        h += "<div class=\"cbtns\">" + btn(cs.copied_left > 0 ? "primary done" : "primary", "ccopy", "main", html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + btn("", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + "</div>";
+        h += "<div class=\"cbtns\">" + btn(cs.copied_left > 0 ? "primary done" : "primary", "ccopy", "main", html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + btn("", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + btn("", "cshare", "main", ico("refresh") + html_escape(loc.tr("coll.again"))) + "</div>";
         h += notice("ok", ico("check"), html_escape(loc.tr("coll.sent")));
     } else {
         h += notice("info", "i", html_escape(loc.tr("coll.code.toobig")));
-        h += "<div class=\"cbtns\">" + btn("primary", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + "</div>";
+        h += "<div class=\"cbtns\">" + btn("primary", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + btn("", "cshare", "main", ico("refresh") + html_escape(loc.tr("coll.again"))) + "</div>";
     }
     h += "<p class=\"small muted cnote\">" + html_escape(loc.tr("coll.shared", {std::to_string(cs.share_mods)})) + "</p>";
-    return h + "<div class=\"cbtns\">" + btn("small", "cshare", "main", html_escape(loc.tr("coll.again"))) + "</div>";
+    return h;
 }
 
 std::string install_tab(const AppState& s, const Localizer& loc) {
@@ -850,11 +850,11 @@ std::string install_tab(const AppState& s, const Localizer& loc) {
         }
         if (cs.done) {
             h += notice("ok", ico("check"), html_escape(loc.tr("coll.done.body")));
-            return h + "<div class=\"cbtns\">" + btn("primary", "go|lib", "main", html_escape(loc.tr("coll.done.go"))) + btn("", "cclear", "main", html_escape(loc.tr("coll.another"))) + "</div>";
+            return h + "<div class=\"cbtns\">" + btn("primary", "go|lib", "main", html_escape(loc.tr("coll.done.go"))) + btn("", "collclear", "main", html_escape(loc.tr("coll.another"))) + "</div>";
         }
         if (unknown) h += notice("warn", "!", "<span class=\"small\">" + html_escape(plural(loc, "coll.plan.unknown", unknown)) + "</span>");
-        const std::string go = p.to_install > 0 ? plural(loc, "coll.go", size_t(p.to_install)) : loc.tr("coll.plan.apply");
-        h += "<div class=\"cbtns\">" + btn("primary", "cplango", "main", ico("down") + html_escape(go)) + btn("", "cclear", "main", html_escape(loc.tr("cancel"))) + "</div>";
+        const std::string go = loc.tr(p.to_install > 0 ? "coll.plan.both" : "coll.plan.apply");
+        h += "<div class=\"cbtns\">" + btn("primary", "cplango", "main", ico("down") + html_escape(go)) + btn("", "collclear", "main", html_escape(loc.tr("cancel"))) + "</div>";
         return h + "<p class=\"small muted cnote\">" + html_escape(loc.tr("coll.plan.undo")) + "</p>";
     }
     h += "<h2 class=\"ch\">" + html_escape(loc.tr("coll.paste.title")) + "</h2>";

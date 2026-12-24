@@ -276,6 +276,7 @@ private:
     void refresh_prompts();
     std::string shown_media_id() const;    // whose pictures the screen shows now ("" = none)
     void fetch_shown_media();
+    void fetch_missing_covers();
     void fetch_picture(const std::string& id, const std::string& url, bool full);
     void refresh_media();
     bool step_media(const std::string& id, int to);
@@ -378,6 +379,7 @@ private:
     std::string kb_focus_;            // the element with the keyboard focus ring
     std::string focus_after_refresh_;   // after an uninstall: the neighbouring row takes the focus once the list is back (never another Desinstalar)
     std::string panel_origin_;        // Explore: the card the focus was on when it moved into the side panel (B goes back to it)
+    std::string foot_origin_;   // what had the focus when Down reached the bottom bar
     bool panel_focus_pending_ = false;   // Explore: a card was chosen with the keyboard / controller; the focus moves to the panel once its files are there
     bool kb_mode_ = false;            // the last input was keyboard / controller
     uint32_t prompt_gen_ = 0;         // the device tracker's generation the prompt glyphs were built for

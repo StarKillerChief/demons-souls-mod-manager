@@ -668,12 +668,12 @@ TEST(collections_install_tab_states_and_the_ready_made_list) {
     s.coll.plan.to_install = 1;
     h = view_screen(s, l);
     CHECK(h.find("Coleção de um amigo: 5 mods") != std::string::npos);
-    CHECK(h.find("Instalar 1 mod") != std::string::npos && h.find("cplango") != std::string::npos && h.find("cclear") != std::string::npos);
+    CHECK(h.find("Instalar e aplicar a coleção") != std::string::npos && h.find("cplango") != std::string::npos && h.find("collclear") != std::string::npos);
     CHECK(h.find("será baixado") != std::string::npos && h.find("já instalado") != std::string::npos);
     CHECK(h.find("curlplan|1") != std::string::npos && h.find("curlplan|2") != std::string::npos);
     CHECK(h.find("instalado v0.1.1 (a coleção usa v0.1.2)") != std::string::npos);
     CHECK(h.find("COLEÇÃO PRONTA") == std::string::npos);                                // the ready-made list is for the empty tab only
-    CHECK(h.find("Nada muda até você clicar em Instalar") != std::string::npos);
+    CHECK(h.find("Nada muda até você confirmar") != std::string::npos);
     s.coll.plan.to_install = 0;
     CHECK(view_screen(s, l).find("Aplicar a coleção") != std::string::npos);
     // installing: the bar, no install button; installed: see it in the Library
@@ -749,7 +749,7 @@ TEST(the_footer_shows_the_header_art_progress_and_the_library_the_update_tags) {
     s.updates["A"] = u;
     const std::string lib = view_screen(s, l);
     CHECK(lib.find("Nova versão 2.0") != std::string::npos);
-    CHECK(lib.find("Atualizações (1)") != std::string::npos);
+    CHECK(lib.find("Ver atualizações (1)") != std::string::npos);
     CHECK(lib.find("upd|A") != std::string::npos);
     CHECK(lib.find("não publicou o código de conferência") != std::string::npos);     // the plain warning before the click
     // a generated mod: the font choice in the library

@@ -815,6 +815,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .btn.rndbig .rs { display: block; font-size: 12.5dp; line-height: 1.2; color: #e2cea0; }
 .actions .btn.rndbig { margin-left: 8dp; padding: 5dp 18dp 6dp 12dp; }
 .ic-shuffle { decorator: image(../icons/shuffle.png); }
+.ic-share { decorator: image(../icons/share.png); }
 .ropt .rbox .ic-check { image-color: #efe3c4; }
 
 /* what a mod needs (approved mockups of 2026-12-23). Every text sits in its own block: RmlUi draws none placed directly in a flex box. */
@@ -965,3 +966,43 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #viewer .gth { height: 60dp; max-width: 12%; }
 #viewer .gmore { line-height: 55dp; }
 #win.short .gbig { height: 176dp; } #win.short .garr .ic { margin-top: 74dp; }
+
+/* ---- Library: three buttons of the same size and weight, each with its own colour ---- */
+.btn.rndbig.bred { border-color: #c8584a; decorator: vertical-gradient(#6a211c #3c110e); color: #ffe6dc; }
+.btn.rndbig.bred:hover, .btn.rndbig.bred.kb { border-color: #ffb3a4; decorator: vertical-gradient(#8a2e27 #511814); }
+.btn.rndbig.bgreen { border-color: #8aa765; decorator: vertical-gradient(#34451f #1c2710); }
+.btn.rndbig.bgreen:hover, .btn.rndbig.bgreen.kb { border-color: #cfe5ae; decorator: vertical-gradient(#465d2a #293917); }
+.btn.rndbig.bplain { border-color: #8d8878; decorator: vertical-gradient(#3b3831 #211f1a); }
+.btn.rndbig.bplain:hover, .btn.rndbig.bplain.kb { border-color: #efe3c4; decorator: vertical-gradient(#504c42 #2e2b25); }
+.actions .btn.rndbig { margin-left: 0; margin-right: 10dp; }
+#win.narrow .actions .btn.rndbig { margin-right: 8dp; padding: 4dp 9dp 5dp 8dp; }
+#win.narrow .actions .btn.rndbig .ic { margin-right: 8dp; }
+#win.narrow .actions .btn.rndbig b { font-size: 15dp; }
+#win.narrow .actions .btn.rndbig .rs { font-size: 12dp; }
+/* ---- the sticks are round ---- */
+.stk.press { width: 26dp; height: 26dp; border-radius: 13dp; line-height: 24dp; font-size: 11dp; border-width: 2dp; }
+.ctab .stk { margin: 0 12dp; }
+/* ---- a collection's list: the row under the focus and the box it is in ---- */
+.clist { border: 1dp transparent; }
+.clist.act { border-color: #8d7a4c; }
+.crow { border: 1dp transparent; border-bottom-color: #25221d; }
+.crow.kb { background-color: #ffffff16; border-color: #e6d7b0; }
+/* ---- the buttons of the bottom bar's links ---- */
+.fk { display: inline-block; margin: 0; vertical-align: middle; }
+.fk .pg { width: 20dp; height: 20dp; margin-right: 4dp; vertical-align: middle; }
+.fk .xb { width: 19dp; height: 19dp; line-height: 19dp; font-size: 11.5dp; vertical-align: middle; }
+.fk .kc, .fk .ksel { height: 18dp; line-height: 17.5dp; min-width: 0; padding: 0 5dp; font-size: 10.5dp; letter-spacing: 0; vertical-align: middle; }
+.fplus { flex: none; white-space: nowrap; color: #a8a088; }
+.fplus .ksel, .fplus .kc { margin-right: 6dp; }
+.fmore { display: none; flex: none; white-space: nowrap; color: #c9bd9f; font-size: 13.5dp; }
+#win.pad.fl3 .fk, #win.pad.fl3 .fplus, #win.pad.fl3 #foot .link { display: none; }
+#win.pad.fl3 .fmore { display: block; }
+#foot .report.haskey .ic { display: none; }
+#win.pad.fl3 #foot .report.haskey .ic { display: inline-block; }
+#win.tiny .actions .btn.rndbig .rs { display: none; }
+#win.tiny .actions .btn.rndbig { padding: 6dp 10dp 7dp 8dp; }
+#win.tiny .actions .btn.rndbig b { font-size: 14dp; }
+/* ---- Options / Start: the quick menu ---- */
+.qlist { display: flex; flex-direction: column; margin: 12dp 0 0 0; }
+.btn.qline { display: flex; flex-direction: row; align-items: center; margin: 0 0 8dp 0; padding: 9dp 14dp; text-align: left; letter-spacing: 0; font-size: 16dp; }
+.btn.qline .qk { width: 54dp; flex: none; text-align: left; }

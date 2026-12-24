@@ -186,6 +186,44 @@ void App::nexus_fetch_thumbs() {
     });
 }
 
+/// A mod that lives on GitHub has no picture in its catalog entry: the first picture of its page is its cover, in the lists too.
+/// Asked once; the file name is remembered with the others.
+void App::fetch_missing_covers() {
+    if (state_.screen != Screen::Library && state_.screen != Screen::Explore) return;
+    std::vector<std::pair<std::string, std::string>> todo;   // catalog id, repository
+    auto want = [&](const std::string& id, const std::string& page) {
+        const std::string repo = id.empty() || state_.thumb_index.count(id) ? std::string() : github_repo_of(page);
+        if (!repo.empty() && thumbs_tried_.insert("cover|" + id).second) todo.emplace_back(id, repo);
+    };
+    for (const auto& r : state_.ex.view.rows)
+        if (r.thumb.empty() && r.nexus_mod_id <= 0) want(r.id, r.homepage);
+    if (state_.screen == Screen::Library)
+        for (const auto& m : state_.lib.mods)
+            if (m.nexus_mod_id <= 0) want(m.catalog, m.page_url);
+    for (const auto& [id, repo] : todo) {
+        ++busy_;
+        worker_.submit([this, id = id, repo = repo] {
+            std::vector<MediaRow> list;
+            std::string name;
+            if (be_.mod_media(0, repo, list))
+                for (const MediaRow& m : list)
+                    if (!m.video && !m.thumb_url.empty() && !(name = be_.nexus_thumb(m.thumb_url)).empty()) break;
+            main_.push([this, id, name] {
+                --busy_;
+                if (name.empty()) return;
+                note_thumb(id, name);
+                if (state_.screen == Screen::Library) rebuild_regions();
+                else if (state_.screen == Screen::Explore && doc_) {
+                    set_inner(element("catgrid"), explore_grid_html(state_, loc_));
+                    if (ctx_) ctx_->Update();
+                    rebuild_nav();
+                    dirty_ = true;
+                }
+            });
+        });
+    }
+}
+
 /// A Library row that came from Nexus has no card in the Explore grid: a bare stub carries its page, its details and its picture.
 void App::ensure_nexus_stub(const ModRow& m) {
     ExploreState& ex = state_.ex;

@@ -125,9 +125,11 @@ std::string btn(const std::string& cls, const std::string& act, const std::strin
 }
 
 // The Item Randomizer's button (Library, and the empty Library): a title and one line that says what it does.
-static std::string rnd_button(const Localizer& loc) {
-    return btn("rndbig", "rnd", "main", ico("shuffle") + "<span class=\"rt\"><b>Item Randomizer</b><span class=\"rs\">" + html_escape(loc.tr("rnd.entry")) + "</span></span>");
+static std::string big_button(const char* kind, const std::string& act, const char* icon, const std::string& title, const std::string& sub) {
+    return btn(std::string("rndbig ") + kind, act, "main", ico(icon) + "<span class=\"rt\"><b>" + html_escape(title) + "</b><span class=\"rs\">" + html_escape(sub) + "</span></span>");
 }
+
+static std::string rnd_button(const Localizer& loc) { return big_button("bgold", "rnd", "shuffle", "Item Randomizer", loc.tr("rnd.entry")); }
 
 std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit) {
     std::string h;
@@ -376,8 +378,8 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::PagePrev: return "<span class=\"ksel\">L2</span>";
             case Pr::PageNext: return "<span class=\"ksel\">R2</span>";
             case Pr::Select: return "<span class=\"ksel\">Select</span>";   // the console's small SELECT plate, drawn in the game's colours
-            case Pr::Start: return "<span class=\"ksel\">Start</span>";
-            case Pr::Filters: return "<span class=\"ksel\">L3</span>";
+            case Pr::Start: return std::string("<span class=\"ksel\">") + (s.pad_options ? "Options" : "Start") + "</span>";
+            case Pr::Filters: return "<span class=\"stk press\">L3</span>";   // round, like the stick it is
             case Pr::Scroll: return "<span class=\"stk\">R</span>";
         }
     }
@@ -394,7 +396,7 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::Context: return "<span class=\"xb xy\">Y</span>";
             case Pr::Select: return kc("View");
             case Pr::Start: return kc("Menu");
-            case Pr::Filters: return kc("LS");
+            case Pr::Filters: return "<span class=\"stk press\">LS</span>";
             case Pr::Scroll: return "<span class=\"stk\">R</span>";
         }
     }
@@ -541,7 +543,7 @@ std::string view_prompts(const AppState& s, const Localizer& loc) {
         if (s.setup.program_found && s.setup.mods_supported) h += prompt_item(glyph(s, Pr::Start), loc.tr("prompt.continue"));
     } else {
         // what each button really does here: A selects a library row (X / Square turns it on or off); Y / Triangle opens the mod on Nexus on both; on Explore A opens the card's panel
-        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.select" : "prompt.open"));
+        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.select"));
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Toggle), loc.tr("prompt.toggle"));
         if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
         h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
@@ -559,13 +561,18 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
              std::to_string(std::clamp(s.art_pct, 0, 100)) + "%</span>";
     h += "<span class=\"sp\"></span>";
     // the fog switch where it can be found (it used to live only in About): on / paused by the player / held still by Windows' own "no animations"
+    // with a controller each of these has its own button: Options opens the quick menu, and the button drawn here does the thing
+    const bool pad = (s.prompt == "ps" || s.prompt == "xbox") && s.screen != Screen::Setup && s.modal.kind == ModalKind::None;
+    auto key = [&](Pr p) { return pad ? "<span class=\"fk\">" + glyph(s, p) + "</span>" : std::string(); };
+    if (pad) h += "<span class=\"fplus\">" + glyph(s, Pr::Start) + "+</span>";
+    if (pad) h += "<span class=\"fmore\">" + glyph(s, Pr::Start) + html_escape(loc.tr("quick.title")) + "</span>";   // a narrow bar: one hint for all of them
     if (s.reduce_motion) h += "<span class=\"link fogsw locked\" data-hint=\"" + html_escape(loc.tr("fog.os")) + "\">" + html_escape(loc.tr("fog.foot.os")) + "</span>";
-    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
+    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + key(Pr::TabPrev) + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
-        h += btn("small report", "report", "foot", ico("flag") + html_escape(loc.tr("report")));   // the highlighted way to ask for help
-        h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
+        h += btn(pad ? "small report haskey" : "small report", "report", "foot", key(Pr::Context) + ico("flag") + html_escape(loc.tr("report")));   // the highlighted way to ask for help
+        h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + key(Pr::TabNext) + html_escape(loc.tr("foot.openmods")) + "</span>";
     }
-    h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + html_escape(loc.tr("about")) + "</span>";
+    h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + key(Pr::PageNext) + html_escape(loc.tr("about")) + "</span>";
     return h;
 }
 
@@ -1003,12 +1010,17 @@ std::string library_html(const AppState& s, const Localizer& loc) {
     if (s.lib.game_running && !s.game_notice_dismissed)
         h += notice("warn", "!", "<b>" + html_escape(loc.tr("open.title")) + "</b> " + html_escape(loc.tr("open.body")), btn("small", "gameclosed", "main", html_escape(loc.tr("open.closed"))));
     h += "<div class=\"actions\">";
-    size_t nupd = 0;
+    size_t ready = 0, held = 0;   // held: ignored by the player, or without the author's check code: never part of "update all"
     for (const auto& m : s.lib.mods)
-        if (!m.update.empty()) ++nupd;
-    h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
-    h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
+        if (!m.update.empty()) {
+            auto it = s.updates.find(m.name);
+            ++(it != s.updates.end() && (it->second.digest_missing || it->second.ignored) ? held : ready);
+        }
+    if (ready) h += big_button("bred", "updall", "down", loc.tr("lib.updall", {std::to_string(ready)}), loc.tr("lib.updall.sub"));
+    else if (held) h += big_button("bplain", "updcentre", "refresh", loc.tr("lib.updsee", {std::to_string(held)}), loc.tr("lib.updsee.sub"));
+    else h += big_button("bplain", "updcentre", "refresh", loc.tr("lib.updcheck"), loc.tr("lib.updcheck.sub"));
     h += rnd_button(loc);
+    if (on > 0) h += big_button("bgreen", "coopshare", "share", loc.tr("coop.btn"), loc.tr("coop.btn.sub"));
     h += "<span class=\"sp\"></span><span class=\"muted small libcount\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(player_mods(s))})) + " · " +
          (offline ? "<span class=\"warnc\">" + html_escape(loc.tr("libsrv.off")) + "</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     h += "<div class=\"pane coop\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";
@@ -1213,6 +1225,17 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             if (m.names.empty()) h += "<p class=\"muted small\">" + html_escape(loc.tr("fp.empty")) + "</p>";
             h += "</div><div class=\"sbtns\">" + btn("sec", "fpdialog", "modal", ico("folder") + html_escape(loc.tr("fp.dialog"))) + "</div>";
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn(m.arg.empty() ? "disabled" : "primary", "fpuse", "modal", html_escape(loc.tr("fp.use")), m.arg.empty()));
+        }
+        case ModalKind::Quick: {   // Options / Start: every line has its own button, shown on it
+            auto line = [&](Pr p, const char* act, const std::string& text, bool off = false) {
+                const bool pad = s.prompt == "ps" || s.prompt == "xbox";
+                return btn("qline", std::string("quick|") + act, "modal", (pad ? "<span class=\"qk\">" + glyph(s, p) + "</span>" : std::string()) + "<span class=\"ql\">" + html_escape(text) + "</span>", off);
+            };
+            bool any_on = false;
+            for (const auto& r : s.lib.mods) any_on = any_on || (r.on && !r.made_by_manager);
+            return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Context, "report", loc.tr("report")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
+                   line(Pr::TabPrev, "fogtog", loc.tr(s.reduce_motion ? "fog.foot.os" : s.fog_paused ? "quick.fog.on" : "quick.fog.off"), s.reduce_motion) + line(Pr::TabNext, "openmods", loc.tr("foot.openmods")) +
+                   line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
         }
         case ModalKind::PcPick: {
             size_t n = 0;

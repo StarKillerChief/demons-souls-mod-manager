@@ -26,6 +26,7 @@ enum class ModalKind {
     RestoreApply,     // arg = id: what changes, then go
     Report,           // arg = the saved file once the report was written (to Downloads, without a dialog)
     FolderPick,       // the in-app folder picker (arg = current folder, names = its sub-folders); "Use this folder" picks it
+    Quick,            // Options / Start: the actions of the bottom bar, each with its own button
     PcPick,           // "Install from this computer": recent downloads (drops, arg = the folder shown) to tick, then the usual review
     Error,            // error + the buttons that fix it
     NewGroup,
@@ -241,6 +242,7 @@ struct AppState {
     std::vector<Job> jobs;
     Modal modal;
     bool art_present = false;           // the header paintings loaded
+    bool pad_options = false;           // a PS4 / PS5 pad: its Start is called Options
     std::string prompt = "kbm";         // which button glyphs the prompt bar shows: kbm | ps | xbox (follows the last used device)
     std::string toast;                  // a short message in the footer (e.g. "Report saved")
 
