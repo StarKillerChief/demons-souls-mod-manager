@@ -162,6 +162,7 @@ struct ModRow {
     bool made_by_manager = false;     // the "Combined mods" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
     int64_t nexus_mod_id = 0;         // its Nexus page (0 = none), for a problem report's link
+    std::string page_url;             // its GitHub page ("" = none)
     std::vector<NeedLine> needs;      // set only when one of them is missing or off
     std::string rando_code;           // the Item Randomizer this manager made: its code ("" = any other mod)
     std::vector<std::string> rando_above;   // on the randomizer's row: mods higher in the order that change the same item tables

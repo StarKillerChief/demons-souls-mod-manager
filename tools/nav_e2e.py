@@ -511,6 +511,7 @@ def t05(size):
     check(T, size, "y-toggles", "X (quadrado) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de X %s" % mod_on(y, name), shot=shot_of(y))
     nx = run(T, size, "nexus-page", "library", ["pad down", "pad y", "pad down", "pad y"], pad="ps5")
     check(T, size, "y-nexus", "triângulo na Biblioteca abre a página do mod no Nexus, sem ligar nem desligar", "nexusmods.com/demonssouls/mods/" in nx[-1]["url"] and mod_on(nx[-1], name) == mod_on(nx[0], name), nx[-1]["url"], shot=shot_of(nx[-1]))
+    check(T, size, "y-github", "triângulo num mod do GitHub abre a página do GitHub", nx[2]["url"].startswith("https://github.com/"), nx[2]["url"], shot=shot_of(nx[2]))
     rt, lt = tog[6], tog[7]
     check(T, size, "rt", "RT desce o mod na ordem", mod_names(rt).index(name) == mod_names(y).index(name) + 1, " > ".join(mod_names(rt)), shot=shot_of(rt))
     check(T, size, "lt", "LT sobe o mod de volta", mod_names(lt).index(name) == mod_names(y).index(name), "", shot=shot_of(lt))
@@ -642,6 +643,9 @@ def t08(size):
     check(T, size, "rb", "RB continua indo para a aba seguinte da janela (Restauração), não troca de aba da página", rb[-1]["screen"] == "restore", rb[-1]["screen"], shot=shot_of(rb[-1]))
     pg = run(T, size, "pgdn", "collections", ["key Down", "key PageDown"])
     check(T, size, "pgdn", "PgDn continua indo para a aba seguinte da janela", pg[-1]["screen"] == "restore", pg[-1]["screen"], shot=shot_of(pg[-1]))
+    # the tab being left never keeps the ring (two tabs would look selected)
+    lv = run(T, size, "tab-ring", "library", ["pad down", "pad up", "pad up", "pad rb", "pad rb"], pad="ps5")
+    check(T, size, "tab-ring", "depois de R1, nenhuma aba antiga continua selecionada", lv[-3]["focus"].startswith("tabs|") and not lv[-2]["focus"] and not lv[-1]["focus"], " > ".join(s["focus"] for s in lv), shot=shot_of(lv[-1]))
     # L2 / R2 (Home / End) show the page's two tabs, from anywhere on the page, and the ring lands on what the tab is for
     tr = run(T, size, "triggers", "collections", ["pad down", "pad down", "pad rt", "pad lt", "key End", "key Home"], pad="ps5")
     seq = [s["focus"] for s in tr[-4:]]

@@ -197,6 +197,7 @@ FixtureBackend::FixtureBackend(Fixture f) {
     }
     // the library of the mockup
     ModRow ptbr = mod(kPtbr, true, "GitHub", "0.1.2", true, {"font/na_english/dsfont24.tpf.dcx", "msg/na_english/menu.msgbnd.dcx", "menu/menu.tpf.dcx", "menu/menu.drb"});
+    ptbr.page_url = "https://github.com/StarKillerChief/demons-souls-pt-br";
     ptbr.color = "#5e7d3b";
     ptbr.group = "Idioma";
     ModRow flare = mod(kFlare, true, "Nexus", "1.9", true, {"sfx/frpg_sfxbnd_commoneffects.ffxbnd.dcx"});

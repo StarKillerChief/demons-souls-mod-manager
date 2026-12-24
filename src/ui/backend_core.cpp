@@ -282,6 +282,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.extra = v.meta.source.extra;
         r.nexus_file_id = v.meta.source.nexus_file_id;
         r.nexus_mod_id = v.meta.source.nexus_mod_id;
+        if (!v.meta.source.repo.empty()) r.page_url = "https://github.com/" + v.meta.source.repo;
         r.adapted = v.adapted;
         r.adapted_for = v.adapted_for;
         r.color = v.meta.color;

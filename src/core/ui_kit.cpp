@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 7;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 8;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -592,6 +592,73 @@ static Image make_fog(int w, int h, unsigned seed, float scale, float clear, int
     return im;
 }
 
+/// The program's logo with the game's own lettering: the letters come from the player's game (`logo`: white, opacity = letter), the blue
+/// mist is ours and is made here from their shape. It is only ever written to the player's own kit folder. "MOD MANAGER" is a separate
+/// picture of ours (assets/brand/app-sub.png) with the same canvas, laid on top by the stylesheet.
+static Image make_brand(const Image& logo) {
+    constexpr int W = 600, H = 308;
+    std::vector<float> letters(size_t(W) * H, 0.f);
+    // the letters keep the place they have in the owner's composition; each output pixel is the mean of the source pixels under it
+    const float k = 0.4860f, ox = 45.f, oy = 44.5f;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            float sum = 0;
+            for (int j = 0; j < 4; ++j)
+                for (int i = 0; i < 4; ++i) {
+                    const int sx = int((float(x) + (float(i) + 0.5f) / 4.f - ox) / k), sy = int((float(y) + (float(j) + 0.5f) / 4.f - oy) / k);
+                    if (sx < 0 || sy < 0 || sx >= logo.w || sy >= logo.h) continue;
+                    if (sx >= 953 && sy >= 385 && sy < 415) continue;   // the trademark sign is left out
+                    sum += float(logo.at(sx, sy)[3]);
+                }
+            letters[size_t(y) * W + size_t(x)] = sum / 16.f / 255.f;
+        }
+    auto blurred = [&](double radius, bool sub) {
+        Image m;
+        m.w = W;
+        m.h = H;
+        m.ch = 1;
+        m.px.assign(size_t(W) * H, 0);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const bool in = x >= 78 && x < 299 && y >= 179 && y < 201;   // where MOD MANAGER is laid
+                *m.at(x, y) = sub ? uint8_t(in ? 120 : 0) : uint8_t(letters[size_t(y) * W + size_t(x)] * 255.f);
+            }
+        return gaussian_blur(m, radius);
+    };
+    const Image near = blurred(3.8, false), mid = blurred(6.4, false), far = blurred(9.1, false), halo = blurred(11.6, false), sub = blurred(6.5, true);
+    auto noise = [](float x, float y, float base, uint32_t seed) { return (fbm(x / base, y / base, seed, 5) - 0.5f) / 0.13f; };   // about -2..2
+    auto at = [](const Image& m, float x, float y) {
+        const int ix = std::min(W - 1, std::max(0, int(x))), iy = std::min(H - 1, std::max(0, int(y)));
+        return float(*m.at(ix, iy)) / 255.f;
+    };
+    Image o;
+    o.w = W;
+    o.h = H;
+    o.ch = 4;
+    o.px.assign(size_t(W) * H * 4, 0);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const float fx = float(x), fy = float(y);
+            const float dx = noise(fx, fy, 51, 5) * 9.f, dy = noise(fx, fy, 51, 105) * 9.f;
+            const float patch = std::min(1.7f, std::max(0.12f, 0.78f + 0.36f * noise(fx, fy, 32, 205)));
+            const float mist = patch * (0.9f * at(near, fx + dx * 0.45f, fy + dy * 0.45f) + 0.8f * at(mid, fx + dx, fy + dy) + 0.6f * at(far, fx + dx * 1.8f, fy + dy * 1.8f) + 1.5f * at(sub, fx + dx * 0.5f, fy + dy * 0.5f));
+            const float glow = at(halo, fx, fy) * std::min(1.6f, std::max(0.f, 0.6f + 0.4f * noise(fx, fy, 55, 305)));
+            const float edge = std::min(std::min(fx, fy), std::min(float(W - 1 - x), float(H - 1 - y)));
+            float v = (0.62f * mist + 0.55f * glow) * std::pow(std::min(1.f, edge / 32.f), 1.5f);   // nothing is cut in a straight line
+            v = 0.60f * std::tanh((1.f - std::exp(-1.35f * v)) / 0.60f);
+            const float t = std::min(1.f, v / 0.25f), u = std::min(1.f, std::max(0.f, (v - 0.25f) / 0.35f));
+            const float mr = (16.f + 44.f * t) + 44.f * u, mg = (30.f + 62.f * t) + 54.f * u, mb = (84.f + 66.f * t) + 58.f * u;
+            const float l = letters[size_t(y) * W + size_t(x)], ma = std::min(0.92f, v * 1.05f) * (1.f - l), a = l + ma;
+            if (a <= 0.f) continue;
+            uint8_t* p = o.at(x, y);
+            p[0] = uint8_t(clamp8((255.f * l + mr * ma) / a));
+            p[1] = uint8_t(clamp8((255.f * l + mg * ma) / a));
+            p[2] = uint8_t(clamp8((255.f * l + mb * ma) / a));
+            p[3] = uint8_t(clamp8(a * 255.f));
+        }
+    return o;
+}
+
 /// The picture twice, side by side (not mirrored: a periodic cloud repeats exactly).
 static Image twice(const Image& a) {
     Image o;
@@ -884,11 +951,15 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
                 }
             if (coverage(logo) > 0.01) {
                 if (auto w = save_png(kit_dir, "logo.png", logo); !w.ok()) return w.error();
+                if (auto w = save_png(kit_dir, "brand.png", make_brand(logo)); !w.ok()) return w.error();
                 made = true;
                 st.logo = true;
             }
         }
-        if (!made) fs::remove(kit_dir / "logo.png", ec);
+        if (!made) {
+            fs::remove(kit_dir / "logo.png", ec);
+            fs::remove(kit_dir / "brand.png", ec);
+        }
     }
     if (auto w = save_png(kit_dir, "sheet.png", upscale(sheet, kKitSheetScale)); !w.ok()) return w.error();
     // the stone is laid at its own size, mirrored, as wide as the widest window (never stretched): 4 x 1024 = 4096 px

@@ -1471,7 +1471,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             backdrop.load(kit);
             if (a.has("--fog-t")) backdrop.advance(std::atof(a.get("--fog-t").c_str()), true);   // the contrast check looks at several fog positions
             std::error_code kec;
-            app.set_art_present(fs::exists(kit / "logo.png", kec));   // the game's logo, when the kit was cut from a game copy
+            app.set_art_present(fs::exists(kit / "brand.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
             for (int i = 0; i < 4; ++i) app.update(0);
             if (updated || undone) app.show_update_result(updated);
@@ -2110,7 +2110,7 @@ int main(int argc, char** argv) {
     backdrop.load(kit_dir);
     if (is_software(renderer)) app.set_fog_interval_ms(200);   // and the fog moves at 5 frames a second there
     std::error_code kec;
-    app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
+    app.set_art_present(fs::exists(kit_dir / "brand.png", kec));
     CoreUpdatesOptions uo;
     uo.current_version = kAppVersion;
     uo.program_dir = program_dir;
@@ -2208,7 +2208,7 @@ int main(int argc, char** argv) {
             ensure_kit(game_usrdir(), kit_dir, args.get("--kit") == "fallback");
             Rml::ReleaseTextures();
             backdrop.load(kit_dir);
-            app.set_art_present(fs::exists(kit_dir / "logo.png", kec));
+            app.set_art_present(fs::exists(kit_dir / "brand.png", kec));
             repaint = true;
             ui_dirty = true;
         }

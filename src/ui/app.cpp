@@ -2041,8 +2041,15 @@ void App::move_focus(Dir d) {
         while (sc && !(sc->GetScrollHeight() > sc->GetClientHeight() + 1 && sc->GetClientHeight() > 0 && sc->GetId() != "win")) sc = sc->GetParentNode();
         if (sc) {
             const float max_top = sc->GetScrollHeight() - sc->GetClientHeight();
+            const float before = sc->GetScrollTop();
             sc->SetScrollTop(d == Dir::Up ? 0.f : max_top);
             dirty_ = true;
+            if (d != Dir::Up || before > 1.f) return;
+        }
+        // Up from the top of a page always reaches the tabs, also from a button that sits under an empty part of the header
+        if (d == Dir::Up && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup && nav_.focused().rfind("tabs|", 0) != 0 && nav_.focused().rfind("top|", 0) != 0) {
+            const char* go = state_.screen == Screen::Library ? "lib" : state_.screen == Screen::Explore ? "explore" : state_.screen == Screen::Collections ? "coll" : "restore";
+            focus_node(std::string("tabs|go|") + go);
         }
     }
 }
@@ -2081,6 +2088,7 @@ void App::handle_ui_action(UiAction a) {
     (void)pad_or_key;
     const bool was_kb = kb_mode_;
     if (a != UiAction::None) kb_mode_ = true;
+    if (!was_kb && kb_mode_ && ctx_) ctx_->ProcessMouseLeave();   // what the resting mouse points at stops looking selected; it comes back when the mouse moves
     if (a != UiAction::Accept) panel_focus_pending_ = false;
     // After the mouse, the first direction press only brings the ring back where it was (it does not also move it).
     if (!was_kb && (a == UiAction::Up || a == UiAction::Down || a == UiAction::Left || a == UiAction::Right) && !nav_.focused().empty() && nav_elements_.count(nav_.focused())) {
@@ -2112,17 +2120,21 @@ void App::handle_ui_action(UiAction a) {
             for (int j = 0; j < 4; ++j)
                 if (order[j] == state_.screen) i = j;
             i = (i + (a == UiAction::TabNext ? 1 : 3)) % 4;
+            // the ring does not stay on the tab (or thing) of the screen being left: two tabs would look selected
+            clear_kb_focus();
+            nav_.clear_focus();
             go(i == 0 ? "lib" : i == 1 ? "explore" : i == 2 ? "coll" : "restore");
             break;
         }
         case UiAction::Context:
-            if (!in_modal && kb_focus_.rfind("row|", 0) == 0) {   // the same button as on Explore: the mod's page on Nexus
+            if (!in_modal && kb_focus_.rfind("row|", 0) == 0) {   // the same button as on Explore: the mod's page (Nexus or GitHub)
                 const std::string name = kb_focus_.substr(4);
                 for (const auto& m : state_.lib.mods) {
                     if (m.name != name) continue;
                     const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
                     if (id > 0) open_url_for("https://www.nexusmods.com/demonssouls/mods/" + std::to_string(id));
-                    else set_toast(loc_.tr("lib.nonexus"));
+                    else if (m.page_url.compare(0, 8, "https://") == 0) open_url_for(m.page_url);
+                    else set_toast(loc_.tr("lib.nopage"));
                     break;
                 }
             }
@@ -2131,7 +2143,7 @@ void App::handle_ui_action(UiAction a) {
                 if (const CatalogRow* r = find_catalog_row(state_.ex, id)) do_action((r->from_nexus() ? "nxpage|" : "curl|") + id);
             }
             break;
-        case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open on Nexus")
+        case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open in the browser")
             if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // in "install from the computer": look in another folder
             else if (!in_modal && kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
             break;

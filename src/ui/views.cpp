@@ -344,7 +344,9 @@ std::string step_text(const Localizer& loc, const Job& j) {
 
 // --- chrome ---------------------------------------------------------------------------------------------------------
 
-std::string view_titlebar_title(const Localizer& loc) { return html_escape(loc.tr("app.title")); }
+std::string view_titlebar_title(const Localizer& loc) { return "<span class=\"tico\"></span>" + html_escape(loc.tr("app.title")); }
+
+std::string brand_logo(const AppState& s, const char* extra) { return std::string("<div class=\"brandlogo") + (s.art_present ? "" : " own") + extra + "\"></div>"; }
 
 namespace {
 
@@ -499,7 +501,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         // what each button really does here: A selects a library row (X / Square turns it on or off); Y / Triangle opens the mod on Nexus on both; on Explore A opens the card's panel
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.select" : "prompt.open"));
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Toggle), loc.tr("prompt.toggle"));
-        if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.opennexus"));
+        if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
         h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
         const bool pad_update = (s.prompt == "ps" || s.prompt == "xbox") && manager_update_available(s);   // View / Select opens the update then
         h += prompt_item(glyph(s, Pr::Select), loc.tr(pad_update ? "up.mm.go" : "prompt.pcpick"), true);
@@ -586,7 +588,7 @@ std::string lang_switch(const AppState& s, const Localizer& loc) {
 std::string setup_html(const AppState& s, const Localizer& loc) {
     const SetupInfo& si = s.setup;
     std::string h = "<div class=\"setup\"><div class=\"box\"><div class=\"sbody\" id=\"setupscroll\">" +
-                    std::string(s.art_present ? "<div class=\"logo\"></div>" : "<div class=\"titletext\">" + html_escape(loc.tr("brand.game")) + " · " + html_escape(loc.tr("brand.title")) + "</div>") + stepper(s, loc, 1);
+                    brand_logo(s, "") + stepper(s, loc, 1);
     auto other_folder = [&] {
         return "<div class=\"opt other\" data-act=\"setup_pick\" data-nav=\"setup\" data-chain=\"setup\">" + ico("folder") + "<div><b>" + html_escape(loc.tr("setup.other.title")) + "</b><div>" +
                html_escape(loc.tr("setup.other.sub")) + "</div></div></div>";
@@ -1188,7 +1190,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l1")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l2")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
                    html_escape(loc.tr("rep.note")) + "</p>" + report_mods_html(s, loc, true) + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
-            return "<h3>" + html_escape(loc.tr("app.title")) + "</h3><p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string("0.1.0") : s.upd.current})) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
+            return brand_logo(s, " big") + "<p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string("0.1.0") : s.upd.current})) + "</p><p class=\"small\">" + html_escape(loc.tr("about.fan")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
                    "<div class=\"optrow\"><span class=\"switch" + std::string(!s.fog_paused && !s.reduce_motion ? " on" : "") + (s.reduce_motion ? " locked" : "") + "\"" + (s.reduce_motion ? "" : " data-act=\"fogtog\" data-nav=\"modal\"") +
                    "><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("fog.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr(s.reduce_motion ? "fog.os" : "fog.hint")) + "</div></div></div>" +
                    foot(btn("ghost", "licenses", "modal", html_escape(loc.tr("about.licenses"))) + btn("primary", "close", "modal", html_escape(loc.tr("close"))));
