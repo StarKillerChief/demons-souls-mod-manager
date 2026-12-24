@@ -235,6 +235,7 @@ private:
     /// The Library's "Mod page" tab: makes sure the entry of the selected mod is loaded (a Nexus page is fetched on its own).
     void open_mod_page(const std::string& mod_name);
     void apply_fog();
+    std::string prompts_fitted_;   // the prompts the bar was last fitted for
     void nexus_failed(const OpResult& res, const std::string& row_id, const std::string& name, const std::string& retry = {});
     void apply_updates_to_library();
     void start_update(const std::string& name, bool allow_unverified);

@@ -2401,7 +2401,7 @@ void App::handle_ui_action(UiAction a) {
     }
     const bool in_modal = state_.modal.kind != ModalKind::None;
     if (state_.modal.kind == ModalKind::Quick) {   // each line's own button
-        const char* act = a == UiAction::Context ? "report" : a == UiAction::Search ? "coopshare" : a == UiAction::TabPrev ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::PageDown ? "about" : nullptr;
+        const char* act = a == UiAction::Context ? "report" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::PageDown ? "about" : nullptr;
         if (act) {
             if (nav_elements_.count(std::string("modal|quick|") + act)) do_action(std::string("quick|") + act);
             return;
@@ -2449,6 +2449,7 @@ void App::handle_ui_action(UiAction a) {
             }
             break;
         case UiAction::Filters: toggle_filters(); break;   // L3
+        case UiAction::Fog: if (!state_.reduce_motion) do_action("fogtog"); break;   // R3, on every screen
         case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open in the browser")
             if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // in "install from the computer": look in another folder
             else if (!in_modal && kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));

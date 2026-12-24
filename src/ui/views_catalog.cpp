@@ -553,6 +553,19 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     h += needs_block_html(s, loc, c);
     h += compat_notices_html(loc, s.lang, cp);
     const bool blocked = cp.pre_block;
+    // the main action, as wide as the panel and before the list of files: a page with ten files needs one clear answer first
+    if (waiting) {
+        h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.waiting")) + "</span>");
+        h += "<div class=\"sbtns\">" + btn("small ghost", "nxwaitstop|" + c.id, "side", html_escape(loc.tr("cancel"))) + "</div>";
+    } else if (c.detail_loaded && !blocked && nx.signed_in && !job) {
+        const auto rec = recommended_files(s, c);
+        if (!rec.empty()) {
+            h += "<div class=\"recgo\">" + (fully_covered(s, c) ? btn("sec wide", "nxrec|" + c.id, "side", html_escape(loc.tr("sb.anyway")))
+                                                              : btn("primary wide", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())}))));
+            if (nx.user_known && !nx.premium) h += "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
+            h += "</div>";
+        }
+    }
     // 4 · the files (a download started for the whole page, e.g. from an nxm link, shows its progress first)
     if (job && job->key == c.id) h += install_progress_html(s, loc, *job, false);
     if (c.files_note == "signin") {
@@ -565,19 +578,9 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         if (!nx.signed_in) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.signin.hint")) + "</span>", btn("small primary", "nxlogin", "side", html_escape(loc.tr("nx.signin.to_install"))));
         h += nexus_file_rows(s, loc, c, blocked);
     }
-    // 5 · actions
-    if (waiting) {
-        h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.waiting")) + "</span>");
-        h += "<div class=\"sbtns\">" + btn("small ghost", "nxwaitstop|" + c.id, "side", html_escape(loc.tr("cancel"))) + "</div>";
-    } else if (c.detail_loaded) {
-        h += "<div class=\"sbtns pact\">";
-        const auto rec = recommended_files(s, c);
-        if (!blocked && nx.signed_in && !job && !rec.empty())
-            h += fully_covered(s, c) ? btn("sec", "nxrec|" + c.id, "side", html_escape(loc.tr("sb.anyway")))
-                                     : btn("primary", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())})));
-        h += btn("sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.open_on")));
-        if (nx.user_known && !nx.premium && !blocked) h += "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
-        h += "</div>";
+    // 5 · the page and the Library
+    if (c.detail_loaded) {
+        h += "<div class=\"sbtns pact\">" + btn("sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.open_on"))) + "</div>";
         if (installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", html_escape(loc.tr("ex.see_lib"))) + "</div>";
     }
     // 6 · the facts in a 3-column grid

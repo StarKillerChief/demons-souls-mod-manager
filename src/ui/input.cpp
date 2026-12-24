@@ -164,6 +164,7 @@ void InputRouter::feed(const InputEvent& e, std::vector<UiAction>& out) {
             case PadButton::Start: return UiAction::Primary;
             case PadButton::Back: return UiAction::Select;
             case PadButton::LeftStick: return UiAction::Filters;
+            case PadButton::RightStick: return UiAction::Fog;
             case PadButton::DpadUp: return UiAction::Up;
             case PadButton::DpadDown: return UiAction::Down;
             case PadButton::DpadLeft: return UiAction::Left;

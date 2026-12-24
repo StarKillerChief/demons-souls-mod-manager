@@ -542,7 +542,7 @@ TEST(pair_the_window_shows_only_the_note_and_counts_only_the_players_mods) {
     for (const char* lang : {"pt-BR", "en"}) {
         const std::string h = w.html(v, lang);
         CHECK(!has_text(h, kMergedModName));
-        CHECK(has_text(h, std::string(lang) == "en" ? "2 of 2 on" : "2 de 2 ligados"));
+        CHECK(has_text(h, std::string(lang) == "en" ? "<b>2 of 2</b><span>on" : "<b>2 de 2</b><span>ligados"));
     }
     const CheckReport checked = p.m->check().value();
     for (const auto& c : checked.issues)
@@ -575,7 +575,7 @@ TEST(pair_combined_textures_keep_their_row) {
         const std::string h = w.html(v, lang);
         CHECK(has_text(h, std::string(lang) == "en" ? "Combined mods" : "Mods combinados"));
         CHECK(!has_text(shown_text(h), kMergedModName));   // the folder name is only in the elements' ids
-        CHECK(has_text(h, std::string(lang) == "en" ? "2 of 2 on" : "2 de 2 ligados"));
+        CHECK(has_text(h, std::string(lang) == "en" ? "<b>2 of 2</b><span>on" : "<b>2 de 2</b><span>ligados"));
     }
 }
 

@@ -147,9 +147,11 @@ std::string untested_line_html(const AppState& s, const Localizer& loc) {
     return "<div class=\"untested\"><span>" + html_escape(loc.tr("up.untested.line", {s.program_version})) + "</span> " + link("report", "main", loc.tr("report")) + "</div>";
 }
 
-std::string coop_banner_html(const Localizer& loc, bool gameplay_on) {
-    return "<div class=\"coopb\"><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div>" +
-           (gameplay_on ? "<div class=\"cbd cblong\">" + loc.tr("coop.body.off") + "</div><div class=\"cbd cbshort\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\">" + loc.tr("coop.body") + "</div>") + "</div></div>";
+std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total) {
+    // one card says both things: how many mods are on (large) and where they can be played together
+    return "<div class=\"coopb" + std::string(gameplay_on ? " seam" : "") + "\"><div class=\"cbn\"><b>" + html_escape(loc.tr("count.big", {std::to_string(on), std::to_string(total)})) + "</b><span>" + html_escape(loc.tr("count.on")) +
+           "</span></div><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div>" +
+           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div></div>";
 }
 
 Issue build_issue(const Localizer& loc, const IssueFacts& f) {

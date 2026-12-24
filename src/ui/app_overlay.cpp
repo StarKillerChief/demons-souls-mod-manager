@@ -180,7 +180,12 @@ void App::render_overlays() {
 
 /// Only the prompts of the footer: what the buttons do depends on what has the focus.
 void App::refresh_prompts() {
-    set_inner(element("prompts"), view_prompts(state_, loc_));
+    std::string h = view_prompts(state_, loc_);
+    set_inner(element("prompts"), h);
+    if (h != prompts_fitted_) {   // other prompts, another width: without this a longer set was drawn over the links beside it
+        prompts_fitted_ = std::move(h);
+        fit_footer();
+    }
     dirty_ = true;
 }
 

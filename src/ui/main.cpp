@@ -293,6 +293,7 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
                 case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: app.on_pad_button(PadButton::RightShoulder, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_START: app.on_pad_button(PadButton::Start, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_LEFT_STICK: app.on_pad_button(PadButton::LeftStick, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_RIGHT_STICK: app.on_pad_button(PadButton::RightStick, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_BACK: app.on_pad_button(PadButton::Back, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: app.on_pad_button(PadButton::DpadUp, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_DOWN: app.on_pad_button(PadButton::DpadDown, down, fam); break;
@@ -924,7 +925,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_GamepadButton> bt = {
                 {"up", SDL_GAMEPAD_BUTTON_DPAD_UP}, {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
                 {"a", SDL_GAMEPAD_BUTTON_SOUTH}, {"b", SDL_GAMEPAD_BUTTON_EAST}, {"x", SDL_GAMEPAD_BUTTON_WEST}, {"y", SDL_GAMEPAD_BUTTON_NORTH},
-                {"lb", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"rb", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {"start", SDL_GAMEPAD_BUTTON_START}, {"back", SDL_GAMEPAD_BUTTON_BACK}, {"l3", SDL_GAMEPAD_BUTTON_LEFT_STICK}};
+                {"lb", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"rb", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {"start", SDL_GAMEPAD_BUTTON_START}, {"back", SDL_GAMEPAD_BUTTON_BACK}, {"l3", SDL_GAMEPAD_BUTTON_LEFT_STICK}, {"r3", SDL_GAMEPAD_BUTTON_RIGHT_STICK}};
             auto it = bt.find(arg);
             if (it != bt.end()) pad_button(it->second);
             else if (arg == "lt") pad_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);

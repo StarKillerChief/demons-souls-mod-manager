@@ -302,8 +302,8 @@ TEST(views_offline_mod_warns_and_empty_library_shows_the_three_steps) {
     m.online = false;
     s.lib.mods = {m};
     s.sel = "Weapons";
-    CHECK(view_screen(s, l).find("online s\xC3\xB3 no Seamless co-op") != std::string::npos);
-    CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") != std::string::npos);
+    CHECK(view_screen(s, l).find("<b>1 de 1</b>") != std::string::npos);
+    CHECK(view_screen(s, l).find("Online s\xC3\xB3 no Seamless co-op, com os mesmos mods para todos") != std::string::npos);
     CHECK(view_screen(s, l).find("N\xC3\xA3o, muda a jogabilidade") != std::string::npos);
     s.lib.mods.front().on = false;   // nothing that changes gameplay is on: the look-only wording again
     CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") == std::string::npos);
@@ -863,6 +863,17 @@ TEST(ui_the_footer_carries_the_fog_switch_and_the_windows_setting_locks_it) {
     CHECK(view_foot(s, l).find("data-act=\"fogtog\"") != std::string::npos);
     s.fog_paused = true;
     CHECK(view_foot(s, l).find("Névoa: pausada") != std::string::npos);
+    for (const char* pad : {"ps", "xbox"}) {   // with a controller: the same bar on every screen, the fog on its own button, no "Options + ..." list
+        for (Screen sc : {Screen::Library, Screen::Explore, Screen::Collections, Screen::Restore}) {
+            s.prompt = pad;
+            s.screen = sc;
+            const std::string b = view_foot(s, l);
+            CHECK(b.find(std::string(pad) == "ps" ? ">R3<" : ">RS<") != std::string::npos);
+            CHECK(b.find("data-act=\"fogtog\"") != std::string::npos && b.find("data-act=\"report\"") != std::string::npos);
+            CHECK(b.find("data-act=\"openmods\"") == std::string::npos && b.find("data-act=\"about\"") == std::string::npos);
+        }
+    }
+    s.prompt = "kbm";
     s.reduce_motion = true;
     const std::string f = view_foot(s, l);
     CHECK(f.find("parada pelo Windows") != std::string::npos);
@@ -877,7 +888,7 @@ TEST(ui_select_and_start_are_drawn_as_plates_and_the_coop_wording_is_true_to_the
     s.lib.mods.clear();
     CHECK(view_foot(s, l).find(">Y<") == std::string::npos);
     const std::string body = l.tr("coop.body");
-    CHECK(body.find("se todo mundo tiver <b>os mesmos mods</b>") != std::string::npos);   // never "works with any mod" without the condition
+    CHECK(body.find("todos com <b>os mesmos mods</b>") != std::string::npos);   // never "works with any mod" without the condition
     CHECK(body.find("Seamless co-op") != std::string::npos);
     CHECK(l.tr("offline.maps.note").find("objetos novos") != std::string::npos);
 }
@@ -931,7 +942,7 @@ TEST(the_library_says_what_stays_online_and_how_to_play_with_friends) {
     s.lib.mods = {m};
     s.sel = "Looks";
     std::string h = view_screen(s, l);
-    CHECK(h.find("servidor padr\xC3\xA3o liberado") != std::string::npos);
+    CHECK(h.find("Servidor padr\xC3\xA3o liberado") != std::string::npos);
     CHECK(h.find("data-act=\"coopshare\"") != std::string::npos);
     CHECK(h.find("Servidor padr\xC3\xA3o") != std::string::npos);
     CHECK(h.find("Sim, online, se todos tiverem o mod") != std::string::npos);

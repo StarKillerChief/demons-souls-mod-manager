@@ -1114,6 +1114,18 @@ def t22(size):
     check(T, size, "bar-up", "cima no primeiro mod chega a um dos três botões", st[2]["focus"] in ("main|updall", "main|rnd", "main|coopshare"), st[2]["focus"])
     st, n = boxes(size, "quick", "library", ["pad down", "pad start"], [".btn.qline", ".qk"], pad="ps5")
     check(T, size, "quick", "Options abre o menu rápido com cinco linhas, cada uma com o seu botão", n == [5, 5], str(n), shot=shot_of(st[2]))
+    st = run(T, size, "fog", "library", ["pad down", "probe .fogsw", "pad r3", "probe .fogsw", "pad rb", "pad r3", "probe .fogsw", "probe .fmore"], pad="ps5")
+    fog = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .fogsw" and s.get("probe")]
+    check(T, size, "fog-r3", "R3 pausa e religa a névoa em qualquer aba, e o rodapé mostra o estado", len(fog) == 3 and fog[0] != fog[1] and fog[0] == fog[2] and st[3]["focus"] == st[1]["focus"], str(fog), shot=shot_of(st[3]))
+    check(T, size, "fog-bar", "o Menu rápido fica no rodapé também em Explorar", bool(st[-1].get("probe")), "", shot=shot_of(st[-1]))
+    st = run(T, size, "one-line", "library", ["probe .btn.rndbig", "probe .btn.rndbig .rt", "probe .coopb .cbn"], pad="ps5")
+    top = [p["rect"] for p in st[1].get("probe", [])]
+    txt = [p["rect"] for p in st[2].get("probe", [])]
+    check(T, size, "one-line", "os três botões da Biblioteca ficam em uma linha, com o texto dentro", len(top) == 3 and max(r[1] for r in top) - min(r[1] for r in top) < 2 and all(t[0] + t[2] <= b[0] + b[2] for t, b in zip(txt, top)), str(top), shot=shot_of(st[1]))
+    check(T, size, "count-card", "o cartão verde mostra quantos mods estão ligados", len(st[3].get("probe", [])) == 1, "")
+    st = run(T, size, "recgo", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .recgo .btn", "probe .side .sect", "pad down"], pad="ps5")
+    rg, sec = st[5].get("probe", []), st[6].get("probe", [])
+    check(T, size, "recgo", "Instalar o recomendado vem antes da lista de arquivos, e Baixo na foto chega nele", len(rg) == 1 and bool(sec) and rg[0]["rect"][1] < sec[0]["rect"][1] and st[7]["focus"].startswith("side|nxrec|"), "%s %s" % (rg, st[7]["focus"]), shot=shot_of(st[7]))
     for key, want in (("y", "modal|close"), ("b", None), ("x", None)):
         st = run(T, size, "quick-" + key, "library", ["pad down", "pad start", "pad " + key, "wait 200"], pad="ps5")
         if key == "y":

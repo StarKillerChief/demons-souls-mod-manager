@@ -648,7 +648,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 
 /* loose lines that sit straight on the fog (the Explore filters' hint line, the Library's drag hint and the count) get the same dark translucent
    backing as the kit's panels, so they stay readable over any fog frame */
-.draghint, .libcount, .srcline { background-color: #0b0a09ee; border: 1dp #2a2722; padding: 4dp 12dp; }
+.draghint, .srcline { background-color: #0b0a09ee; border: 1dp #2a2722; padding: 4dp 12dp; }
 .actions > * { margin-bottom: 4dp; }
 .srcline { display: inline-block; align-self: flex-start; margin: 0 0 8dp 0; }
 
@@ -693,9 +693,9 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 /* ---- wave 6: scrolling content reaches the moulding. The clip box is the padding box of the scroll element, so it is pulled out over the
    frame's empty inner margin (negative margin) and the same amount is given back as padding: the first item still starts where it did,
    the last one keeps room below it, and anything scrolled away disappears exactly at the inner edge of the moulding, top and bottom. ---- */
-.pane > .scroll:first-child, .side > .sidein:first-child { margin-top: -22dp; padding-top: 22dp; margin-bottom: -13dp; padding-bottom: 25dp; }
+.pane > .scroll:first-child, .side > .sidein:first-child { margin-top: -17dp; padding-top: 17dp; margin-bottom: -10dp; padding-bottom: 22dp; }
 /* only when nothing follows the list: pulled down over what follows, a notice was drawn on top of a mod's row */
-.pane > .scroll.clist:last-child { margin-bottom: -13dp; padding-bottom: 21dp; }
+.pane > .scroll.clist:last-child { margin-bottom: -10dp; padding-bottom: 18dp; }
 
 /* ---- wave 6: the prompt bar's own density levels (see App::fit_footer): fl1 closer spacing, fl2 the "from this computer" hint goes,
    fl3 smaller type, fl4 the "open the mods folder" link goes. Each step also applies the ones before it. ---- */
@@ -723,9 +723,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .coopb .cbt { flex: 1; min-width: 0; }
 .coopb .cbh { font-weight: bold; font-size: 15dp; color: #efe3c4; }
 .coopb .cbd { font-size: 13.5dp; color: #c9bd9f; }
-.coopb .cbshort { display: none; }
 .coopb .btn { flex: none; margin: 0 0 0 12dp; padding: 6dp 12dp; letter-spacing: 0; white-space: nowrap; }
-.libcount { white-space: nowrap; }
 .ubox { border: 1dp #3b372f; border-left: 3dp #57513f; background-color: #0b0a09ee; padding: 8dp 12dp; margin: 12dp 0; font-size: 13.5dp; line-height: 1.4; color: #d6c9ab; }
 .ubox .ubt { font-weight: bold; }
 .ubox.warn { border-color: #7a5a24; border-left-color: #b4822f; background-color: #1d160ae8; }
@@ -851,7 +849,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.short .main > .notice { padding: 4dp 10dp; margin-bottom: 6dp; align-items: center; }
 #win.short .main > .actions { margin-bottom: 4dp; }
 #win.short .pane.coop { padding-top: 20dp; }
-#win.short .pane.coop > .scroll:first-child { margin-top: -12dp; padding-top: 12dp; }
+#win.short .pane.coop > .scroll:first-child { margin-top: -7dp; padding-top: 7dp; }
 #win.short .pane.coop .row { padding-top: 4dp; padding-bottom: 4dp; }
 #win.short .pane.coop .sep { margin: 4dp 0 2dp 0; }
 
@@ -866,11 +864,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .rp .btn { margin-left: 6dp; padding: 6dp 8dp; font-size: 12.5dp; letter-spacing: 0; }
 .sbtns { align-items: center; }
 #win.narrow .actions .draghint { display: none; }
-#win.narrow .coopb .cblong { display: none; }
-#win.narrow .coopb .cbshort { display: block; }
 #win.narrow .actions .btn { padding: 8dp 8dp; letter-spacing: 0; }
 #win.narrow .actions .btn.rndbig { padding: 4dp 12dp 5dp 10dp; }
-#win.narrow .actions .libcount { font-size: 12.5dp; padding: 4dp 6dp; }
 #win.narrow .side .stab { padding: 4dp 4dp; font-size: 14dp; letter-spacing: 0; }
 #win.narrow .side .topact .btn { padding-left: 8dp; padding-right: 8dp; letter-spacing: 0; margin-right: 4dp; }
 #win.short .prompts.artbusy { display: none; }
@@ -992,13 +987,11 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .fk .pg { width: 20dp; height: 20dp; margin-right: 4dp; vertical-align: middle; }
 .fk .xb { width: 19dp; height: 19dp; line-height: 19dp; font-size: 11.5dp; vertical-align: middle; }
 .fk .kc, .fk .ksel { height: 18dp; line-height: 17.5dp; min-width: 0; padding: 0 5dp; font-size: 10.5dp; letter-spacing: 0; vertical-align: middle; }
-.fplus { flex: none; white-space: nowrap; color: #a8a088; }
-.fplus .ksel, .fplus .kc { margin-right: 6dp; }
-.fmore { display: none; flex: none; white-space: nowrap; color: #c9bd9f; font-size: 13.5dp; }
-#win.pad.fl3 .fk, #win.pad.fl3 .fplus, #win.pad.fl3 #foot .link { display: none; }
-#win.pad.fl3 .fmore { display: block; }
-#foot .report.haskey .ic { display: none; }
-#win.pad.fl3 #foot .report.haskey .ic { display: inline-block; }
+.fk .stk.press, .fmore .stk.press { width: 22dp; height: 22dp; line-height: 20dp; border-radius: 11dp; font-size: 10dp; margin-right: 6dp; }
+.fmore { flex: none; white-space: nowrap; color: #c9bd9f; font-size: 13.5dp; margin-left: 16dp; }
+.fmore .ksel, .fmore .kc { margin-right: 6dp; }
+#win.fl1 .fmore { margin-left: 10dp; }
+#win.fl3 .fmore { font-size: 12.5dp; margin-left: 8dp; }
 #win.tiny .actions .btn.rndbig .rs { display: none; }
 #win.tiny .actions .btn.rndbig { padding: 6dp 10dp 7dp 8dp; }
 #win.tiny .actions .btn.rndbig b { font-size: 14dp; }
@@ -1006,3 +999,27 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .qlist { display: flex; flex-direction: column; margin: 12dp 0 0 0; }
 .btn.qline { display: flex; flex-direction: row; align-items: center; margin: 0 0 8dp 0; padding: 9dp 14dp; text-align: left; letter-spacing: 0; font-size: 16dp; }
 .btn.qline .qk { width: 54dp; flex: none; text-align: left; }
+/* ---- Library: the three buttons share one line; the card under the list says how many mods are on and where they can be played together ---- */
+.actions.three { flex-wrap: nowrap; }
+.actions.three .btn.rndbig { flex: 1 1 auto; min-width: 0; max-width: 310dp; margin-right: 8dp; }
+.actions.three .btn.rndbig:last-child { margin-right: 0; }
+.actions.three .rt { min-width: 0; }
+#win.narrow .actions.three .btn.rndbig b { font-size: 14.5dp; }
+#win.narrow .actions.three .btn.rndbig .rs { font-size: 11.5dp; }
+#win.narrow .actions.three .btn.rndbig .ic { width: 19dp; height: 19dp; margin-right: 7dp; }
+#win.tiny .actions.three .btn.rndbig b { font-size: 14dp; }
+#win.tiny .coopb .cbh { font-size: 13dp; }
+#win.tiny .coopb .cbd { font-size: 12.5dp; }
+#win.tiny .coopb .cbn b { font-size: 20dp; }
+.coopb .cbn { flex: none; display: flex; flex-direction: row; align-items: baseline; margin-right: 16dp; padding-right: 16dp; border-right: 1dp #55663f; white-space: nowrap; color: #cfe5ae; }
+.coopb .cbn b { font-size: 26dp; line-height: 1.2; color: #efe3c4; }
+.coopb .cbn span { font-size: 16dp; margin-left: 8dp; }
+.coopb.seam .cbd { color: #d8a653; }
+#win.short .coopb { padding: 5dp 14dp; margin-top: 6dp; }
+#win.narrow .coopb .cbn b { font-size: 22dp; }
+#win.narrow .coopb .cbn span { font-size: 14dp; }
+#win.narrow .coopb .cbn { margin-right: 12dp; padding-right: 12dp; }
+/* ---- a mod's panel: the main action, as wide as the panel ---- */
+.recgo { margin: 12dp 0 4dp 0; }
+.recgo .btn.wide { margin: 0; text-align: center; }
+.recgo .freenote { margin-top: 8dp; }
