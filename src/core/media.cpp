@@ -75,6 +75,7 @@ MediaItem youtube_item(const std::string& id) {
 
 bool picture_host_allowed(const std::string& h) {
     const std::string host = ascii_lower(h);
+    if (host.empty() || host.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") != std::string::npos) return false;   // "evil.example\\.nexusmods.com"
     if (host == "nexusmods.com" || ends(host, ".nexusmods.com")) return true;
     return host == "i.ytimg.com" || host == "github.com" || host == "raw.githubusercontent.com" || host == "camo.githubusercontent.com" || host == "user-images.githubusercontent.com" || host == "private-user-images.githubusercontent.com";
 }

@@ -846,13 +846,15 @@ Result<ReleaseAsset> NexusClient::resolve(const NexusRequest& rq) {
 
 Result<fs::path> NexusClient::thumbnail(const std::string& url) {
     if (o_.cache_dir.empty()) return make_error(ErrorCode::NotFound, "nexus", "No picture cache.", "");
-    if (auto st = validate_url(url, o_.url_policy); !st.ok()) return st.error();
-    // only the servers a mod's page keeps its pictures on
-    const size_t hs = url.find("://") + 3;
-    size_t he = url.find_first_of("/?#:", hs);
-    if (he == std::string::npos) he = url.size();
-    const std::string host = ascii_lower(url.substr(hs, he - hs));
-    if (!picture_host_allowed(host)) return make_error(ErrorCode::InsecureUrl, host, "That picture is not on a server this program loads pictures from.", "");
+    // only the servers a mod's page keeps its pictures on, also after a redirect
+    auto check = [&](const std::string& u) -> Status {
+        if (auto st = validate_url(u, o_.url_policy); !st.ok()) return st;
+        const size_t hs = u.find("://") + 3, he = u.find_first_of("/?#:", hs);
+        const std::string host = ascii_lower(u.substr(hs, he == std::string::npos ? std::string::npos : he - hs));
+        if (!picture_host_allowed(host)) return make_error(ErrorCode::InsecureUrl, host, "That picture is not on a server this program loads pictures from.", "");
+        return ok_status();
+    };
+    if (auto st = check(url); !st.ok()) return st.error();
     const std::string base = sha256_hex(url).substr(0, 40);
     std::error_code ec;
     for (const char* ext : {".webp", ".jpg", ".png"}) {
@@ -867,20 +869,29 @@ Result<fs::path> NexusClient::thumbnail(const std::string& url) {
     HttpRequest rq;
     rq.url = url;
     rq.timeout_ms = o_.timeout_ms;
+    rq.no_redirect = true;   // each address is checked before anything is asked of it
     rq.headers = {{"User-Agent", "DemonsSoulsModManager/" + o_.app_version + " (Windows)"}};
     std::string body;
     int status = 0;
-    HttpCallbacks cb;
-    cb.on_head = [&](const HttpHead& h) {
-        status = h.status;
-        return h.status == 200 && (!h.content_length || *h.content_length <= (4u << 20));
-    };
-    cb.on_data = [&](const void* d, size_t n) {
-        body.append(static_cast<const char*>(d), n);
-        return body.size() <= (4u << 20);
-    };
-    Status st = http->get(rq, cb);
-    if (!st.ok()) return st.error();
+    for (int hop = 0; hop < 4; ++hop) {
+        std::string next;
+        body.clear();
+        HttpCallbacks cb;
+        cb.on_head = [&](const HttpHead& h) {
+            status = h.status;
+            if (h.status >= 300 && h.status < 400) next = h.header("location");
+            return h.status == 200 && (!h.content_length || *h.content_length <= (4u << 20));
+        };
+        cb.on_data = [&](const void* d, size_t n) {
+            body.append(static_cast<const char*>(d), n);
+            return body.size() <= (4u << 20);
+        };
+        if (Status st = http->get(rq, cb); !st.ok()) return st.error();
+        if (next.empty()) break;
+        if (next[0] == '/' && next.compare(0, 2, "//") != 0) next = rq.url.substr(0, rq.url.find_first_of("/?#", rq.url.find("://") + 3)) + next;   // the same server
+        if (auto st = check(next); !st.ok()) return st.error();
+        rq.url = next;
+    }
     if (status != 200 || body.empty() || body.size() > (4u << 20)) return make_error(ErrorCode::HttpStatus, "nexus", "The picture could not be loaded.", "");
     const unsigned char* b = reinterpret_cast<const unsigned char*>(body.data());
     const bool jpg = body.size() > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;

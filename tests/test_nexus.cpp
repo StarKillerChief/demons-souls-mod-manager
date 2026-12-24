@@ -486,6 +486,34 @@ TEST(nexus_pictures_only_come_from_nexus_servers_and_only_as_jpeg_png_or_webp) {
     CHECK(!t.c->thumbnail("https://staticdelivery.nexusmods.com/big.jpeg").ok());
 }
 
+TEST(nexus_pictures_check_every_redirect_before_asking_it) {
+    Client t;
+    const std::string jpg = std::string("\xFF\xD8\xFF\xE0", 4) + "data";
+    auto to = [](const std::string& where) {
+        Route r{302, ""};
+        r.headers = {{"location", where}};
+        return r;
+    };
+    t.http.routes["https://github.com/o/m/raw/HEAD/a.jpg"] = {to("https://raw.githubusercontent.com/o/m/HEAD/a.jpg")};
+    t.http.routes["https://raw.githubusercontent.com/o/m/HEAD/a.jpg"] = {to("/o/m/HEAD/b.jpg")};
+    t.http.routes["https://raw.githubusercontent.com/o/m/HEAD/b.jpg"] = {Route{200, jpg}};
+    CHECK_OK(t.c->thumbnail("https://github.com/o/m/raw/HEAD/a.jpg"));
+    const size_t before = t.http.requests.size();
+    for (const char* bad : {"https://evil.invalid/x.jpg", "http://127.0.0.1/x.jpg", "//evil.invalid/x.jpg", "https://evil.invalid\\.nexusmods.com/x.jpg", "file:///c:/x.jpg"}) {
+        t.http.routes["https://i.ytimg.com/r.jpg"] = {to(bad)};
+        CHECK(!t.c->thumbnail("https://i.ytimg.com/r.jpg").ok());
+    }
+    CHECK_EQ(t.http.requests.size(), before + 5);   // the five first addresses, and none of the places they pointed to
+    t.http.routes["https://i.ytimg.com/loop.jpg"] = {to("https://i.ytimg.com/loop.jpg")};
+    CHECK(!t.c->thumbnail("https://i.ytimg.com/loop.jpg").ok());
+}
+
+TEST(addresses_with_an_ambiguous_host_are_refused) {
+    for (const char* bad : {"https://evil.invalid\\.nexusmods.com/a", "https://evil.invalid%5c.nexusmods.com/a", "https://a@b.com/", "https://:443/", "https://a.com:/", "https://a.com:12x/", "https://a.com:123456/", "https://[::1]/"})
+        CHECK_ERR(validate_url(bad, {}), ErrorCode::InsecureUrl);
+    for (const char* ok : {"https://a-b.example.com/x\\y", "https://a.com:8443/x", "https://xn--bcher-kva.example/"}) CHECK_OK(validate_url(ok, {}));
+}
+
 // ------------------------------------------------------------------------------------------- installing and updating
 
 namespace {

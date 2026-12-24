@@ -29,6 +29,14 @@ Status validate_url(std::string_view url, const UrlPolicy& policy) {
     const std::string_view authority = rest.substr(0, slash);
     if (authority.empty()) return bad("it has no host name");
     if (authority.find('@') != std::string_view::npos) return bad("it contains a user name or password");
+    // Only plain host names and a port. Anything else ("evil.example\\.nexusmods.com") is read one way by our checks and another
+    // way by the system that connects.
+    const auto colon = authority.find(':');
+    const std::string_view host = authority.substr(0, colon), port = colon == std::string_view::npos ? std::string_view() : authority.substr(colon + 1);
+    if (host.empty()) return bad("it has no host name");
+    for (char c : host)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-')) return bad("its host name has a character that host names do not have");
+    if (colon != std::string_view::npos && (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string_view::npos)) return bad("its port is not a number");
     return ok_status();
 }
 

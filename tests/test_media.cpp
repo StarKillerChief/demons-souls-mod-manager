@@ -21,7 +21,7 @@ TEST(media_finds_each_video_once_and_nothing_that_is_not_an_id) {
 
 TEST(media_only_known_servers_may_give_a_picture) {
     for (const char* ok : {"staticdelivery.nexusmods.com", "i.ytimg.com", "raw.githubusercontent.com", "camo.githubusercontent.com"}) CHECK(picture_host_allowed(ok));
-    for (const char* bad : {"", "example.com", "nexusmods.com.evil.example", "evilnexusmods.com", "i.ytimg.com.evil.example", "127.0.0.1", "gist.githubusercontent.com.x"}) CHECK(!picture_host_allowed(bad));
+    for (const char* bad : {"", "example.com", "nexusmods.com.evil.example", "evilnexusmods.com", "i.ytimg.com.evil.example", "127.0.0.1", "evil.example\\.nexusmods.com", "evil.example%5c.nexusmods.com", "a@i.ytimg.com", "gist.githubusercontent.com.x"}) CHECK(!picture_host_allowed(bad));
 }
 
 TEST(media_repository_of_an_address) {
