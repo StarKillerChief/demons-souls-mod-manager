@@ -151,6 +151,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic-check { decorator: image(../icons/check.png); image-color: #9bb77f; width: 12dp; height: 12dp; }
 .ic-undo { decorator: image(../icons/undo.png); }
 .ic-trash { decorator: image(../icons/trash.png); }
+.ic-x { decorator: image(../icons/x.png); }
 .ic-folder { decorator: image(../icons/folder.png); }
 .ic-globe { decorator: image(../icons/globe.png); }
 .ic-flag { decorator: image(../icons/flag.png); }
@@ -411,8 +412,14 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .filters { display: flex; flex-direction: row; align-items: center; margin-bottom: 8dp; flex-wrap: wrap; }
 .filters > .seg, .filters > .btn { margin-left: 8dp; }
 .search { position: relative; flex: 1; min-width: 140dp; }
-.search .ic { position: absolute; left: 9dp; top: 9dp; image-color: #857b66; }
-.search input { padding-left: 32dp; }
+.search .ic { position: absolute; left: 9dp; top: 5.5dp; image-color: #857b66; }
+.search input { padding-left: 32dp; padding-right: 34dp; }
+/* empties the search in one press; only there while something is typed */
+.search .qx { position: absolute; right: 3dp; top: 3dp; width: 24dp; height: 23dp; cursor: pointer; }
+.search .qx .ic { left: 4dp; top: 3.5dp; image-color: #c9bd9f; }
+.search .qx:hover, .search .qx.kb { background-color: #3a3630; }
+.search .qx.kb { decorator: none; }
+.search.noq .qx { display: none; }
 .chips { margin-bottom: 10dp; align-items: center; }
 .chips .grow { display: block; }
 .grid { display: flex; flex-direction: row; flex-wrap: wrap; }
@@ -783,7 +790,14 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .ropt.kb, .rpre.kb, .ropt.on.kb, .rpre.cur.kb { border-color: #e6d7b0; }
 .btn .ic + .ic { margin: 0; }
 .sbtns.rndentry { justify-content: center; }
-.actions .rndentry { white-space: nowrap; margin-left: 12dp; border: 1dp #b4822f; color: #efe3c4; }   /* the gold outline and the gap of the approved mockup */
+/* the Item Randomizer: the gold button the owner chose (option A), a title and a line that says what it does */
+.btn.rndbig { display: inline-flex; flex-direction: row; align-items: center; white-space: nowrap; border: 2dp #e0b054; padding: 5dp 18dp 6dp 12dp; decorator: vertical-gradient(#5c4218 #3a2810); color: #ffecbe; text-align: left; letter-spacing: 0; }
+.btn.rndbig:hover, .btn.rndbig.kb { decorator: vertical-gradient(#7a5820 #4c3514); border-color: #ffe2a0; }
+.btn.rndbig .ic { width: 22dp; height: 22dp; margin: 0 12dp 0 0; image-color: #ffe2a0; flex: none; }
+.btn.rndbig .rt { display: block; }
+.btn.rndbig b { display: block; font-size: 16.5dp; line-height: 1.15; color: #ffecbe; }
+.btn.rndbig .rs { display: block; font-size: 12.5dp; line-height: 1.2; color: #e2cea0; }
+.actions .btn.rndbig { margin-left: 8dp; padding: 5dp 18dp 6dp 12dp; }
 .ic-shuffle { decorator: image(../icons/shuffle.png); }
 .ropt .rbox .ic-check { image-color: #efe3c4; }
 
@@ -838,11 +852,12 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .coopb .cblong { display: none; }
 #win.narrow .coopb .cbshort { display: block; }
 #win.narrow .actions .btn { padding: 8dp 8dp; letter-spacing: 0; }
+#win.narrow .actions .btn.rndbig { padding: 4dp 12dp 5dp 10dp; }
 #win.narrow .actions .libcount { font-size: 12.5dp; padding: 4dp 6dp; }
 #win.narrow .side .stab { padding: 4dp 4dp; font-size: 14dp; letter-spacing: 0; }
 #win.narrow .side .topact .btn { padding-left: 8dp; padding-right: 8dp; letter-spacing: 0; margin-right: 4dp; }
 #win.short .prompts.artbusy { display: none; }
-.ebox .sbtns.rndentry { margin: 4dp 0 0 0; }
+.ebox .sbtns.rndentry { margin: 12dp 0 0 0; }
 .ebox .sbtns.rndentry .btn { margin-bottom: 0; }
 #win.short .empty, #win.narrow .empty { padding: 12dp 32dp; }
 #win.short .ebox, #win.narrow .ebox { padding: 16dp 40dp 12dp 40dp; }

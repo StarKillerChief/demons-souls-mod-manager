@@ -646,6 +646,12 @@ def t08(size):
     # the tab being left never keeps the ring (two tabs would look selected)
     lv = run(T, size, "tab-ring", "library", ["pad down", "pad up", "pad up", "pad rb", "pad rb"], pad="ps5")
     check(T, size, "tab-ring", "depois de R1, nenhuma aba antiga continua selecionada", lv[-3]["focus"].startswith("tabs|") and not lv[-2]["focus"] and not lv[-1]["focus"], " > ".join(s["focus"] for s in lv), shot=shot_of(lv[-1]))
+    # the search: after a search the panel never keeps a mod the search left out, and the X at the field's end empties it
+    sq = run(T, size, "search-clear", "explore-nexus", ["pad down", "pad up", "pad up", "pad up", "pad up", "pad down", "pad a", "probe .side h2", "type fonte", "key Enter", "probe .side h2", "pad right", "pad a", "probe .card"], pad="ps5")
+    check(T, size, "tab-enter", "para cima, da página, chega à aba atual", sq[5]["focus"] == "tabs|go|explore", sq[5]["focus"], shot=shot_of(sq[5]))
+    was, now, cards = (probed(sq[i]) for i in (8, 11, 14))
+    check(T, size, "search-panel", "depois da busca, o painel mostra um mod da lista", "onte" in str(now[0]["label"]) if now else False, str(now)[:200], shot=shot_of(sq[11]))
+    check(T, size, "search-x", "o X da busca recebe foco e esvazia o campo", sq[12]["focus"] == "filters|qclear" and sq[13]["focus"] == "filters|input" and len(cards) > 3, sq[12]["focus"] + " > " + sq[13]["focus"] + ", " + str(len(cards)), shot=shot_of(sq[13]))
     # L2 / R2 (Home / End) show the page's two tabs, from anywhere on the page, and the ring lands on what the tab is for
     tr = run(T, size, "triggers", "collections", ["pad down", "pad down", "pad rt", "pad lt", "key End", "key Home"], pad="ps5")
     seq = [s["focus"] for s in tr[-4:]]

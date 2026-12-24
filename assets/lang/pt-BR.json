@@ -938,6 +938,8 @@
  "nxw.done_without": "Instalado. Ficaram de fora: {0}. Sem eles, o mod pode não funcionar por inteiro.",
  "nxw.kept": "Guardado para depois. Clique em Instalar de novo para continuar.",
  "nxw.order_kept": "Tudo instalado. Como você mudou a ordem ou ligou/desligou mods enquanto esperava, a ordem da coleção não foi aplicada. Abra a coleção de novo para aplicar.",
+  "rnd.entry": "Randomize os itens para uma nova jogatina",
+  "ex.search.clear": "Apaga o que foi digitado na busca.",
   "rnd.made": "Feito pelo Mod Manager",
   "rnd.sub": "Troca de lugar os itens do jogo. Cada código gera uma aventura diferente.",
   "rnd.pre.light": "Leve",

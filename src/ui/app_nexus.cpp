@@ -109,10 +109,10 @@ void App::nexus_search(bool reset) {
                 ex2.nexus_error = error_text(loc_, *err);
                 if (reset) ex2.nexus_loaded = false;
             }
-            if (!find_catalog_row(ex2, ex2.sel)) {
-                const auto rows = visible_catalog_rows(state_);
+            const auto rows = visible_catalog_rows(state_);
+            // a mod that is not in the list being shown does not stay in the panel beside it
+            if (!find_catalog_row(ex2, ex2.sel) || (!rows.empty() && std::none_of(rows.begin(), rows.end(), [&](const CatalogRow* r) { return r->id == ex2.sel; })))
                 ex2.sel = rows.empty() ? std::string() : rows.front()->id;
-            }
             rebuild_regions();
             nexus_fetch_thumbs();
             if (const CatalogRow* sel = find_catalog_row(ex2, ex2.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
@@ -554,6 +554,13 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         const std::string typed = typed_text("q");
         if (!typed.empty() || ex.q.empty()) ex.q = typed;
         nexus_search(true);
+        return true;
+    }
+    if (k == "qclear") {   // the X in the search field
+        if (Rml::Element* t = element("q")) t->SetAttribute("value", std::string());
+        ex.q.clear();
+        nexus_search(true);
+        focus_node("filters|input");
         return true;
     }
     if (k == "nxmore") {

@@ -408,6 +408,16 @@ void App::rebuild_nav() {
             last_of[chain] = id;
         }
     }
+    // Explore: Down from a tab is the search field, the first thing of the page, also when the field is so wide that something else is nearer
+    if (state_.screen == Screen::Explore && state_.modal.kind == ModalKind::None && nav_elements_.count("filters|input"))
+        for (const auto& [id, e] : nav_elements_)
+            if (id.rfind("tabs|", 0) == 0) nav_.link(id, Dir::Down, "filters|input");
+    // the X that empties the search sits inside the field: Right of the field is the X, Left of it the field, whatever is near
+    if (auto x = nav_elements_.find("filters|qclear"); x != nav_elements_.end() && x->second->GetBox().GetSize().x > 0 && nav_elements_.count("filters|input")) {
+        nav_.link("filters|input", Dir::Right, "filters|qclear");
+        nav_.link("filters|qclear", Dir::Left, "filters|input");
+        if (nav_elements_.count("filters|csort|popular")) nav_.link("filters|qclear", Dir::Right, "filters|csort|popular");
+    }
     nav_.end_rebuild();
     if (state_.modal.kind != ModalKind::None && !nav_.in_modal()) nav_.push_modal("modal");
     if (state_.modal.kind == ModalKind::None && nav_.in_modal()) nav_.pop_modal();
@@ -2031,8 +2041,12 @@ void App::move_focus(Dir d) {
         if (!nav_.focused().empty()) focus_node(nav_.focused());
         return;
     }
+    const char* tab = state_.screen == Screen::Library ? "lib" : state_.screen == Screen::Explore ? "explore" : state_.screen == Screen::Collections ? "coll" : "restore";
+    const std::string current_tab = std::string("tabs|go|") + tab, from = nav_.focused();
     if (nav_.move(d)) {
-        focus_node(nav_.focused());
+        // coming up from the page, the tabs are entered at the current one, not at whichever happens to be above
+        const bool enters = d == Dir::Up && from.rfind("tabs|", 0) != 0 && nav_.focused().rfind("tabs|", 0) == 0 && nav_elements_.count(current_tab);
+        focus_node(enters ? current_tab : nav_.focused());
         return;
     }
     // nothing further in that direction: a scrolling box still shows what is above / below the focused thing
@@ -2048,8 +2062,7 @@ void App::move_focus(Dir d) {
         }
         // Up from the top of a page always reaches the tabs, also from a button that sits under an empty part of the header
         if (d == Dir::Up && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup && nav_.focused().rfind("tabs|", 0) != 0 && nav_.focused().rfind("top|", 0) != 0) {
-            const char* go = state_.screen == Screen::Library ? "lib" : state_.screen == Screen::Explore ? "explore" : state_.screen == Screen::Collections ? "coll" : "restore";
-            focus_node(std::string("tabs|go|") + go);
+            focus_node(current_tab);
         }
     }
 }

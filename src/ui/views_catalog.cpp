@@ -678,7 +678,7 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
         for (const auto& src : ex.view.sources)
             if (!src.ok && src.url != "(built in)") h += notice("warn", "!", html_escape(loc.tr("ex.srcfail", {src.url})));
     // row 1: search + order (+ "search on Nexus" when typing)
-    h += "<div class=\"filters\"><div class=\"search\">" + ico("search") + "<input type=\"text\" id=\"q\" value=\"" + html_escape(ex.q) + "\" placeholder=\"" + html_escape(loc.tr("ex.search")) + "\" data-nav=\"filters\"/></div>";
+    h += "<div class=\"filters\"><div class=\"search" + std::string(ex.q.empty() ? " noq" : "") + "\" id=\"qbox\">" + ico("search") + "<input type=\"text\" id=\"q\" value=\"" + html_escape(ex.q) + "\" placeholder=\"" + html_escape(loc.tr("ex.search")) + "\" data-nav=\"filters\"/><div class=\"qx\" data-act=\"qclear\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("ex.search.clear")) + "\">" + ico("x") + "</div></div>";
     h += "<span class=\"seg\">";
     for (const char* k : {"popular", "recent", "updated"})
         h += std::string("<span class=\"segb") + (ex.sort == k ? " cur" : "") + "\" data-act=\"csort|" + k + "\" data-nav=\"filters\">" + html_escape(loc.tr(std::string("ex.sort.") + k)) + "</span>";

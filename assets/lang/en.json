@@ -938,6 +938,8 @@
  "nxw.done_without": "Installed. Left out: {0}. Without them the mod may not fully work.",
  "nxw.kept": "Saved for later. Click Install again to go on.",
  "nxw.order_kept": "Everything is installed. You changed the order, or turned mods on or off, while it was waiting, so the collection's order was not applied. Open the collection again to apply it.",
+  "rnd.entry": "Randomize the items for a new playthrough",
+  "ex.search.clear": "Clears the search.",
   "rnd.made": "Made by the Mod Manager",
   "rnd.sub": "Moves the game's items around. Each code makes a different adventure.",
   "rnd.pre.light": "Light",

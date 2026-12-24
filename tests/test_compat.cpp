@@ -580,6 +580,14 @@ TEST(a_ps3_mod_that_only_compares_itself_to_the_remake_is_not_flagged_but_a_real
     desc.name = "Better Armor";
     desc.description = "These textures are made for the Demon's Souls remake.";
     CHECK(analyze_compat_meta(desc).ps5_maybe);
+    // the real case: Soul Value Icons offers the PS3 files and one extra file for the remake
+    CompatMeta mixed;
+    mixed.name = "Soul Value Icons";
+    mixed.file_names = {"soul-values.7z", "soul-values-remake.7z"};
+    CHECK(!analyze_compat_meta(mixed).ps5);
+    CHECK(!analyze_compat_meta(mixed).blocks_install());
+    mixed.file_names = {"soul-values-remake.7z"};   // that file on its own
+    CHECK(analyze_compat_meta(mixed).ps5);
     CompatMeta desc5;
     desc5.name = "Better Shields";
     desc5.description = "Works on the PS5 version of the game.";

@@ -1091,7 +1091,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
                     element_boxes(e, env.W, env.H, full, seen);
                     if (area(seen) <= 0) continue;
                     const float w = full.x1 - full.x0, h = full.y1 - full.y0;
-                    if (w >= 24.f && h >= 24.f) continue;
+                    if (w >= 23.99f && h >= 23.99f) continue;   // 24 px at a fractional position can come out as 23.9999
                     list += std::string(n++ ? "," : "") + describe_element(e, env.W, env.H);
                 }
             }

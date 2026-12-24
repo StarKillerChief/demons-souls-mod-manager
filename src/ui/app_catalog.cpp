@@ -69,6 +69,7 @@ void App::on_search_changed() {
     const std::string v = fc->GetValue();
     if (v == state_.ex.q) return;
     state_.ex.q = v;
+    if (Rml::Element* b = element("qbox")) b->SetClass("noq", v.empty());
     set_inner(element("catgrid"), explore_grid_html(state_, loc_));
     if (ctx_) ctx_->Update();
     rebuild_nav();

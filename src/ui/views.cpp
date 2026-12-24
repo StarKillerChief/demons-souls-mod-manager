@@ -124,6 +124,11 @@ std::string btn(const std::string& cls, const std::string& act, const std::strin
     return s + ">" + inner + "</button>";
 }
 
+// The Item Randomizer's button (Library, and the empty Library): a title and one line that says what it does.
+static std::string rnd_button(const Localizer& loc) {
+    return btn("rndbig", "rnd", "main", ico("shuffle") + "<span class=\"rt\"><b>Item Randomizer</b><span class=\"rs\">" + html_escape(loc.tr("rnd.entry")) + "</span></span>");
+}
+
 std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit) {
     std::string h;
     size_t shown = 0;
@@ -655,7 +660,7 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
     h += "<div class=\"sbtns\">" + btn("small primary", "sugptbr", "main", html_escape(loc.tr("empty.sug.btn"))) + "</div></div>";
     h += "</div>";
     h += "<p class=\"muted small\">" + html_escape(loc.tr("empty.folder", {s.setup.mods_dir})) + "</p>";
-    h += "<div class=\"sbtns rndentry\">" + btn("small", "rnd", "main", ico("shuffle") + "Item Randomizer") + "</div>";
+    h += "<div class=\"sbtns rndentry\">" + rnd_button(loc) + "</div>";
     return h + "</div></div>";
 }
 
@@ -960,7 +965,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         if (!m.update.empty()) ++nupd;
     h += btn(nupd ? "primary" : "", "updcentre", "main", ico("refresh") + html_escape(loc.tr("uc.btn")) + (nupd ? " (" + std::to_string(nupd) + ")" : std::string()));
     h += "<span class=\"muted small draghint\">" + html_escape(loc.tr("pc.drag")) + "</span>";
-    h += btn("small rndentry", "rnd", "main", ico("shuffle") + "Item Randomizer");
+    h += rnd_button(loc);
     h += "<span class=\"sp\"></span><span class=\"muted small libcount\">" + html_escape(loc.tr("count", {std::to_string(on), std::to_string(player_mods(s))})) + " · " +
          (offline ? "<span class=\"warnc\">" + html_escape(loc.tr("libsrv.off")) + "</span>" : "<span class=\"okc\">" + html_escape(loc.tr("canonline")) + "</span>") + "</span></div>";
     h += "<div class=\"pane coop\"><div class=\"scroll\" id=\"listscroll\"><div class=\"muted small hint\">" + loc.tr("list.hint") + "</div>";

@@ -821,7 +821,14 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
             return *strong || std::regex_search(s, for_remake);
         };
         bool strong_h = false, strong_t = false;
-        const bool in_head = hint(squeezed(head), &strong_h);
+        // A page can offer the PS3 files and, beside them, one file for the remake ("soul-values.7z" and "soul-values-remake.7z"): then only
+        // that file is for the PS5 (it is judged on its own), not the mod.
+        bool other = false;
+        for (const std::string& f : m.file_names) {
+            bool st = false;
+            other = other || !hint(ascii_lower(f), &st);
+        }
+        const bool in_head = hint(squeezed(other ? name + "\n" + cat : head), &strong_h);
         const bool in_text = hint_text(squeezed(text), &strong_t);
         if (in_head || in_text) {
             const Confidence c = (in_head && strong_h) ? Confidence::High : in_head ? Confidence::Medium : Confidence::Low;
