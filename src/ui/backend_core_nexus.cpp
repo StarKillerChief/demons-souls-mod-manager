@@ -333,6 +333,15 @@ std::string CoreBackend::nexus_thumb(const std::string& url) {
     return path_to_utf8(p->filename());
 }
 
+bool CoreBackend::mod_media(int64_t nexus_id, const std::string& repo, std::vector<MediaRow>& out) {
+    Manager* m = mgr(nullptr);
+    if (!m) return false;
+    auto items = m->mod_media(nexus_id, repo);
+    if (!items.ok()) return false;
+    for (const MediaItem& i : items.value()) out.push_back({i.video, i.thumb_url, i.full_url, i.title, i.video_id, {}, {}});
+    return true;
+}
+
 std::string CoreBackend::thumb_dir() {
     Manager* m = mgr(nullptr);
     if (!m) return {};

@@ -360,7 +360,7 @@ namespace {
 std::string kc(const std::string& label) { return "<span class=\"kc\">" + html_escape(label) + "</span>"; }
 std::string kc_icon(const char* ic) { return std::string("<span class=\"kc\"><span class=\"ic ic-") + ic + "\"></span></span>"; }
 
-enum class Pr { Move, Accept, Back, TabPrev, TabNext, PagePrev, PageNext, Context, Toggle, Select, Start };
+enum class Pr { Move, Accept, Back, TabPrev, TabNext, PagePrev, PageNext, Context, Toggle, Select, Start, Filters, Scroll };
 
 std::string glyph(const AppState& s, Pr p) {
     const std::string& st = s.prompt;
@@ -377,6 +377,8 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::PageNext: return "<span class=\"ksel\">R2</span>";
             case Pr::Select: return "<span class=\"ksel\">Select</span>";   // the console's small SELECT plate, drawn in the game's colours
             case Pr::Start: return "<span class=\"ksel\">Start</span>";
+            case Pr::Filters: return "<span class=\"ksel\">L3</span>";
+            case Pr::Scroll: return "<span class=\"stk\">R</span>";
         }
     }
     if (st == "xbox") {
@@ -392,6 +394,8 @@ std::string glyph(const AppState& s, Pr p) {
             case Pr::Context: return "<span class=\"xb xy\">Y</span>";
             case Pr::Select: return kc("View");
             case Pr::Start: return kc("Menu");
+            case Pr::Filters: return kc("LS");
+            case Pr::Scroll: return "<span class=\"stk\">R</span>";
         }
     }
     switch (p) {
@@ -406,6 +410,8 @@ std::string glyph(const AppState& s, Pr p) {
         case Pr::Context: return kc("R");
         case Pr::Select: return kc("Ctrl+O");
         case Pr::Start: return kc("Enter");
+        case Pr::Filters: return kc("F");
+        case Pr::Scroll: return {};
     }
     return {};
 }
@@ -425,6 +431,7 @@ const char* plate_key(Screen sc) {
 
 }  // namespace
 
+std::string filters_glyph(const AppState& s) { return glyph(s, Pr::Filters); }
 std::string page_tab_glyph(const AppState& s, bool next) { return glyph(s, next ? Pr::PageNext : Pr::PagePrev); }
 
 std::string view_brand(const AppState& s, const Localizer& loc) {
@@ -490,8 +497,38 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
     return h;
 }
 
-std::string view_foot(const AppState& s, const Localizer& loc) {
-    std::string h = std::string("<div class=\"prompts") + (s.art_busy ? " artbusy" : "") + "\">";
+std::string osk_fn_glyph(const AppState& s, OskFn f) {
+    if (s.prompt == "kbm") return f == OskFn::Back ? kc("Esc") : f == OskFn::Go ? kc("Enter") : std::string();
+    switch (f) {
+        case OskFn::Shift: return glyph(s, Pr::PagePrev);
+        case OskFn::Alt: return glyph(s, Pr::PageNext);
+        case OskFn::Space: return glyph(s, Pr::Context);
+        case OskFn::Erase: return glyph(s, Pr::Toggle);
+        case OskFn::Back: return glyph(s, Pr::Back);
+        case OskFn::Go: return glyph(s, Pr::Start);
+    }
+    return {};
+}
+
+std::string accept_name(const AppState& s, const Localizer&) { return s.prompt == "ps" ? "X" : s.prompt == "xbox" ? "A" : "Enter"; }
+
+std::string view_prompts(const AppState& s, const Localizer& loc) {
+    std::string h;
+    if (s.osk.open) {
+        if (s.prompt == "kbm") return prompt_item(kc("Enter"), s.osk.go) + prompt_item(kc("Esc"), loc.tr("osk.back"));
+        return prompt_item(glyph(s, Pr::Move), loc.tr("prompt.choose")) + prompt_item(glyph(s, Pr::Accept), loc.tr("osk.type")) + prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("osk.caret"));
+    }
+    if (s.viewer.open || (s.photo_focus && s.modal.kind == ModalKind::None)) {
+        std::string id = s.viewer.id;
+        if (!s.viewer.open) id = shown_media(s);
+        const MediaSet* g = media_of(s, id);
+        const bool video = g && g->items[size_t(std::clamp(g->at, 0, int(g->items.size()) - 1))].video;
+        if (g && g->items.size() > 1) h += prompt_item(s.prompt == "ps" ? glyph(s, Pr::Move) : kc_icon("tleft") + kc_icon("tright"), loc.tr(s.viewer.open ? "gal.p.step" : "gal.p.photo"));
+        if (!s.viewer.open) h += prompt_item(glyph(s, Pr::Accept), loc.tr("gal.p.zoom"));
+        else if (video) h += prompt_item(glyph(s, Pr::Accept), loc.tr(s.viewer.playing ? "gal.p.pause" : "gal.p.play"));
+        h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
+        return h + (s.viewer.open || s.screen == Screen::Explore ? prompt_item(glyph(s, Pr::Back), loc.tr(s.viewer.playing ? "gal.p.stop" : s.viewer.open ? "prompt.close" : "prompt.back")) : std::string());
+    }
     if (s.modal.kind != ModalKind::None) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.confirm"));
         if (s.modal.kind == ModalKind::PcPick) {   // "Look in another folder" has its own button, so it is reachable without scrolling the whole list
@@ -512,7 +549,11 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         h += prompt_item(glyph(s, Pr::Select), loc.tr(pad_update ? "up.mm.go" : "prompt.pcpick"), true);
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
     }
-    h += "</div>";
+    return h;
+}
+
+std::string view_foot(const AppState& s, const Localizer& loc) {
+    std::string h = std::string("<div id=\"prompts\" class=\"prompts") + (s.art_busy ? " artbusy" : "") + "\">" + view_prompts(s, loc) + "</div>";
     if (s.art_busy)
         h += "<span class=\"artline\">" + html_escape(loc.tr("art.making")) + "</span><div class=\"artbar\"><i style=\"width:" + std::to_string(std::clamp(s.art_pct, 0, 100)) + "%\"></i></div><span class=\"muted\">" +
              std::to_string(std::clamp(s.art_pct, 0, 100)) + "%</span>";
@@ -891,7 +932,9 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
         if (m.merged > 0) h += "<div class=\"muted small tight\">" + html_escape(loc.tr("files.merged", {std::to_string(m.merged)})) + "</div>";
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("files.result")) + "</div><div class=\"small muted\">" + html_escape(loc.tr("files.result.body")) + "</div>";
     } else if (s.stab == "img") {
-        h += "<p class=\"small\">" + html_escape(loc.tr("img.none")) + "</p>";
+        const std::string key = media_key(m), pictures = gallery_html(s, loc, key);
+        const auto g = s.media.find(key);
+        h += !pictures.empty() ? pictures : "<p class=\"small\">" + html_escape(loc.tr(g != s.media.end() && g->second.loading ? "img.loading" : "img.none")) + "</p>";
     } else {
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("notes.note")) + "</div><textarea id=\"note-input\" data-mod=\"" + html_escape(m.name) + "\" placeholder=\"" + html_escape(loc.tr("notes.placeholder")) + "\" data-nav=\"side\">" + html_escape(m.note) + "</textarea>";
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("notes.color")) + "</div><div class=\"swatches\">";
@@ -1087,10 +1130,10 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "vok", "modal", ico("down") + html_escape(loc.tr("vm.install"))));
         }
         case ModalKind::RestoreNew:
-            return "<h3>" + html_escape(loc.tr("rpn.title")) + "</h3><p>" + html_escape(loc.tr("rpn.body")) + "</p><input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +
+            return "<h3>" + html_escape(loc.tr("rpn.title")) + "</h3><p>" + html_escape(loc.tr("rpn.body")) + "</p><input type=\"text\" maxlength=\"40\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "rpok", "modal", ico("flag") + html_escape(loc.tr("rpn.create"))));
         case ModalKind::NewGroup:
-            return "<h3>" + html_escape(loc.tr("ng.title")) + "</h3><p>" + html_escape(loc.tr("ng.body")) + "</p><input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +
+            return "<h3>" + html_escape(loc.tr("ng.title")) + "</h3><p>" + html_escape(loc.tr("ng.body")) + "</p><input type=\"text\" maxlength=\"40\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "ngok", "modal", html_escape(loc.tr("ng.ok"))));
         case ModalKind::RestoreApply: {
             const size_t i = size_t(std::atoi(m.arg.c_str()));

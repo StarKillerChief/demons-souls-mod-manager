@@ -41,6 +41,8 @@
 	g_cross: 300px 192px 60px 60px;
 	g_ud: 360px 192px 60px 60px;
 	g_r1: 420px 192px 60px 60px;
+	dlgon: 544px 192px 160px 160px;
+	dlgon-in: 604px 252px 40px 40px;
 	rule: 0px 272px 512px 62px;
 	rule-in: 56px 272px 400px 62px;
 }
@@ -157,6 +159,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic-flag { decorator: image(../icons/flag.png); }
 .ic-lock { decorator: image(../icons/lock.png); image-color: #a89d84; width: 14dp; height: 14dp; }
 .ic-tup { decorator: image(../icons/tri_up.png); width: 10dp; height: 10dp; }
+.ic-tleft { decorator: image(../icons/tri_left.png); width: 10dp; height: 10dp; }
+.ic-tright { decorator: image(../icons/tri_right.png); width: 10dp; height: 10dp; }
 .ic-tdown { decorator: image(../icons/tri_down.png); width: 10dp; height: 10dp; }
 
 /* ---- notices: flat, a coloured left edge ---- */
@@ -411,6 +415,18 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 /* ---- Explore: filters, cards, the side panel's progress ---- */
 .filters { display: flex; flex-direction: row; align-items: center; margin-bottom: 8dp; flex-wrap: wrap; }
 .filters > .seg, .filters > .btn { margin-left: 8dp; }
+/* the filters are one block with its own button (L3 / LS / F): lit while the focus is in it */
+.fbox { flex: none; display: flex; flex-direction: row; align-items: stretch; border: 1dp #4a463c; background-color: #0b0a09b0; margin-bottom: 10dp; }
+.fkey { flex: none; width: 74dp; display: flex; flex-direction: column; align-items: center; justify-content: center; border-right: 1dp #4a463c; color: #b0a58c; font-size: 13dp; }
+.fkey .kc, .fkey .ksel { margin: 0 0 4dp 0; }
+.fkl { display: block; text-align: center; }
+.frows { flex: 1; min-width: 0; padding: 8dp 10dp 2dp 10dp; }
+.fbox .chips { margin-bottom: 0; }
+.fbox .filters > .seg { display: flex; flex-direction: row; }
+#win.narrow .fkey { width: 56dp; font-size: 12dp; } #win.narrow .frows { padding: 7dp 4dp 1dp 7dp; } #win.narrow .fbox .chip { margin-right: 4dp; padding: 3dp 7dp; }
+.fbox.on { border-color: #d6a850; }
+.fbox.on .fkey { border-right-color: #d6a850; background-color: #6a4a1ec0; color: #ffe9bd; }
+.stk { display: inline-block; width: 22dp; height: 22dp; border: 1dp #6a634f; border-radius: 12dp; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 21dp; text-align: center; margin-right: 4dp; }
 .search { position: relative; flex: 1; min-width: 140dp; }
 .search .ic { position: absolute; left: 9dp; top: 5.5dp; image-color: #857b66; }
 .search input { padding-left: 32dp; padding-right: 34dp; }
@@ -870,3 +886,82 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .empty .ecard .pic { height: 40dp; }
 .toastc.lift { margin-bottom: 46dp; }   /* above the job tray, never over its text */
 .codebox.one { flex: none; }
+
+/* ---- the panel the player is in: its frame lights up; the right stick's hints stand at both ends of its scroll bar ---- */
+.pane.act, .side.act { decorator: ninepatch(dlgon, dlgon-in); }
+.stkon scrollbarvertical sliderarrowdec, .stkon scrollbarvertical sliderarrowinc { display: block; width: 26dp; height: 26dp; margin: 0 0 0 -8dp; image-color: #ffe9bd; }
+.stkon scrollbarvertical sliderarrowdec { decorator: image(../icons/stick_up.png); }
+.stkon scrollbarvertical sliderarrowinc { decorator: image(../icons/stick_down.png); }
+.stkon scrollbarvertical sliderbar { background-color: #d6b878; }
+
+/* ---- what covers the window: the picture viewer and the on-screen keyboard. The prompt bar stays lit under them. ---- */
+#viewer, #osk { display: none; position: absolute; left: 0; top: 28dp; right: 0; bottom: 46dp; }
+#viewer { z-index: 11; background-color: #050506f4; }
+#osk { z-index: 12; background-color: #000000b0; }
+#viewer.show { display: flex; flex-direction: column; }
+#osk.show { display: flex; flex-direction: row; align-items: center; justify-content: center; }
+#win.over #foot { position: relative; z-index: 13; }
+
+.okb { width: 860dp; max-width: 96%; background-color: #0b0a0e; decorator: ninepatch(dlg, dlg-in); padding: 32dp 48dp 26dp 48dp; }
+.okt { font-size: 20dp; font-weight: bold; color: #efe3c4; }
+.okl { height: 2dp; background-color: #8e2f2c; margin: 6dp 0 10dp 0; }
+.okf { display: flex; flex-direction: row; align-items: center; height: 42dp; border: 2dp #efe3c4; background-color: #080807; padding: 0 12dp; margin-bottom: 10dp; }
+.okv { flex: 1; min-width: 0; overflow: hidden; white-space: pre; font-size: 20dp; line-height: 38dp; color: #efe3c4; }
+.okcaret { display: inline-block; width: 2dp; height: 24dp; background-color: #efe3c4; vertical-align: middle; }
+.okn { flex: none; margin: 0 12dp; font-size: 13.5dp; color: #a8a088; }
+.okx { flex: none; width: 28dp; height: 28dp; padding: 6dp 0 0 6dp; cursor: pointer; }
+.okx .ic { display: block; } .okx.off { opacity: 0.35; } .okx:hover { background-color: #3a1513; }
+.okr { display: flex; flex-direction: row; margin-bottom: 6dp; }
+.okk { flex: 1 1 0; height: 40dp; margin-right: 6dp; border: 2dp #35322a; background-color: #181715; color: #efe3c4; font-size: 20dp; line-height: 36dp; text-align: center; cursor: pointer; }
+.okk:last-child { margin-right: 0; }
+.okk:hover { border-color: #8b8370; }
+.okk.cur { border-color: #efe3c4; background-color: #5c1a18; }
+.okfs { margin-top: 4dp; margin-bottom: 0; }
+.okfn { flex: 1 1 auto; display: flex; flex-direction: row; align-items: center; justify-content: center; background-color: #22201c; border-color: #6e6654; font-size: 15dp; line-height: 1.2; padding: 0 6dp; }
+.okfn > span { white-space: nowrap; }
+.okfn.on { background-color: #5a4c26; border-color: #d6a850; color: #ffe9bd; }
+.okfn.fn5 { background-color: #601414; border-color: #963c34; }
+.okfn.fn5.off { opacity: 0.45; }
+.okfn.cur { border-color: #efe3c4; background-color: #5c1a18; }
+.okh { margin-top: 12dp; font-size: 13.5dp; color: #a8a088; }
+
+/* the panel's picture */
+.gal { margin-bottom: 10dp; }
+.gbig { position: relative; height: 212dp; background-color: #0a0908; border: 2dp #35322a; cursor: pointer; }
+.gbig:hover { border-color: #8b8370; }
+.gbig.kb { border-color: #efe3c4; }
+.garr { position: absolute; top: 0; bottom: 0; width: 38dp; background-color: #00000080; }
+.garr.l { left: 0; } .garr.r { right: 0; }
+.garr .ic { display: block; width: 24dp; height: 24dp; margin: 92dp 0 0 7dp; image-color: #efe3c4; }
+.garr:hover { background-color: #5c1a18d0; } .garr.off { opacity: 0.3; }
+.gnum { position: absolute; right: 46dp; bottom: 6dp; background-color: #000000b8; color: #efe3c4; font-size: 13.5dp; padding: 3dp 10dp; }
+.gplay { position: absolute; left: 50%; top: 50%; width: 26dp; height: 26dp; margin: -13dp 0 0 -13dp; border: 2dp #efe3c4; border-radius: 13dp; background-color: #140808d0; }
+.gplay .ic { display: block; width: 12dp; height: 12dp; margin: 5dp 0 0 6dp; }
+.gplay.big { width: 56dp; height: 56dp; margin: -28dp 0 0 -28dp; border-radius: 28dp; }
+.gplay.big .ic { width: 28dp; height: 28dp; margin: 12dp 0 0 14dp; }
+.gplay.huge { width: 88dp; height: 88dp; margin: -44dp 0 0 -44dp; border-radius: 44dp; }
+.gplay.huge .ic { width: 44dp; height: 44dp; margin: 20dp 0 0 22dp; }
+.gstrip { display: flex; flex-direction: row; margin-top: 6dp; }
+.gth { position: relative; flex: 1 1 0; height: 40dp; margin-right: 6dp; border: 2dp #35322a; background-color: #0a0908; cursor: pointer; opacity: 0.7; max-width: 25%; }
+.gth:last-child { margin-right: 0; }
+.gth:hover { opacity: 1; } .gth.cur { border-color: #efe3c4; opacity: 1; }
+.gmore { display: block; height: 100%; background-color: #000000a0; text-align: center; line-height: 35dp; font-weight: bold; color: #efe3c4; }
+
+/* the full window viewer */
+.vw { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10dp 24dp 12dp 24dp; }
+.vtop { flex: none; display: flex; flex-direction: row; align-items: center; height: 36dp; padding: 0 64dp; }
+.vt { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 20dp; font-weight: bold; color: #efe3c4; }
+.vn { flex: none; font-size: 15dp; color: #a8a088; }
+.vx { flex: none; width: 32dp; height: 32dp; padding: 8dp; margin-left: 16dp; cursor: pointer; }
+.vx .ic { display: block; } .vx:hover { background-color: #5c1a18; }
+.vmid { flex: 1; min-height: 0; display: flex; flex-direction: row; align-items: stretch; }
+.varr { flex: none; width: 64dp; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.varr .ic { width: 34dp; height: 34dp; image-color: #efe3c4; }
+.varr:hover .ic { image-color: #d4685c; } .varr.off { opacity: 0.25; }
+.vpic { position: relative; flex: 1; min-width: 0; background-color: #000000; border: 1dp #57513f; }
+.vcap { position: absolute; left: 0; right: 0; bottom: 0; background-color: #000000b0; color: #efe3c4; font-size: 15dp; padding: 8dp 16dp; }
+.vcap.warn { color: #d8a653; }
+#viewer .gstrip { flex: none; margin: 10dp 64dp 0 64dp; }
+#viewer .gth { height: 60dp; max-width: 12%; }
+#viewer .gmore { line-height: 55dp; }
+#win.short .gbig { height: 176dp; } #win.short .garr .ic { margin-top: 74dp; }

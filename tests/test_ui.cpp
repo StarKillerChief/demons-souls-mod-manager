@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The window's pure-CPU parts: string tables, the navigation graph, header baking and the RML views.
 // Synthetic data only: no art, no game files.
+#include "ui/osk.hpp"
+#include "ui/video_player.hpp"
 #include "ui/platform_ui.hpp"
 #include <filesystem>
 #include <algorithm>
@@ -137,6 +139,27 @@ TEST(ui_nav_list_keeps_down_until_its_last_row) {
     CHECK(g.focus("share"));
     CHECK(g.move(Dir::Up));
     CHECK(g.focused() != std::string("share"));
+}
+
+TEST(ui_nav_scrolled_cards_go_up_to_the_hidden_card_not_to_the_filters) {
+    NavGraph g;
+    g.begin_rebuild();
+    g.add_group("cards", {true, false, false, true});
+    g.add_group("filters");
+    g.add_node("sort", "filters", {0, 240, 300, 30});
+    g.add_node("c1", "cards", {0, -300, 280, 380});   // scrolled out of sight, behind the filters
+    g.add_node("c2", "cards", {0, 350, 280, 380});
+    g.end_rebuild();
+    CHECK(g.focus("c2"));
+    CHECK(g.move(Dir::Up));
+    CHECK_EQ(g.focused(), std::string("c1"));
+}
+
+TEST(ui_right_stick_scrolls_slowly_or_fast) {
+    CHECK_EQ(stick_scroll_speed(0.1f), 0.f);
+    CHECK(stick_scroll_speed(0.4f) > 0.f && stick_scroll_speed(0.4f) < 0.2f);
+    CHECK(stick_scroll_speed(1.f) > 0.99f);
+    CHECK(stick_scroll_speed(-1.f) < -0.99f);
 }
 
 TEST(ui_nav_modal_traps_focus_and_restores) {
@@ -1101,3 +1124,79 @@ TEST(test_modes_only_platform_ui_calls_the_shell) {
     CHECK_EQ(calls, 1);
 }
 #endif
+
+TEST(ui_on_screen_keyboard_types_erases_and_keeps_the_limit) {
+    OskState k;
+    k.limit = 6;
+    CHECK(osk_insert(k, "névoa"));
+    CHECK_EQ(k.caret, size_t(5));   // characters, not bytes
+    osk_caret(k, -4);
+    CHECK(osk_erase(k));
+    CHECK_EQ(k.text, std::string("évoa"));
+    CHECK_EQ(k.caret, size_t(0));
+    CHECK(!osk_erase(k));
+    osk_insert(k, "a\nb\tcdefgh");   // a pasted line break is not typed, and the limit cuts the rest
+    CHECK_EQ(utf8_length(k.text), size_t(6));
+    CHECK(k.text.find('\n') == std::string::npos);
+    osk_clear(k);
+    CHECK(k.text.empty());
+    k.field = OskField::Name;
+    CHECK(!k.can_confirm());
+    k.field = OskField::Search;
+    CHECK(k.can_confirm());   // an empty search shows everything again
+}
+
+TEST(ui_on_screen_keyboard_keys_pages_and_movement) {
+    OskState k;
+    std::set<std::string> seen;
+    for (int r = 0; r < kOskRows; ++r)
+        for (int c = 0; c < kOskCols; ++c) {
+            CHECK_EQ(utf8_length(osk_key(k, r, c)), size_t(1));
+            seen.insert(osk_key(k, r, c));
+        }
+    CHECK_EQ(seen.size(), size_t(kOskRows * kOskCols));
+    CHECK_EQ(osk_key(k, 1, 0), std::string("q"));
+    k.shift = true;
+    CHECK_EQ(osk_key(k, 1, 0), std::string("Q"));
+    CHECK_EQ(osk_key(k, 2, 9), std::string("Ç"));
+    k.shift = false;
+    k.alt = true;
+    CHECK_EQ(osk_key(k, 1, 0), std::string("á"));
+    k.field = OskField::Address;
+    CHECK(osk_key(k, 1, 0) != "á");   // an address needs signs, not accents
+    k.row = 1;
+    k.col = 0;
+    for (int i = 0; i < 4 * (kOskRows + 1); ++i) {   // every direction from everywhere stays on the keyboard
+        for (Dir d : {Dir::Up, Dir::Left, Dir::Down, Dir::Right, Dir::Down}) {
+            osk_move(k, d);
+            CHECK(k.row >= 0 && k.row <= kOskRows && k.col >= 0 && k.col < kOskCols);
+        }
+    }
+    for (auto f : {OskFn::Shift, OskFn::Alt, OskFn::Space, OskFn::Erase, OskFn::Back, OskFn::Go}) CHECK(osk_fn_at(osk_fn_col(f)) == f);
+}
+
+TEST(ui_the_keyboard_never_draws_a_key_in_clear) {
+    Localizer loc = load_loc();
+    AppState s;
+    s.osk.open = true;
+    s.osk.field = OskField::Key;
+    osk_insert(s.osk, "s3cr3tkey");
+    CHECK(view_osk(s, loc).find("s3cr3tkey") == std::string::npos);
+    s.osk.field = OskField::Search;
+    CHECK(view_osk(s, loc).find("s3cr3tkey") != std::string::npos);
+    osk_clear(s.osk);
+    osk_insert(s.osk, "<b>&");
+    CHECK(view_osk(s, loc).find("<b>&") == std::string::npos);
+}
+
+TEST(ui_the_video_page_only_loads_youtubes_player) {
+    CHECK(video_page_html("jNQXAC9IVRw").find("https://www.youtube-nocookie.com/embed/jNQXAC9IVRw?") != std::string::npos);
+    for (const char* bad : {"", "short", "jNQXAC9IVR\"", "jNQXAC9IVRw2", "../../../../a"}) CHECK(video_page_html(bad).empty());
+    CHECK(video_frame_allowed("https://www.youtube-nocookie.com/embed/x"));
+    for (const char* bad : {"http://www.youtube.com/", "https://youtube.com.evil.example/", "https://evilyoutube.com/", "https://a@www.youtube.com/", "https://www.youtube.com:444/", "file:///c:/x", "javascript:1"}) {
+        CHECK(!video_frame_allowed(bad));
+        CHECK(!video_link_allowed(bad));
+    }
+    CHECK(video_link_allowed("https://www.youtube.com/watch?v=jNQXAC9IVRw"));
+    CHECK(video_link_allowed("https://youtu.be/jNQXAC9IVRw"));
+}

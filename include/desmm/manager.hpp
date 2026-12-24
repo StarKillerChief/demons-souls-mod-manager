@@ -25,6 +25,7 @@
 #include "desmm/despatcher.hpp"
 #include "desmm/collection.hpp"
 #include "desmm/conflicts.hpp"
+#include "desmm/media.hpp"
 #include "desmm/merge.hpp"
 #include "desmm/download.hpp"
 #include "desmm/error.hpp"
@@ -465,6 +466,8 @@ public:
     Result<NexusFileList> nexus_files(int64_t mod_id);
     /// A picture of a Nexus mod, downloaded once into the cache; returns the local file.
     Result<std::filesystem::path> nexus_thumbnail(const std::string& url);
+    /// The pictures and videos of a mod's page: a Nexus mod (nexus_id > 0) or a GitHub repository ("owner/name", its README).
+    Result<std::vector<MediaItem>> mod_media(int64_t nexus_id, const std::string& github_repo);
     /// Installs files of one Nexus mod: the main file, then optional extras (each its own folder). Premium accounts and
     /// files with direct download go through the API; otherwise the call fails with NexusNeedsWebsite and the player
     /// starts the download on the page (see install_nexus_link).

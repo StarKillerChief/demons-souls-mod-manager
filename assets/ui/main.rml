@@ -12,6 +12,8 @@
 	<div id="tray"></div>
 	<div id="foot"></div>
 	<div id="scrim"><div id="modal"></div></div>
+	<div id="viewer"></div>
+	<div id="osk"></div>
 	<div id="toastbox"></div>
 	<div id="drop"></div>
 </div>

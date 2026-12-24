@@ -64,12 +64,16 @@ struct NexusSearchPage {
     bool stale = false;               // Nexus could not be reached and a saved answer was used
 };
 
+struct NexusPicture {
+    std::string thumb_url, large_url, title;
+};
+
 struct NexusModDetail {
     NexusModSummary info;
     std::string description;          // plain text made from the page's BBCode
     std::string raw_description;      // as Nexus sent it (keeps the link addresses; see requirements.hpp)
     std::string page_url;
-    std::vector<std::string> gallery; // thumbnail URLs
+    std::vector<NexusPicture> gallery;   // the page's pictures, in its order
     bool from_cache = false;
 };
 
@@ -250,8 +254,8 @@ public:
     Result<NexusSearchPage> search(const NexusSearchQuery& query) override;
     Result<NexusModDetail> mod(int64_t mod_id) override;
     Result<NexusFileList> files(int64_t mod_id) override;
-    /// Downloads (once; cached 30 days) a mod picture from Nexus's image servers and returns the local file. Only
-    /// *.nexusmods.com is accepted. JPEG and PNG only (what the window can show).
+    /// Downloads (once; cached 30 days) a picture of a mod's page and returns the local file. Only the servers of
+    /// picture_host_allowed (desmm/media.hpp) are accepted; JPEG, PNG and WebP only (what the window can show).
     Result<std::filesystem::path> thumbnail(const std::string& url) override;
     /// The download link of one file. Without `key`/`expires` this only works for Premium accounts and for files the
     /// author opened for direct download; otherwise NexusNeedsWebsite.

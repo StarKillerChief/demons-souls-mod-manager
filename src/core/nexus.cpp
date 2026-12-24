@@ -2,6 +2,8 @@
 // The Nexus Mods client: parsers, disk cache, rate limits, downloads links. See nexus.hpp and docs/nexus.md.
 #include "desmm/nexus.hpp"
 
+#include "desmm/media.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -197,6 +199,24 @@ std::string markup_to_text(const std::string& in) {
                     break;
                 }
             if (done) continue;
+            // numeric ones: &#92; and &#x5C;
+            if (in.compare(i, 2, "&#") == 0) {
+                const bool hex = i + 2 < in.size() && (in[i + 2] == 'x' || in[i + 2] == 'X');
+                const size_t b = i + (hex ? 3 : 2);
+                size_t e = b;
+                while (e < in.size() && e - b < 7 && (hex ? std::isxdigit((unsigned char)in[e]) : std::isdigit((unsigned char)in[e]))) ++e;
+                if (e > b && e < in.size() && in[e] == ';') {
+                    const unsigned long cp = std::stoul(in.substr(b, e - b), nullptr, hex ? 16 : 10);
+                    if (cp >= 0x20 && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF) && cp != 0x7F) {
+                        if (cp < 0x80) out.push_back(char(cp));
+                        else if (cp < 0x800) out += {char(0xC0 | (cp >> 6)), char(0x80 | (cp & 0x3F))};
+                        else if (cp < 0x10000) out += {char(0xE0 | (cp >> 12)), char(0x80 | ((cp >> 6) & 0x3F)), char(0x80 | (cp & 0x3F))};
+                        else out += {char(0xF0 | (cp >> 18)), char(0x80 | ((cp >> 12) & 0x3F)), char(0x80 | ((cp >> 6) & 0x3F)), char(0x80 | (cp & 0x3F))};
+                    }
+                    i = e + 1;
+                    continue;
+                }
+            }
         } else if (c == '\r') {
             ++i;
             continue;
@@ -379,7 +399,7 @@ Result<NexusModDetail> parse_nexus_mod(const std::string& json) {
     if (const Json* pi = d->get("primary_image"); pi && pi->is_object()) m.info.thumbnail_url = !pi->str("large_thumbnail_url").empty() ? pi->str("large_thumbnail_url") : pi->str("thumbnail_url");
     if (const Json* g = d->get("gallery_images"); g && g->is_array())
         for (const Json& e : g->array)
-            if (e.is_object() && !e.str("thumbnail_url").empty() && m.gallery.size() < 12) m.gallery.push_back(e.str("thumbnail_url"));
+            if (e.is_object() && !e.str("thumbnail_url").empty() && m.gallery.size() < 24) m.gallery.push_back({e.str("thumbnail_url"), e.str("large_thumbnail_url"), e.str("title")});
     if (const Json* mf = d->get("main_file_version"); mf && mf->is_object()) m.info.supports_manager = mf->bool_or("supports_mod_managers");
     if (m.info.mod_id <= 0 || m.info.name.empty()) return bad_answer("mod");
     const std::string raw = d->str("description");
@@ -827,13 +847,12 @@ Result<ReleaseAsset> NexusClient::resolve(const NexusRequest& rq) {
 Result<fs::path> NexusClient::thumbnail(const std::string& url) {
     if (o_.cache_dir.empty()) return make_error(ErrorCode::NotFound, "nexus", "No picture cache.", "");
     if (auto st = validate_url(url, o_.url_policy); !st.ok()) return st.error();
-    // only Nexus's own image servers
+    // only the servers a mod's page keeps its pictures on
     const size_t hs = url.find("://") + 3;
     size_t he = url.find_first_of("/?#:", hs);
     if (he == std::string::npos) he = url.size();
     const std::string host = ascii_lower(url.substr(hs, he - hs));
-    if (!(host == "nexusmods.com" || ends_with_ci(host, ".nexusmods.com")))
-        return make_error(ErrorCode::InsecureUrl, host, "That picture is not on Nexus's servers.", "");
+    if (!picture_host_allowed(host)) return make_error(ErrorCode::InsecureUrl, host, "That picture is not on a server this program loads pictures from.", "");
     const std::string base = sha256_hex(url).substr(0, 40);
     std::error_code ec;
     for (const char* ext : {".webp", ".jpg", ".png"}) {

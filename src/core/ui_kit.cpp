@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 8;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 9;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -682,6 +682,7 @@ const std::vector<KitSprite>& kit_sprites() {
         {"orb_blue", 304, 0, 34, 35}, {"orb_red", 346, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 30, 96, 30, 30},
         {"g_lr", 60, 96, 30, 30},    {"g_l1", 90, 96, 30, 30},    {"g_circ", 120, 96, 30, 30}, {"g_cross", 150, 96, 30, 30},
         {"g_ud", 180, 96, 30, 30},   {"g_r1", 210, 96, 30, 30},   {"rule", 0, 136, 256, 31},
+        {"dlgon", 272, 96, 80, 80},
     };
     return k;
 }
@@ -789,6 +790,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         return true;
     }, fallback_frame);
 
+    const Image dlg =
     // dlg: Menu03's ornate black-centred frame (761,4 258x138), corners 30, plain stretches of the sides
     piece("dlg", [&](Image& o) {
         const Image* t = tex("Menu03");
@@ -822,6 +824,18 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
             }
         return true;
     }, fallback_dlg);
+    {   // dlgon: the same frame lit up in the focus colour, for the panel the player is in
+        Image lit = dlg;
+        for (int y = 0; y < lit.h; ++y)
+            for (int x = 0; x < lit.w; ++x) {
+                uint8_t* d = lit.at(x, y);
+                const int v = std::max({d[0], d[1], d[2]});
+                if (d[3] == 0 || v < 40) continue;
+                const float k = std::min(1.f, float(v) / 255.f * 1.7f + 0.10f);
+                d[0] = uint8_t(250.f * k); d[1] = uint8_t(212.f * k); d[2] = uint8_t(136.f * k);
+            }
+        place("dlgon", lit);
+    }
 
     // cell / cellred: only the bevel of a button (a dark outline and a light / dark inner edge, 9-patch, drawn by us in both modes). The stone
     // behind it is plate.png / plate_red.png, laid by the stylesheet underneath: a clean texture that is cover-scaled, never stretched

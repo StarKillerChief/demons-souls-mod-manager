@@ -42,6 +42,21 @@ bool webview_runtime_available(const std::wstring& runtime_folder) {
     return ok;
 }
 
+// The browser process that really runs, before any page is asked of it.
+bool webview_process_signed(ICoreWebView2* web) {
+    UINT32 id = 0;
+    if (FAILED(web->get_BrowserProcessId(&id)) || !id) return false;
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (!process) return false;
+    std::wstring path(32768, L'\0');
+    DWORD size = DWORD(path.size());
+    const bool known = QueryFullProcessImageNameW(process, 0, path.data(), &size);
+    CloseHandle(process);
+    if (!known) return false;
+    path.resize(size);
+    return signed_by_microsoft(path);
+}
+
 namespace {
 
 constexpr UINT kDie = WM_APP + 1;
@@ -403,7 +418,7 @@ struct Page : std::enable_shared_from_this<Page> {
                                      return S_OK;
                                  }
                                  q->controller = c;
-                                 if (!q->browser_is_signed()) {
+                                 if (!webview_process_signed(q->web.Get())) {
                                      q->fail("the browser that started is not signed by Microsoft");
                                      return S_OK;
                                  }
@@ -505,21 +520,6 @@ struct Page : std::enable_shared_from_this<Page> {
     bool refuse(const std::string& why) {
         if (opt.log) opt.log("not started: " + why);
         return false;
-    }
-
-    // The browser process that really runs, before any page is asked of it.
-    bool browser_is_signed() {
-        UINT32 id = 0;
-        if (FAILED(web->get_BrowserProcessId(&id)) || !id) return false;
-        const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
-        if (!process) return false;
-        std::wstring path(32768, L'\0');
-        DWORD size = DWORD(path.size());
-        const bool known = QueryFullProcessImageNameW(process, 0, path.data(), &size);
-        CloseHandle(process);
-        if (!known) return false;
-        path.resize(size);
-        return signed_by_microsoft(path);
     }
 
     bool create(const NexusView& v) {

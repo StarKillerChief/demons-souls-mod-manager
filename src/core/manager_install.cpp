@@ -2,6 +2,7 @@
 // Install, update, variants, uninstall and "Fix it": every change to a mod folder goes through here, each with a
 // restore point first, extraction into a staging folder on the same volume, and a swap that leaves any older copy
 // untouched when something fails.
+#include <atomic>
 #include <algorithm>
 #include <map>
 #include <set>
@@ -17,6 +18,12 @@ namespace fs = std::filesystem;
 
 namespace desmm {
 namespace {
+
+/// A name for a working folder that no other job has, also when two mods are installed within the same second.
+std::string work_tag(int64_t now) {
+    static std::atomic<unsigned> n{0};
+    return std::to_string(now) + "-" + std::to_string(++n);
+}
 
 bool counted_rel(const std::string& rel) {
     const std::string low = ascii_lower(rel);
@@ -377,7 +384,7 @@ Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpCo
         if (base.empty()) base = sanitize_mod_name(mod_title_of_file(stem_of(rq.package)));
         auto zr = ZipArchive::open(rq.package, opt_.zip_limits);
         if (!zr.ok()) return zr.error();
-        scratch = (build_only ? rq.out_dir : staging_dir()) / path_from_utf8("convert-src-" + std::to_string(now()));
+        scratch = (build_only ? rq.out_dir : staging_dir()) / path_from_utf8("convert-src-" + work_tag(now()));
         remove_all_quiet(scratch);
         auto ex = zr->extract(scratch, "", slice(ctx, 0, 20), 0, 100);
         if (!ex.ok()) {
@@ -409,7 +416,7 @@ Result<ConvertOutcome> Manager::convert_mod(const ConvertRequest& rq, const OpCo
         const DesPatcherVariant& v = *chosen[i];
         const double lo = 20 + 80.0 * double(i) / double(chosen.size()), hi = 20 + 80.0 * double(i + 1) / double(chosen.size());
         const std::string mod_name = sanitize_mod_name(base + " - " + v.name);
-        const fs::path built = build_only ? rq.out_dir / path_from_utf8(mod_name) : staging_dir() / path_from_utf8("convert-" + std::to_string(now()) + "-" + std::to_string(i));
+        const fs::path built = build_only ? rq.out_dir / path_from_utf8(mod_name) : staging_dir() / path_from_utf8("convert-" + work_tag(now()) + "-" + std::to_string(i));
         if (!build_only) remove_all_quiet(built);
         else if (auto st = check_mod_write(WriteScope{rq.out_dir, write_scope().off_limits}, mod_name, {}); !st.ok()) {   // "--out" is a write too
             cleanup();
@@ -464,7 +471,7 @@ Result<InstallOutcome> Manager::make_recipe(const RecipeRequest& rq, const OpCon
     struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
     std::error_code ec;
     fs::create_directories(staging_dir(), ec);
-    const fs::path built = staging_dir() / path_from_utf8("recipe-" + std::to_string(now()));
+    const fs::path built = staging_dir() / path_from_utf8("recipe-" + work_tag(now()));
     remove_all_quiet(built);
     if (auto b = build_recipe(rq.id, usr, built, slice(ctx, 0, 60)); !b.ok()) {
         remove_all_quiet(built);
@@ -575,10 +582,10 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     // 3b. a package built from the player's own game: everything is made (and checked) before anything of the mods folder changes
     fs::path built;
     if (convert) {
-        built = staging_dir() / path_from_utf8("convert-" + std::to_string(now()));
+        built = staging_dir() / path_from_utf8("convert-" + work_tag(now()));
         std::error_code made;
         fs::create_directories(staging_dir(), made);
-        if (auto st = build_conversion(zip, an->conversion, size_t(variant), loc_.game_usrdir, built, staging_dir() / path_from_utf8("convert-src-" + std::to_string(now())), name,
+        if (auto st = build_conversion(zip, an->conversion, size_t(variant), loc_.game_usrdir, built, staging_dir() / path_from_utf8("convert-src-" + work_tag(now())), name,
                                        slice(whole, 15, 60));
             !st.ok())
             return st.error();
@@ -597,7 +604,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     }
     RestorePoint point = rp.value();
     const fs::path staging_root = staging_dir();
-    fs::path staging = convert ? built : staged ? rq.staged_folder : staging_root / path_from_utf8(name + "-" + std::to_string(now()));
+    fs::path staging = convert ? built : staged ? rq.staged_folder : staging_root / path_from_utf8(name + "-" + work_tag(now()));
     auto abort_with = [&](Diagnostic d) -> Result<InstallOutcome> {
         remove_all_quiet(staging);
         if (point.displaced.empty()) restore_->remove(point.id);   // nothing was changed: the point is not needed

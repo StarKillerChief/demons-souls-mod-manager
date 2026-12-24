@@ -3,9 +3,12 @@
 // through the nxm link for free ones), linking a hand-downloaded mod to its page. See docs/nexus.md.
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 
 #include "desmm/browser_profile.hpp"
 #include "desmm/manager.hpp"
+#include "desmm/sha256.hpp"
+#include "desmm/updates.hpp"
 #include "desmm/util.hpp"
 #include "desmm/version.hpp"
 
@@ -153,6 +156,34 @@ Result<fs::path> Manager::nexus_thumbnail(const std::string& url) {
         s = nexus_unlocked();
     }
     return s->thumbnail(url);
+}
+
+Result<std::vector<MediaItem>> Manager::mod_media(int64_t nexus_id, const std::string& repo) {
+    if (nexus_id > 0) {
+        auto d = nexus_mod(nexus_id);
+        if (!d.ok()) return d.error();
+        return nexus_media(d.value());
+    }
+    if (!valid_github_repo(repo)) return make_error(ErrorCode::InvalidArgument, repo, "Not a repository name.", "");
+    // GitHub allows 60 unsigned questions an hour: a README is asked for once a day
+    const fs::path kept = where().manager_dir / "cache" / "readme" / path_from_utf8(sha256_hex(ascii_lower(repo)).substr(0, 40) + ".html");
+    std::error_code ec;
+    if (fs::is_regular_file(kept, ec)) {
+        const auto age = std::chrono::file_clock::now() - fs::last_write_time(kept, ec);
+        if (!ec && age < std::chrono::hours(24))
+            if (auto t = read_text_file(kept, 4u << 20); t.ok()) return readme_media(t.value(), repo);
+    }
+    IHttpClient* client = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        client = http();
+    }
+    if (!client) return make_error(ErrorCode::NetworkError, "github", "This build has no way to reach the internet.", "");
+    auto html = fetch_readme_html(*client, repo);
+    if (!html.ok()) return html.error();
+    fs::create_directories(kept.parent_path(), ec);
+    (void)write_file_atomic(kept, html.value());
+    return readme_media(html.value(), repo);
 }
 
 int64_t Manager::nexus_guess_mod(const std::string& name) {

@@ -10,7 +10,7 @@
 
 namespace desmm::ui {
 
-enum class UiAction { None, Up, Down, Left, Right, Accept, Back, TabPrev, TabNext, PageUp, PageDown, Context, Search, Primary, Select, Update };   // Primary = Start / Menu (the screen's main action), Select = View / Back
+enum class UiAction { None, Up, Down, Left, Right, Accept, Back, TabPrev, TabNext, PageUp, PageDown, Context, Search, Primary, Select, Update, Filters };   // Primary = Start / Menu (the screen's main action), Select = View / Back
 
 enum class Device { KeyboardMouse, Controller };
 enum class PadFamily { Generic, Xbox, PS3, PS4, PS5, Nintendo };
@@ -18,8 +18,8 @@ enum class PadFamily { Generic, Xbox, PS3, PS4, PS5, Nintendo };
 enum class GlyphStyle { Auto, Xbox, PlayStation, Nintendo, KeyboardMouse };
 
 enum class Key { Other, Up, Down, Left, Right, Enter, Space, Escape, Backspace, Tab, PageUp, PageDown, Home, End, R, F, O, V, U };
-enum class PadButton { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight };
-enum class PadAxis { LeftX, LeftY, TriggerLeft, TriggerRight };
+enum class PadButton { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight, LeftStick };
+enum class PadAxis { LeftX, LeftY, TriggerLeft, TriggerRight, RightY };
 
 struct InputEvent {
     enum class Kind { KeyDown, KeyUp, PadDown, PadUp, PadAxis, MouseMove, MouseButton, MouseWheel, PadConnected };
@@ -92,6 +92,9 @@ GlyphStyle effective_style(GlyphStyle setting, Device device, PadFamily family);
 /// The prompt for an action, e.g. Accept -> "A" (Xbox), "Cross" (PlayStation), "Enter" (keyboard).
 Glyph glyph_for(UiAction a, GlyphStyle effective);
 /// Prompt for the tab buttons of a tabbed screen ("L1/R1" style) is glyph_for(TabPrev/TabNext).
+
+/// Right stick -> scrolling speed, -1..1: nothing inside the dead zone, slow for a small push, fast for a full one.
+float stick_scroll_speed(float v);
 
 /// Turns events into actions. Owns the device tracker and the held-direction repeater.
 class InputRouter {

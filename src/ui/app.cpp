@@ -242,6 +242,8 @@ void App::rebuild_regions(bool keep_scroll) {
     set_inner(element("drop"), drop);
     set_inner(element("toastbox"), view_toast(state_, loc_));
     if (auto* t = element("drop")) t->SetClass("show", !drop.empty());
+    if (auto* t = element("win")) t->SetClass("pad", state_.prompt != "kbm");
+    if (state_.osk.open || state_.viewer.open) render_overlays();
 
     fit_height();
     if (ctx_) ctx_->Update();   // layout, so the scroll offsets and the nav rectangles are right
@@ -254,6 +256,7 @@ void App::rebuild_regions(bool keep_scroll) {
     refresh_ctx();
     dirty_ = true;
     req_fetch_selected();
+    fetch_shown_media();
 }
 
 // --- the header always fits ---------------------------------------------------------------------------------------------
@@ -371,8 +374,8 @@ void App::rebuild_nav() {
         const std::string group = e->GetAttribute<Rml::String>("data-nav", "main");
         if (!groups.count(group)) {
             GroupOptions o;
-            o.remember = group == "list";
-            o.own_first = group == "list";
+            o.remember = group == "list" || group == "cards";
+            o.own_first = group == "list" || group == "cards";   // a card scrolled out of sight is still the one above, not the filter that looks nearer
             o.no_side_entry = group == "foot";
             nav_.add_group(group, o);
             groups.insert(group);
@@ -417,6 +420,36 @@ void App::rebuild_nav() {
         nav_.link("filters|input", Dir::Right, "filters|qclear");
         nav_.link("filters|qclear", Dir::Left, "filters|input");
         if (nav_elements_.count("filters|csort|popular")) nav_.link("filters|qclear", Dir::Right, "filters|csort|popular");
+    } else if (nav_elements_.count("filters|input") && nav_elements_.count("filters|csort|popular")) {
+        nav_.link("filters|input", Dir::Right, "filters|csort|popular");   // no X in an empty field: the order buttons are next to it
+    }
+    // Restore: the "create" button stands between the tabs and the list, also when the rows are so wide that a tab looks nearer
+    if (nav_elements_.count("main|rpnew")) {
+        for (const auto& [id, e] : nav_elements_)
+            if (id.rfind("tabs|go|", 0) == 0) nav_.link(id, Dir::Down, "main|rpnew");
+        nav_.link("main|rpnew", Dir::Right, "");
+        for (const char* id : {"rp|0", "list|rpgo|0"}) nav_.link(id, Dir::Up, "main|rpnew");
+        for (const auto& [id, e] : nav_elements_) {
+            if (id.rfind("rp|", 0) == 0) nav_.link(id, Dir::Left, "");
+            if (id.rfind("list|rpgo|", 0) == 0) nav_.link(id, Dir::Right, "");
+        }
+    }
+    // The bar at the top and the one at the bottom are read sideways: Left and Right walk along the bar and stop at its ends. On a wide
+    // window the gaps inside a bar are larger than the way to the filters or the panel, which would look nearer.
+    {
+        std::vector<std::pair<float, std::string>> bars[2];
+        for (const auto& [id, e] : nav_elements_) {
+            const std::string g = nav_.group_of(id);
+            const int bar = g == "tabs" || g == "top" ? 0 : g == "foot" ? 1 : -1;
+            if (bar >= 0 && e->GetBox().GetSize(Rml::BoxArea::Border).x > 0) bars[bar].emplace_back(e->GetAbsoluteOffset(Rml::BoxArea::Border).x, id);
+        }
+        for (auto& bar : bars) {
+            std::sort(bar.begin(), bar.end());
+            for (size_t i = 0; i < bar.size(); ++i) {
+                nav_.link(bar[i].second, Dir::Left, i ? bar[i - 1].second : std::string());
+                nav_.link(bar[i].second, Dir::Right, i + 1 < bar.size() ? bar[i + 1].second : std::string());
+            }
+        }
     }
     nav_.end_rebuild();
     if (state_.modal.kind != ModalKind::None && !nav_.in_modal()) nav_.push_modal("modal");
@@ -429,6 +462,37 @@ void App::rebuild_nav() {
         focus_after_refresh_.clear();
         if (nav_.focus(id)) focus_node(id);
     }
+    mark_active_panel();
+}
+
+bool App::test_focus_nav(const std::string& id) {
+    if (!nav_.has_node(id)) return false;
+    for (const char* box : {"listscroll", "sidescroll"})   // measured as on a screen just opened, whatever the probe looked at before
+        if (Rml::Element* e = element(box)) e->SetScrollTop(0);
+    for (const char* group : {"cards", "list", "filters"}) nav_.forget(group);
+    kb_mode_ = true;
+    focus_node(id);
+    return nav_.focused() == id;
+}
+
+/// The panel that holds the focus gets the bright frame; the box the right stick scrolls gets the stick's hints on its scroll bar.
+void App::mark_active_panel() {
+    if (!doc_) return;
+    Rml::Element* focus = nullptr;
+    if (kb_mode_ && !kb_focus_.empty())
+        if (auto it = nav_elements_.find(kb_focus_); it != nav_elements_.end()) focus = it->second;
+    Rml::Element* panel = nullptr;
+    for (Rml::Element* e = focus; e && !panel; e = e->GetParentNode())
+        if (e->IsClassSet("pane") || e->IsClassSet("side")) panel = e;
+    Rml::Element* sc = kb_mode_ && state_.prompt != "kbm" ? stick_scroller() : nullptr;
+    Rml::ElementList marked;
+    doc_->QuerySelectorAll(marked, ".pane, .side");
+    for (Rml::Element* e : marked) e->SetClass("act", e == panel);
+    marked.clear();
+    doc_->QuerySelectorAll(marked, ".stkon");
+    for (Rml::Element* e : marked)
+        if (e != sc) e->SetClass("stkon", false);
+    if (sc) sc->SetClass("stkon", true);
 }
 
 // Explore, keyboard / controller: A on a card moves the focus into the side panel, onto the first thing to install, once the
@@ -460,9 +524,15 @@ void App::focus_node(const std::string& id) {
     nav_.focus(id);
     kb_focus_ = id;
     it->second->SetClass("kb", true);
+    if (Rml::Element* fb = element("fbox")) fb->SetClass("on", id.rfind("filters|", 0) == 0);
     it->second->ScrollIntoView(Rml::ScrollIntoViewOptions(Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest));
     scroll_to_edges(it->second);
     refresh_ctx(it->second);
+    if (const bool photo = id == "side|photo"; photo != state_.photo_focus) {
+        state_.photo_focus = photo;
+        refresh_prompts();
+    }
+    mark_active_panel();
     dirty_ = true;
 }
 
@@ -480,8 +550,14 @@ void App::scroll_to_edges(Rml::Element* el) {
         if (ey < y - 0.5f) first = false;
         if (ey > y + 0.5f) last = false;
     }
-    if (first) sc->SetScrollTop(0);
-    else if (last) sc->SetScrollTop(sc->GetScrollHeight() - sc->GetClientHeight());
+    if (first) return sc->SetScrollTop(0);
+    // whole, with a little air: "nearest" may leave the edge of a button a few pixels outside, and the bottom may lie past the last one
+    const float air = 6.f * (ctx_ ? ctx_->GetDensityIndependentPixelRatio() : 1.f), h = el->GetBox().GetSize(Rml::BoxArea::Border).y;
+    const float top = y - sc->GetAbsoluteOffset(Rml::BoxArea::Padding).y, below = top + h - sc->GetClientHeight();
+    const bool fits = h + 2 * air <= sc->GetClientHeight();
+    if (last) sc->SetScrollTop(std::min(sc->GetScrollHeight() - sc->GetClientHeight(), fits ? sc->GetScrollTop() + top - air : 1e9f));
+    else if (fits && top < air) sc->SetScrollTop(sc->GetScrollTop() + top - air);
+    else if (fits && below > -air) sc->SetScrollTop(sc->GetScrollTop() + below + air);
 }
 
 // --- the context line and the prompt glyphs ------------------------------------------------------------------------------
@@ -570,8 +646,10 @@ void App::clear_kb_focus() {
     if (!kb_focus_.empty()) {
         auto it = nav_elements_.find(kb_focus_);
         if (it != nav_elements_.end()) it->second->SetClass("kb", false);
+        if (Rml::Element* fb = element("fbox")) fb->SetClass("on", false);
     }
     kb_focus_.clear();
+    mark_active_panel();
 }
 
 // --- startup --------------------------------------------------------------------------------------------------------
@@ -1079,6 +1157,7 @@ void App::do_action(const std::string& act) {
     const std::string& k = p[0];
     const std::string a1 = p.size() > 1 ? p[1] : std::string();
     const std::string a2 = p.size() > 2 ? p[2] : std::string();
+    if (do_overlay_action(p)) return;
     if (do_random_action(p)) return;
     if (do_catalog_action(p)) return;
     if (do_requirement_action(p)) return;
@@ -1708,6 +1787,10 @@ bool App::update(double dt) {
             dirty_ = true;
         }
     }
+    scroll_by_stick(dt);
+    tick_osk_hold(dt);
+    if (media_dirty_) refresh_media();
+    if (player_) place_video();
     std::vector<UiAction> acts;
     router_.update(float(dt), acts);
     for (UiAction a : acts) handle_ui_action(a);
@@ -1719,6 +1802,8 @@ bool App::update(double dt) {
 
 int App::next_wake_ms() const {
     const bool pulsing = state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
+    if (osk_hold_ != UiAction::None || media_dirty_) return 16;
+    if (scroll_v_ != 0) return 8;   // the right stick is held: scroll smoothly
     if (pulsing) return 33;
     int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
     if (state_.screen == Screen::Setup) ms = -1;
@@ -1735,7 +1820,7 @@ int App::next_wake_ms() const {
 bool App::animating() const {
     // The Play button pulses after the first install; nothing else in the document animates on its own (progress arrives
     // as events). The fog is not here: it moves under the document and never makes it draw again (see fog_running()).
-    return state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
+    return scroll_v_ != 0 || (state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running);
 }
 
 // --- mouse / drag ---------------------------------------------------------------------------------------------------
@@ -1953,6 +2038,7 @@ void App::install_dropped() {
 
 bool App::text_field_focused() const {
     if (!ctx_) return false;
+    if (state_.osk.open) return true;
     Rml::Element* f = ctx_->GetFocusElement();
     if (!f) return false;
     const std::string& tag = f->GetTagName();
@@ -1960,6 +2046,11 @@ bool App::text_field_focused() const {
 }
 
 bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
+    if (state_.osk.open) {
+        if (down) osk_key_press(k, ctrl);
+        return true;
+    }
+    if (state_.viewer.open && (ctrl || k == Key::Tab)) return true;   // nothing under the picture answers
     if (ctrl && k == Key::O) {
         if (down && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup) do_action("pcpick");
         else if (down && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // the same shortcut inside the dialog: look in another folder
@@ -1984,12 +2075,8 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
             return true;
         }
         if (k == Key::Enter && ctx_->GetFocusElement()->GetTagName() == "input") {
-            if (state_.modal.kind == ModalKind::RestoreNew) do_action("rpok");
-            else if (state_.modal.kind == ModalKind::NewGroup) do_action("ngok");
-            else if (state_.modal.kind == ModalKind::CatalogSources) do_action("srcadd");
-            else if (state_.modal.kind == ModalKind::NexusLogin) do_action("nxlogingo");
-            else if (state_.modal.kind == ModalKind::NexusLink) do_action("nxlinkgo");
-            else if (state_.modal.kind == ModalKind::None && state_.screen == Screen::Explore) do_action("nxsearch");
+            if (state_.modal.kind != ModalKind::None) confirm_text_dialog();
+            else if (state_.screen == Screen::Explore) do_action("nxsearch");
             return true;
         }
         return false;
@@ -2013,10 +2100,25 @@ void App::on_pad_button(PadButton b, bool down, PadFamily f) {
     std::vector<UiAction> acts;
     router_.feed(down ? InputEvent::pad_down(b, f) : InputEvent::pad_up(b, f), acts);
     for (UiAction a : acts) handle_ui_action(a);
+    const UiAction held = b == PadButton::West ? UiAction::Search : b == PadButton::North ? UiAction::Context : UiAction::None;
+    if (held != UiAction::None && state_.osk.open && down) osk_hold(held);
+    else if (held != UiAction::None && held == osk_hold_) osk_hold(UiAction::None);
 }
 
 void App::on_pad_axis(PadAxis a, float v, PadFamily f) {
     std::vector<UiAction> acts;
+    if (a == PadAxis::RightY) {
+        const float before = scroll_v_;
+        scroll_v_ = state_.osk.open || state_.viewer.open ? 0.f : stick_scroll_speed(v);
+        router_.feed(InputEvent::pad_axis(a, v, f), acts);   // only so the hints follow the device
+        if (scroll_v_ != 0 && !kb_mode_) {
+            kb_mode_ = true;
+            if (ctx_) ctx_->ProcessMouseLeave();
+            mark_active_panel();
+        }
+        if (scroll_v_ == 0 && before != 0) refocus_visible();
+        return;
+    }
     router_.feed(InputEvent::pad_axis(a, v, f), acts);
     for (UiAction x : acts) handle_ui_action(x);
 }
@@ -2026,7 +2128,103 @@ void App::on_pad_connected(PadFamily f) {
     router_.feed(InputEvent::pad_connected(f), acts);
 }
 
+Rml::Element* App::scroller_of(Rml::Element* e) const {
+    for (Rml::Element* sc = e ? e->GetParentNode() : nullptr; sc; sc = sc->GetParentNode())
+        if (sc->GetScrollHeight() > sc->GetClientHeight() + 1 && sc->GetClientHeight() > 0 && sc->GetId() != "win" && sc->GetTagName() != "body") return sc;
+    return nullptr;
+}
+
+void App::refresh_nav_rects() {
+    for (const auto& [id, e] : nav_elements_) {
+        const Rml::Vector2f off = e->GetAbsoluteOffset(Rml::BoxArea::Border), size = e->GetBox().GetSize(Rml::BoxArea::Border);
+        nav_.set_rect(id, Rect{off.x, off.y, size.x, size.y});
+    }
+}
+
+Rml::Element* App::stick_scroller() const {
+    auto f = nav_elements_.find(nav_.focused());
+    if (f != nav_elements_.end()) {
+        if (Rml::Element* sc = scroller_of(f->second)) return sc;
+        for (Rml::Element* e = f->second; e; e = e->GetParentNode())   // inside a panel the stick is that panel's, even when all of it shows already
+            if (e->IsClassSet("pane") || e->IsClassSet("side")) return nullptr;
+    }
+    if (state_.modal.kind != ModalKind::None) {
+        for (const auto& [id, e] : nav_elements_)
+            if (id.rfind("modal|", 0) == 0)
+                if (Rml::Element* sc = scroller_of(e)) return sc;
+        return nullptr;
+    }
+    for (const char* id : {"listscroll", "sidescroll"})
+        if (Rml::Element* e = element(id); e && e->GetScrollHeight() > e->GetClientHeight() + 1) return e;
+    return nullptr;
+}
+
+void App::scroll_by_stick(double dt) {
+    if (scroll_v_ == 0 || !ctx_) return;
+    Rml::Element* sc = stick_scroller();
+    if (!sc) return;
+    const float step = scroll_v_ * 2400.f * ctx_->GetDensityIndependentPixelRatio() * float(std::min(dt, 0.05));   // a long sleep before the first frame must not jump
+    const float top = std::clamp(sc->GetScrollTop() + step, 0.f, std::max(0.f, sc->GetScrollHeight() - sc->GetClientHeight()));
+    if (top == sc->GetScrollTop()) return;
+    sc->SetScrollTop(top);
+    dirty_ = true;
+}
+
+bool App::refocus_visible() {
+    auto f = nav_elements_.find(nav_.focused());
+    if (f == nav_elements_.end()) return false;
+    Rml::Element* sc = scroller_of(f->second);
+    if (!sc) return false;
+    const float top = sc->GetAbsoluteOffset(Rml::BoxArea::Padding).y, bottom = top + sc->GetClientHeight();
+    auto shown = [&](Rml::Element* e) {   // how much of it shows, 0..1 (1 when it fills the box)
+        const float y = e->GetAbsoluteOffset(Rml::BoxArea::Border).y, h = e->GetBox().GetSize(Rml::BoxArea::Border).y;
+        return h <= 0 ? 0.f : (std::min(y + h, bottom) - std::max(y, top)) / std::min(h, bottom - top);
+    };
+    if (shown(f->second) >= 0.5f) return false;
+    const std::string group = nav_.group_of(f->first);
+    const Rml::Vector2f was = f->second->GetAbsoluteOffset(Rml::BoxArea::Border);
+    std::string best;
+    float bd = 0;
+    for (const auto& [id, e] : nav_elements_) {
+        if (nav_.group_of(id) != group || !sc->Contains(e)) continue;
+        const float part = shown(e);
+        if (part < 0.5f) continue;
+        const Rml::Vector2f p = e->GetAbsoluteOffset(Rml::BoxArea::Border);
+        const float d = std::fabs(p.y - was.y) + std::fabs(p.x - was.x) * 0.5f + (1.f - std::min(part, 1.f)) * 2000.f;   // whole ones first, then the nearest, same column
+        if (best.empty() || d < bd) best = id, bd = d;
+    }
+    if (best.empty() || !nav_.focus(best)) return false;
+    if (kb_mode_) {   // the ring only: the box stays where the player left it
+        const float keep = sc->GetScrollTop();
+        focus_node(best);
+        sc->SetScrollTop(keep);
+    }
+    return true;
+}
+
+void App::toggle_filters() {
+    if (state_.modal.kind != ModalKind::None || state_.screen != Screen::Explore) return;
+    refresh_nav_rects();
+    if (nav_.group_of(nav_.focused()) == "filters") {
+        const std::string back = nav_.last_in_group("cards");
+        if (back.empty() || !nav_.focus(back)) nav_.focus_first("cards");
+    } else {
+        const std::string last = nav_.last_in_group("filters");
+        if (last.empty() || !nav_.focus(last)) nav_.focus("filters|input");
+    }
+    if (!nav_.focused().empty()) focus_node(nav_.focused());
+}
+
 void App::move_focus(Dir d) {
+    if ((d == Dir::Left || d == Dir::Right) && nav_.focused() == "side|photo") {   // on the picture: the one before / after; Left of the first goes back to the list
+        const std::string id = shown_media_id();
+        const MediaSet* g = media_of(state_, id);
+        if (g && step_media(id, g->at + (d == Dir::Right ? 1 : -1))) return;
+        if (d == Dir::Right) return;
+        const std::string home = state_.screen == Screen::Explore ? "card|" + id : "row|" + state_.sel;   // the mod these pictures are of, not whatever is nearest
+        if (nav_.has_node(home)) return focus_node(home);
+    }
+    refresh_nav_rects();
     if (nav_.focused().empty()) {
         if (state_.modal.kind != ModalKind::None) nav_.focus_first("modal");
         else if (state_.screen == Screen::Setup) {
@@ -2089,6 +2287,7 @@ void App::click_focused() {
     Rml::Element* e = it->second;
     const std::string& tag = e->GetTagName();
     if (tag == "input" || tag == "textarea") {
+        if (router_.tracker().device() == Device::Controller && open_osk(e)) return;   // no keyboard in hand: the one on the screen
         e->Focus();
         return;
     }
@@ -2096,13 +2295,28 @@ void App::click_focused() {
     if (!act.empty()) dispatch(act);
 }
 
+void App::open_library_page(const std::string& name) {
+    for (const auto& m : state_.lib.mods) {
+        if (m.name != name) continue;
+        const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
+        if (id > 0) open_url_for("https://www.nexusmods.com/demonssouls/mods/" + std::to_string(id));
+        else if (m.page_url.compare(0, 8, "https://") == 0) open_url_for(m.page_url);
+        else set_toast(loc_.tr("lib.nopage"));
+        return;
+    }
+}
+
 void App::handle_ui_action(UiAction a) {
     const bool pad_or_key = true;
     (void)pad_or_key;
+    if (a != UiAction::None && state_.osk.open) return osk_action(a);
+    if (a != UiAction::None && state_.viewer.open) return viewer_action(a);
     const bool was_kb = kb_mode_;
     if (a != UiAction::None) kb_mode_ = true;
     if (!was_kb && kb_mode_ && ctx_) ctx_->ProcessMouseLeave();   // what the resting mouse points at stops looking selected; it comes back when the mouse moves
     if (a != UiAction::Accept) panel_focus_pending_ = false;
+    // Scrolled away with the wheel or the stick: the first press only brings the ring to something that shows.
+    if ((a == UiAction::Up || a == UiAction::Down || a == UiAction::Left || a == UiAction::Right || a == UiAction::Accept || a == UiAction::Context) && refocus_visible()) return;
     // After the mouse, the first direction press only brings the ring back where it was (it does not also move it).
     if (!was_kb && (a == UiAction::Up || a == UiAction::Down || a == UiAction::Left || a == UiAction::Right) && !nav_.focused().empty() && nav_elements_.count(nav_.focused())) {
         focus_node(nav_.focused());
@@ -2141,24 +2355,19 @@ void App::handle_ui_action(UiAction a) {
         }
         case UiAction::Context:
             if (!in_modal && kb_focus_.rfind("row|", 0) == 0) {   // the same button as on Explore: the mod's page (Nexus or GitHub)
-                const std::string name = kb_focus_.substr(4);
-                for (const auto& m : state_.lib.mods) {
-                    if (m.name != name) continue;
-                    const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
-                    if (id > 0) open_url_for("https://www.nexusmods.com/demonssouls/mods/" + std::to_string(id));
-                    else if (m.page_url.compare(0, 8, "https://") == 0) open_url_for(m.page_url);
-                    else set_toast(loc_.tr("lib.nopage"));
-                    break;
-                }
+                open_library_page(kb_focus_.substr(4));
             }
+            else if (!in_modal && state_.photo_focus) open_media_page();   // on a video: the video itself
             else if (!in_modal && state_.screen == Screen::Explore) {   // Y: the mod's page. The card under the ring, else the one whose panel is open
                 const std::string id = kb_focus_.rfind("card|", 0) == 0 ? kb_focus_.substr(5) : state_.ex.sel;
                 if (const CatalogRow* r = find_catalog_row(state_.ex, id)) do_action((r->from_nexus() ? "nxpage|" : "curl|") + id);
             }
             break;
+        case UiAction::Filters: toggle_filters(); break;   // L3
         case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open in the browser")
             if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // in "install from the computer": look in another folder
             else if (!in_modal && kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
+            else if (router_.tracker().device() == Device::KeyboardMouse) toggle_filters();   // F
             break;
         case UiAction::Primary:   // Start: the screen's main action
             if (in_modal) break;

@@ -13,7 +13,12 @@
 #include "ui/nexus_window.hpp"
 #include "ui/nexus_window_logic.hpp"
 
+struct ICoreWebView2;
+
 namespace desmm::ui {
+
+/// The browser process behind a WebView2 is Microsoft's own signed program. Only in builds with the WebView2 SDK.
+bool webview_process_signed(ICoreWebView2* web);
 
 struct NexusWindowOptions {
     std::filesystem::path profile_dir;   // the browser profile of this window only (never Edge's)

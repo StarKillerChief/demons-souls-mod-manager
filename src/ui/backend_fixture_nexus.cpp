@@ -194,6 +194,21 @@ bool FixtureBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& e
     return true;
 }
 
+// The sample mods: the first of the list has nine things to look at (two of them videos), the second one picture, the rest four.
+bool FixtureBackend::mod_media(int64_t nexus_id, const std::string& repo, std::vector<MediaRow>& out) {
+    const int at = nexus_id > 0 ? index_of(nexus_id) : 3;
+    if (at < 0 || (nexus_id <= 0 && repo.empty())) return false;
+    const int n = at == 0 ? 9 : at == 1 ? 1 : 4;
+    for (int i = 0; i < n; ++i) {
+        MediaRow m;
+        m.video = n == 9 && (i == 4 || i == 8);
+        m.thumb_url = m.full_url = "https://staticdelivery.nexusmods.com/" + std::to_string(at * 11 + i + 1) + ".png";
+        if (m.video) m.video_id = "exemplo000" + std::to_string(i);
+        out.push_back(std::move(m));
+    }
+    return true;
+}
+
 std::string FixtureBackend::nexus_thumb(const std::string& url) {
     if (thumb_dir_.empty()) return {};
     const size_t slash = url.rfind('/');

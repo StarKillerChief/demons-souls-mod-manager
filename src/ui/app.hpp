@@ -16,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "ui/video_player.hpp"
 #include "ui/app_state.hpp"
 #include "ui/input.hpp"
 #include "ui/loc.hpp"
@@ -86,6 +87,8 @@ struct Platform {
     std::function<void()> art_ready;     // the header pictures were just made: load them
     std::function<void()> raise;         // bring the window to the front (a download link arrived from the browser)
     NexusWindowFactory nexus_window;     // the Nexus download window; null = the browser only
+    std::function<void(bool on)> text_input;   // the on-screen keyboard is open: the PC's keyboard sends text too
+    VideoPlayerFactory video_player;     // a YouTube video over the viewer's picture; null = the browser only
 };
 
 class App {
@@ -150,6 +153,10 @@ public:
     /// Snapshot helpers: set what a screen needs without going through the backend.
     AppState& mutable_state() { return state_; }
     void rebuild_nav();
+    /// Typed text (the platform sends every text event here first): true when the on-screen keyboard took it.
+    bool on_text(const std::string& utf8);
+    /// Pictures of the panel are still arriving (snapshots wait for them).
+    bool media_pending() const { return media_dirty_; }
     /// Newer versions (null = never asked). Call before start().
     void set_updates(UpdateService* service);
     /// The program was opened again by its own update: says how it went.
@@ -172,12 +179,7 @@ public:
     Rml::ElementDocument* document() const { return doc_; }
     /// Test hook for the scripted runs' `edges` probe only: puts the focus ring on a navigation id as if the player had
     /// moved there (the probe then presses a real direction from it). False when the id is not reachable now.
-    bool test_focus_nav(const std::string& id) {
-        if (!nav_.has_node(id)) return false;
-        kb_mode_ = true;
-        focus_node(id);
-        return nav_.focused() == id;
-    }
+    bool test_focus_nav(const std::string& id);
     /// Asks every running job to stop (the window is closing).
     void cancel_all_jobs();
     bool pending_work() const { return !state_.jobs.empty() || busy_ > 0; }
@@ -261,9 +263,47 @@ private:
     void change_language(const std::string& lang);
     void after_setup_info(const SetupInfo& si);
     std::string typed_text(const char* id) const;
+    // --- the on-screen keyboard, the pictures and the viewer (app_overlay.cpp) ---
+    bool open_osk(Rml::Element* field);
+    void close_osk(bool commit);
+    void confirm_text_dialog();
+    void osk_function(OskFn f);
+    void osk_action(UiAction a);
+    void osk_key_press(Key key, bool ctrl);
+    void osk_hold(UiAction a);
+    void tick_osk_hold(double dt);
+    void render_overlays();
+    void refresh_prompts();
+    std::string shown_media_id() const;    // whose pictures the screen shows now ("" = none)
+    void fetch_shown_media();
+    void fetch_picture(const std::string& id, const std::string& url, bool full);
+    void refresh_media();
+    bool step_media(const std::string& id, int to);
+    void open_viewer(const std::string& id);
+    void close_viewer();
+    void viewer_action(UiAction a);
+    void open_media_page();
+    void open_library_page(const std::string& name);
+    void play_video();
+    void stop_video();
+    void place_video();
+    bool do_overlay_action(const std::vector<std::string>& p);
+    void mark_active_panel();              // the frame the player is in, and where the right stick scrolls
+    UiAction osk_hold_ = UiAction::None;   // the erase / space button is held
+    double osk_hold_in_ = 0;
+    std::set<std::string> pictures_asked_;
+    bool media_dirty_ = false;
+    std::unique_ptr<IVideoPlayer> player_;
+    int video_turn_ = 0;                   // events of a player that is gone are ignored
     // input glue
     void handle_ui_action(UiAction a);
     void move_focus(Dir d);
+    void refresh_nav_rects();              // where every focusable thing is now (scrolling moves them without a rebuild)
+    Rml::Element* scroller_of(Rml::Element* e) const;   // the scrolling box e is in, or null
+    Rml::Element* stick_scroller() const;  // what the right stick scrolls: the dialog, the side panel or the list
+    bool refocus_visible();                // the focused thing was scrolled away: the ring goes to one that shows. True if it moved
+    void scroll_by_stick(double dt);
+    void toggle_filters();                 // L3 / F on Explore: to the filters, and back to the mods
     void tab_focus(bool forward);   // Tab / Shift+Tab: the next / previous focusable thing in document order
     void click_focused();
     void focus_node(const std::string& id);
@@ -348,6 +388,7 @@ private:
     // timers
     double poll_in_ = 2.5;            // seconds until the next "is the game running" check
     bool poll_inflight_ = false;
+    float scroll_v_ = 0;              // right stick, -1..1 after the dead zone
     bool dirty_ = false;
     void fit_header();
     bool header_fits() const;

@@ -58,6 +58,7 @@ add_library(desmm_core STATIC
     src/core/pair.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
+    src/core/media.cpp
     src/core/merge.cpp
     src/core/zip_reader.cpp
     src/core/archive_la.cpp
@@ -156,6 +157,9 @@ add_library(desmm_ui_support STATIC
     src/ui/hero.cpp
     src/ui/views.cpp
     src/ui/views_random.cpp
+    src/ui/osk.cpp
+    src/ui/views_overlay.cpp
+    src/ui/video_player_win32.cpp
     src/ui/views_catalog.cpp
     src/ui/views_updates.cpp
     src/ui/views_requirements.cpp
@@ -229,6 +233,7 @@ if(DESMM_BUILD_UI AND DESMM_UI_DEPS_OK)
         src/ui/backend_core_requirements.cpp
         src/ui/update_service.cpp
         src/ui/app_random.cpp
+        src/ui/app_overlay.cpp
         src/ui/render_sdl.cpp
         src/ui/hero_painter.cpp
         src/ui/backdrop_painter.cpp
@@ -283,6 +288,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_classify.cpp
         tests/test_compat.cpp
         tests/test_convert.cpp
+        tests/test_media.cpp
         tests/test_fuzz.cpp
         tests/test_safety.cpp
         tests/test_vcdiff.cpp

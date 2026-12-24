@@ -123,6 +123,14 @@ void InputRouter::update(float dt, std::vector<UiAction>& out) {
     for (int i = repeater_.update(dt); i > 0; --i) out.push_back(last_dir_);
 }
 
+float stick_scroll_speed(float v) {
+    constexpr float dead = 0.18f;
+    const float m = std::min(std::fabs(v), 1.f);
+    if (m <= dead) return 0.f;
+    const float t = (m - dead) / (1.f - dead);
+    return std::copysign(0.12f * t + 0.88f * t * t, v);
+}
+
 void InputRouter::feed(const InputEvent& e, std::vector<UiAction>& out) {
     tracker_.note(e);
     auto key_action = [](Key k) {
@@ -155,6 +163,7 @@ void InputRouter::feed(const InputEvent& e, std::vector<UiAction>& out) {
             case PadButton::RightShoulder: return UiAction::TabNext;
             case PadButton::Start: return UiAction::Primary;
             case PadButton::Back: return UiAction::Select;
+            case PadButton::LeftStick: return UiAction::Filters;
             case PadButton::DpadUp: return UiAction::Up;
             case PadButton::DpadDown: return UiAction::Down;
             case PadButton::DpadLeft: return UiAction::Left;
@@ -205,7 +214,7 @@ void InputRouter::feed(const InputEvent& e, std::vector<UiAction>& out) {
                 if (!npos && pos) dir_release(ap);
                 stick_dir_[in] = nneg;
                 stick_dir_[ip] = npos;
-            } else {
+            } else if (e.axis != PadAxis::RightY) {   // the right stick scrolls (App), it is not an action
                 int i = e.axis == PadAxis::TriggerLeft ? 0 : 1;
                 bool now = trig_[i] ? e.value > release_ : e.value > press_;
                 if (now && !trig_[i]) out.push_back(i == 0 ? UiAction::PageUp : UiAction::PageDown);

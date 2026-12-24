@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "ui/model.hpp"
+#include "ui/osk.hpp"
 #include "ui/update_service.hpp"
 
 namespace desmm::ui {
@@ -187,7 +188,26 @@ struct RandoUi {
     std::vector<std::string> others;    // mods that change the same item tables (after applying)
 };
 
+/// The pictures and videos of one mod (the panel's gallery and the full window viewer share the place where the player is).
+struct MediaSet {
+    bool loaded = false, loading = false;
+    int at = 0;
+    std::vector<MediaRow> items;
+};
+
+/// The full window picture viewer.
+struct ViewerState {
+    bool open = false;
+    std::string id, title;    // the media set shown, the mod's name
+    bool playing = false;     // a video plays over the picture
+    bool failed = false;      // the video cannot play here: the browser is offered
+};
+
 struct AppState {
+    OskState osk;
+    std::map<std::string, MediaSet> media;   // by catalog entry id
+    ViewerState viewer;
+    bool photo_focus = false;           // the ring is on the panel's picture: the prompt bar says what the buttons do there
     RandoUi rando;
     ReqState req;
     ReportState rep;

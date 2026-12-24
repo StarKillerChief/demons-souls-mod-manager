@@ -100,6 +100,7 @@ public:
     bool nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) override;
     std::string nexus_thumb(const std::string& url) override;
     std::string thumb_dir() override;
+    bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult nexus_link_preview(const std::string& link, NxmPreview& out) override;

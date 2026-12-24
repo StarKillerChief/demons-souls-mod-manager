@@ -538,7 +538,8 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     // (`head` false: the Library's panel already shows the picture and the name above its tabs, so its "Mod page" tab does not repeat them)
     const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") +
                            "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div>";
-    std::string h = head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>" : by;
+    const std::string pictures = head ? gallery_html(s, loc, c.id) : std::string();
+    std::string h = !pictures.empty() ? pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by : head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>" : by;
     // 2 · short description, 2 lines + Read more
     const bool long_desc = desc.size() > 130 || !c.details.empty();
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
@@ -600,7 +601,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const Job* job = catalog_job(s, c.id);
     std::string h;
     const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
-    if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
+    if (const std::string pictures = head ? gallery_html(s, loc, c.id) : std::string(); !pictures.empty()) h = pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by;
+    else if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
     else h = by;
     h += covered_box_html(s, loc, c);
     h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
@@ -678,6 +680,7 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
         for (const auto& src : ex.view.sources)
             if (!src.ok && src.url != "(built in)") h += notice("warn", "!", html_escape(loc.tr("ex.srcfail", {src.url})));
     // row 1: search + order (+ "search on Nexus" when typing)
+    h += "<div class=\"fbox\" id=\"fbox\"><div class=\"fkey\">" + filters_glyph(s) + "<span class=\"fkl\">" + html_escape(loc.tr("prompt.filters")) + "</span></div><div class=\"frows\">";
     h += "<div class=\"filters\"><div class=\"search" + std::string(ex.q.empty() ? " noq" : "") + "\" id=\"qbox\">" + ico("search") + "<input type=\"text\" id=\"q\" value=\"" + html_escape(ex.q) + "\" placeholder=\"" + html_escape(loc.tr("ex.search")) + "\" data-nav=\"filters\"/><div class=\"qx\" data-act=\"qclear\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("ex.search.clear")) + "\">" + ico("x") + "</div></div>";
     h += "<span class=\"seg\">";
     for (const char* k : {"popular", "recent", "updated"})
@@ -709,17 +712,22 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
     h += "<span class=\"chip" + std::string(ex.category.empty() ? " cur" : "") + "\" data-act=\"ccat|\" data-nav=\"filters\">" + html_escape(loc.tr("ex.all")) + "</span>";
     for (const auto& c : cats)
         h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + html_escape(category_label(loc, c)) + "</span>";
-    h += "</div>";
+    h += "</div></div></div>";
     // the sources line went from above the list to its end: two rows of filters, and the cards get the height
     h += untested_line_html(s, loc);
     h += "<div class=\"pane\"><div class=\"scroll\" id=\"listscroll\"><div class=\"grid\" id=\"catgrid\">" + explore_grid_html(s, loc) + "</div><div class=\"srcline muted small\">" + html_escape(loc.tr("ex.source_line")) + "</div></div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
-    const CatalogRow* sel = find_catalog_row(ex, ex.sel);
-    if (!sel) {
-        const auto rows = visible_catalog_rows(s);
-        if (!rows.empty()) sel = rows.front();
-    }
-    if (sel) h += side_html(s, loc, *sel);
-    return h + "</div></div></div>";
+    return h + explore_side_html(s, loc) + "</div></div></div>";
+}
+
+const CatalogRow* explore_selected(const AppState& s) {
+    if (const CatalogRow* sel = find_catalog_row(s.ex, s.ex.sel)) return sel;
+    const auto rows = visible_catalog_rows(s);
+    return rows.empty() ? nullptr : rows.front();
+}
+
+std::string explore_side_html(const AppState& s, const Localizer& loc) {
+    const CatalogRow* sel = explore_selected(s);
+    return sel ? side_html(s, loc, *sel) : std::string();
 }
 
 // --- collections ----------------------------------------------------------------------------------------------------

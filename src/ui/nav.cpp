@@ -27,6 +27,11 @@ void NavGraph::link(const std::string& from, Dir d, const std::string& to) {
     if (it != nodes_.end()) it->second.links[static_cast<int>(d)] = to;
 }
 
+void NavGraph::set_rect(const std::string& id, Rect r) {
+    auto it = nodes_.find(id);
+    if (it != nodes_.end()) it->second.r = r;
+}
+
 void NavGraph::end_rebuild() {
     auto f = nodes_.find(focused_);
     if (f != nodes_.end() && f->second.enabled && reachable(f->second)) {

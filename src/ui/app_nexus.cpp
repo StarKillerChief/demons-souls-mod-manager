@@ -551,6 +551,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "nxsearch") {
+        nav_.forget("cards");
         const std::string typed = typed_text("q");
         if (!typed.empty() || ex.q.empty()) ex.q = typed;
         nexus_search(true);
@@ -568,6 +569,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "fps3" || k == "fprog") {   // the two filters beside the categories
+        nav_.forget("cards");
         (k == "fps3" ? ex.ps3_only : ex.hide_programs) = !(k == "fps3" ? ex.ps3_only : ex.hide_programs);
         const auto rows = visible_catalog_rows(state_);
         if (!find_catalog_row(ex, ex.sel) || std::none_of(rows.begin(), rows.end(), [&](const CatalogRow* r) { return r->id == ex.sel; })) ex.sel = rows.empty() ? std::string() : rows.front()->id;

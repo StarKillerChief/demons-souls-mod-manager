@@ -26,7 +26,8 @@ The program looks in it in two cases: when you open **Install from this computer
 ## What the program connects to
 
 - **Nexus Mods**, to search, show and download mods (`nexusmods.com`, its sign-in page `users.nexusmods.com` and its download servers, `nexus-cdn.com`).
-- **GitHub**, to check for new versions, update itself when you ask, and download mods published there.
+- **GitHub**, to check for new versions, update itself when you ask, download mods published there, and show the pictures of a mod's own page there (`githubusercontent.com`).
+- **YouTube**, only for mods whose page has a video: its preview picture (`i.ytimg.com`) when you look at that mod, and the video itself (`youtube-nocookie.com`, YouTube's player without tracking cookies until you play) when you press play. The player keeps no cookies or history after it closes.
 - **Catalogs you add yourself**, if you add any.
 
 The Nexus window inside the program uses the WebView2 (Edge) engine that is part of Windows. The Nexus page in it loads whatever Nexus puts on it, as it would in your browser, and the engine itself is Microsoft's, under Microsoft's privacy policy.

@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <atomic>
 #include <cctype>
 #include <cstring>
@@ -258,6 +259,7 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
             RmlSDL::InputEventHandler(ctx, window, ev);
             return true;
         }
+        case SDL_EVENT_TEXT_INPUT: return app.on_text(ev.text.text ? ev.text.text : "");
         case SDL_EVENT_MOUSE_MOTION:
             SDL_ConvertEventToRenderCoordinates(renderer, &ev);
             app.on_mouse_move(int(ev.motion.x), int(ev.motion.y));
@@ -290,6 +292,7 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
                 case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: app.on_pad_button(PadButton::LeftShoulder, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: app.on_pad_button(PadButton::RightShoulder, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_START: app.on_pad_button(PadButton::Start, down, fam); break;
+                case SDL_GAMEPAD_BUTTON_LEFT_STICK: app.on_pad_button(PadButton::LeftStick, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_BACK: app.on_pad_button(PadButton::Back, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_UP: app.on_pad_button(PadButton::DpadUp, down, fam); break;
                 case SDL_GAMEPAD_BUTTON_DPAD_DOWN: app.on_pad_button(PadButton::DpadDown, down, fam); break;
@@ -306,12 +309,38 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
             const float v = float(ev.gaxis.value) / 32767.f;
             if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) app.on_pad_axis(PadAxis::LeftX, v, fam);
             else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) app.on_pad_axis(PadAxis::LeftY, v, fam);
+            else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHTY) app.on_pad_axis(PadAxis::RightY, v, fam);
             else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) app.on_pad_axis(PadAxis::TriggerLeft, v, fam);
             else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) app.on_pad_axis(PadAxis::TriggerRight, v, fam);
             return true;
         }
         default: return false;
     }
+}
+
+/// While a video has the keyboard, SDL's window does not: the controller keeps answering only for that time.
+class PadAwareVideo final : public IVideoPlayer {
+public:
+    explicit PadAwareVideo(std::unique_ptr<IVideoPlayer> v) : v_(std::move(v)) { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); }
+    ~PadAwareVideo() override {
+        v_.reset();
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+    }
+    void set_bounds(int x, int y, int w, int h) override { v_->set_bounds(x, y, w, h); }
+    void toggle_pause() override { v_->toggle_pause(); }
+
+private:
+    std::unique_ptr<IVideoPlayer> v_;
+};
+
+/// The program (its window or the video inside it) is the one in front: a controller used in another program is not ours.
+bool program_in_front(SDL_Window* window) {
+#ifdef _WIN32
+    return GetForegroundWindow() == SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+#else
+    (void)window;
+    return true;
+#endif
 }
 
 // --- dialogs ----------------------------------------------------------------------------------------------------------
@@ -895,7 +924,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_GamepadButton> bt = {
                 {"up", SDL_GAMEPAD_BUTTON_DPAD_UP}, {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT}, {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
                 {"a", SDL_GAMEPAD_BUTTON_SOUTH}, {"b", SDL_GAMEPAD_BUTTON_EAST}, {"x", SDL_GAMEPAD_BUTTON_WEST}, {"y", SDL_GAMEPAD_BUTTON_NORTH},
-                {"lb", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"rb", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {"start", SDL_GAMEPAD_BUTTON_START}, {"back", SDL_GAMEPAD_BUTTON_BACK}};
+                {"lb", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"rb", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER}, {"start", SDL_GAMEPAD_BUTTON_START}, {"back", SDL_GAMEPAD_BUTTON_BACK}, {"l3", SDL_GAMEPAD_BUTTON_LEFT_STICK}};
             auto it = bt.find(arg);
             if (it != bt.end()) pad_button(it->second);
             else if (arg == "lt") pad_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
@@ -907,6 +936,17 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             else if (arg == "left") pad_axis(SDL_GAMEPAD_AXIS_LEFTX, -32767);
             else if (arg == "right") pad_axis(SDL_GAMEPAD_AXIS_LEFTX, 32767);
             else ok = false;
+        } else if (verb == "scroll") {   // scroll <push -100..100> <frames of 1/60 s>: the right stick held, then let go
+            float push = 0;
+            int frames = 0;
+            ok = cur_pad && std::sscanf(arg.c_str(), "%f %d", &push, &frames) == 2 && frames > 0 && frames <= 600;
+            if (ok) {
+                SDL_SetJoystickVirtualAxis(cur_pad->joy, int(SDL_GAMEPAD_AXIS_RIGHTY), Sint16(std::clamp(push, -100.f, 100.f) * 327.67f));
+                pump();
+                for (int i = 0; i < frames; ++i) app.update(1.0 / 60.0);
+                SDL_SetJoystickVirtualAxis(cur_pad->joy, int(SDL_GAMEPAD_AXIS_RIGHTY), 0);
+                pump();
+            }
         } else if (verb == "connect") {
             ok = connect(arg);
         } else if (verb == "key") {
@@ -2087,6 +2127,12 @@ int main(int argc, char** argv) {
         o.log = [&backend](const std::string& line) { backend.log_line("nexus window: " + line); };
         return make_webview_window(events, std::move(o));
     };
+    plat.text_input = [window](bool on) { on ? SDL_StartTextInput(window) : SDL_StopTextInput(window); };
+    plat.video_player = [&backend, window](const std::string& id, VideoEvents events) {
+        void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+        auto video = make_video_player(hwnd, path_from_utf8(backend.manual_dir()) / "video", id, std::move(events), [&backend](const std::string& line) { backend.log_line("video: " + line); });
+        return video ? std::make_unique<PadAwareVideo>(std::move(video)) : std::unique_ptr<PadAwareVideo>();
+    };
     std::atomic<bool> reload_hero{false};
     plat.art_ready = [&reload_hero, wake_event] {
         reload_hero = true;
@@ -2185,6 +2231,7 @@ int main(int argc, char** argv) {
                     if (ev.drop.data) app.on_drop_file(ev.drop.data);
                     break;
                 default:
+                    if ((ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || (ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(int(ev.gaxis.value)) > 6000)) && !program_in_front(window)) break;   // letting go always counts
                     if (route_input(app, ctx, window, renderer, pads, ev)) break;   // keyboard, mouse, controller
                     if (ev.type == wake_event) break;   // the worker finished something; update() below picks it up
                     if (ev.type == nxm_event) {         // a second copy of the program handed over a Nexus download link

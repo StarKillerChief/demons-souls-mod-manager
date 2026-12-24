@@ -429,6 +429,13 @@ struct NexusPage {
     bool stale = false;               // Nexus could not be reached: saved answers
 };
 
+/// One picture or video of a mod's page (desmm/media.hpp), with the names of the cached pictures once they are here.
+struct MediaRow {
+    bool video = false;
+    std::string thumb_url, full_url, title, video_id;
+    std::string thumb, full;          // cached file names; "" = not yet
+};
+
 struct NexusDetail {
     CatalogRow row;                   // the same row with the description and, when signed in, the files as variants
 };
@@ -573,6 +580,8 @@ public:
     /// Downloads one picture into the cache; returns its file name there ("" = none).
     virtual std::string nexus_thumb(const std::string& url) = 0;
     virtual std::string thumb_dir() = 0;
+    /// The pictures and videos of a mod's page: a Nexus mod (nexus_id > 0) or a GitHub repository's README. False = could not be read.
+    virtual bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) = 0;
     virtual OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// What this Nexus mod needs before it works. Does network calls. False when it cannot be told.
     virtual bool requirement_plan(int64_t /*mod_id*/, ReqPlanUi&) { return false; }

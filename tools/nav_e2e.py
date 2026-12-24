@@ -652,6 +652,26 @@ def t08(size):
     was, now, cards = (probed(sq[i]) for i in (8, 11, 14))
     check(T, size, "search-panel", "depois da busca, o painel mostra um mod da lista", "onte" in str(now[0]["label"]) if now else False, str(now)[:200], shot=shot_of(sq[11]))
     check(T, size, "search-x", "o X da busca recebe foco e esvazia o campo", sq[12]["focus"] == "filters|qclear" and sq[13]["focus"] == "filters|input" and len(cards) > 3, sq[12]["focus"] + " > " + sq[13]["focus"] + ", " + str(len(cards)), shot=shot_of(sq[13]))
+    # Explore with the list scrolled: Up goes to the card above (hidden by the scroll), never to the filters that look nearer
+    up = run(T, size, "cards-up", "explore-nexus", ["pad down"] + ["pad down"] * 5 + ["pad up"] * 2, pad="ps5")
+    fs = [s["focus"] for s in up]
+    check(T, size, "cards-up", "com a lista rolada, para cima continua na lista", all(f.startswith(("card|", "cards|")) for f in fs[-2:]) and fs[-1] != fs[-3], " > ".join(fs), shot=shot_of(up[-1]))
+    # the right stick scrolls the list (a light push less than a full one) and the panel; the ring stays on something that shows
+    ls = run(T, size, "stick-light", "explore-nexus", ["pad down", "scroll 45 20", "probe .card"], pad="ps5")
+    fu = run(T, size, "stick-full", "explore-nexus", ["pad down", "scroll 100 20", "probe .card"], pad="ps5")
+    no = run(T, size, "stick-none", "explore-nexus", ["pad down", "probe .card", "probe #listscroll"], pad="ps5")
+    y0 = [probed(no[2])[0]["rect"][1]] + [probed(r[3])[0]["rect"][1] for r in (ls, fu)]
+    box = no[3]["probe"][0]["rect"]
+    if max(c["rect"][1] + c["rect"][3] for c in no[2]["probe"]) <= box[1] + box[3]:   # a tall window shows every card: nothing to scroll
+        check(T, size, "stick", "a lista cabe inteira: o analógico não rola nada", y0[0] == y0[1] == y0[2], str(y0))
+    else:
+        check(T, size, "stick", "analógico direito rola a lista: pouco devagar, tudo rápido", y0[0] > y0[1] > y0[2], str(y0), shot=shot_of(fu[2]))
+    check(T, size, "stick-ring", "depois de rolar, a seleção está em algo visível", fu[2]["ring"] and fu[2]["focus_el"]["visible_frac"] >= 0.45, str(fu[2]["focus_el"])[:200], shot=shot_of(fu[2]))
+    # L3 (F on the keyboard): to the filters and back to the same mod
+    for nm, dn, k, pd in (("l3", "pad down", "pad l3", "ps5"), ("key-f", "key Down", "key F", None)):
+        l3 = run(T, size, "filters-" + nm, "explore-nexus", [dn, dn, k, k], **({"pad": pd} if pd else {}))
+        fs = [s["focus"] for s in l3]
+        check(T, size, "filters-" + nm, "%s vai aos filtros e volta ao mesmo mod" % k, fs[3].startswith("filters|") and fs[4] == fs[2], " > ".join(fs), shot=shot_of(l3[3]))
     # L2 / R2 (Home / End) show the page's two tabs, from anywhere on the page, and the ring lands on what the tab is for
     tr = run(T, size, "triggers", "collections", ["pad down", "pad down", "pad rt", "pad lt", "key End", "key Home"], pad="ps5")
     seq = [s["focus"] for s in tr[-4:]]
@@ -732,9 +752,9 @@ def t09(size):
         return
     pad = run(T, size, "new-pad", "restore", ["pad down"] + as_pad(pn) + ["pad a", "navdump", "pad a"])
     check(T, size, "pad-modal-focus", "o modal abre com o foco no campo de nome", pad[-3]["focus"] == "modal|input", "foco " + pad[-3]["focus"], shot=shot_of(pad[-3]))
-    field = pad[-1]
-    check(T, size, "pad-field", "com controle, A no campo de nome dá o cursor ao campo", (field.get("rml_focus") or {}).get("tag") == "input",
-          "foco %s" % field["focus"], shot=shot_of(field))
+    osk = run(T, size, "new-osk", "restore", ["pad down"] + as_pad(pn) + ["pad a", "pad a", "probe #osk .okk", "pad a", "pad start"])
+    check(T, size, "pad-field", "com controle, A no campo de nome abre o teclado da tela", len(osk[-3].get("probe", [])) == 50, "teclas %d" % len(osk[-3].get("probe", [])), shot=shot_of(osk[-2]))
+    check(T, size, "pad-confirm", "Start no teclado da tela cria o ponto (modal fecha)", osk[-1]["modal"] == 0, "modal %s" % osk[-1]["modal"], shot=shot_of(osk[-1]))
     kb = run(T, size, "new-kbd", "restore", ["key Down"] + as_keys(pn) + ["key Enter", "key Enter", "type Teste de navegacao", "key Enter"])
     check(T, size, "kbd-field", "teclado: digitar o nome e Enter cria o ponto (modal fecha)", kb[-1]["modal"] == 0 and kb[-3].get("rml_focus") is not None,
           "modal depois do Enter: %s" % kb[-1]["modal"], shot=shot_of(kb[-2]))
@@ -844,8 +864,8 @@ def t12(size):
         if not side:
             check(T, size, "scroll-top-" + screen, "painel de detalhes (%s): tem alvos de foco" % screen, False, "nenhum alvo 'side|'")
             continue
-        ups = run(T, size, "up-" + screen, screen, ["pad down", "focus-id " + side[-1], "probe #sidescroll", "probe #sidescroll .phead"] + ["pad up"] * (len(side) - 1) +
-                  ["probe #sidescroll", "probe #sidescroll .phead"])
+        ups = run(T, size, "up-" + screen, screen, ["pad down", "focus-id " + side[-1], "probe #sidescroll", "probe #sidescroll .phead, #sidescroll .gal"] + ["pad up"] * (len(side) - 1) +
+                  ["probe #sidescroll", "probe #sidescroll .phead, #sidescroll .gal"])
         pan0 = (ups[3].get("probe") or [{}])[0].get("rect")
         head0 = (ups[4].get("probe") or [{}])[0].get("rect")
         pan = (ups[-2].get("probe") or [{}])[0].get("rect")
@@ -1049,7 +1069,35 @@ def t20(size):
         check(T, size, screen + "-esc", "Esc cancela", esc[-1]["modal"] == 0 and mod_names(esc[-1]) == mod_names(esc[0]), "")
 
 
-TESTS = [("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
+
+def boxes(size, name, screen, script, probes, pad="ps5"):
+    """How many elements each selector matches after the script."""
+    st = run("T-21", size, name, screen, script + ["probe " + p for p in probes], pad=pad)
+    return st, [len(s.get("probe", [])) for s in st[-len(probes):]]
+
+
+def t21(size):
+    """On-screen keyboard, the active panel's frame and stick hints, the pictures and the viewer."""
+    T = "T-21"
+    st, n = boxes(size, "osk", "explore-nexus", ["pad l3", "pad a"], ["#osk .okk", "#osk .okk.cur"])
+    check(T, size, "osk-open", "A na busca abre o teclado (44 teclas e 6 funções)", n == [50, 1], str(n), shot=shot_of(st[2]))
+    st, n = boxes(size, "osk-esc", "explore-nexus", ["pad l3", "pad a", "pad right", "pad a", "pad b"], ["#osk .okk"])
+    check(T, size, "osk-close", "B fecha o teclado e o foco fica na busca", n == [0] and st[5]["focus"] == "filters|input", "%s, foco %s" % (n, st[5]["focus"]), shot=shot_of(st[5]))
+    st, n = boxes(size, "osk-kbd", "explore-nexus", ["key F", "key Enter"], ["#osk .okk"])
+    check(T, size, "osk-kbd", "pelo teclado do PC a busca não abre o teclado da tela", n == [0], str(n))
+    st, n = boxes(size, "act", "explore-nexus", ["pad down"], [".pane.act", ".side.act", ".pane .stkon", ".side .stkon"])
+    check(T, size, "act-left", "na lista, só a moldura e a barra da esquerda acendem", n[0] == 1 and n[1] == 0 and n[3] == 0, str(n), shot=shot_of(st[1]))
+    st, n = boxes(size, "act-r", "explore-nexus", ["pad down", "focus-id side|photo"], [".pane.act", ".side.act", ".pane .stkon", ".side .stkon"])
+    check(T, size, "act-right", "no painel, só a moldura e a barra da direita acendem", n[0] == 0 and n[1] == 1 and n[2] == 0 and n[3] == 1, str(n), shot=shot_of(st[2]))
+    st, n = boxes(size, "photo", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "focus-id side|photo", "pad right", "pad right", "pad left", "pad a"], ["#viewer .vpic"])
+    check(T, size, "photo", "direita e esquerda trocam a foto sem sair dela; A abre o visor", n == [1] and all(s["focus"] == "side|photo" for s in st[3:8]), "%s %s" % (n, [s["focus"] for s in st[3:8]]), shot=shot_of(st[7]))
+    st, n = boxes(size, "viewer-b", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "focus-id side|photo", "pad a", "pad right", "pad b"], ["#viewer .vpic"])
+    check(T, size, "viewer-close", "B fecha o visor e o foco volta à foto", n == [0] and st[6]["focus"] == "side|photo" and st[6]["screen"] == "explore", "%s %s" % (n, st[6]["focus"]))
+    st = run(T, size, "photo-left", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "focus-id side|photo", "pad left"], pad="ps5")
+    check(T, size, "photo-left", "esquerda na primeira foto volta para a lista", st[-1]["focus"].startswith("card|"), st[-1]["focus"])
+
+
+TESTS = [("T-21", t21), ("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
 
 
 def contact_sheet(test, size, shots):

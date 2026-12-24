@@ -40,6 +40,10 @@ public:
     void add_group(const std::string& id, GroupOptions opt = {});
     void add_node(const std::string& id, const std::string& group, Rect r, bool enabled = true);
     void link(const std::string& from, Dir d, const std::string& to);  ///< to == "" blocks the direction
+    /// The node moved (its box was scrolled): where it is now, without a rebuild.
+    void set_rect(const std::string& id, Rect r);
+    /// Entering the group is by position again (its contents were replaced).
+    void forget(const std::string& group) { memory_.erase(group); }
     /// Finishes the rebuild. If the focused node vanished, focus moves to the node nearest to where it was (or the
     /// default of its group), so a list that is rebuilt never loses focus.
     void end_rebuild();

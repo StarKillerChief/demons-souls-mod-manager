@@ -49,6 +49,9 @@ std::string catalog_page_html(const AppState& s, const Localizer& loc, const std
 std::string explore_html(const AppState& s, const Localizer& loc);
 /// Only the cards (the part that changes while typing in the search box).
 std::string explore_grid_html(const AppState& s, const Localizer& loc);
+/// The entry whose panel is open (the first of the list before one is chosen), and only that panel.
+const CatalogRow* explore_selected(const AppState& s);
+std::string explore_side_html(const AppState& s, const Localizer& loc);
 std::string collections_html(const AppState& s, const Localizer& loc);
 /// The modal for one of the catalog's ModalKinds; "" for any other.
 std::string catalog_modal_html(const AppState& s, const Localizer& loc);

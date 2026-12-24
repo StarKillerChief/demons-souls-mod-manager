@@ -171,6 +171,11 @@ TEST(safety_the_sources_name_no_new_network_host) {
                                            "nexusmods.com",   "cf-files.nexusmods.com", "staticdelivery.nexusmods.com",
                                            // the Nexus download window (ui/nexus_window_logic): the sign-in page and Nexus's download servers (PRIVACY.md)
                                            "users.nexusmods.com", "nexus-cdn.com",
+                                           // the pictures and videos of a mod's page (core/media, ui/video_player; PRIVACY.md)
+                                           "raw.githubusercontent.com", "camo.githubusercontent.com", "user-images.githubusercontent.com", "private-user-images.githubusercontent.com",
+                                           "i.ytimg.com", "www.youtube.com", "youtube.com", "www.youtube-nocookie.com", "youtube-nocookie.com",
+                                           // named, never reached: badge pictures that are left out, and our own page's reserved name inside the video control
+                                           "shields.io", "mod-manager.example",
                                            // never reached: this computer, and placeholders in examples
                                            "127.0.0.1",       "localhost",           "catalogo.exemplo.invalid",    "example.invalid",   "fake.invalid", "demonssouls",
                                            "nexusmods.app"};   // not a host: the Nexus Mods App program, recognised by its file name

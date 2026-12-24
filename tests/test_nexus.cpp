@@ -161,6 +161,7 @@ TEST(nexus_markup_becomes_plain_text) {
     CHECK_EQ(markup_to_text("a[img]https://x.invalid/a.png[/img]b"), std::string("ab"));
     CHECK_EQ(markup_to_text("[list][*]one[*]two[/list]"), std::string("- one\n- two"));
     CHECK_EQ(markup_to_text("<p>x &amp; y</p><p>z</p>"), std::string("x & y\nz"));
+    CHECK_EQ(markup_to_text("BLES00932&#92;PS3 &#x41;&#233; &#; &#8364;"), std::string("BLES00932\\PS3 A\xC3\xA9 &#; \xE2\x82\xAC"));
     CHECK_EQ(markup_to_text("Needs [1.0] or newer"), std::string("Needs [1.0] or newer"));   // not a tag
     CHECK_EQ(markup_to_text("1 < 2 and 3 > 2"), std::string("1 < 2 and 3 > 2"));
 }

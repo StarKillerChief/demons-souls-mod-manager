@@ -62,6 +62,7 @@ void App::catalog_load(bool network) {
 }
 
 void App::on_search_changed() {
+    nav_.forget("cards");
     Rml::Element* t = element("q");
     if (!t) return;
     auto* fc = rmlui_dynamic_cast<Rml::ElementFormControl*>(t);
@@ -462,11 +463,13 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         return true;
     }
     if (k == "ccat") {
+        nav_.forget("cards");   // another list: it is entered at its start
         ex.category = a1;
         rebuild_regions();
         return true;
     }
     if (k == "csort") {
+        nav_.forget("cards");
         const bool changed = ex.sort != a1;
         ex.sort = a1;
         rebuild_regions();
