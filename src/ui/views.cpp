@@ -368,15 +368,15 @@ std::string glyph(const AppState& s, Pr p) {
     const std::string& st = s.prompt;
     if (st == "ps") {
         switch (p) {
-            case Pr::Move: return "<span class=\"pg g-ud\"></span>";
+            case Pr::Move: return "<span class=\"pg g-ud\"></span>";   // ours: two arrow heads with a gap (the game's picture reads as a diamond)
             case Pr::Accept: return "<span class=\"pg g-cross\"></span>";
             case Pr::Back: return "<span class=\"pg g-circ\"></span>";
-            case Pr::TabPrev: return "<span class=\"pg g-l1\"></span>";
-            case Pr::TabNext: return "<span class=\"pg g-r1\"></span>";
+            case Pr::TabPrev: return "<span class=\"ksh\">L1</span>";   // drawn with the font: the game's 30-pixel picture is blocky on a PC screen
+            case Pr::TabNext: return "<span class=\"ksh\">R1</span>";
             case Pr::Context: return "<span class=\"pg g-tri\"></span>";   // the game's own triangle (Y on an Xbox pad)
             case Pr::Toggle: return "<span class=\"pg g-sq\"></span>";
-            case Pr::PagePrev: return "<span class=\"ksel\">L2</span>";
-            case Pr::PageNext: return "<span class=\"ksel\">R2</span>";
+            case Pr::PagePrev: return "<span class=\"ksh\">L2</span>";
+            case Pr::PageNext: return "<span class=\"ksh\">R2</span>";
             case Pr::Select: return "<span class=\"ksel\">Select</span>";   // the console's small SELECT plate, drawn in the game's colours
             case Pr::Start: return std::string("<span class=\"ksel\">") + (s.pad_options ? "Options" : "Start") + "</span>";
             case Pr::Filters: return "<span class=\"stk press\">L3</span>";   // round, like the stick it is
@@ -455,12 +455,15 @@ std::string view_gamepill(const AppState& s, const Localizer& loc) {
     return h;
 }
 
+bool can_play(const AppState& s) { return !s.lib.game_running && s.setup.program_found && s.setup.mods_supported; }
+
 std::string view_play(const AppState& s, const Localizer& loc) {
     if (s.screen == Screen::Setup && !s.setup.program_found) return "";
-    const bool can = !s.lib.game_running && s.setup.program_found && s.setup.mods_supported;
+    const bool can = can_play(s);
+    const bool pad = (s.prompt == "ps" || s.prompt == "xbox") && s.screen != Screen::Setup;   // held, its button opens Play; a tap is the quick menu
     const bool pulse = s.first_done && can;
     std::string cls = std::string("play") + (can ? "" : " disabled") + (pulse ? " pulse" : "");
-    return "<button class=\"" + cls + "\"" + (can ? " data-act=\"play\" data-nav=\"top\" data-hint=\"" + html_escape(loc.tr("hint.play")) + "\"" : "") + ">" + html_escape(loc.tr("play")) + "</button>";
+    return std::string(can ? "<div class=\"pglow\"></div>" : "") + "<button class=\"" + cls + "\"" + (can ? " data-act=\"play\" data-nav=\"top\" data-hint=\"" + html_escape(loc.tr("hint.play")) + "\"" : "") + "><span id=\"playfill\"></span><span class=\"pl1\">" + html_escape(loc.tr("play")) + "</span>" + (can && pad ? "<span class=\"pl2\">" + html_escape(loc.tr("play.hold")) + " " + glyph(s, Pr::Start) + "</span>" : std::string()) + "</button>";
 }
 
 /// A long account name keeps the header on one line: the first characters and an ellipsis (the full name is in the sign-in box).
@@ -772,7 +775,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     if (!m.needs.empty()) h += "<span class=\"tag cf\">" + html_escape(loc.tr("tag.needs")) + "</span>";
     if (m.just_updated) h += "<span class=\"tag on\">" + html_escape(loc.tr("tag.updated")) + " " + ico("check") + "</span>";
     if (m.queued) h += "<span class=\"tag nt\">" + html_escape(loc.tr("tag.queued")) + "</span>";
-    if (m.adapted) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.adapted")) + "</span>";
+    if (m.adapted && !m.ours()) h += "<span class=\"tag\">" + html_escape(loc.tr("tag.adapted")) + "</span>";
     h += "</div>";
     if (m.variants.size() > 1 && m.variant >= 0 && size_t(m.variant) < m.variants.size())
         h += "<div class=\"vr\">" + html_escape(loc.tr("tag.variant", {variant_name(loc, m.variants[size_t(m.variant)])})) + "</div>";
@@ -811,7 +814,15 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
     if (!m.rando_code.empty()) return random_side_html(s, loc, m) + hints_html(loc, m);
     std::string h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name)) + "\">" +
                     (picture_style(s, m.catalog, 0).find("decorator") == std::string::npos ? "<span class=\"ph\">" + html_escape(initial_of(m.name)) + "</span>" : std::string()) + "</div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, m.name)) + "</h2>";
-    h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version))) + "</div></div></div>";
+    // where it came from, its version, who made it and its page: on every tab
+    h += "<div class=\"by\">" + html_escape(source_label(loc, m.source)) + (m.version.empty() ? "" : " · " + html_escape(version_text(m.version)));
+    const std::string page = library_page_of(s, m), owner = github_owner(page);
+    const CatalogRow* cr = m.catalog.empty() ? nullptr : find_catalog_row(s.ex, m.catalog);
+    auto out = [&](const std::string& act, const std::string& text) { return " · <span class=\"nw\">" + html_escape(loc.tr("ex.by_pre")) + " " + "<span class=\"link ext\" data-act=\"" + html_escape(act) + "\" data-nav=\"side\">" + html_escape(text) + " " + ico("globe") + "</span></span>"; };
+    if (m.catalog.compare(0, 6, "nexus-") == 0) { if (cr && !cr->author.empty()) h += out("nxauthor|" + m.catalog, cr->author); }
+    else if (!owner.empty()) h += out("ghauthor|" + m.name, owner);
+    if (!page.empty()) h += "<div class=\"pg2\"><span class=\"link ext\" data-act=\"" + html_escape("modpage|" + m.name) + "\" data-nav=\"side\">" + html_escape(loc.tr(owner.empty() ? "nx.page_on" : "gh.page_on")) + " " + ico("globe") + "</span></div>";
+    h += "</div></div></div>";
     // decision 9: the actions that act on the whole mod sit at the top of the panel
     // Reinstall puts the same version back (from the kept archive, else the same release); hidden, with the reason, when neither exists
     const bool busy_now = job_for(s, m.name) != nullptr;
@@ -840,7 +851,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
             h += notice("warn", "!", "<b>" + html_escape(loc.tr("attn.title")) + "</b> " + html_escape(problem_text(loc, m)), extra);
             if (m.compat.convertible) h += "<div class=\"small muted tight\">" + html_escape(loc.tr("compat.convert.auto")) + "</div>";
         }
-        if (m.adapted) h += notice("info", "i", "<span class=\"small\"><b>" + html_escape(loc.tr("tag.adapted")) + ".</b> " + html_escape(loc.tr("adapted.done")) + "</span>");
+        if (m.adapted && m.ours()) h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.note") + "</span>");
+        else if (m.adapted) h += notice("info", "i", "<span class=\"small\"><b>" + html_escape(loc.tr("tag.adapted")) + ".</b> " + html_escape(loc.tr("adapted.done")) + "</span>");
         h += hints_html(loc, m);
         h += "<div class=\"kv\"><div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(m.version.empty() ? loc.tr("kv.noversion") : m.version);
         if (!m.update.empty()) h += " <span class=\"goldhi\">→ " + html_escape(m.update) + "</span>";
@@ -1044,7 +1056,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
 
 std::string restore_html(const AppState& s, const Localizer& loc) {
     const int64_t now = int64_t(std::time(nullptr));
-    std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + btn("primary", "rpnew", "main", ico("flag") + html_escape(loc.tr("rp.create"))) + "<span class=\"muted small grow\">" + html_escape(loc.tr("rp.intro")) + "</span></div><div class=\"pane\"><div class=\"scroll\" id=\"listscroll\">";
+    std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + big_button("bred wide", "rpnew", "flag", loc.tr("rp.create"), loc.tr("rp.intro")) + "</div><div class=\"pane\"><div class=\"scroll\" id=\"listscroll\">";
     if (s.restore.empty()) h += "<p class=\"muted\">" + html_escape(loc.tr("rp.none")) + "</p>";
     // The automatic points that read the same and were made in the same minute (older versions made several for one action) are shown as one
     // row with a count; nothing is deleted. The row stands for the newest of them.
@@ -1126,6 +1138,32 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::SelfUpdate:
         case ModalKind::SelfUpdating:
         case ModalKind::SelfUpdateFailed: return update_modal_html(s, loc);
+        case ModalKind::Play: {
+            size_t on = 0;
+            for (const auto& r : s.lib.mods) on += r.on && !r.made_by_manager;
+            return "<h3>" + html_escape(loc.tr("play.title")) + "</h3><p>" + html_escape(on ? plural(loc, "play.body", on) : loc.tr("play.body.none")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("play.note")) + "</p>" +
+                   foot("<div class=\"optrow rtick ask\" data-act=\"playnoask\" data-nav=\"modal\"><span class=\"switch" + std::string(s.play_noask ? " on" : "") + "\"><span class=\"knob\"></span></span><div class=\"grow\">" + html_escape(loc.tr("play.noask")) + "</div></div>" + btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "playok", "modal", ico("play") + html_escape(loc.tr("play"))));
+        }
+        case ModalKind::Clash: {
+            const std::string a = display_name(loc, m.arg), b = display_name(loc, m.install_name);
+            std::string above;
+            int on = 0;
+            for (const auto& r : s.lib.mods) {
+                if (r.name == m.arg || r.name == m.install_name) on += r.on;
+                if (r.name == m.arg)
+                    for (const auto& c : r.clash)
+                        if (c.name == m.install_name) above = c.above;
+            }
+            return "<h3>" + html_escape(loc.tr("clash.title")) + "</h3><p><b>" + html_escape(a) + "</b> " + html_escape(loc.tr("clash.and")) + " <b>" + html_escape(b) + "</b> " + html_escape(loc.tr("clash.body")) +
+                   "</p>" + (m.input.empty() ? std::string() : "<p>" + html_escape(m.input) + "</p>") + "<p>" +
+                   html_escape(above.empty() ? loc.tr("clash.risk") : loc.tr("clash.order", {display_name(loc, above)})) + "</p><div class=\"qlist\">" +
+                   btn("sec", "clashboth", "modal", html_escape(loc.tr(on == 2 ? "clash.both.keep" : "clash.both"))) + btn("sec", "clashkeep|" + m.arg, "modal", html_escape(loc.tr("clash.keep", {a}))) +
+                   btn("sec", "clashkeep|" + m.install_name, "modal", html_escape(loc.tr("clash.keep", {b}))) + "</div>" +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr(on == 2 ? "clash.later" : "cancel"))));
+        }
+        case ModalKind::Reinstall:
+            return "<h3>" + html_escape(loc.tr("reinstall.title", {display_name(loc, m.arg)})) + "</h3><p>" + html_escape(loc.tr("reinstall.body")) + "</p>" +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reinstallok|" + m.arg, "modal", ico("refresh") + html_escape(loc.tr("reinstall"))));
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" + random_remove_warning(s, loc, m.arg) +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));
@@ -1235,7 +1273,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             };
             bool any_on = false;
             for (const auto& r : s.lib.mods) any_on = any_on || (r.on && !r.made_by_manager);
-            return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Context, "help", loc.tr("help.title")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
+            return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Start, "playok", loc.tr("quick.play"), !can_play(s)) + line(Pr::Context, "help", loc.tr("help.title")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
                    line(Pr::Fog, "fogtog", loc.tr(s.reduce_motion ? "fog.foot.os" : s.fog_paused ? "quick.fog.on" : "quick.fog.off"), s.reduce_motion) + line(Pr::TabNext, "openmods", loc.tr("foot.openmods")) +
                    line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
         }
@@ -1256,8 +1294,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::Report:
             if (!m.arg.empty()) {   // saved: the file is already in Downloads
                 return "<h3>" + html_escape(loc.tr("rep.saved.title")) + "</h3><div class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("rep.saved")) + "</span></div><p class=\"small fp\">" + html_escape(m.arg) + "</p><p class=\"small\">" +
-                       html_escape(loc.tr("rep.issue.how")) + "</p><div class=\"sbtns\">" + btn("sec", "repshow", "modal", ico("folder") + html_escape(loc.tr("rep.show"))) + btn("sec", "repcopy", "modal", html_escape(loc.tr("rep.copy"))) +
-                       btn("sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" + report_mods_html(s, loc, false) +
+                       html_escape(loc.tr("rep.issue.how")) + "</p><div class=\"sbtns\">" + btn("small sec", "repshow", "modal", ico("folder") + html_escape(loc.tr("rep.show"))) + btn("small sec", "repcopy", "modal", html_escape(loc.tr("rep.copy"))) +
+                       btn("small sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" + report_mods_html(s, loc, false) +
                        foot(btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "repissue", "modal", ico("globe") + html_escape(loc.tr("rep.issue"))));
             }
             return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l1")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l2")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
@@ -1266,6 +1304,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             return brand_logo(s, " big") + "<p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string("0.1.0") : s.upd.current})) + "</p><p class=\"small\">" + html_escape(loc.tr("about.fan")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
                    "<div class=\"optrow\"><span class=\"switch" + std::string(!s.fog_paused && !s.reduce_motion ? " on" : "") + (s.reduce_motion ? " locked" : "") + "\"" + (s.reduce_motion ? "" : " data-act=\"fogtog\" data-nav=\"modal\"") +
                    "><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("fog.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr(s.reduce_motion ? "fog.os" : "fog.hint")) + "</div></div></div>" +
+                   "<div class=\"optrow\"><span class=\"switch" + std::string(s.play_ask ? " on" : "") + "\" data-act=\"playask\" data-nav=\"modal\"><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("play.ask.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr("play.ask.hint")) + "</div></div></div>" +
                    foot(btn("ghost", "licenses", "modal", html_escape(loc.tr("about.licenses"))) + btn("primary", "close", "modal", html_escape(loc.tr("close"))));
         case ModalKind::Licenses:
             return "<h3>" + html_escape(loc.tr("lic.title")) + "</h3><p class=\"small muted\">" + html_escape(loc.tr("lic.intro")) + "</p><div class=\"lic\">" + html_escape(m.arg) + "</div>" +

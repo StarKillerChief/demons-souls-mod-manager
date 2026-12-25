@@ -101,6 +101,8 @@ AppSettings load_settings(const fs::path& file) {
         else if (k == "program_dir") s.program_dir = v;
         else if (k == "setup_done") s.setup_done = v == "1";
         else if (k == "fog_paused") s.fog_paused = v == "1";
+        else if (k == "play_ask") s.play_ask = v != "0";
+        else if (k == "clash_ok" && v.find('|') != std::string::npos) s.clash_ok.insert(v);
     }
     return s;
 }
@@ -108,7 +110,9 @@ AppSettings load_settings(const fs::path& file) {
 void save_settings(const fs::path& file, const AppSettings& s) {
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
-    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\nfog_paused=" + (s.fog_paused ? "1" : "0") + "\n");
+    std::string clash;
+    for (const auto& c : s.clash_ok) clash += "clash_ok=" + c + "\n";
+    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\nfog_paused=" + (s.fog_paused ? "1" : "0") + "\nplay_ask=" + (s.play_ask ? "1" : "0") + "\n" + clash);
 }
 
 // --- assets -----------------------------------------------------------------------------------------------------------
@@ -931,6 +935,16 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             else if (arg == "lt") pad_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
             else if (arg == "rt") pad_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
             else ok = false;
+        } else if (verb == "hold") {   // hold start <ms>: the button kept down that long, then let go
+            int ms = 0;
+            ok = cur_pad && std::sscanf(arg.c_str(), "start %d", &ms) == 1 && ms > 0 && ms <= 5000;
+            if (ok) {
+                SDL_SetJoystickVirtualButton(cur_pad->joy, int(SDL_GAMEPAD_BUTTON_START), true);
+                pump();
+                for (int t = 0; t < ms; t += 16) app.update(0.016);
+                SDL_SetJoystickVirtualButton(cur_pad->joy, int(SDL_GAMEPAD_BUTTON_START), false);
+                pump();
+            }
         } else if (verb == "stick") {
             if (arg == "up") pad_axis(SDL_GAMEPAD_AXIS_LEFTY, -32767);
             else if (arg == "down") pad_axis(SDL_GAMEPAD_AXIS_LEFTY, 32767);
@@ -995,7 +1009,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
         } else if (verb == "keycaps") {   // every key cap: its box, the box of its letters and the gaps (the automatic centring check)
             std::string list;
             std::function<void(Rml::Element*)> walk = [&](Rml::Element* e) {
-                if ((e->IsClassSet("kc") || e->IsClassSet("ksel") || e->IsClassSet("xb")) && e->IsVisible(true)) {
+                if ((e->IsClassSet("kc") || e->IsClassSet("ksel") || e->IsClassSet("ksh") || e->IsClassSet("xb")) && e->IsVisible(true)) {
                     const Rml::Vector2f bo = e->GetAbsoluteOffset(Rml::BoxArea::Border), bz = e->GetBox().GetSize(Rml::BoxArea::Border);
                     for (int i = 0; i < e->GetNumChildren(true); ++i)
                         if (auto* t = dynamic_cast<Rml::ElementText*>(e->GetChild(i))) {
@@ -1362,6 +1376,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         else if (screen == "program" || screen == "program-detail") fx = Fixture::Program;
         else if (screen == "profile") fx = Fixture::Profile;
         else if (screen == "merged") fx = Fixture::Merged;
+        else if (screen == "clash") fx = Fixture::Clash;
         if (his) fx = Fixture::His;
         // --real: the real core on test folders (--mods / --data / --program), for end-to-end checks; never the player's data
         // unless the caller points it there.

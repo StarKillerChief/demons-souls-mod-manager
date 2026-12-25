@@ -129,6 +129,7 @@ private:
 App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platform, bool sync_worker)
     : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker) {
     state_.lang = settings_.lang;
+    state_.play_ask = settings_.play_ask;
     state_.fog_paused = settings_.fog_paused;
     snapshot_mode_ = sync_worker;   // the snapshot driver uses the synchronous worker: its pictures hold the fog still
     main_.on_push = [this] {
@@ -247,6 +248,7 @@ void App::rebuild_regions(bool keep_scroll) {
 
     fit_height();
     if (ctx_) ctx_->Update();   // layout, so the scroll offsets and the nav rectangles are right
+    fit_description();
     if (keep_scroll) {
         if (auto* e = element("listscroll")) e->SetScrollTop(list_top);
         if (auto* e = element("sidescroll")) e->SetScrollTop(side_top);
@@ -258,6 +260,28 @@ void App::rebuild_regions(bool keep_scroll) {
     req_fetch_selected();
     fetch_shown_media();
     fetch_missing_covers();
+}
+
+/// "Read more" is there only when the text really goes on: measured, because it depends on the width of the panel.
+void App::fit_description() {
+    Rml::ElementList text, link;
+    if (!doc_) return;
+    doc_->GetElementsByClassName(text, "pdesc");
+    doc_->GetElementsByClassName(link, "dmore");
+    if (text.empty() || link.empty()) return;
+    const bool open = text[0]->IsClassSet("open");
+    if (open) {   // how tall would it be closed?
+        text[0]->SetClass("open", false);
+        ctx_->Update();
+    }
+    const bool more = text[0]->GetScrollHeight() > text[0]->GetClientHeight() + 2;
+    if (open || !more) text[0]->SetClass("open", true);
+    if (!more) {
+        Rml::Element* row = link[0]->GetParentNode();
+        row->RemoveChild(link[0]);
+        if (!row->HasChildNodes()) row->SetProperty("display", "none");
+    }
+    ctx_->Update();
 }
 
 // --- the header always fits ---------------------------------------------------------------------------------------------
@@ -377,7 +401,9 @@ void App::rebuild_nav() {
             GroupOptions o;
             o.remember = group == "list" || group == "cards";
             o.own_first = group == "list" || group == "cards";   // a card scrolled out of sight is still the one above, not the filter that looks nearer
-            o.no_side_entry = group == "foot";
+            o.walk_rows = group == "side";
+            o.confine_down = group == "side" || group == "list" || group == "cards";
+            o.no_dir_entry = group == "foot";   // everything there has a button of its own (or Tab, on a keyboard)
             nav_.add_group(group, o);
             groups.insert(group);
         }
@@ -492,14 +518,19 @@ void App::rebuild_nav() {
         }
         for (auto& bar : bars) {
             std::sort(bar.begin(), bar.end());
-            if (&bar == &bars[1] && !bar.empty() && state_.screen == Screen::Library && state_.modal.kind == ModalKind::None) {   // the list ends in the bottom bar
+            if (&bar == &bars[1] && state_.screen == Screen::Library && state_.modal.kind == ModalKind::None) {   // the list ends in the button of the card under it
                 std::string last;
                 for (const std::string& id : nav_order_)
                     if (id.rfind("row|", 0) == 0) {
                         nav_.link(id, Dir::Left, "");
                         last = id;
                     }
-                if (!last.empty()) nav_.link(last, Dir::Down, bar.front().second);
+                if (!last.empty() && nav_elements_.count("main|openmods")) {
+                    nav_.link(last, Dir::Down, "main|openmods");
+                    nav_.link("main|openmods", Dir::Up, last);
+                    nav_.link("main|openmods", Dir::Down, "");
+                    nav_.link("main|openmods", Dir::Left, last);
+                }
             }
             for (size_t i = 0; i < bar.size(); ++i) {
                 nav_.link(bar[i].second, Dir::Left, i ? bar[i - 1].second : std::string());
@@ -773,6 +804,7 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
                 if (!have) state_.sel = state_.lib.mods.empty() ? std::string() : state_.lib.mods.front().name;
                 rebuild_regions();
                 library_fetch_thumbs();
+                check_clashes();
             } else {
                 show_error(*err);
             }
@@ -784,6 +816,10 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
 
 void App::select_mod(const std::string& name) {
     state_.sel = name;
+    if (state_.nexus.signed_in)   // who made it stands at the top of the panel: asked once per mod
+        for (const auto& m : state_.lib.mods)
+            if (m.name == name && m.catalog.compare(0, 6, "nexus-") == 0)
+                if (const CatalogRow* r = find_catalog_row(state_.ex, m.catalog); !r || r->author.empty()) open_mod_page(name);
     rebuild_regions();
 }
 
@@ -812,9 +848,43 @@ std::string App::with_notes(std::string base, const std::vector<std::pair<std::s
     return base;
 }
 
+std::string clash_key(const std::string& a, const std::string& b) { return a < b ? a + "|" + b : b + "|" + a; }
+
+/// "These two get in each other's way": a warning; the player keeps both or says which one stays on.
+void App::ask_clash(const std::string& mod, const std::string& other) {
+    Modal m;
+    m.kind = ModalKind::Clash;
+    m.arg = mod;
+    m.install_name = other;
+    for (const auto& r : state_.lib.mods)
+        if (r.name == mod)
+            for (const auto& c : r.clash)
+                if (c.name == other) m.input = loc_.language().compare(0, 2, "pt") == 0 ? c.why_pt : c.why_en;
+    open_modal(std::move(m));
+}
+
+/// Two such mods may end up on by an install, a collection or by hand: warned once, then the rows keep the remark.
+void App::check_clashes() {
+    if (state_.modal.kind != ModalKind::None || state_.osk.open || state_.screen == Screen::Setup || state_.lib.profile.usable || !state_.jobs.empty()) return;
+    for (const auto& a : state_.lib.mods)
+        for (const auto& c : a.clash)
+            for (const auto& b : state_.lib.mods) {
+                if (b.name != c.name || a.name >= b.name) continue;
+                const std::string key = clash_key(a.name, b.name);
+                if (settings_.clash_ok.count(key)) continue;
+                if (!a.on || !b.on) clash_asked_.erase(key);
+                else if (clash_asked_.insert(key).second) return ask_clash(a.name, b.name);
+            }
+}
+
 void App::toggle_mod(const std::string& name) {
     if (is_manager_mod(name)) return set_toast(loc_.tr("merged.fixed"));
     if (state_.lib.profile.usable) return set_toast(loc_.tr("profile.readonly"));   // the game ignores load_order.txt: nothing would change
+    for (const auto& m : state_.lib.mods)
+        if (m.name == name && !m.on)
+            for (const auto& c : m.clash)
+                for (const auto& o : state_.lib.mods)
+                    if (o.name == c.name && o.on && !settings_.clash_ok.count(clash_key(name, c.name))) return ask_clash(name, c.name);
     bool now_on = false;
     for (auto& m : state_.lib.mods)
         if (m.name == name) {
@@ -1010,6 +1080,10 @@ void App::open_modal(Modal m) {
     rebuild_regions();
     if (kb_mode_) {
         nav_.focus_first("modal");
+        // a question that opens on its answer: the thing the person came for
+        const std::string main_button = state_.modal.kind == ModalKind::Play ? "modal|playok" : state_.modal.kind == ModalKind::Reinstall ? "modal|reinstallok|" + state_.modal.arg
+                                      : state_.modal.kind == ModalKind::Report && !state_.modal.arg.empty() ? "modal|repissue" : std::string();
+        if (!main_button.empty()) nav_.focus(main_button);
         if (!nav_.focused().empty()) focus_node(nav_.focused());
     }
 }
@@ -1211,6 +1285,7 @@ void App::go(const std::string& where) {
         ensure_catalog();
     } else if (where == "restore") {
         state_.screen = Screen::Restore;
+        if (kb_mode_) focus_after_refresh_ = "main|rpnew";   // the page opens on what it is for
         rebuild_regions(false);
         refresh_restore();
         return;
@@ -1288,6 +1363,20 @@ void App::do_action(const std::string& act) {
         return rebuild_regions();
     }
     if (k == "reinstall") {
+        Modal m;
+        m.kind = ModalKind::Reinstall;
+        m.arg = a1;
+        return open_modal(std::move(m));
+    }
+    if (k == "modpage") return open_library_page(a1);
+    if (k == "ghauthor") {
+        for (const auto& m : state_.lib.mods)
+            if (m.name == a1)
+                if (const std::string who = github_owner(library_page_of(state_, m)); !who.empty()) open_url_for("https://github.com/" + who);
+        return;
+    }
+    if (k == "reinstallok") {
+        close_modal();
         const std::string name = a1;
         start_job(
             "reinstall", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.reinstall(name, pr, c); },
@@ -1299,6 +1388,58 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "tog") return toggle_mod(a1);
+    if (k == "clashboth") {   // warned, and wants both: on, in the order that hurts least, and not asked again
+        const std::string a = state_.modal.arg, b = state_.modal.install_name;
+        std::string above;
+        int at_a = -1, at_b = -1;
+        for (size_t i = 0; i < state_.lib.mods.size(); ++i) {
+            const ModRow& r = state_.lib.mods[i];
+            if (r.name == a) at_a = int(i);
+            if (r.name == b) at_b = int(i);
+            if (r.name == a)
+                for (const auto& c : r.clash)
+                    if (c.name == b) above = c.above;
+        }
+        close_modal();
+        if (at_a < 0 || at_b < 0) return;
+        const int from = above == a ? at_a : at_b, to = above == a ? at_b : at_a;
+        const bool lift = !above.empty() && from > to;
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, a, b, above, lift, to, res] {
+            if (lift) *res = be_.move(above, 4, unsigned(to));
+            if (!lift || res->ok) *res = be_.set_enabled(a, true);
+            if (res->ok) *res = be_.set_enabled(b, true);
+            main_.push([this, res, a, b, above, lift] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+                else {
+                    settings_.clash_ok.insert(clash_key(a, b));
+                    if (settings_save) settings_save(settings_);
+                    set_toast(lift ? loc_.tr("clash.both.lift", {display_name(loc_, above)}) : loc_.tr("clash.both.done"));
+                }
+                refresh_library();
+            });
+        });
+        return;
+    }
+    if (k == "clashkeep") {   // this one stays on, the other goes off
+        const std::string keep = a1, drop = state_.modal.arg == a1 ? state_.modal.install_name : state_.modal.arg;
+        close_modal();
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, keep, drop, res] {
+            *res = be_.set_enabled(drop, false);
+            if (res->ok) *res = be_.set_enabled(keep, true);
+            main_.push([this, res, keep] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+                else set_toast(loc_.tr("clash.done", {display_name(loc_, keep)}));
+                refresh_library();
+            });
+        });
+        return;
+    }
     if (k == "mv") return move_mod(a1, std::atoi(a2.c_str()) < 0 ? 0 : 1, 1);
     if (k == "above") {
         for (const auto& m : state_.lib.mods)
@@ -1491,6 +1632,29 @@ void App::do_action(const std::string& act) {
     if (k == "openfolder") return be_.open_mod_folder(a1);
     if (k == "openmods") return be_.open_mods_folder();
     if (k == "play") {
+        if (!can_play(state_)) return;
+        if (!state_.play_ask) return do_action("playok");
+        state_.play_noask = false;
+        Modal m;
+        m.kind = ModalKind::Play;
+        return open_modal(std::move(m));
+    }
+    if (k == "playnoask") {   // the tick in "Play now?": counts when Play is pressed
+        state_.play_noask = !state_.play_noask;
+        return rebuild_regions();
+    }
+    if (k == "playask") {   // About: ask again, or not
+        state_.play_ask = !state_.play_ask;
+        settings_.play_ask = state_.play_ask;
+        if (settings_save) settings_save(settings_);
+        return rebuild_regions();
+    }
+    if (k == "playok") {
+        const bool never = state_.modal.kind == ModalKind::Play && state_.play_noask;
+        close_modal();
+        if (!can_play(state_)) return;
+        if (never) do_action("playask");
+        set_toast(loc_.tr(never ? "play.opening.direct" : "play.opening"));
         auto res = std::make_shared<OpResult>();
         ++busy_;
         worker_.submit([this, res] {
@@ -1730,7 +1894,7 @@ void App::do_action(const std::string& act) {
         localtime_r(&now, &tmv);
 #endif
         std::strftime(stamp, sizeof stamp, "%Y-%m-%d-%H%M", &tmv);
-        const std::string path = dir + "/desmm-relatorio-" + stamp + ".zip";
+        const std::string path = std::filesystem::path(dir + (loc_.language().compare(0, 2, "pt") == 0 ? "/desmm-relatorio-" : "/desmm-report-") + stamp + ".zip").make_preferred().string();
         ++busy_;
         auto res = std::make_shared<OpResult>();
         const std::string about = state_.modal.install_name;
@@ -1866,6 +2030,7 @@ bool App::update(double dt) {
     }
     scroll_by_stick(dt);
     tick_osk_hold(dt);
+    tick_play_hold(dt);
     if (media_dirty_) refresh_media();
     if (player_) place_video();
     std::vector<UiAction> acts;
@@ -1879,7 +2044,7 @@ bool App::update(double dt) {
 
 int App::next_wake_ms() const {
     const bool pulsing = state_.first_done && state_.screen == Screen::Library && !state_.lib.game_running;
-    if (osk_hold_ != UiAction::None || media_dirty_) return 16;
+    if (osk_hold_ != UiAction::None || media_dirty_ || play_hold_ >= 0) return 16;
     if (scroll_v_ != 0) return 8;   // the right stick is held: scroll smoothly
     if (pulsing) return 33;
     int ms = int(std::max(0.0, poll_in_) * 1000.0) + 1;
@@ -2173,7 +2338,47 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
     return !acts.empty();
 }
 
+constexpr double kPlayTap = 0.25, kPlayHold = 0.7;   // up to the first it is a tap; from there the button fills, and letting go early does nothing
+
+void App::show_play_hold() {
+    Rml::Element* fill = element("playfill");
+    if (!fill) return;
+    const int pct = play_hold_ < kPlayTap ? 0 : int(std::min(1.0, (play_hold_ - kPlayTap) / (kPlayHold - kPlayTap)) * 100);   // a tap shows nothing
+    fill->SetProperty("width", std::to_string(pct) + "%");
+    dirty_ = true;
+}
+
+void App::tick_play_hold(double dt) {
+    if (play_hold_ < 0) return;
+    if (state_.modal.kind != ModalKind::None || state_.osk.open || !can_play(state_)) {   // something else came up meanwhile
+        play_hold_ = -1;
+        return show_play_hold();
+    }
+    play_hold_ += std::min(dt, 0.1);   // a long sleep before the first frame must not count
+    show_play_hold();
+    if (play_hold_ < kPlayHold) return;
+    play_hold_ = -1;
+    show_play_hold();
+    kb_mode_ = true;
+    do_action("play");
+}
+
 void App::on_pad_button(PadButton b, bool down, PadFamily f) {
+    if (b == PadButton::Start) {
+        if (down && play_hold_ < 0 && state_.modal.kind == ModalKind::None && !state_.osk.open && !state_.viewer.open && state_.screen != Screen::Setup && can_play(state_)) {
+            router_.tracker().note(InputEvent::pad_down(b, f));
+            sync_prompt_style();
+            play_hold_ = 0;
+            return;
+        }
+        if (!down && play_hold_ >= 0) {   // a tap is the quick menu; a hold given up half way is a change of mind: nothing
+            const bool tap = play_hold_ < kPlayTap;
+            play_hold_ = -1;
+            show_play_hold();
+            if (!tap) return;
+            return handle_ui_action(UiAction::Primary);
+        }
+    }
     std::vector<UiAction> acts;
     router_.feed(down ? InputEvent::pad_down(b, f) : InputEvent::pad_up(b, f), acts);
     for (UiAction a : acts) handle_ui_action(a);
@@ -2315,7 +2520,7 @@ void App::move_focus(Dir d) {
                 if (state_.setup.copies[i].dir == state_.setup.program_dir && nav_.focus("setup|setup_copy|" + std::to_string(i))) break;
             if (nav_.focused().empty()) nav_.focus_first("setup");
         }
-        else nav_.focus_first("list");
+        else if (state_.screen != Screen::Restore || !nav_.focus("main|rpnew")) nav_.focus_first("list");
         if (nav_.focused().empty()) nav_.focus_first("cards");
         if (nav_.focused().empty()) nav_.focus_first("main");
         if (!nav_.focused().empty()) focus_node(nav_.focused());
@@ -2324,7 +2529,9 @@ void App::move_focus(Dir d) {
     const char* tab = state_.screen == Screen::Library ? "lib" : state_.screen == Screen::Explore ? "explore" : state_.screen == Screen::Collections ? "coll" : "restore";
     const std::string current_tab = std::string("tabs|go|") + tab, from = nav_.focused();
     if (d == Dir::Up && from.rfind("foot|", 0) == 0 && nav_.has_node(foot_origin_)) return focus_node(foot_origin_);   // back to where the bar was entered from
+    if (change_panel(d)) return;
     if (nav_.move(d)) {
+        if (nav_.focused().rfind("tabs|go|", 0) == 0) top_origin_.clear();   // back at the pages: Down starts a page again
         if (nav_.focused().rfind("foot|", 0) == 0 && from.rfind("foot|", 0) != 0) foot_origin_ = from;
         // coming up from the page, the tabs are entered at the current one, not at whichever happens to be above
         const bool enters = d == Dir::Up && from.rfind("tabs|", 0) != 0 && nav_.focused().rfind("tabs|", 0) == 0 && nav_elements_.count(current_tab);
@@ -2338,7 +2545,9 @@ void App::move_focus(Dir d) {
         if (sc) {
             const float max_top = sc->GetScrollHeight() - sc->GetClientHeight();
             const float before = sc->GetScrollTop();
-            sc->SetScrollTop(d == Dir::Up ? 0.f : max_top);
+            // down to the end, but never so far that the thing with the ring leaves the box: the player would lose sight of it
+            const float own = nav_elements_[nav_.focused()]->GetAbsoluteOffset(Rml::BoxArea::Border).y - sc->GetAbsoluteOffset(Rml::BoxArea::Padding).y;
+            sc->SetScrollTop(d == Dir::Up ? 0.f : std::max(before, std::min(max_top, before + own - 8.f)));
             dirty_ = true;
             if (d != Dir::Up || before > 1.f) return;
         }
@@ -2347,6 +2556,62 @@ void App::move_focus(Dir d) {
             focus_node(current_tab);
         }
     }
+}
+
+/// The two panels of Library and Explore: Up and Down stay in the one that has the ring (Up from the top of the right one is the header above it),
+/// Left and Right change the panel. True when this press was dealt with here.
+bool App::change_panel(Dir d) {
+    if (state_.modal.kind != ModalKind::None || (state_.screen != Screen::Library && state_.screen != Screen::Explore)) return false;
+    const std::string from = nav_.focused(), g = nav_.group_of(from);
+    if (d == Dir::Down && (g == "top" || g == "tabs") && from.rfind("tabs|go|", 0) != 0 && nav_.has_node(top_origin_)) {
+        focus_node(top_origin_);
+        return true;
+    }
+    if (g == "side") {
+        if (!nav_.next_in_group(d).empty()) return false;
+        if (d == Dir::Up) {
+            if (auto f = nav_elements_.find(from); f != nav_elements_.end())
+                if (Rml::Element* sc = scroller_of(f->second); sc && sc->GetScrollTop() > 1.f) {   // first what is still hidden above it
+                    sc->SetScrollTop(0.f);
+                    dirty_ = true;
+                    return true;
+                }
+            if (nav_.focus("tabs|pcpick")) {
+                top_origin_ = from;
+                focus_node("tabs|pcpick");
+                return true;
+            }
+            return false;
+        }
+        if (d == Dir::Right) return true;
+        if (d == Dir::Left) {
+            const bool explore = state_.screen == Screen::Explore;
+            for (const std::string& id : {nav_.last_in_group(explore ? "cards" : "list"), explore ? "card|" + state_.ex.sel : "row|" + state_.sel})
+                if (!id.empty() && nav_.focus(id)) {
+                    focus_node(id);
+                    return true;
+                }
+        }
+        return false;
+    }
+    if (d == Dir::Right && (g == "filters" || g == "main") && nav_.next_in_group(d).empty()) {   // past the last button of a row: the other panel, never the header
+        const Rml::Vector2f at = nav_elements_.count(from) ? nav_elements_[from]->GetAbsoluteOffset(Rml::BoxArea::Border) : Rml::Vector2f(0, 0);
+        std::string best;
+        float bd = 0;
+        for (const auto& [id, e] : nav_elements_) {
+            if (nav_.group_of(id) != "side" || !laid_out(e)) continue;
+            const float y = e->GetAbsoluteOffset(Rml::BoxArea::Border).y, h = e->GetBox().GetSize(Rml::BoxArea::Border).y;
+            if (Rml::Element* sc = scroller_of(e)) {   // only what shows
+                const float top = sc->GetAbsoluteOffset(Rml::BoxArea::Padding).y;
+                if (y + h * 0.5f < top || y + h * 0.5f > top + sc->GetClientHeight()) continue;
+            }
+            const float dist = std::fabs(y - at.y);
+            if (best.empty() || dist < bd) best = id, bd = dist;
+        }
+        if (!best.empty() && nav_.focus(best)) focus_node(best);
+        return true;
+    }
+    return false;
 }
 
 void App::tab_focus(bool forward) {
@@ -2382,7 +2647,7 @@ void App::click_focused() {
 void App::open_library_page(const std::string& name) {
     for (const auto& m : state_.lib.mods) {
         if (m.name != name) continue;
-        if (const std::string page = mod_page_of(m); !page.empty()) open_url_for(page);
+        if (const std::string page = library_page_of(state_, m); !page.empty()) open_url_for(page);
         else set_toast(loc_.tr("lib.nopage"));
         return;
     }
@@ -2411,7 +2676,10 @@ void App::handle_ui_action(UiAction a) {
             if (nav_elements_.count(std::string("modal|quick|") + act)) do_action(std::string("quick|") + act);
             return;
         }
-        if (a == UiAction::Primary) return close_modal();
+        if (a == UiAction::Primary) {   // the first line, Play: opening the menu was the question, so this starts the game
+            if (nav_elements_.count("modal|quick|playok")) return do_action("quick|playok");
+            return close_modal();
+        }
     }
     switch (a) {
         case UiAction::Up: move_focus(Dir::Up); break;

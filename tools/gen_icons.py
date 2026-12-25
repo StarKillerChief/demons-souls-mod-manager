@@ -114,7 +114,18 @@ def main():
     global SIZE, SCALE
     SIZE, SCALE = 64, 4.0
     draw("arrow", [[(1.6, 8), (10.5, 8)]], [[(9, 3), (15.4, 8), (9, 13)]], width=2.6)
+    # "move": an arrow head up and one down, apart from each other
+    draw("dpad_ud", [], [[(8, 0.8), (13.2, 6.4), (2.8, 6.4)], [(8, 15.2), (13.2, 9.6), (2.8, 9.6)]])
     SIZE, SCALE = 32, 2.0
+    # the soft light behind "Play": a soft-edged box, tinted by the window
+    w, h = 128, 64
+    px = bytearray()
+    for y in range(h):
+        for x in range(w):
+            dx = max(0.0, abs(x + 0.5 - w / 2) - w * 0.36) / (w * 0.14)   # full behind the button, gone at the edge
+            dy = max(0.0, abs(y + 0.5 - h / 2) - h * 0.24) / (h * 0.26)
+            px += bytes((255, 255, 255, int(255 * max(0.0, 1.0 - math.hypot(dx, dy)) ** 1.6)))
+    png(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "icons", "glow.png"), w, h, px)
 
 
 if __name__ == "__main__":

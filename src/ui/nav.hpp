@@ -31,6 +31,9 @@ struct GroupOptions {
     bool wrap_vertical = false;  ///< Down at the last node goes to the first, Up at the first goes to the last
     bool no_side_entry = false;  ///< Left / Right from another group never land here (the footer: only Down reaches it)
     bool own_first = false;      ///< Up / Down stay in the group while it has a node that way (a scrolled list behind a fixed foot)
+    bool walk_rows = false;      ///< Up / Down go to the next row of the group, wherever in that row its nodes are (a panel of mixed buttons)
+    bool confine_down = false;   ///< Down never leaves the group (a panel, a list): the pages's panels are changed with Left / Right
+    bool no_dir_entry = false;   ///< no direction reaches the group from outside, only an explicit link (the footer: its things have buttons of their own)
 };
 
 class NavGraph {
@@ -63,6 +66,9 @@ public:
     bool in_modal() const { return !modals_.empty(); }
     const std::string& modal_group() const;
 
+    /// The next node in that direction inside the focused node's own group: a link, the same row (Left / Right) or the next one (Up / Down). "" = none.
+    std::string next_in_group(Dir d) const;
+
     // --- queries (tests, UI) ---
     bool has_node(const std::string& id) const { return nodes_.count(id) != 0; }
     std::string group_of(const std::string& id) const;
@@ -77,6 +83,7 @@ private:
     };
     bool reachable(const Node& n) const;
     std::string best_in(const std::string& from, Dir d, bool same_group_only) const;
+    std::string next_row(const std::string& from, Dir d) const;
     std::string wrap_target(const std::string& from, Dir d) const;
 
     std::map<std::string, Node> nodes_;

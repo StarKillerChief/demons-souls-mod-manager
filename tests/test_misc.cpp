@@ -550,7 +550,7 @@ TEST(abi_catalog_sources_refresh_plan_and_errors_as_json) {
     // refresh from the saved copies and files only (no network): the built-in PT-BR entry plus the two
     CHECK_EQ(desmm_catalog_refresh(m, 0, nullptr, nullptr, nullptr, &out), 0);
     Json cat = take(out);
-    CHECK_EQ(cat.get("entries")->array.size(), size_t(3));
+    CHECK_EQ(cat.get("entries")->array.size(), size_t(4));
     CHECK_EQ(cat.get("entries")->array[0].str("id"), std::string("ptbr"));
     CHECK(cat.get("entries")->array[0].bool_or("installable"));
     // Nexus needs the player's key (none here)

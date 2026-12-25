@@ -21,6 +21,9 @@ enum class Screen { Setup, Library, Explore, Collections, Restore };
 enum class ModalKind {
     None,
     Uninstall,        // arg = mod
+    Play,             // "Play now?": how many mods are on
+    Reinstall,        // arg = mod
+    Clash,            // two mods that cannot be on together (arg, install_name; input = the reason): which one stays?
     InstallVariants,  // the archive holds several versions: pick one (install_path, variants, pick)
     RestoreNew,       // name the point
     RestoreApply,     // arg = id: what changes, then go
@@ -226,6 +229,8 @@ struct AppState {
     std::string stab = "det";           // det | page | files | img | notes
     std::map<std::string, std::string> thumb_index;   // catalog id -> the cached picture of that mod (kept in the picture cache, so the Library shows it too)
     bool fog_paused = false;            // the player paused the moving fog (saved)
+    bool play_ask = true;               // ask before the game opens (saved)
+    bool play_noask = false;            // the tick in that question, while it is open
     bool reduce_motion = false;         // Windows "Show animations" is off: the fog is paused and cannot be started
     int rsel = 0;                       // selected restore point
     int next_job = 1;

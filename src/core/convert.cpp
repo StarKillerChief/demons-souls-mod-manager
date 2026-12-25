@@ -362,7 +362,7 @@ Status build_difference(ZipArchive& zip, const fs::path& usr, const fs::path& ou
     for (const DeltaFile& f : m->files) {
         if (ctx.cancelled()) return make_error(ErrorCode::Cancelled, title, "The build was cancelled.");
         ctx.report_step("convert", 0, 100, done++, m->files.size(), f.path);
-        const fs::path disc = usr / path_from_utf8(f.path);
+        const fs::path disc = delta_source_path(usr, f.path);
         Diagnostic other = make_error(ErrorCode::ConvertMismatch, f.path,
                                       "Your copy of " + f.path + " is not the one this package was made from (another region, another game update or a changed file). Your game was not changed.",
                                       "Look for a version of the mod made for your copy of the game.");

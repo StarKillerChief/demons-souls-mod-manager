@@ -4,6 +4,7 @@
 
 #include "desmm/platform.hpp"
 #include "desmm/delta.hpp"
+#include "desmm/incompatible.hpp"
 #include "desmm/convert.hpp"
 #include "desmm/despatcher.hpp"
 #include "desmm/merge.hpp"
@@ -823,6 +824,53 @@ TEST(delta_package_builds_a_mod_from_the_players_own_files_and_no_other) {
 
     th::write_file(mod / "param/new.parambnd", "the author's own");
     CHECK(!write_delta_package(mod, game.usr(), env.root / "no.zip", info).ok());   // only changes, no new files
+}
+
+// The disc holds each script twice: protected (.sdat, never opened) and open. The package reads the open copy and still
+// installs under the protected name, the one the game loads.
+TEST(delta_package_reads_the_open_copy_beside_a_protected_script) {
+    Env env;
+    Game game;
+    const std::string lua = varied(5000, 7), changed = lua.substr(0, 2000) + "free running" + lua.substr(2000);
+    th::write_file(game.usr() / "script/m02.luabnd.dcx.sdat", std::string("NPD\0", 4) + varied(5100, 8));
+    th::write_file(game.usr() / "script/m02.luabnd.dcx", dcx_encode_edge(lua));
+    const fs::path mod = env.root / "author";
+    th::write_file(mod / "script/m02.luabnd.dcx.sdat", dcx_encode_edge(changed));
+    DeltaManifest info;
+    info.name = "Stamina";
+    const fs::path pkg = env.root / "pkg.zip";
+    CHECK_OK(write_delta_package(mod, game.usr(), pkg, info));
+    CHECK(th::read_file(pkg).size() < 2000);
+    auto m = std::move(Manager::open(with_game(env, game)).value());
+    CHECK_OK(m->install_archive(rq_of(pkg)));
+    CHECK(dcx_decode(th::read_file(env.mods() / "Stamina/script/m02.luabnd.dcx.sdat")).value() == changed);
+
+    fs::remove(game.usr() / "script/m02.luabnd.dcx");   // only the protected copy: refused in plain words, nothing half made
+    InstallRequest rq = rq_of(pkg);
+    rq.replace = true;
+    auto r = m->install_archive(rq);
+    CHECK(!r.ok() && r.error().code == ErrorCode::ConvertMismatch);
+    CHECK(dcx_decode(th::read_file(env.mods() / "Stamina/script/m02.luabnd.dcx.sdat")).value() == changed);
+}
+
+TEST(incompatible_mods_are_found_by_entry_and_by_folder_name) {
+    auto big = parse_catalog_index(R"({"schema":1,"mods":[
+        {"id":"big-mod","name":"Big Mod","contains":["small-mod"],"source":{"kind":"github","repo":"o/a"}},
+        {"id":"small-mod","name":"Small Mod","conflicts":["big-mod"],"source":{"kind":"github","repo":"o/b"}}]})", "test");
+    CHECK_OK(big);
+    const auto own = catalog_incompatible(big.value());
+    auto pairs = find_incompatible({{"Other", ""}, {"big mod", ""}, {"small-MOD", ""}}, own);
+    CHECK_EQ(pairs.size(), size_t(1));
+    CHECK(pairs[0].first == 1 && pairs[0].second == 2 && pairs[0].why_pt.find("Small Mod") != std::string::npos && !pairs[0].why_en.empty());
+    CHECK_EQ(pairs[0].above, 1);   // the one that has the other inside has to be the higher one, whichever comes first
+    CHECK_EQ(find_incompatible({{"Small Mod", ""}, {"renamed", "big-mod"}}, own)[0].above, 2);
+    CHECK(find_incompatible({{"Small Mod", ""}, {"Big Modern", ""}}, own).empty());
+    auto cat = parse_catalog_index(R"({"schema":1,"mods":[
+        {"id":"one","name":"Mod One","conflicts":["two","one","Bad Id!"],"source":{"kind":"github","repo":"o/a"}},
+        {"id":"two","name":"Mod Two","conflicts":["one"],"source":{"kind":"github","repo":"o/b"}}]})", "test");
+    CHECK_OK(cat);
+    CHECK_EQ(cat->entries[0].conflicts.size(), size_t(1));
+    CHECK_EQ(find_incompatible({{"Mod Two", ""}, {"renamed", "one"}}, catalog_incompatible(cat.value())).size(), size_t(1));   // named twice, told once
 }
 
 TEST(delta_package_that_points_outside_the_game_is_refused_not_installed) {

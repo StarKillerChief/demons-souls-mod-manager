@@ -16,6 +16,7 @@
 #include <set>
 #include <sstream>
 
+#include "desmm/incompatible.hpp"
 #include "desmm/nexus.hpp"
 #include "desmm/platform.hpp"
 #include "desmm/util.hpp"
@@ -260,6 +261,23 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         out.profile.missing = pr->missing;
         for (const ProfileNative& n : pr->natives) out.profile.plugins.push_back({n.path, n.file_name, plugin_status_code(n.status)});
     }
+    std::vector<InstalledMod> installed;
+    for (const ModView& v : list.value()) installed.push_back({v.info.name, v.meta.source.catalog});
+    const std::vector<IncompatibleRule> rules = catalog_incompatible(m->catalog_loaded());
+    std::map<std::string, std::vector<ClashRow>> clashes;
+    for (const IncompatiblePair& p : find_incompatible(installed, rules)) {
+        const ModView &a = list.value()[p.first], &b = list.value()[p.second];
+        const std::string above = p.above == 1 ? a.info.name : p.above == 2 ? b.info.name : std::string();
+        clashes[a.info.name].push_back({b.info.name, p.why_pt, p.why_en, above});
+        clashes[b.info.name].push_back({a.info.name, p.why_pt, p.why_en, above});
+        const bool wrong = p.above == 2;   // the list is in load order: the first of the pair is the higher one
+        if (a.info.enabled && b.info.enabled)
+            for (const auto* x : {&a, &b}) {
+                const std::string& other = x == &a ? b.info.name : a.info.name;
+                hints[x->info.name].push_back({"warning", "mod.clash", "Este mod e \"" + other + "\" podem atrapalhar um ao outro. " + p.why_pt + (wrong ? " Deixe \"" + above + "\" acima na lista, sen\xC3\xA3o ele pode falhar." : std::string()),
+                                               "This mod and \"" + other + "\" can get in each other's way. " + p.why_en + (wrong ? " Keep \"" + above + "\" higher in the list, or it may fail." : std::string())});
+            }
+    }
     constexpr size_t kMaxRows = 300;
     for (const ModView& v : list.value()) {
         if (v.info.name == kMergedModName && !holds_textures(v.info)) {   // the player manages no extra mod: only the note on both
@@ -313,6 +331,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         r.swatch = swatch_of(r.name);
         r.made_by_manager = r.name == kMergedModName;
         if (auto ht = hints.find(r.name); ht != hints.end()) r.hints = ht->second;
+        if (auto cl = clashes.find(r.name); cl != clashes.end()) r.clash = cl->second;
         if (v.info.usable() && v.info.unread_files > 0) {
             std::string en, pt;
             for (const UnreadGroup& g : v.info.unread) {

@@ -67,3 +67,10 @@ All 7 files built from these packages have the same content, after unpacking, as
 
 The normal Install path recognises the package (`compat` finding `difference`). The folder gets `BUILT-LOCALLY.txt` with the
 author, version, link and credit, and counts as built on this PC.
+
+## Protected files (`.sdat`)
+
+The disc holds each script twice: `script/m02.luabnd.dcx.sdat` in the console's protected form and `script/m02.luabnd.dcx`
+open, with the same content. The manager never opens the protected one. A package that changes the `.sdat` reads the open
+copy beside it and writes the result under the `.sdat` name, which is the one the game loads. A copy of the game without
+the open files cannot build the mod: the install stops with "made for another copy of the game" and changes nothing.

@@ -232,6 +232,11 @@ FixtureBackend::FixtureBackend(Fixture f) {
         }
     }
     setup_.mods_present = 5;
+    if (f == Fixture::Clash) {   // the last one is off, clashes with the one above it and has to be higher than it when both are on
+        const char *pt = "O segundo j\xC3\xA1 traz o primeiro dentro dele.", *en = "The second already has the first one inside.";
+        lib_.mods[4].clash.push_back({kHdui, pt, en, kRebal});
+        lib_.mods[3].clash.push_back({kRebal, pt, en, kRebal});
+    }
     if (f == Fixture::Open) running_ = true;
     if (f == Fixture::FirstDone) {
         ModRow only = lib_.mods.front();

@@ -11,7 +11,7 @@ with SHA-256. `tests/fixtures/catalog/index.json` is a complete example (made-up
 Entry: `id` (`[a-z0-9._-]`, unique), `name`, `author`, `description` ({"pt-BR","en"} or a string), `category`
 (language | visual | fixes | gameplay | other), `homepage` and `thumbnail` (https only), `version`, `size`, `downloads`,
 `updated`, `created`, `online` (look | gameplay | unknown: shown before install; the real answer is computed from the
-files after), `badge`, `changelog`, `requires` (ids, installed first in the same operation), `soon`, `hidden`,
+files after), `badge`, `changelog`, `requires` (ids, installed first in the same operation), `conflicts` (ids of mods that get in the way of this one: the player is warned and keeps both or one of them), `contains` (ids this mod already has inside: the same warning, and this one is put higher in the order), `soon`, `hidden`,
 `source`, `variants`.
 
 Sources: `{"kind":"github","repo":"owner/name","asset":"Mod-*.zip"}` (the asset may use `*` and `?`);

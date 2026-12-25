@@ -272,13 +272,12 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .kc { display: inline-block; flex: none; white-space: nowrap; min-width: 24dp; height: 22dp; padding: 0 8dp; margin-right: 4dp; border: 1dp #6a634f; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 20dp; text-align: center; }
 .kc .ic { width: 10dp; height: 10dp; margin: 0; }
 .pg { display: inline-block; width: 26dp; height: 26dp; margin-right: 4dp; }
-.g-ud { decorator: image(g_ud); }
+.g-ud { width: 22dp; height: 22dp; margin: 2dp 6dp 2dp 2dp; decorator: image(../icons/dpad_ud.png contain center center); image-color: #f0bd45; }
 .g-cross { decorator: image(g_cross); }
 .g-circ { decorator: image(g_circ); }
 .g-tri { decorator: image(g_tri); }
 .g-sq { decorator: image(g_sq); }
-.g-l1 { decorator: image(g_l1); }
-.g-r1 { decorator: image(g_r1); }
+.ksh { display: inline-block; flex: none; min-width: 20dp; height: 23dp; padding: 0 6dp; margin-right: 4dp; border: 1dp #7d755e; border-radius: 6dp; background-color: #0b0a09; color: #efe3c4; font-size: 14dp; font-weight: bold; line-height: 22dp; letter-spacing: 0.5dp; text-align: center; }
 .ksel { display: inline-block; height: 22dp; padding: 0 10dp; margin-right: 4dp; border: 1dp #6a634f; border-radius: 8dp; background-color: #0b0a09; color: #d6c9ab; font-size: 11dp; line-height: 20dp; letter-spacing: 1.2dp; text-transform: uppercase; text-align: center; }
 .xb { display: inline-block; width: 24dp; height: 24dp; border-radius: 12dp; margin-right: 4dp; text-align: center; line-height: 25dp; font-weight: bold; font-size: 13.5dp; background-color: #1d1b17; border: 1dp #6a634f; }
 .xb.xa { color: #8fc27a; }
@@ -424,7 +423,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .frows { flex: 1; min-width: 0; padding: 8dp 10dp 2dp 10dp; }
 .fbox .chips { margin-bottom: 0; }
 .fbox .filters > .seg { display: flex; flex-direction: row; }
-#win.narrow .fkey { width: 56dp; font-size: 12dp; } #win.narrow .frows { padding: 7dp 4dp 1dp 7dp; } #win.narrow .fbox .chip { margin-right: 4dp; padding: 3dp 7dp; }
+#win.narrow .fkey { width: 56dp; font-size: 12dp; } #win.narrow .frows { padding: 7dp 4dp 1dp 7dp; } #win.narrow .fbox .chip { margin-right: 3dp; padding: 3dp 5dp; font-size: 12.5dp; letter-spacing: 0; } #win.narrow .fbox .chip .cbx { margin-right: 4dp; }
 .fbox.on { border-color: #d6a850; }
 .fbox.on .fkey { border-right-color: #d6a850; background-color: #6a4a1ec0; color: #ffe9bd; }
 .stk { display: inline-block; width: 22dp; height: 22dp; border: 1dp #6a634f; border-radius: 12dp; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 21dp; text-align: center; margin-right: 4dp; }
@@ -963,7 +962,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.short .gbig { height: 176dp; } #win.short .garr .ic { margin-top: 74dp; }
 
 /* ---- Library: three buttons of the same size and weight, each with its own colour ---- */
-.btn.rndbig.bred { border-color: #c8584a; decorator: vertical-gradient(#6a211c #3c110e); color: #ffe6dc; }
+/* the reds of the player's own life bar in the game, measured on a picture of it: the bright half when chosen, the dark half at rest */
+.btn.rndbig.bred { border-color: #944044; decorator: vertical-gradient(#5e1b19 #290503); color: #ffe6dc; }
 .btn.rndbig.bred:hover, .btn.rndbig.bred.kb { border-color: #ffb3a4; decorator: vertical-gradient(#8a2e27 #511814); }
 .btn.rndbig.bgreen { border-color: #8aa765; decorator: vertical-gradient(#34451f #1c2710); }
 .btn.rndbig.bgreen:hover, .btn.rndbig.bgreen.kb { border-color: #cfe5ae; decorator: vertical-gradient(#465d2a #293917); }
@@ -998,7 +998,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 /* ---- Options / Start: the quick menu ---- */
 .qlist { display: flex; flex-direction: column; margin: 12dp 0 0 0; }
 .btn.qline { display: flex; flex-direction: row; align-items: center; margin: 0 0 8dp 0; padding: 9dp 14dp; text-align: left; letter-spacing: 0; font-size: 16dp; }
-.btn.qline .qk { width: 54dp; flex: none; text-align: left; }
+.btn.qline .qk { display: flex; align-items: center; width: 88dp; height: 26dp; flex: none; text-align: left; }
 /* ---- Library: the three buttons share one line; the card under the list says how many mods are on and where they can be played together ---- */
 .actions.three { flex-wrap: nowrap; }
 .actions.three .btn.rndbig { flex: 1 1 auto; min-width: 0; max-width: 310dp; margin-right: 8dp; }
@@ -1057,3 +1057,65 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .hopt .ic { flex: none; width: 24dp; height: 24dp; margin-right: 14dp; }
 .hopt > div > b { font-size: 18dp; }
 .hopt.kb { border-color: #efe3c4; background-color: #5a575088; }
+
+/* ---- Play: the largest thing of the header, with a light behind it and, with a controller, the buttons that press it ---- */
+#play { position: relative; }
+.pglow { position: absolute; left: -34dp; right: -34dp; top: -24dp; bottom: -24dp; decorator: image(../icons/glow.png fill); image-color: #b8301c48; }
+.play { position: relative; padding: 2dp 32dp 3dp 32dp; text-align: center; border-color: #c8584a; }
+.play .pl1 { display: block; font-size: 21dp; line-height: 25dp; font-weight: bold; letter-spacing: 4dp; }
+.play .pl2 { display: block; height: 19dp; line-height: 19dp; letter-spacing: 0; font-size: 12dp; color: #e8cfc0; white-space: nowrap; }
+.play .pl2 .ksel { height: 16dp; line-height: 15dp; font-size: 9.5dp; padding: 0 7dp; margin: 0; vertical-align: middle; }
+.play .pl2 .kc { height: 16dp; line-height: 15dp; font-size: 9.5dp; padding: 0 6dp; margin: 0; vertical-align: middle; }
+.play .pl2 .pg, .play .pl2 .xb { width: 17dp; height: 17dp; line-height: 17dp; font-size: 11dp; margin: 0; vertical-align: middle; }
+#playfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background-color: #e6503a90; }
+.play .pl1, .play .pl2 { position: relative; }
+.play:hover, .play.kb { border-color: #fff0d0; decorator: vertical-gradient(#c23a2e #7c1f19); }
+.play.disabled { border-color: transparent; }
+#win.hl3 .play { padding: 2dp 22dp 3dp 22dp; } #win.hl4 .play { padding: 2dp 14dp 3dp 14dp; } #win.hl4 .play .pl1 { font-size: 18dp; letter-spacing: 2dp; }
+
+/* ---- the Library's three buttons under the ring or the mouse: filled with their own colour and dark letters, so there is no doubt which one it is ---- */
+.btn.rndbig:hover, .btn.rndbig.kb { decorator: vertical-gradient(#f4cf80 #c8933c); border-color: #fff6de; color: #1c1206; }
+.btn.rndbig.bred:hover, .btn.rndbig.bred.kb { decorator: vertical-gradient(#7a2e2f #490d0b); border-color: #ffd9c8; color: #fff4ea; }
+.btn.rndbig.bgreen:hover, .btn.rndbig.bgreen.kb { decorator: vertical-gradient(#cbe3a4 #86a65c); border-color: #f6ffe6; color: #10180a; }
+.btn.rndbig.bplain:hover, .btn.rndbig.bplain.kb { decorator: vertical-gradient(#eee6d0 #aba48f); border-color: #fffaf0; color: #16140f; }
+.btn.rndbig:hover b, .btn.rndbig.kb b, .btn.rndbig:hover .rs, .btn.rndbig.kb .rs { color: #16100a; }
+.btn.rndbig:hover .ic, .btn.rndbig.kb .ic { image-color: #16100a; }
+/* the red one stays red when chosen: a stronger, dark red with light text (a light red reads as pink) */
+.btn.rndbig.bred:hover b, .btn.rndbig.bred.kb b { color: #fff4ea; }
+.btn.rndbig.bred:hover .rs, .btn.rndbig.bred.kb .rs { color: #ffe2d4; }
+.btn.rndbig.bred:hover .ic, .btn.rndbig.bred.kb .ic { image-color: #ffe2d4; }
+
+/* ---- a box to tick under the ring: a thick red frame, and its whole line lights up ---- */
+.optrow.rtick { cursor: pointer; align-items: center; padding: 5dp 8dp; border: 2dp transparent; }
+.optrow.rtick .switch { margin-top: 0; margin-left: 0; }
+.optrow.rtick:hover { background-color: #ffffff0c; }
+.optrow.rtick.kb { background-color: #7a241f70; border-color: #e0503f; }
+.optrow.rtick.kb .switch, .switch.kb { border-color: #ff6a55; background-color: #4a1512; }
+
+/* ---- "Installed": a button that says what it does once it is chosen ---- */
+.instb { cursor: pointer; }
+.ibtn.done.instb { width: 100%; box-sizing: border-box; border: 2dp #55663f; }
+.instb .i1, .instb .i2 { white-space: nowrap; }
+.instb .i2 { display: none; }
+.instb .i1 .il { color: #9bb77f; margin: 0 6dp 0 0; } .instb .i1 .ic { image-color: #9bb77f; margin: 0; }
+.instb .i2 .il { color: #ffe0d6; margin: 0; } .instb .i2 .ic { image-color: #ffe0d6; margin: 0 6dp 0 0; }
+.btn.small.instb .il { font-size: 12dp; letter-spacing: 0.6dp; }
+.instb:hover .i1, .instb.kb .i1 { display: none; }
+.instb:hover .i2, .instb.kb .i2 { display: inline; }
+.ibtn.done.instb:hover, .ibtn.done.instb.kb { decorator: vertical-gradient(#8a2e27 #511814); border-color: #e6d7b0; }
+
+.side .by .nw { white-space: nowrap; color: #c4bba2; }
+.side .ptitle .by .link { margin: 0; padding: 2dp 1dp; }
+.side .ptitle .by .pg2 { display: block; margin-top: 1dp; }
+.coopb .oms { display: none; }
+#win.narrow .coopb .oml { display: none; } #win.narrow .coopb .oms { display: inline; }
+#win.narrow .coopb { padding: 6dp 12dp; } #win.narrow .coopb .cbh { font-size: 13dp; } #win.narrow .coopb .cbd { font-size: 13dp; } #win.narrow .coopb .btn { padding: 5dp 7dp; margin-left: 6dp; } #win.narrow .coopb .cbn { margin-right: 9dp; padding-right: 9dp; }
+/* ---- one big button across the list: Restore's "create", with what it does ---- */
+.actions .btn.rndbig.wide { display: flex; flex: 1 1 auto; margin-right: 0; padding: 8dp 18dp 9dp 14dp; white-space: normal; }
+.actions .btn.rndbig.wide .rt { flex: 1 1 0; }
+.actions .btn.rndbig.wide b { font-size: 18dp; margin-bottom: 2dp; }
+.actions .btn.rndbig.wide .rs, #win.tiny .actions .btn.rndbig.wide .rs { display: block; font-size: 13dp; line-height: 1.25; }
+/* ---- "Play now?": the tick stands left of the buttons ---- */
+.optrow.rtick.ask { margin: 0 auto 0 -10dp; align-self: center; font-size: 14.5dp; }
+.optrow.rtick.ask .switch { margin-right: 10dp; }
+.optrow.rtick.ask .grow { flex: none; }

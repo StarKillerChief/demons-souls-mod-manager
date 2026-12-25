@@ -56,6 +56,7 @@ add_library(desmm_core STATIC
     src/core/randomizer_game.cpp
     src/core/manager_randomizer.cpp
     src/core/pair.cpp
+    src/core/incompatible.cpp
     src/core/conflicts.cpp
     src/core/texmerge.cpp
     src/core/media.cpp

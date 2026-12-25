@@ -48,6 +48,10 @@ Issue build_issue(const Localizer& loc, const IssueFacts& facts);
 /// The block of the report dialog about the mods that go with it (`full`: with the code; else only the tick).
 /// The page of an installed mod, where its author reads comments ("" = none known).
 std::string mod_page_of(const ModRow& m);
+/// The page a Library row leads to: its own, else the one its catalog entry names ("" = none).
+std::string library_page_of(const AppState& s, const ModRow& m);
+/// "https://github.com/<owner>/..." -> the owner ("" for any other address).
+std::string github_owner(const std::string& page);
 /// What the clipboard carries to an author's page: the mod, both programs' versions and an empty "what happened".
 std::string author_message(const AppState& s, const Localizer& loc, const ModRow& m);
 /// A prefilled GitHub issue that asks for something: a mod's update, or that a mod works here.

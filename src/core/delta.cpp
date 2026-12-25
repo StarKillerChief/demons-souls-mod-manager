@@ -2,6 +2,7 @@
 #include "desmm/delta.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <cstring>
 #include <unordered_map>
 
@@ -209,6 +210,18 @@ uint64_t bytes_also_in_source(const std::string& literal, const std::string& src
     return found;
 }
 
+fs::path delta_source_path(const fs::path& usr, const std::string& rel) {
+    const fs::path disc = usr / path_from_utf8(rel);
+    const std::string low = ascii_lower(rel), ext = ".sdat";
+    if (low.size() <= ext.size() || low.compare(low.size() - ext.size(), ext.size(), ext) != 0) return disc;
+    char head[4] = {};
+    std::ifstream f(disc, std::ios::binary);
+    if (f && f.read(head, 4) && std::string(head, 4) != std::string("NPD\0", 4)) return disc;   // an open file under this name
+    const fs::path open = usr / path_from_utf8(rel.substr(0, rel.size() - ext.size()));
+    std::error_code ec;
+    return fs::is_regular_file(open, ec) ? open : disc;
+}
+
 Result<DeltaBuild> write_delta_package(const fs::path& mod, const fs::path& usr, const fs::path& out_zip, const DeltaManifest& info) {
     std::error_code ec;
     if (!fs::is_directory(mod, ec)) return make_error(ErrorCode::NotFound, path_to_utf8(mod), "That mod folder does not exist.", "");
@@ -228,7 +241,7 @@ Result<DeltaBuild> write_delta_package(const fs::path& mod, const fs::path& usr,
             continue;
         }
         if (!delta_path_ok(rel)) return make_error(ErrorCode::InvalidArgument, rel, "A difference package cannot name the file " + rel + ".", "");
-        const fs::path disc = usr / path_from_utf8(rel);
+        const fs::path disc = delta_source_path(usr, rel);
         if (!fs::is_regular_file(disc, ec))
             return make_error(ErrorCode::InvalidArgument, rel, "Your game has no file " + rel + ". A difference package only carries changes to the game's files.",
                               "A new file is the author's own: share it as an ordinary mod.");

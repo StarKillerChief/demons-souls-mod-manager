@@ -374,7 +374,7 @@ TEST(catalog_with_no_cache_and_no_network_reports_plainly_and_the_builtin_entry_
     auto m = Manager::open(o);
     auto cat = m.value()->catalog_refresh(true);
     CHECK_OK(cat);
-    CHECK_EQ(cat->entries.size(), size_t(1));                    // the translation is built in
+    CHECK_EQ(cat->entries.size(), size_t(2));                    // the translation and the stamina mod are built in
     CHECK_EQ(cat->entries[0].id, std::string("ptbr"));
     CHECK(cat->entries[0].installable());
     CHECK_EQ(cat->sources.size(), size_t(2));

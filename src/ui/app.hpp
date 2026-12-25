@@ -40,6 +40,8 @@ struct AppSettings {
     std::string program_dir;      // the Soulbrandt folder the player picked
     bool setup_done = false;
     bool fog_paused = false;      // the player paused the animated fog behind the window
+    bool play_ask = true;         // "Play now?" before the game opens (off = the player ticked "do not ask again")
+    std::set<std::string> clash_ok;   // "mod a|mod b": the player keeps both on, warned; not asked again
 };
 
 /// A thread safe queue of things to run on the main (UI) thread.
@@ -300,6 +302,13 @@ private:
     // input glue
     void handle_ui_action(UiAction a);
     void move_focus(Dir d);
+    bool change_panel(Dir d);
+    void ask_clash(const std::string& mod, const std::string& other);
+    void check_clashes();
+    std::set<std::string> clash_asked_;   // pairs already asked about while both were on
+    double play_hold_ = -1;               // seconds Start / Options has been held (-1 = not held): a tap is the quick menu, a hold is Play
+    void tick_play_hold(double dt);
+    void show_play_hold();
     void refresh_nav_rects();              // where every focusable thing is now (scrolling moves them without a rebuild)
     Rml::Element* scroller_of(Rml::Element* e) const;   // the scrolling box e is in, or null
     Rml::Element* stick_scroller() const;  // what the right stick scrolls: the dialog, the side panel or the list
@@ -380,6 +389,7 @@ private:
     std::string kb_focus_;            // the element with the keyboard focus ring
     std::string focus_after_refresh_;   // after an uninstall: the neighbouring row takes the focus once the list is back (never another Desinstalar)
     std::string panel_origin_;        // Explore: the card the focus was on when it moved into the side panel (B goes back to it)
+    std::string top_origin_;    // the panel's thing Up left from, when that led to the header: Down goes back to it
     std::string foot_origin_;   // what had the focus when Down reached the bottom bar
     bool panel_focus_pending_ = false;   // Explore: a card was chosen with the keyboard / controller; the focus moves to the panel once its files are there
     bool kb_mode_ = false;            // the last input was keyboard / controller
@@ -394,6 +404,7 @@ private:
     float scroll_v_ = 0;              // right stick, -1..1 after the dead zone
     bool dirty_ = false;
     void fit_header();
+    void fit_description();
     bool header_fits() const;
     void fit_footer();
     bool footer_fits() const;

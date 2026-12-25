@@ -121,6 +121,12 @@ struct ModHint {
     std::string text_en;
 };
 
+/// Another installed mod that gets in the way of this one when both are on (incompatible.hpp).
+struct ClashRow {
+    std::string name, why_pt, why_en;
+    std::string above;                // with both on, this one of the two has to be higher in the order ("" = not known)
+};
+
 struct ModRow {
     std::string name;                 // the folder name: the mod's identity everywhere
     std::string version;              // "" when unknown
@@ -137,6 +143,8 @@ struct ModRow {
     std::string options;              // generated mods: "fonts=novas"
     bool generated = false;           // built on this PC from the player's own game (the PT-BR translation)
     bool adapted = false;             // converted by the manager so that Soulbrandt loads it (label "Adaptado pelo Mod Manager")
+    /// One of our own mods: also built on the player's PC, but nothing of another author was adapted.
+    bool ours() const { return page_url.rfind("https://github.com/StarKillerChief/", 0) == 0; }
     std::string adapted_for;          // the Soulbrandt version it was made and tested for ("" = not adapted)
     std::string catalog;              // the catalog entry it came from ("" = not from the catalog)
     std::string extra;                // set when this folder is an optional extra of `catalog`
@@ -161,6 +169,7 @@ struct ModRow {
     uint32_t swatch = 0;              // a flat colour for the list thumbnail (0xRRGGBB)
     bool made_by_manager = false;     // the "Combined mods" mod: built here from other mods, pinned above them, no handles
     std::vector<ModHint> hints;       // check remarks about this mod
+    std::vector<ClashRow> clash;      // installed mods it gets in the way of, on or off
     int64_t nexus_mod_id = 0;         // its Nexus page (0 = none), for a problem report's link
     std::string page_url;             // its GitHub page ("" = none)
     std::vector<NeedLine> needs;      // set only when one of them is missing or off

@@ -32,6 +32,11 @@ struct DeltaManifest {
     std::vector<DeltaFile> files;
 };
 
+/// The player's copy of `rel` that a package reads. The disc holds the scripts twice: "x.dcx.sdat" in the console's protected
+/// form, which is never opened here, and "x.dcx" with the same content. For a protected file this is the open copy beside
+/// it; when there is none, the path of the protected file comes back and its checksum will not match any package.
+std::filesystem::path delta_source_path(const std::filesystem::path& game_usrdir, const std::string& rel);
+
 Result<DeltaManifest> parse_delta_manifest(const std::string& json);
 std::string delta_manifest_json(const DeltaManifest& m);
 

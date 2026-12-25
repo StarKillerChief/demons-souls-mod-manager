@@ -90,7 +90,7 @@ Disabled and locked controls are exempt and listed. Exit code 1 when anything is
 
 ## Collections page and Explore layout (wave 6)
 
-- Collections is one pane with two tabs ("Compartilhar o meu jogo" / "Instalar a coleção de um amigo"). The tabs are ordinary buttons reached with the arrows or the d-pad; PgUp/PgDn and LB/RB keep switching the main tabs.
+- Collections is one pane with two tabs ("Compartilhar os meus mods" / "Instalar a coleção de um amigo"). The tabs are ordinary buttons reached with the arrows or the d-pad; PgUp/PgDn and LB/RB keep switching the main tabs.
 - The code is shown on one line (start + ellipsis) with the real character count. "Copiar código" copies the whole code; the pasted field also shows one line but keeps and parses the full text.
 - Ready-made catalogue collections appear under the paste field only when the catalogue has any (`kShowReadyCollections` in `views_catalog.cpp`).
 - The merged texture pack is never part of an exported collection.

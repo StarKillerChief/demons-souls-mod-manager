@@ -201,8 +201,14 @@ std::string install_progress_html(const AppState& s, const Localizer& loc, const
     return h;
 }
 
+// "Installed" is a button too: under the ring or the mouse it says what pressing it does, and asks before doing it.
+std::string installed_button(const Localizer& loc, const ModRow& inst, const std::string& cls) {
+    return "<button class=\"" + cls + " instb\" data-act=\"rm|" + html_escape(inst.name) + "\" data-nav=\"side\"><span class=\"i1\"><span class=\"il\">" + html_escape(upper_utf8(loc.tr("ex.installed"))) + "</span>" + ico("check") +
+           "</span><span class=\"i2\">" + ico("trash") + "<span class=\"il\">" + html_escape(upper_utf8(loc.tr("uninstall"))) + "</span></span></button>";
+}
+
 std::string install_done_html(const Localizer& loc, const ModRow& inst) {
-    std::string h = "<div class=\"inst\"><div class=\"ibtn done\"><span class=\"il\">" + html_escape(upper_utf8(loc.tr("ex.installed"))) + "</span><span class=\"ic ic-check\"></span></div>";
+    std::string h = "<div class=\"inst\">" + installed_button(loc, inst, "ibtn done");
     h += "<div class=\"icap\">" + html_escape(loc.tr(inst.on ? "ex.installed_on" : "ex.installed_off")) + "</div></div>";
     return h;
 }
@@ -475,7 +481,7 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
         act = "<div class=\"fbar\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + " " + std::to_string(job_percent(*job)) + "%</span><span class=\"jb\" data-act=\"cancel|" + std::to_string(job->id) +
               "\" data-nav=\"side\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span></div><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(*job)) + "%\"></i></div></div>";
     } else if (inst) {
-        act = "<span class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("ex.installed")) + "</span></span>";
+        act = installed_button(loc, *inst, "btn small");
         if (!inst->update.empty()) act += btn("small primary", "upd|" + inst->name, "side", html_escape(loc.tr("upd.to", {inst->update})));
     } else if (v.unsupported) {
         act = btn("small sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.page.open")));
@@ -539,9 +545,9 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"nxauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author) + " " + ico("globe") +
                            "</span> · <span class=\"link ext\" data-act=\"nxpage|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr("nx.page_on")) + " " + ico("globe") + "</span></div>";
     const std::string pictures = head ? gallery_html(s, loc, c.id) : std::string();
-    std::string h = !pictures.empty() ? pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by : head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>" : by;
+    std::string h = !pictures.empty() ? pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by : head ? "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>" : std::string();   // the Library says all this above its tabs
     // 2 · short description, 2 lines + Read more
-    const bool long_desc = desc.size() > 130 || !c.details.empty();
+    const bool long_desc = desc.size() > 60;   // may be more than two lines: App::fit_description measures it and takes the button away when it is not
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
     // the main action beside "Read more": always in the same place, however many notices the mod has; the open text pushes both down
     const bool blocked = cp.pre_block;
@@ -553,7 +559,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
             if (nx.user_known && !nx.premium) note = "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
         }
     if (long_desc || !go.empty())
-        h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
+        h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
     if (adapts_on_install(c.nexus_mod_id)) {
         const bool have = installed_files(s, c) > 0;
@@ -581,7 +587,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     // 5 · the page and the Library
     if (c.detail_loaded) {
         h += "<div class=\"sbtns pact\">" + btn("sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.open_on"))) + "</div>";
-        if (installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", html_escape(loc.tr("ex.see_lib"))) + "</div>";
+        if (head && installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", html_escape(loc.tr("ex.see_lib"))) + "</div>";
     }
     // 6 · the facts in a 3-column grid
     h += "<div class=\"kvg\">";
@@ -606,7 +612,6 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
     if (const std::string pictures = head ? gallery_html(s, loc, c.id) : std::string(); !pictures.empty()) h = pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by;
     else if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
-    else h = by;
     h += covered_box_html(s, loc, c);
     h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
     h += "<div class=\"kv\">";
@@ -646,7 +651,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         h += "<div class=\"sbtns\">" + btn("disabled", "", "side", html_escape(loc.tr("soon")), true) + "</div>";
     } else if (inst) {
         h += install_done_html(loc, *inst);
-        h += "<div class=\"sbtns\">" + btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib")));
+        h += "<div class=\"sbtns\">" + (!head ? std::string() : btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib"))));
         if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
         h += "</div>";
     } else if (!c.installable) {

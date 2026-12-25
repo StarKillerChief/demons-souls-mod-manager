@@ -69,6 +69,8 @@ struct CatalogEntry {
     bool hidden = false;          // a part other mods need: not listed on its own
     bool soon = false;            // announced, not available
     std::vector<std::string> requires_;
+    std::vector<std::string> conflicts;   // ids of mods that get in the way of this one (incompatible.hpp)
+    std::vector<std::string> contains;    // ids of mods this one already has inside: warned like a conflict, and this one goes higher
     CatalogSource source;
     std::vector<CatalogVariant> variants;
     std::string origin;           // the index it came from

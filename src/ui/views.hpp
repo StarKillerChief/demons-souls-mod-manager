@@ -34,6 +34,7 @@ std::string filters_glyph(const AppState& s);   // the button that jumps to the 
 std::string page_tab_glyph(const AppState& s, bool next);
 std::string view_brand(const AppState& s, const Localizer& loc);
 std::string view_nav(const AppState& s, const Localizer& loc);     // the tabs in the header band
+bool can_play(const AppState& s);
 std::string view_play(const AppState& s, const Localizer& loc);
 std::string view_gamepill(const AppState& s, const Localizer& loc);
 std::string view_screen(const AppState& s, const Localizer& loc);

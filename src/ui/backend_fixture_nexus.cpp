@@ -26,7 +26,7 @@ struct Fx {
 };
 
 const Fx kMods[] = {
-    {4821, "Névoa suave de Boletaria (exemplo)", "Aurora", "Visuals and Graphics", "Névoa mais leve e luz mais limpa nas fortalezas.", 32072, "2026-09-02T10:00:00Z", false},
+    {4821, "Névoa suave de Boletaria (exemplo)", "Aurora", "Visuals and Graphics", "Névoa mais leve e luz mais limpa nas fortalezas. As tochas continuam como no disco, as sombras ficam mais fundas nos corredores e o céu do palácio deixa de estourar no branco quando você sai de um lugar escuro.", 32072, "2026-09-02T10:00:00Z", false},
     {1377, "Fonte maior para legendas (exemplo)", "Brasa", "User Interface", "Letras maiores e mais nítidas nos textos do jogo.", 21540, "2026-10-11T10:00:00Z", true},
     {2210, "Correção de cortes de luz (exemplo)", "Cinza", "Bug Fixes", "Tira os cortes de luz que aparecem em telas largas.", 18733, "2026-08-21T10:00:00Z", false},
     {3096, "Dificuldade ajustável (exemplo)", "Dragão", "Gameplay", "Escolha quanto os inimigos aguentam de dano.", 15310, "2026-11-01T10:00:00Z", false},

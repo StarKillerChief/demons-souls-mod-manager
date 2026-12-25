@@ -23,6 +23,7 @@
 #include "ui/views_catalog.hpp"
 #include "ui/catalog_rows.hpp"
 #include "ui/backend_fixture.hpp"
+#include "ui/views_updates.hpp"
 #include "desmm/collection.hpp"
 
 using namespace desmm::ui;
@@ -781,7 +782,7 @@ TEST(the_fixture_catalog_parses_through_the_real_parser_and_in_english) {
     CHECK(h.find("Example mod with three variations") != std::string::npos);
     CHECK(h.find("3 variations") != std::string::npos);
     s.screen = Screen::Collections;
-    CHECK(view_screen(s, l).find("Share my game") != std::string::npos);
+    CHECK(view_screen(s, l).find("Share my mods") != std::string::npos);
 }
 
 TEST(views_the_licences_modal_shows_the_text_and_the_memory_error_is_plain) {
@@ -1046,6 +1047,49 @@ TEST(ui_install_asks_for_the_nexus_sign_in_only_for_a_mod_on_nexus) {
                 if (r->from_nexus()) CHECK_EQ(fb.nexus_installs.size(), size_t(signed_in ? 1 : 0));
             }
     }
+}
+
+// The owner's rule (25/12): Up and Down stay in the panel that has the ring; only Left and Right change the panel.
+TEST(ui_nav_a_panel_keeps_up_and_down_and_the_footer_is_not_entered_by_direction) {
+    NavGraph g;
+    GroupOptions side, foot;
+    side.walk_rows = side.confine_down = true;
+    foot.no_side_entry = foot.no_dir_entry = true;
+    g.begin_rebuild();
+    g.add_group("list");
+    g.add_group("side", side);
+    g.add_group("foot", foot);
+    g.add_node("row", "list", {0, 100, 100, 40});
+    g.add_node("s1", "side", {200, 100, 50, 20});
+    g.add_node("s2", "side", {260, 100, 50, 20});   // beside s1
+    g.add_node("s3", "side", {400, 140, 50, 20});   // the next row, far to the right
+    g.add_node("f1", "foot", {200, 300, 50, 20});
+    g.end_rebuild();
+    CHECK(g.focus("s1"));
+    CHECK_EQ(g.next_in_group(Dir::Right), std::string("s2"));
+    CHECK(g.move(Dir::Down));
+    CHECK_EQ(g.focused(), std::string("s3"));
+    CHECK(!g.move(Dir::Down));   // the end of the panel: not the footer
+    CHECK_EQ(g.focused(), std::string("s3"));
+    CHECK(g.next_in_group(Dir::Down).empty());
+    CHECK(g.focus("row"));
+    CHECK(!g.move(Dir::Down));   // nor from the list
+    CHECK(g.focus("f1"));        // Tab and the mouse still reach it
+    CHECK(g.focus("s3"));
+    g.begin_rebuild();           // the page changed: the ring goes to the page, not to the nearer footer
+    g.add_group("list");
+    g.add_group("foot", foot);
+    g.add_node("row", "list", {0, 100, 100, 40});
+    g.add_node("f1", "foot", {400, 160, 50, 20});
+    g.end_rebuild();
+    CHECK_EQ(g.focused(), std::string("row"));
+}
+
+TEST(ui_the_authors_github_name_comes_from_a_github_page_only) {
+    CHECK_EQ(github_owner("https://github.com/StarKillerChief/demons-souls-pt-br"), std::string("StarKillerChief"));
+    CHECK(github_owner("https://github.com.evil.example/x/y").empty());
+    CHECK(github_owner("https://github.com/a%2fb/y").empty());
+    CHECK(github_owner("https://www.nexusmods.com/demonssouls/mods/1").empty());
 }
 
 TEST(ui_nav_graph_the_footer_is_only_entered_from_above) {

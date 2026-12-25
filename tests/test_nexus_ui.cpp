@@ -684,7 +684,10 @@ TEST(ui_the_about_box_holds_the_fog_switch_and_windows_reduced_motion_wins) {
     s.modal.kind = ModalKind::About;
     std::string h = view_modal(s, l);
     CHECK(has(h, "fogtog"));
-    CHECK(has(h, "switch on"));
+    CHECK(has(h, "switch on\" data-act=\"fogtog"));
+    CHECK(has(h, "switch on\" data-act=\"playask"));   // and the way back from "do not ask again"
+    s.play_ask = false;
+    CHECK(has(view_modal(s, l), "switch\" data-act=\"playask"));
     s.fog_paused = true;
     CHECK(!has(view_modal(s, l), "switch on"));
     s.fog_paused = false;

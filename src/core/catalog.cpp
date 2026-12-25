@@ -205,6 +205,12 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
         if (const Json* r = e.get("requires"); r && r->is_array())
             for (const Json& v : r->array)
                 if (v.is_string() && valid_id(v.string) && v.string != c.id) c.requires_.push_back(v.string);
+        if (const Json* r = e.get("conflicts"); r && r->is_array())
+            for (const Json& v : r->array)
+                if (v.is_string() && valid_id(v.string) && v.string != c.id && c.conflicts.size() < 50) c.conflicts.push_back(v.string);
+        if (const Json* r = e.get("contains"); r && r->is_array())
+            for (const Json& v : r->array)
+                if (v.is_string() && valid_id(v.string) && v.string != c.id && c.contains.size() < 50) c.contains.push_back(v.string);
         if (std::string bad = read_source(e.get("source"), c.source); !bad.empty()) {
             warn("\"" + c.id + "\" was left out: " + bad);
             continue;

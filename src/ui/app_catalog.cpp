@@ -512,6 +512,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         state_.screen = Screen::Library;
         state_.sel = a1;
         rebuild_regions(false);
+        if (kb_mode_ && nav_.focus("row|" + a1)) focus_node("row|" + a1);   // the mod itself, not whatever is nearest
         return true;
     }
     if (k == "curl") {

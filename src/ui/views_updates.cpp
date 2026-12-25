@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "ui/views_updates.hpp"
+#include "ui/views_catalog.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -152,7 +153,7 @@ std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, 
     // one card says both things: how many mods are on (large) and where they can be played together
     return "<div class=\"coopb" + std::string(gameplay_on ? " seam" : "") + "\"><div class=\"cbn\"><b>" + html_escape(loc.tr("count.big", {std::to_string(on), std::to_string(total)})) + "</b><span>" + html_escape(loc.tr("count.on")) +
            "</span></div><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div>" +
-           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div></div>";
+           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div>" + btn("small sec", "openmods", "main", ico("folder") + "<span class=\"oml\">" + html_escape(loc.tr("foot.openmods")) + "</span><span class=\"oms\">" + html_escape(loc.tr("openmods.short")) + "</span>") + "</div>";
 }
 
 namespace {
@@ -180,6 +181,21 @@ std::string mod_page_of(const ModRow& m) {
     const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
     if (id > 0) return nexus_mod_page(id);
     return m.page_url.compare(0, 8, "https://") == 0 ? m.page_url : std::string();
+}
+
+std::string library_page_of(const AppState& s, const ModRow& m) {
+    if (const std::string page = mod_page_of(m); !page.empty()) return page;
+    if (const CatalogRow* r = m.catalog.empty() ? nullptr : find_catalog_row(s.ex, m.catalog); r && r->homepage.compare(0, 8, "https://") == 0) return r->homepage;
+    return m.catalog == "ptbr" ? "https://github.com/StarKillerChief/demons-souls-pt-br" : "";
+}
+
+std::string github_owner(const std::string& page) {
+    const std::string head = "https://github.com/";
+    if (page.compare(0, head.size(), head) != 0) return {};
+    const std::string who = page.substr(head.size(), page.find('/', head.size()) - head.size());
+    for (unsigned char c : who)
+        if (!std::isalnum(c) && c != '-') return {};
+    return who;
 }
 
 std::string author_message(const AppState& s, const Localizer& loc, const ModRow& m) {
@@ -268,7 +284,7 @@ std::string report_mods_html(const AppState& s, const Localizer& loc, bool full)
     if (!s.rep.loaded) return "";
     const ReportSet& r = s.rep.mods;
     if (!r.any) return full ? "<p class=\"small muted\">" + html_escape(loc.tr("rep.mods.none")) + "</p>" : std::string();
-    const std::string tick = "<div class=\"optrow rtick\"><span class=\"switch" + std::string(s.rep.include ? " on" : "") + "\" data-act=\"repinc\" data-nav=\"modal\"><span class=\"knob\"></span></span><div class=\"grow\">" +
+    const std::string tick = "<div class=\"optrow rtick\" data-act=\"repinc\" data-nav=\"modal\"><span class=\"switch" + std::string(s.rep.include ? " on" : "") + "\"><span class=\"knob\"></span></span><div class=\"grow\">" +
                              html_escape(loc.tr("rep.mods.include")) + "</div></div>";
     if (!full) return tick;
     std::string h = "<div class=\"rmods\"><div class=\"rmh\">" + html_escape(loc.tr("rep.mods.title")) + "</div>";

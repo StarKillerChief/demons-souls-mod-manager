@@ -12,7 +12,7 @@ namespace desmm::ui {
 
 // Program: what Soulbrandt 0.2.2 added (changed programs, patches, plugins, open formats, new worlds).
 // Profile: the same, with a me3 mod profile deciding (the list is read only).
-enum class Fixture { Library, Found, Empty, FirstDone, Open, Program, Profile, Merged, His };
+enum class Fixture { Library, Found, Empty, FirstDone, Open, Program, Profile, Merged, His, Clash };
 
 class FixtureBackend final : public Backend {
 public:
@@ -80,7 +80,7 @@ public:
     std::vector<bool> collection_deferred;       // one per collection_install: were the Nexus mods left to the queue
     std::vector<Collection> saved_collections;   // what report_set matches against (tests)
     std::string last_report_mods;                // the collection code text the last report was given
-    OpResult launch_game() override { return {}; }
+    OpResult launch_game() override { last_url = "game:started"; return {}; }   // nothing opens: the tests read this
     std::vector<LocalFile> list_downloads(int) override {
         return {{"C:\\Fixture\\Downloads\\Névoa suave de Boletaria v1.2.zip", "Névoa suave de Boletaria v1.2.zip", 4404019, 1766300000},
                 {"C:\\Fixture\\Downloads\\Menu em alta resolução.7z", "Menu em alta resolução.7z", 9437184, 1766200000},

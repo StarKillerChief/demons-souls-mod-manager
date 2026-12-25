@@ -44,6 +44,7 @@ void NavGraph::end_rebuild() {
     float bd = std::numeric_limits<float>::max();
     for (const auto& [id, n] : nodes_) {
         if (!n.enabled || !reachable(n)) continue;
+        if (const auto g = groups_.find(n.group); g != groups_.end() && g->second.no_dir_entry) continue;   // never dropped into the footer
         float dx = n.r.cx() - focused_rect_.cx(), dy = n.r.cy() - focused_rect_.cy();
         float d = dx * dx + dy * dy;
         if (d < bd) { bd = d; best = id; }
@@ -101,6 +102,8 @@ std::string NavGraph::best_in(const std::string& from, Dir d, bool same_group_on
             const auto g = groups_.find(n.group);
             if (g != groups_.end() && g->second.no_side_entry) continue;
         }
+        if (n.group != fi->second.group)
+            if (const auto g = groups_.find(n.group); g != groups_.end() && g->second.no_dir_entry) continue;
         float dx = n.r.cx() - c.cx(), dy = n.r.cy() - c.cy();
         float primary, cross;
         switch (d) {
@@ -117,6 +120,46 @@ std::string NavGraph::best_in(const std::string& from, Dir d, bool same_group_on
         if (!overlap && cross > primary) continue;
         float s = primary + cross * (overlap ? 0.5f : 3.0f);
         if (s < bs) { bs = s; best = id; }
+    }
+    return best;
+}
+
+std::string NavGraph::next_row(const std::string& from, Dir d) const {
+    auto fi = nodes_.find(from);
+    if (fi == nodes_.end()) return {};
+    const Rect& c = fi->second.r;
+    auto beyond = [&](const Rect& r) {   // its middle is past this row's edge
+        return d == Dir::Down ? r.cy() > c.y + c.h - 1.f && r.cy() > c.cy() + 1.f : r.cy() < c.y + 1.f && r.cy() < c.cy() - 1.f;
+    };
+    const Rect* row = nullptr;   // the nearest thing on the next row
+    for (const auto& [id, n] : nodes_)
+        if (id != from && n.enabled && reachable(n) && n.group == fi->second.group && beyond(n.r))
+            if (!row || (d == Dir::Down ? n.r.cy() < row->cy() : n.r.cy() > row->cy())) row = &n.r;
+    if (!row) return {};
+    std::string best;
+    float bd = std::numeric_limits<float>::max();
+    for (const auto& [id, n] : nodes_) {   // of that row, the one nearest sideways
+        if (id == from || !n.enabled || !reachable(n) || n.group != fi->second.group || !beyond(n.r)) continue;
+        if (n.r.cy() < row->y || n.r.cy() > row->y + row->h) continue;
+        const float gap = std::max({n.r.x - (c.x + c.w), c.x - (n.r.x + n.r.w), 0.f}) * 1000.f + std::fabs(n.r.cx() - c.cx());
+        if (gap < bd) { bd = gap; best = id; }
+    }
+    return best;
+}
+
+std::string NavGraph::next_in_group(Dir d) const {
+    auto fi = nodes_.find(focused_);
+    if (fi == nodes_.end()) return {};
+    if (auto lk = fi->second.links.find(static_cast<int>(d)); lk != fi->second.links.end()) return lk->second;
+    if (d == Dir::Up || d == Dir::Down) return next_row(focused_, d);
+    const Rect& c = fi->second.r;
+    std::string best;
+    float bd = std::numeric_limits<float>::max();
+    for (const auto& [id, n] : nodes_) {
+        if (id == focused_ || !n.enabled || !reachable(n) || n.group != fi->second.group) continue;
+        if (!(n.r.y < c.y + c.h && n.r.y + n.r.h > c.y)) continue;
+        const float dx = d == Dir::Right ? n.r.cx() - c.cx() : c.cx() - n.r.cx();
+        if (dx > 0.5f && dx < bd) { bd = dx; best = id; }
     }
     return best;
 }
@@ -151,7 +194,9 @@ bool NavGraph::move(Dir d) {
     }
     std::string target;
     const auto own = groups_.find(cur.group);
-    if ((d == Dir::Up || d == Dir::Down) && own != groups_.end() && own->second.own_first) target = best_in(focused_, d, true);
+    if ((d == Dir::Up || d == Dir::Down) && own != groups_.end() && own->second.walk_rows) target = next_row(focused_, d);
+    else if ((d == Dir::Up || d == Dir::Down) && own != groups_.end() && own->second.own_first) target = best_in(focused_, d, true);
+    if (target.empty() && d == Dir::Down && own != groups_.end() && own->second.confine_down) return false;
     if (target.empty()) target = best_in(focused_, d, false);
     if (target.empty()) {
         auto g = groups_.find(cur.group);
