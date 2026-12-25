@@ -374,7 +374,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .grid .more .notice { margin-bottom: 0; }
 .opt.dim { opacity: 0.55; cursor: default; }
 .empty { flex: 1; overflow-y: auto; display: flex; flex-direction: row; justify-content: center; align-items: flex-start; padding: 24dp 32dp; margin-right: 12dp; }
-.ebox { width: 1040dp; padding: 28dp 40dp; decorator: ninepatch(dlgm, dlgm-in); }
+.ebox { width: 1120dp; padding: 28dp 40dp; decorator: ninepatch(dlgm, dlgm-in); }
 .empty p { font-size: 16dp; color: #b0a58c; line-height: 1.45; margin: 0 0 16dp 0; }
 .empty p.small { font-size: 13.5dp; margin: 8dp 0; }
 .empty p b { color: #efe3c4; }
@@ -874,11 +874,11 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .side .topact .btn { padding-left: 8dp; padding-right: 8dp; letter-spacing: 0; margin-right: 4dp; }
 #win.short .prompts.artbusy { display: none; }
 #win.mid .empty, #win.narrow .empty { padding: 8dp 20dp; }
-#win.mid .ebox, #win.narrow .ebox { padding: 18dp 36dp 24dp 36dp; }
-#win.mid .empty .stepper, #win.mid .empty p, #win.mid .empty .how, #win.narrow .empty p, #win.narrow .empty .how { margin-bottom: 8dp; margin-top: 0; }
+#win.mid .ebox, #win.narrow .ebox { padding: 22dp 36dp 26dp 36dp; }
 #win.mid .empty h2 { margin: 0 0 6dp 0; }
-#win.mid .empty .ecards { margin-bottom: 10dp; }
-#win.mid .empty .ecard { padding: 10dp 12dp; }
+#win.mid .empty .ecards { margin-bottom: 16dp; }
+#win.mid .empty .ecard { padding: 12dp 14dp; }
+#win.tiny .empty .ecard { padding: 10dp 12dp; }
 #win.mid .empty p.small { display: none; }
 .toastc.lift { margin-bottom: 46dp; }   /* above the job tray, never over its text */
 .codebox.one { flex: none; }
@@ -1020,14 +1020,31 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .coopb .cbn b { font-size: 22dp; }
 #win.narrow .coopb .cbn span { font-size: 14dp; }
 #win.narrow .coopb .cbn { margin-right: 12dp; padding-right: 12dp; }
-/* ---- the first page without mods: the logo first, the words under it, the three ways, then the randomizer as wide as they are ---- */
-.ebox .stepper, .ebox h2, .ebox p.lead, .ebox p.small { text-align: center; }
-.ebox .how { justify-content: center; }
+/* ---- the first page without mods: logo left, words and steps right, the three ways, then the randomizer as wide as they are ---- */
+.ebox .stepper { margin-bottom: 22dp; }
+.ehead { display: flex; flex-direction: row; align-items: center; margin-bottom: 24dp; }
+.ehead .brandlogo { flex: none; width: 320dp; height: 164dp; margin: 0 28dp 0 0; }
+.ehead .etxt { flex: 1; min-width: 0; }
+.ebox .etxt p.lead { margin: 0; }
+.eline { height: 1dp; background-color: #57513f; margin: 14dp 0; }
+.ebox .how { margin: 0; justify-content: space-between; }
+.ebox .how i { margin: 0 6dp; }
+.ebox .how span { white-space: nowrap; }
+.ebox p.small { text-align: center; }
 .ebox .ecard .tag { flex: none; font-weight: normal; }
-.ebox .rndentry .btn.rndbig { display: flex; justify-content: center; margin: 0; padding: 9dp 18dp 10dp 12dp; }
 .ebox .ecard .et .grow { white-space: nowrap; }
-#win.mid .ebox .brandlogo { width: 256dp; height: 131dp; margin: -20dp auto -14dp auto; }   /* the logo's picture has an empty rim */
+/* a file can be dropped here: the dashed frame of every drop place */
+.ecard.dashed { border-color: transparent; }
+.ecard.dashed .dz { image-color: #b8ab8a; }
+.ecard.dashed .dz.dt, .ecard.dashed .dz.db { height: 2dp; }
+.ecard.dashed .dz.dl, .ecard.dashed .dz.dr { width: 2dp; }
+.ebox .rndentry .btn.rndbig { display: flex; justify-content: center; margin: 0; padding: 9dp 18dp 10dp 12dp; }
+#win.mid .ebox .stepper { margin-bottom: 20dp; }
+#win.mid .ehead { margin-bottom: 22dp; }
+#win.mid .ehead .brandlogo { width: 290dp; height: 149dp; margin-right: 24dp; }
+#win.mid .eline { margin: 12dp 0; }
 #win.mid .ebox .rndentry .btn.rndbig { padding: 5dp 18dp 6dp 12dp; }
+#win.narrow .ebox .how { font-size: 15dp; }
 /* ---- "check for updates": update everything is the big one ---- */
 .actions.upd { flex-wrap: nowrap; }
 .actions.upd .big { flex: 1; font-size: 16dp; padding: 9dp 16dp; text-align: center; margin: 0 10dp 0 0; }

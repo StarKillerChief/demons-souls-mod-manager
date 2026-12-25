@@ -696,13 +696,14 @@ namespace {
 std::string empty_html(const AppState& s, const Localizer& loc) {
     std::string h = "<div class=\"empty\"><div class=\"ebox\">";
     if (s.show_stepper) h += stepper(s, loc, 2);
-    h += brand_logo(s, " big") + "<h2>" + html_escape(loc.tr("empty.title")) + "</h2><p class=\"lead\">" + loc.tr("empty.body") + "</p>";
+    // the logo on the left, as tall as the words on its right: title, what mods are, a line, the three steps
+    h += "<div class=\"ehead\">" + brand_logo(s, "") + "<div class=\"etxt\"><h2>" + html_escape(loc.tr("empty.title")) + "</h2><p class=\"lead\">" + loc.tr("empty.body") + "</p><div class=\"eline\"></div>";
     h += "<div class=\"how\"><div><b>1</b><span>" + html_escape(loc.tr("empty.how1")) + "</span></div><i>→</i><div><b>2</b><span>" + html_escape(loc.tr("empty.how2")) +
-         "</span></div><i>→</i><div><b>3</b><span>" + loc.tr("empty.how3") + "</span></div></div>";
+         "</span></div><i>→</i><div><b>3</b><span>" + loc.tr("empty.how3") + "</span></div></div></div></div>";
     h += "<div class=\"ecards\">";
     h += "<div class=\"ecard main\"><div class=\"et\">" + ico("search") + "<span>" + html_escape(loc.tr("empty.explore.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.explore.body")) + "</div>" +
          btn("primary", "go|explore", "main", html_escape(loc.tr("empty.explore.btn"))) + "</div>";
-    h += "<div class=\"ecard\"><div class=\"et\">" + ico("plus") + "<span>" + html_escape(loc.tr("empty.file.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.file.body")) + "</div>" +
+    h += std::string("<div class=\"ecard dashed\">") + kDashFrame + "<div class=\"et\">" + ico("plus") + "<span>" + html_escape(loc.tr("empty.file.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.file.body")) + "</div>" +
          btn("", "pcpick", "main", html_escape(loc.tr("pc.btn"))) + "</div>";
     h += "<div class=\"ecard sug\"><div class=\"et\"><span class=\"grow\">" + html_escape(loc.tr("empty.sug.title")) + "</span><span class=\"tag\">" + html_escape(loc.tr("empty.sug.tag")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.sug.body")) + "</div>";
     h += "<div class=\"sbtns\">" + btn("small primary", "sugptbr", "main", html_escape(loc.tr("empty.sug.btn"))) + "</div></div>";

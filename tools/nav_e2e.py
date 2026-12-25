@@ -1142,10 +1142,12 @@ def t22(size):
     ct = run(T, size, "coll-tags", "collections", ["probe .crow", "probe .crow .tag"], pad="ps5")
     rows, tags = ct[1].get("probe", []), ct[2].get("probe", [])
     check(T, size, "coll-tags", "cada mod da coleção diz o estado (instalado, desligado, nova versão)", len(rows) > 0 and len(tags) > len(rows) and all(t["label"].strip() for t in tags), str([t["label"] for t in tags]), shot=shot_of(ct[2]))
-    em = run(T, size, "first-page", "empty", ["probe .ecard", "probe .btn.rndbig", "probe .empty", "probe .brandlogo"], pad="ps5")
-    cards, rnd, page, logo = ([p["rect"] for p in em[i].get("probe", [])] for i in (1, 2, 3, 4))
+    em = run(T, size, "first-page", "empty", ["probe .ecard", "probe .btn.rndbig", "probe .empty", "probe .brandlogo", "probe .etxt", "probe .how > div", "probe .ecard.dashed"], pad="ps5")
+    cards, rnd, page, logo, txt, how, drop = ([p["rect"] for p in em[i].get("probe", [])] for i in range(1, 8))
     fits = len(cards) == 3 and len(rnd) == 1 and len(logo) == 1 and rnd[0][1] + rnd[0][3] <= page[0][1] + page[0][3]
     wide = fits and abs(rnd[0][0] - cards[0][0]) <= 3 and abs(rnd[0][0] + rnd[0][2] - cards[2][0] - cards[2][2]) <= 3
+    side = len(txt) == 1 and logo[0][0] + logo[0][2] <= txt[0][0] and len(how) == 3 and how[2][0] + how[2][2] <= txt[0][0] + txt[0][2] + 2 and max(h[1] for h in how) - min(h[1] for h in how) < 3
+    check(T, size, "first-page-head", "logo à esquerda, textos à direita, os três passos em uma linha, e o lugar de soltar arquivo pontilhado", side and len(drop) == 1, "%s %s %s" % (logo, txt, how), shot=shot_of(em[1]))
     check(T, size, "first-page", "a primeira página cabe na janela, e o Item Randomizer tem a largura dos três cartões", fits and wide, "%s %s %s" % (cards, rnd, page), shot=shot_of(em[1]))
     for key, want in (("y", "modal|close"), ("b", None), ("x", None)):
         st = run(T, size, "quick-" + key, "library", ["pad down", "pad start", "pad " + key, "wait 200"], pad="ps5")
