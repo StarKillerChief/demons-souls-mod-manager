@@ -570,7 +570,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
     else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + (pad ? "<span class=\"fk\">" + glyph(s, Pr::Fog) + "</span>" : std::string()) + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
         if (pad && s.modal.kind == ModalKind::None) h += "<span class=\"fmore\">" + glyph(s, Pr::Start) + html_escape(loc.tr("quick.title")) + "</span>";
-        h += btn("small report", "report", "foot", ico("flag") + html_escape(loc.tr("report")));   // the highlighted way to ask for help
+        h += btn("small report", "help", "foot", ico("flag") + html_escape(loc.tr("help.title")));   // the highlighted way to ask for help
         if (!pad) h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
     }
     if (!pad || s.screen == Screen::Setup) h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + html_escape(loc.tr("about")) + "</span>";
@@ -695,8 +695,9 @@ namespace {
 
 std::string empty_html(const AppState& s, const Localizer& loc) {
     std::string h = "<div class=\"empty\"><div class=\"ebox\">";
+    h += "<div class=\"ehead\"><div class=\"etxt\">";
     if (s.show_stepper) h += stepper(s, loc, 2);
-    h += "<h2>" + html_escape(loc.tr("empty.title")) + "</h2><p>" + loc.tr("empty.body") + "</p>";
+    h += "<h2>" + html_escape(loc.tr("empty.title")) + "</h2><p>" + loc.tr("empty.body") + "</p></div>" + brand_logo(s, "") + "</div>";
     h += "<div class=\"how\"><div><b>1</b><span>" + html_escape(loc.tr("empty.how1")) + "</span></div><i>→</i><div><b>2</b><span>" + html_escape(loc.tr("empty.how2")) +
          "</span></div><i>→</i><div><b>3</b><span>" + loc.tr("empty.how3") + "</span></div></div>";
     h += "<div class=\"ecards\">";
@@ -1194,8 +1195,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
                 }
             std::string h = "<h3>" + html_escape(loc.tr("uc.title")) + "</h3>";
             h += "<p class=\"small\">" + html_escape(avail.empty() && stuck.empty() ? loc.tr(s.updates_checked ? "uc.none" : "uc.unchecked") : plural(loc, "uc.count", avail.size() + stuck.size())) + "</p>";
-            h += "<div class=\"actions\">" + btn("small", "updcheck", "modal", ico("refresh") + html_escape(loc.tr(s.updates_checking ? "upd.checking" : "upd.check")), s.updates_checking) +
-                 btn(avail.empty() ? "small disabled" : "small primary", "updall", "modal", ico("down") + html_escape(loc.tr("updall")) + " (" + std::to_string(avail.size()) + ")", avail.empty()) + "</div>";
+            h += "<div class=\"actions upd\">" + btn(avail.empty() ? "big disabled" : "big primary", "updall", "modal", ico("down") + html_escape(loc.tr("updall")) + " (" + std::to_string(avail.size()) + ")", avail.empty()) +
+                 btn("again", "updcheck", "modal", ico("refresh") + html_escape(loc.tr(s.updates_checking ? "upd.checking" : s.updates_checked ? "upd.again" : "upd.check")), s.updates_checking) + "</div>";
             h += "<div class=\"dlist\">";
             for (const ModRow* mr : avail) {
                 auto it = s.updates.find(mr->name);
@@ -1215,7 +1216,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
                     h += "<div class=\"drow col\"><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(display_name(loc, u->name)) + "</div><div class=\"dst warn\">" + html_escape(loc.tr(u->ignored ? "uc.ignored" : "uc.nodigest")) + "</div></div></div>";
                 h += "</div>";
             }
-            return h + foot(btn("primary", "close", "modal", html_escape(loc.tr("close"))));
+            return h + foot(btn("sec", "close", "modal", html_escape(loc.tr("close"))));
         }
         case ModalKind::FolderPick: {
             std::string h = "<h3>" + html_escape(loc.tr("fp.title")) + "</h3><p class=\"small\">" + html_escape(loc.tr("fp.body")) + "</p><p class=\"small fp\"><b>" + html_escape(m.arg.empty() ? loc.tr("fp.drives") : m.arg) + "</b></p><div class=\"dlist\">";
@@ -1226,6 +1227,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             h += "</div><div class=\"sbtns\">" + btn("sec", "fpdialog", "modal", ico("folder") + html_escape(loc.tr("fp.dialog"))) + "</div>";
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn(m.arg.empty() ? "disabled" : "primary", "fpuse", "modal", html_escape(loc.tr("fp.use")), m.arg.empty()));
         }
+        case ModalKind::Help:
+        case ModalKind::HelpMods: return help_modal_html(s, loc);
         case ModalKind::Quick: {   // Options / Start: every line has its own button, shown on it
             auto line = [&](Pr p, const char* act, const std::string& text, bool off = false) {
                 const bool pad = s.prompt == "ps" || s.prompt == "xbox";
@@ -1233,7 +1236,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             };
             bool any_on = false;
             for (const auto& r : s.lib.mods) any_on = any_on || (r.on && !r.made_by_manager);
-            return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Context, "report", loc.tr("report")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
+            return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Context, "help", loc.tr("help.title")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
                    line(Pr::Fog, "fogtog", loc.tr(s.reduce_motion ? "fog.foot.os" : s.fog_paused ? "quick.fog.on" : "quick.fog.off"), s.reduce_motion) + line(Pr::TabNext, "openmods", loc.tr("foot.openmods")) +
                    line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
         }

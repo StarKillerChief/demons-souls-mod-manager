@@ -1358,6 +1358,7 @@ void App::do_action(const std::string& act) {
         Modal m;
         m.kind = ModalKind::UpdateCentre;
         open_modal(std::move(m));
+        if (!state_.updates_checked && !state_.updates_checking) check_updates_async(true);   // the button says "check": opening the window is asking
         return check_releases_async();
     }
     if (k == "unotes") {
@@ -2227,6 +2228,12 @@ Rml::Element* App::stick_scroller() const {
         for (const auto& [id, e] : nav_elements_)
             if (id.rfind("modal|", 0) == 0)
                 if (Rml::Element* sc = scroller_of(e)) return sc;
+        if (Rml::Element* box = element("modal")) {   // a text nobody can focus (the licences): the box that scrolls it
+            Rml::ElementList inside;
+            box->QuerySelectorAll(inside, ".lic, .mscroll, .dlist");
+            for (Rml::Element* e : inside)
+                if (e->GetClientHeight() > 0 && e->GetScrollHeight() > e->GetClientHeight() + 1) return e;
+        }
         return nullptr;
     }
     for (const char* id : {"listscroll", "sidescroll"})
@@ -2284,8 +2291,7 @@ void App::toggle_filters() {
         const std::string back = nav_.last_in_group("cards");
         if (back.empty() || !nav_.focus(back)) nav_.focus_first("cards");
     } else {
-        const std::string last = nav_.last_in_group("filters");
-        if (last.empty() || !nav_.focus(last)) nav_.focus("filters|input");
+        nav_.focus("filters|input");   // always the search field: the other filters are to its right and below
     }
     if (!nav_.focused().empty()) focus_node(nav_.focused());
 }
@@ -2375,9 +2381,7 @@ void App::click_focused() {
 void App::open_library_page(const std::string& name) {
     for (const auto& m : state_.lib.mods) {
         if (m.name != name) continue;
-        const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
-        if (id > 0) open_url_for("https://www.nexusmods.com/demonssouls/mods/" + std::to_string(id));
-        else if (m.page_url.compare(0, 8, "https://") == 0) open_url_for(m.page_url);
+        if (const std::string page = mod_page_of(m); !page.empty()) open_url_for(page);
         else set_toast(loc_.tr("lib.nopage"));
         return;
     }
@@ -2401,7 +2405,7 @@ void App::handle_ui_action(UiAction a) {
     }
     const bool in_modal = state_.modal.kind != ModalKind::None;
     if (state_.modal.kind == ModalKind::Quick) {   // each line's own button
-        const char* act = a == UiAction::Context ? "report" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::PageDown ? "about" : nullptr;
+        const char* act = a == UiAction::Context ? "help" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::PageDown ? "about" : nullptr;
         if (act) {
             if (nav_elements_.count(std::string("modal|quick|") + act)) do_action(std::string("quick|") + act);
             return;

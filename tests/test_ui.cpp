@@ -869,7 +869,7 @@ TEST(ui_the_footer_carries_the_fog_switch_and_the_windows_setting_locks_it) {
             s.screen = sc;
             const std::string b = view_foot(s, l);
             CHECK(b.find(std::string(pad) == "ps" ? ">R3<" : ">RS<") != std::string::npos);
-            CHECK(b.find("data-act=\"fogtog\"") != std::string::npos && b.find("data-act=\"report\"") != std::string::npos);
+            CHECK(b.find("data-act=\"fogtog\"") != std::string::npos && b.find("data-act=\"help\"") != std::string::npos);
             CHECK(b.find("data-act=\"openmods\"") == std::string::npos && b.find("data-act=\"about\"") == std::string::npos);
         }
     }

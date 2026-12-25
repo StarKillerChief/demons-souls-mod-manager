@@ -46,6 +46,15 @@ struct Issue {
 };
 Issue build_issue(const Localizer& loc, const IssueFacts& facts);
 /// The block of the report dialog about the mods that go with it (`full`: with the code; else only the tick).
+/// The page of an installed mod, where its author reads comments ("" = none known).
+std::string mod_page_of(const ModRow& m);
+/// What the clipboard carries to an author's page: the mod, both programs' versions and an empty "what happened".
+std::string author_message(const AppState& s, const Localizer& loc, const ModRow& m);
+/// A prefilled GitHub issue that asks for something: a mod's update, or that a mod works here.
+std::string build_request_url(const AppState& s, const Localizer& loc);
+/// The two windows of "Problems and requests" (ModalKind::Help and HelpMods).
+std::string help_modal_html(const AppState& s, const Localizer& loc);
+
 std::string report_mods_html(const AppState& s, const Localizer& loc, bool full);
 
 }  // namespace desmm::ui

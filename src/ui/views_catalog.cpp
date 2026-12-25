@@ -543,7 +543,17 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     // 2 · short description, 2 lines + Read more
     const bool long_desc = desc.size() > 130 || !c.details.empty();
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
-    if (long_desc) h += "<div class=\"rmore\"><span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span></div>";
+    // the main action beside "Read more": always in the same place, however many notices the mod has; the open text pushes both down
+    const bool blocked = cp.pre_block;
+    std::string go, note;
+    if (!waiting && c.detail_loaded && !blocked && nx.signed_in && !job)
+        if (const auto rec = recommended_files(s, c); !rec.empty()) {
+            go = fully_covered(s, c) ? btn("sec", "nxrec|" + c.id, "side", html_escape(loc.tr("sb.anyway")))
+                                     : btn("primary", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())})));
+            if (nx.user_known && !nx.premium) note = "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
+        }
+    if (long_desc || !go.empty())
+        h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
     if (adapts_on_install(c.nexus_mod_id)) {
         const bool have = installed_files(s, c) > 0;
@@ -552,19 +562,9 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     h += covered_box_html(s, loc, c);
     h += needs_block_html(s, loc, c);
     h += compat_notices_html(loc, s.lang, cp);
-    const bool blocked = cp.pre_block;
-    // the main action, as wide as the panel and before the list of files: a page with ten files needs one clear answer first
     if (waiting) {
         h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.waiting")) + "</span>");
         h += "<div class=\"sbtns\">" + btn("small ghost", "nxwaitstop|" + c.id, "side", html_escape(loc.tr("cancel"))) + "</div>";
-    } else if (c.detail_loaded && !blocked && nx.signed_in && !job) {
-        const auto rec = recommended_files(s, c);
-        if (!rec.empty()) {
-            h += "<div class=\"recgo\">" + (fully_covered(s, c) ? btn("sec wide", "nxrec|" + c.id, "side", html_escape(loc.tr("sb.anyway")))
-                                                              : btn("primary wide", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())}))));
-            if (nx.user_known && !nx.premium) h += "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
-            h += "</div>";
-        }
     }
     // 4 · the files (a download started for the whole page, e.g. from an nxm link, shows its progress first)
     if (job && job->key == c.id) h += install_progress_html(s, loc, *job, false);
@@ -811,7 +811,8 @@ std::string share_tab(const AppState& s, const Localizer& loc) {
     if (cs.share_text.empty()) {
         h += "<h2 class=\"ch\">" + html_escape(plural(loc, "coll.mine", mine.size())) + "</h2><div class=\"scroll clist\" id=\"listscroll\">";
         for (size_t i = 0; i < mine.size(); ++i)
-            h += coll_row(loc, i, mine[i]->name, mine[i]->version, mine[i]->on ? "" : "off", mine[i]->on ? "" : loc.tr("coll.row.off"), "");
+            h += coll_row(loc, i, mine[i]->name, mine[i]->version, mine[i]->on ? "on" : "off", loc.tr(mine[i]->on ? "coll.row.installed" : "coll.row.off"),
+                          mine[i]->update.empty() ? "" : "<span class=\"tag upd warnt\">" + html_escape(loc.tr("coll.row.update", {mine[i]->update})) + "</span>");
         h += "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.coop")) + " " + html_escape(loc.tr("coll.generate.note")) + "</p>";
         return h;
     }

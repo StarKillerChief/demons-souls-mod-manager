@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 9;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 10;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -254,27 +254,30 @@ Image fallback_frame() {   // 64 x 64, corners 20, thin line, transparent middle
     return im;
 }
 
-Image fallback_dlg() {   // 80 x 80, heavier ring with knobbed corners, dark opaque middle
-    Image im = blank(80, 80);
-    fill_rect(im, 0, 0, 80, 80, 12, 11, 15, 238);
+constexpr int kDlgW = 160, kDlgH = 136, kDlgCx = 72, kDlgCy = 60;   // the ornate frame: corners 72 x 60 (the whole ornament), a 16 x 16 middle
+
+Image fallback_dlg() {   // heavier ring with knobbed corners, dark opaque middle, nothing outside the ring
+    const int W = kDlgW, H = kDlgH;
+    Image im = blank(W, H);
+    fill_rect(im, 5, 5, W - 10, H - 10, 12, 11, 15, 238);
     auto ring = [&](int t, int r, int g, int b) {
         for (int i = 0; i < t; ++i) {
-            for (int x = 8; x < 72; ++x) {
+            for (int x = 8; x < W - 8; ++x) {
                 plot(im, x, 3 + i, r, g, b, 255);
-                plot(im, x, 76 - i, r, g, b, 255);
+                plot(im, x, H - 4 - i, r, g, b, 255);
             }
-            for (int y = 8; y < 72; ++y) {
+            for (int y = 8; y < H - 8; ++y) {
                 plot(im, 3 + i, y, r, g, b, 255);
-                plot(im, 76 - i, y, r, g, b, 255);
+                plot(im, W - 4 - i, y, r, g, b, 255);
             }
         }
     };
     ring(5, 70, 62, 54);
     for (int i = 0; i < 2; ++i) {
-        for (int x = 8; x < 72; ++x) plot(im, x, 3 + i, 112, 100, 86, 255);
-        for (int y = 8; y < 72; ++y) plot(im, 3 + i, y, 112, 100, 86, 255);
+        for (int x = 8; x < W - 8; ++x) plot(im, x, 3 + i, 112, 100, 86, 255);
+        for (int y = 8; y < H - 8; ++y) plot(im, 3 + i, y, 112, 100, 86, 255);
     }
-    const int cx[2] = {1, 80 - 17}, cy[2] = {1, 80 - 17};
+    const int cx[2] = {1, W - 17}, cy[2] = {1, H - 17};
     for (int a = 0; a < 2; ++a)
         for (int b = 0; b < 2; ++b) {
             fill_rect(im, cx[a], cy[b], 16, 16, 62, 55, 47, 255);
@@ -678,11 +681,11 @@ const std::vector<KitSprite>& kit_sprites() {
     static const std::vector<KitSprite> k = {
         // 8 px (1x) gutters between the big pieces: a 9-slice's outer column is sampled with bilinear filtering and would otherwise pick up the
         // neighbouring sprite's edge (the thin vertical lines beside every frame in wave 3 were the button bevel's and the old frame's edges)
-        {"frame", 0, 0, 64, 64},     {"dlg", 72, 0, 80, 80},      {"cell", 160, 0, 64, 40},   {"cellred", 232, 0, 64, 40},
+        {"frame", 0, 0, 64, 64},     {"cell", 160, 0, 64, 40},   {"cellred", 232, 0, 64, 40},
         {"orb_blue", 304, 0, 34, 35}, {"orb_red", 346, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 30, 96, 30, 30},
         {"g_lr", 60, 96, 30, 30},    {"g_l1", 90, 96, 30, 30},    {"g_circ", 120, 96, 30, 30}, {"g_cross", 150, 96, 30, 30},
         {"g_ud", 180, 96, 30, 30},   {"g_r1", 210, 96, 30, 30},   {"rule", 0, 136, 256, 31},
-        {"dlgon", 272, 96, 80, 80},
+        {"dlg", 0, 200, 160, 136},   {"dlgon", 176, 200, 160, 136}, {"dlgm", 344, 200, 160, 136},
     };
     return k;
 }
@@ -791,17 +794,17 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
     }, fallback_frame);
 
     const Image dlg =
-    // dlg: Menu03's ornate black-centred frame (761,4 258x138), corners 30, plain stretches of the sides
+    // dlg: Menu03's ornate black-centred frame (761,4 258x138): each corner with its whole ornament, plain stretches of the sides
     piece("dlg", [&](Image& o) {
         const Image* t = tex("Menu03");
         if (!t) return false;
-        o = blank(80, 80);
-        fill_rect(o, 0, 0, 80, 80, 12, 11, 15, 238);   // nearly opaque: the fog only hints at itself under a pane
-        const int c = 30, X = 761, Y = 4, W = 258, H = 138;
-        blit(o, 0, 0, *t, X, Y, c, c);
-        blit(o, 80 - c, 0, *t, X + W - c, Y, c, c);
-        blit(o, 0, 80 - c, *t, X, Y + H - c, c, c);
-        blit(o, 80 - c, 80 - c, *t, X + W - c, Y + H - c, c, c);
+        o = blank(kDlgW, kDlgH);   // outside the moulding there is nothing: what is behind the frame shows
+        const int cx = kDlgCx, cy = kDlgCy, mw = kDlgW - 2 * cx, mh = kDlgH - 2 * cy, X = 761, Y = 4, W = 258, H = 138;
+        blit(o, 0, 0, *t, X, Y, cx, cy);
+        blit(o, kDlgW - cx, 0, *t, X + W - cx, Y, cx, cy);
+        blit(o, 0, kDlgH - cy, *t, X, Y + H - cy, cx, cy);
+        blit(o, kDlgW - cx, kDlgH - cy, *t, X + W - cx, Y + H - cy, cx, cy);
+        fill_rect(o, cx, cy, mw, mh, 12, 11, 15, 238);
         // the four stretched side strips are cleaned: each is replaced by its median row / column, so no one-off ornament pixel on an
         // outer column is stretched into a long thin line beside the frame (the stray lines seen in wave 3)
         auto side = [&](int dx, int dy, int sx, int sy, int w, int h, bool vertical) {
@@ -809,21 +812,29 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
             blit(strip, 0, 0, *t, sx, sy, w, h);
             blit(o, dx, dy, vertical ? median_down(strip) : median_across(strip), 0, 0, w, h);
         };
-        side(c, 0, X + 120, Y, 20, c, false);
-        side(c, 80 - c, X + 120, Y + H - c, 20, c, false);
-        side(0, c, X, Y + 62, c, 20, true);
-        side(80 - c, c, X + W - c, Y + 62, c, 20, true);
+        side(cx, 0, X + 121, Y, mw, cy, false);
+        side(cx, kDlgH - cy, X + 121, Y + H - cy, mw, cy, false);
+        side(0, cy, X, Y + 61, cx, mh, true);
+        side(kDlgW - cx, cy, X + W - cx, Y + 61, cx, mh, true);
         // One uniform fill up to the moulding: the game's frame has a black band inside its border, and the translucent middle was lighter than
-        // that band, so a hard-edged rectangle showed inside every pane (wave 4). Every dark, non-ornament pixel gets the same colour and alpha.
-        for (int y = 0; y < 80; ++y)
-            for (int x = 0; x < 80; ++x) {
+        // that band, so a hard-edged rectangle showed inside every pane (wave 4). Every dark, non-ornament pixel gets the same colour and alpha;
+        // the soft pixels of the ornament's outer edge keep theirs.
+        for (int y = 0; y < o.h; ++y)
+            for (int x = 0; x < o.w; ++x) {
                 uint8_t* d = o.at(x, y);
-                if (d[3] > 0 && d[0] < 48 && d[1] < 48 && d[2] < 52) {
+                if (d[3] >= 200 && d[0] < 48 && d[1] < 48 && d[2] < 52) {
                     d[0] = 12; d[1] = 11; d[2] = 15; d[3] = 238;
                 }
             }
         return true;
     }, fallback_dlg);
+    {   // dlgm: the same frame with a closed middle, for a window that stands over the page
+        Image closed = dlg;
+        for (int y = 0; y < closed.h; ++y)
+            for (int x = 0; x < closed.w; ++x)
+                if (uint8_t* d = closed.at(x, y); d[3] >= 200) d[3] = 255;
+        place("dlgm", closed);
+    }
     {   // dlgon: the same frame lit up in the focus colour, for the panel the player is in
         Image lit = dlg;
         for (int y = 0; y < lit.h; ++y)

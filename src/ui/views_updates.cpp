@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 
 #include "desmm/nexus.hpp"
 #include "desmm/updates.hpp"
@@ -154,19 +155,65 @@ std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, 
            (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div></div>";
 }
 
-Issue build_issue(const Localizer& loc, const IssueFacts& f) {
-    auto enc = [](const std::string& t) {
-        std::string o;
-        for (unsigned char ch : t) {
-            if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') o += char(ch);
-            else {
-                char b[4];
-                std::snprintf(b, sizeof b, "%%%02X", ch);
-                o += b;
-            }
+namespace {
+
+std::string enc(const std::string& t) {   // one value of an address
+    std::string o;
+    for (unsigned char ch : t) {
+        if (std::isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') o += char(ch);
+        else {
+            char b[4];
+            std::snprintf(b, sizeof b, "%%%02X", ch);
+            o += b;
         }
-        return o;
-    };
+    }
+    return o;
+}
+
+std::string versions_text(const AppState& s, const Localizer& loc) {
+    return "Demon's Souls Mod Manager: " + (s.upd.current.empty() ? std::string("0.1.0") : s.upd.current) + "\nSoulbrandt: " + (s.program_version.empty() ? loc.tr("kv.noversion") : s.program_version) + "\n";
+}
+
+}  // namespace
+
+std::string mod_page_of(const ModRow& m) {
+    const int64_t id = m.nexus_mod_id > 0 ? m.nexus_mod_id : m.catalog.compare(0, 6, "nexus-") == 0 ? std::atoll(m.catalog.c_str() + 6) : 0;
+    if (id > 0) return nexus_mod_page(id);
+    return m.page_url.compare(0, 8, "https://") == 0 ? m.page_url : std::string();
+}
+
+std::string author_message(const AppState& s, const Localizer& loc, const ModRow& m) {
+    return "Mod: " + display_name(loc, m.name) + (m.version.empty() ? "" : " (" + m.version + ")") + "\n" + versions_text(s, loc) + "\n" + loc.tr("help.author.msg");
+}
+
+std::string build_request_url(const AppState& s, const Localizer& loc) {
+    return "https://github.com/" + std::string(updates::kManagerRepo) + "/issues/new?title=" + enc(loc.tr("help.ask.title")) + "&body=" + enc(loc.tr("help.ask.msg") + "\n\n" + versions_text(s, loc));
+}
+
+std::string help_modal_html(const AppState& s, const Localizer& loc) {
+    if (s.modal.kind == ModalKind::Help) {
+        auto option = [&](const char* act, const char* icon, const std::string& key) {
+            return std::string("<div class=\"opt hopt\" data-act=\"") + act + "\" data-nav=\"modal\">" + ico(icon) + "<div><b>" + html_escape(loc.tr(key)) + "</b><div>" + html_escape(loc.tr(key + ".sub")) + "</div></div></div>";
+        };
+        return "<h3>" + html_escape(loc.tr("help.title")) + "</h3>" + option("report", "flag", "help.mm") + option("helpmods", "globe", "help.author") + option("helpask", "plus", "help.ask") +
+               foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
+    }
+    std::string h = "<h3>" + html_escape(loc.tr("help.mods.title")) + "</h3><p class=\"small\">" + html_escape(loc.tr("help.mods.body")) + "</p><div class=\"dlist\">";
+    size_t n = 0;
+    for (const auto& m : s.lib.mods) {
+        if (m.made_by_manager || !m.extra.empty()) continue;
+        ++n;
+        const bool page = !mod_page_of(m).empty();
+        // a mod we changed so it works here: its author did not write what runs, so the problem comes to us first
+        const std::string act = m.adapted ? "report|" + m.name : page ? "helpmod|" + m.name : std::string();
+        h += "<div class=\"drow" + std::string(act.empty() ? " bad" : "") + "\"" + (act.empty() ? "" : " data-act=\"" + html_escape(act) + "\" data-nav=\"modal\"") + "><div class=\"rinfo\"><div class=\"rname rn2\">" + html_escape(display_name(loc, m.name)) +
+             "</div><div class=\"dst " + (act.empty() ? "warn" : "info") + "\">" + html_escape(loc.tr(m.adapted ? "help.mods.adapted" : page ? "help.mods.page" : "help.mods.nopage")) + "</div></div></div>";
+    }
+    if (!n) h += "<p class=\"muted small\">" + html_escape(loc.tr("help.mods.none")) + "</p>";
+    return h + "</div>" + foot(btn("sec", "help", "modal", html_escape(loc.tr("help.back"))), btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
+}
+
+Issue build_issue(const Localizer& loc, const IssueFacts& f) {
     // a name is data from a folder: one line, and short enough that the address stays usable
     auto line = [](std::string t) {
         for (char& c : t)

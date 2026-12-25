@@ -52,6 +52,8 @@ enum class ModalKind {
     Randomizer,       // the Item Randomizer's options
     RandoDone,        // arg = the code just applied
     RandoSpoiler,     // where each item is (arg = the kind shown)
+    Help,             // "problems and requests": who is this for? (this program, a mod's author, a request)
+    HelpMods,         // which mod the problem is in: each line leads to its author's page
     NxmConfirm,       // a download link nobody asked for: install it? (arg = the link, install_name = mod, input = file, parent = what it replaces)
 };
 

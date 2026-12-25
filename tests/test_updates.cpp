@@ -484,3 +484,30 @@ TEST(report_zip_from_the_real_backend_carries_the_code_and_a_remembered_collecti
     CHECK(be.report_set(r));
     CHECK_EQ(r.collection, std::string());   // nothing is on: a collection with mods on does not match
 }
+TEST(help_sends_each_problem_to_the_right_place) {
+    const ui::Localizer loc = strings("pt-BR");
+    ui::AppState s;
+    s.program_version = "0.2.2";
+    ui::ModRow nexus, own, loose;
+    nexus.name = "Espada";
+    nexus.version = "1.2";
+    nexus.nexus_mod_id = 200;
+    own.name = "Texto";
+    own.adapted = true;
+    own.nexus_mod_id = 143;
+    loose.name = "Solto";
+    loose.page_url = "file:///C:/Users/x";   // only a real https page may be opened
+    s.lib.mods = {nexus, own, loose};
+    CHECK(ui::mod_page_of(nexus).find("nexusmods.com/demonssouls/mods/200") != std::string::npos);
+    CHECK_EQ(ui::mod_page_of(loose), std::string());
+    const std::string msg = ui::author_message(s, loc, nexus);
+    CHECK(msg.find("Espada (1.2)") != std::string::npos && msg.find("Soulbrandt: 0.2.2") != std::string::npos);
+    s.modal.kind = ui::ModalKind::HelpMods;
+    const std::string h = ui::help_modal_html(s, loc);
+    CHECK(h.find("data-act=\"helpmod|Espada\"") != std::string::npos);
+    CHECK(h.find("data-act=\"report|Texto\"") != std::string::npos);   // adapted by us: not the author's fault
+    CHECK(h.find("|Solto\"") == std::string::npos);
+    const std::string url = ui::build_request_url(s, loc);
+    CHECK(url.find("https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title=") == 0);
+    CHECK(url.size() < ui::kMaxIssueUrl && url.find("Espada") == std::string::npos);
+}

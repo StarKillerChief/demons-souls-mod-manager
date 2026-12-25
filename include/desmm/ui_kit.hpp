@@ -24,7 +24,7 @@ struct KitSprite {
 };
 const std::vector<KitSprite>& kit_sprites();
 inline constexpr int kKitSheetW = 512;
-inline constexpr int kKitSheetH = 192;
+inline constexpr int kKitSheetH = 344;
 /// sheet.png, band.png and redband.png are written this many times larger than the sprite numbers (the stylesheet says `resolution: 2x`).
 inline constexpr int kKitSheetScale = 2;
 

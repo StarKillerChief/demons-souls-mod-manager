@@ -31,7 +31,7 @@ args = ap.parse_args()
 SCREENS = ["library", "library-page", "explore", "explore-nexus", "explore-nexus-signedout", "explore-variants", "explore-installing", "collections", "collections-code", "collections-paste", "collections-review", "collections-bad", "collections-installing", "collections-installed", "collections-empty", "collections-import",
            "restore", "about", "drop-review", "modal-pcpick", "setup", "setup-notfound", "toast-warn", "modal-options", "update-centre", "modal-uninstall",
            "modal-restore-new", "modal-restore-apply", "modal-newgroup", "modal-sources", "modal-variants", "modal-requirements", "req-panel", "req-modal", "req-collection", "req-collection-hand", "req-queue", "req-manual", "req-soulbrandt", "req-library", "nexus-login", "nexus-account",
-           "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report",
+           "error", "program", "empty", "merged", "nexus-free-download", "explore-ps5", "licenses", "report", "help", "help-mods",
            "up-notices", "up-gameplay", "up-adapted", "up-soulbrandt", "up-soulbrandt-tested", "up-confirm", "up-progress", "up-failed", "up-done", "up-explore", "up-report-mod", "up-coop-share",
            "modal-nxm", "modal-nxm-replace",
            "random", "random-custom", "random-done", "random-library", "random-spoiler", "random-above", "random-above-done"]
@@ -40,6 +40,8 @@ _BOTH = "installed=0.2.2,soulbrandt=0.3,manager=0.2"
 _NEW_GAME = "installed=0.3,soulbrandt=0.3,adapted,ptbr"
 _FLARE = "Corre\u00e7\u00e3o de reflexo de lente (exemplo)"
 EXTRA = {
+    "help": ("library", ["--do", "help"]),
+    "help-mods": ("library", ["--do", "helpmods"]),
     "up-notices": ("library", ["--updates", _BOTH]),
     "up-gameplay": ("library", ["--do", "tog|Armas rebalanceadas (exemplo)"]),
     "up-adapted": ("library", ["--updates", _NEW_GAME, "--do", "sel|" + _FLARE]),

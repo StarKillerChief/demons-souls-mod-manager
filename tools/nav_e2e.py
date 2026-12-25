@@ -551,9 +551,9 @@ def t06(size):
     ed = edges_of(run(T, size, "edges", "library", ["pad down", "edges"]))
     start = "row|Tradução PT-BR"
     reach = bfs(ed, start)
-    for nid, what in [("foot|report", "Relatório de problema"), ("foot|openmods", "Abrir a pasta de mods"), ("foot|about", "Sobre")]:
+    for nid, what in [("foot|help", "Relatório de problema"), ("foot|openmods", "Abrir a pasta de mods"), ("foot|about", "Sobre")]:
         p = path_to(ed, start, nid)
-        if nid != "foot|report" and nid not in reach:
+        if nid != "foot|help" and nid not in reach:
             # a narrow bar with the controller hides this link and offers the quick menu instead: its button must do the same thing
             q = run(T, size, "quick-" + nid[5:], "library", ["pad down", "probe #foot [data-act]", "pad start", "pad " + ("rt" if nid == "foot|about" else "rb"), "wait 200"])
             hidden = nid[5:] not in [l["act"] for l in q[2].get("probe", [])]
@@ -563,24 +563,24 @@ def t06(size):
             continue
         check(T, size, "reach-" + nid, "alcança '%s' (controle e setas)" % what, nid in reach, "caminho: " + (" ".join(p) if p else "-"))
     # down the list into the bar, then Right to the link: the way a person goes (the list remembers its row, so a route that leaves it and comes back is not repeatable)
-    p, at = ["down"] * 5, "foot|fogtog" if "foot|fogtog" in reach else "foot|report"
-    while at != "foot|report" and len(p) < 9:
+    p, at = ["down"] * 5, "foot|fogtog" if "foot|fogtog" in reach else "foot|help"
+    while at != "foot|help" and len(p) < 9:
         at = ed.get(at, {}).get("right", "")
         p.append("right")
-    go = run(T, size, "report", "library", ["pad down"] + as_pad(p) + ["pad a", "navdump"])
+    go = run(T, size, "report", "library", ["pad down"] + as_pad(p) + ["pad a", "pad a", "navdump"])   # the first choice is this program
     check(T, size, "ring-foot", "o link do rodapé mostra o anel de foco", go[len(p) + 1]["ring"], "", shot=shot_of(go[len(p) + 1]))
     check(T, size, "report-open", "A abre o relatório", go[-2]["modal"] != 0, "modal %s" % go[-2]["modal"], shot=shot_of(go[-2]))
-    me = edges_of(run(T, size, "report-edges", "library", ["pad down"] + as_pad(p) + ["pad a", "edges"]))
+    me = edges_of(run(T, size, "report-edges", "library", ["pad down"] + as_pad(p) + ["pad a", "pad a", "edges"]))
     ps = path_to(me, go[-1]["focus"], "modal|reportok")
-    sv = run(T, size, "save", "library", ["pad down"] + as_pad(p) + ["pad a"] + as_pad(ps or []) + ["pad a", "navdump"])
+    sv = run(T, size, "save", "library", ["pad down"] + as_pad(p) + ["pad a", "pad a"] + as_pad(ps or []) + ["pad a", "navdump"])
     ev = sv[-2]["events"]
     check(T, size, "save-dialog", "Salvar relatório não abre diálogo do Windows", not ev, "pedido: " + ", ".join(ev), shot=shot_of(sv[-2]))
     saved_nav = navdump_of(sv)
     check(T, size, "saved", "depois de salvar o modal mostra 'Mostrar na pasta', 'Copiar o caminho' e 'Abrir issue no GitHub'",
           all(n in saved_nav for n in ("modal|repshow", "modal|repcopy", "modal|repissue")), "botões: " + ", ".join(sorted(n for n in saved_nav if n.startswith("modal|"))), shot=shot_of(sv[-1]))
-    se = edges_of(run(T, size, "saved-edges", "library", ["pad down"] + as_pad(p) + ["pad a"] + as_pad(ps or []) + ["pad a", "edges"]))
+    se = edges_of(run(T, size, "saved-edges", "library", ["pad down"] + as_pad(p) + ["pad a", "pad a"] + as_pad(ps or []) + ["pad a", "edges"]))
     pot = path_to(se, sv[-1]["focus"], "modal|repother")
-    ot = run(T, size, "toast", "library", ["probe #foot [data-act]", "pad down"] + as_pad(p) + ["pad a"] + as_pad(ps or []) + ["pad a"] + as_pad(pot or []) +
+    ot = run(T, size, "toast", "library", ["probe #foot [data-act]", "pad down"] + as_pad(p) + ["pad a", "pad a"] + as_pad(ps or []) + ["pad a"] + as_pad(pot or []) +
              ["dialog " + LONG_REPORT, "pad a", "probe .toastc", "probe #foot [data-act]"])
     width_before = {l["act"]: l["rect"][2] for l in ot[1].get("probe", [])}
     toast = ot[-2].get("probe", [])
@@ -1031,7 +1031,7 @@ def t18(size):
     url = st[-1].get("url", "")
     ok = url.startswith("https://github.com/") and "DES-" in url and len(url) <= 2000 and "Users" not in url and "4821" in url
     check(T, size, "issue", "a issue leva o código, o link do Nexus e nenhum caminho", ok, "%d %s" % (len(url), url[:90]), shot=shot_of(st[-1]))
-    st = run(T, size, "unticked", "library", ["click-id foot|report", "click-id modal|repinc", "click-id modal|reportok", "click-id modal|repissue"], extra=extra)
+    st = run(T, size, "unticked", "library", ["click-id foot|help", "click-id modal|report", "click-id modal|repinc", "click-id modal|reportok", "click-id modal|repissue"], extra=extra)
     url = st[-1].get("url", "")
     check(T, size, "untick", "desmarcado, a issue vai sem o código", url.startswith("https://github.com/") and "DES-" not in url, url[:90], shot=shot_of(st[-1]))
 
@@ -1123,9 +1123,25 @@ def t22(size):
     txt = [p["rect"] for p in st[2].get("probe", [])]
     check(T, size, "one-line", "os três botões da Biblioteca ficam em uma linha, com o texto dentro", len(top) == 3 and max(r[1] for r in top) - min(r[1] for r in top) < 2 and all(t[0] + t[2] <= b[0] + b[2] for t, b in zip(txt, top)), str(top), shot=shot_of(st[1]))
     check(T, size, "count-card", "o cartão verde mostra quantos mods estão ligados", len(st[3].get("probe", [])) == 1, "")
-    st = run(T, size, "recgo", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .recgo .btn", "probe .side .sect", "pad down"], pad="ps5")
+    st = run(T, size, "recgo", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .rmore .btn", "probe .side .sect", "pad down"], pad="ps5")
     rg, sec = st[5].get("probe", []), st[6].get("probe", [])
     check(T, size, "recgo", "Instalar o recomendado vem antes da lista de arquivos, e Baixo na foto chega nele", len(rg) == 1 and bool(sec) and rg[0]["rect"][1] < sec[0]["rect"][1] and st[7]["focus"].startswith("side|nxrec|"), "%s %s" % (rg, st[7]["focus"]), shot=shot_of(st[7]))
+    rm = run(T, size, "rmore", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "focus-id side|descmore|nexus-2764", "probe .rmore .link, .rmore .btn", "pad right"], pad="ps5")
+    both = [p["rect"] for p in rm[6].get("probe", [])]
+    check(T, size, "rmore", "Instalar o recomendado fica ao lado de Ler mais, e a seta para a direita chega nele", len(both) == 2 and both[1][0] >= both[0][0] + both[0][2] and both[1][1] < both[0][1] + both[0][3] and rm[7]["focus"].startswith("side|nxrec|"), "%s %s" % (both, rm[7]["focus"]), shot=shot_of(rm[7]))
+    lf = run(T, size, "l3-search", "explore", ["pad down", "pad l3", "pad right", "pad l3", "pad l3"], pad="ps5")
+    check(T, size, "l3-search", "L3 cai sempre em Buscar mods, mesmo depois de usar outro filtro", lf[2]["focus"] == "filters|input" and lf[3]["focus"] != "filters|input" and lf[5]["focus"] == "filters|input", " > ".join(s["focus"] for s in lf[1:]), shot=shot_of(lf[5]))
+    lc = run(T, size, "lic", "licenses", ["pad down", "wait 100", "scroll 100 40", "wait 100"], pad="ps5")
+    from PIL import Image, ImageChops
+    moved = ImageChops.difference(Image.open(shot_of(lc[2])).convert("L"), Image.open(shot_of(lc[4])).convert("L")).getbbox()
+    check(T, size, "lic", "o analógico direito rola o texto das licenças", bool(moved) and moved[3] - moved[1] > 100, str(moved), shot=shot_of(lc[3]))
+    hp = run(T, size, "help", "library", ["pad down", "pad start", "pad y", "pad down", "pad a", "navdump", "pad b"], pad="ps5")
+    check(T, size, "help", "Problemas e pedidos: três escolhas, e a segunda lista os mods", hp[3]["focus"] == "modal|report" and hp[4]["focus"] == "modal|helpmods" and any(n.startswith("modal|helpmod|") for n in navdump_of(hp[:7])) and hp[7]["modal"] == 0, " > ".join(s["focus"] for s in hp[2:6]), shot=shot_of(hp[5]))
+    ha = run(T, size, "help-ask", "library", ["pad down", "pad start", "pad y", "pad down", "pad down", "pad a"], pad="ps5")
+    check(T, size, "help-ask", "o pedido abre o GitHub com o texto pronto", ha[-1].get("url", "").startswith("https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title="), ha[-1].get("url", "")[:90])
+    ct = run(T, size, "coll-tags", "collections", ["probe .crow", "probe .crow .tag"], pad="ps5")
+    rows, tags = ct[1].get("probe", []), ct[2].get("probe", [])
+    check(T, size, "coll-tags", "cada mod da coleção diz o estado (instalado, desligado, nova versão)", len(rows) > 0 and len(tags) > len(rows) and all(t["label"].strip() for t in tags), str([t["label"] for t in tags]), shot=shot_of(ct[2]))
     for key, want in (("y", "modal|close"), ("b", None), ("x", None)):
         st = run(T, size, "quick-" + key, "library", ["pad down", "pad start", "pad " + key, "wait 200"], pad="ps5")
         if key == "y":

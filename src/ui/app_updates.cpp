@@ -157,6 +157,32 @@ void App::open_report_issue() {
 
 bool App::do_update_action(const std::vector<std::string>& p) {
     const std::string& k = p[0];
+    if (k == "help" || k == "helpmods") {
+        Modal m;
+        m.kind = k == "help" ? ModalKind::Help : ModalKind::HelpMods;
+        open_modal(std::move(m));
+        return true;
+    }
+    if (k == "helpmod" && p.size() > 1) {   // the author's own page, with the facts on the clipboard
+        for (const auto& m : state_.lib.mods)
+            if (m.name == p[1]) {
+                const std::string page = mod_page_of(m);
+                if (page.empty()) break;
+                if (plat_.set_clipboard) {
+                    plat_.set_clipboard(author_message(state_, loc_, m));
+                    set_toast(loc_.tr("help.copied"));
+                }
+                close_modal();
+                open_url_for(page);
+                break;
+            }
+        return true;
+    }
+    if (k == "helpask") {
+        close_modal();
+        be_.open_url(build_request_url(state_, loc_));
+        return true;
+    }
     if (k == "repinc") {
         state_.rep.include = !state_.rep.include;
         rebuild_regions();
