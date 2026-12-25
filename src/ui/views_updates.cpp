@@ -196,7 +196,7 @@ std::string help_modal_html(const AppState& s, const Localizer& loc) {
             return std::string("<div class=\"opt hopt\" data-act=\"") + act + "\" data-nav=\"modal\">" + ico(icon) + "<div><b>" + html_escape(loc.tr(key)) + "</b><div>" + html_escape(loc.tr(key + ".sub")) + "</div></div></div>";
         };
         return "<h3>" + html_escape(loc.tr("help.title")) + "</h3>" + option("report", "flag", "help.mm") + option("helpmods", "globe", "help.author") + option("helpask", "plus", "help.ask") +
-               foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
+               foot("", btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
     }
     std::string h = "<h3>" + html_escape(loc.tr("help.mods.title")) + "</h3><p class=\"small\">" + html_escape(loc.tr("help.mods.body")) + "</p><div class=\"dlist\">";
     size_t n = 0;

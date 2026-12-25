@@ -373,7 +373,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .grid .more { display: block; width: 100%; padding: 4dp 0 12dp 0; }
 .grid .more .notice { margin-bottom: 0; }
 .opt.dim { opacity: 0.55; cursor: default; }
-.empty { flex: 1; overflow-y: auto; display: flex; flex-direction: row; justify-content: center; align-items: flex-start; padding: 24dp 32dp; }
+.empty { flex: 1; overflow-y: auto; display: flex; flex-direction: row; justify-content: center; align-items: flex-start; padding: 24dp 32dp; margin-right: 12dp; }
 .ebox { width: 900dp; padding: 28dp 40dp; decorator: ninepatch(dlgm, dlgm-in); }
 .empty p { font-size: 16dp; color: #b0a58c; line-height: 1.45; margin: 0 0 16dp 0; }
 .empty p.small { font-size: 13.5dp; margin: 8dp 0; }
@@ -1029,6 +1029,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .ehead { display: flex; flex-direction: row; align-items: center; }
 .ehead .etxt { flex: 1; min-width: 0; margin-right: 24dp; }
 .ehead .brandlogo { flex: none; margin: 0; }
+#win.short .ehead .brandlogo { width: 172dp; height: 88dp; }
+#win.short .ehead .etxt { margin-right: 12dp; }
 /* ---- "check for updates": update everything is the big one ---- */
 .actions.upd { flex-wrap: nowrap; }
 .actions.upd .big { flex: 1; font-size: 16dp; padding: 9dp 16dp; text-align: center; margin: 0 10dp 0 0; }
