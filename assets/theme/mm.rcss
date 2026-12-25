@@ -1004,9 +1004,10 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .actions.three .btn.rndbig { flex: 1 1 auto; min-width: 0; max-width: 310dp; margin-right: 8dp; }
 .actions.three .btn.rndbig:last-child { margin-right: 0; }
 .actions.three .rt { min-width: 0; }
+.actions.three .btn.rndbig .ic { width: 18dp; height: 18dp; margin-right: 9dp; }
 #win.narrow .actions.three .btn.rndbig b { font-size: 14.5dp; }
 #win.narrow .actions.three .btn.rndbig .rs { font-size: 11.5dp; }
-#win.narrow .actions.three .btn.rndbig .ic { width: 19dp; height: 19dp; margin-right: 7dp; }
+#win.narrow .actions.three .btn.rndbig .ic { width: 16dp; height: 16dp; margin-right: 7dp; }
 #win.tiny .actions.three .btn.rndbig b { font-size: 14dp; }
 #win.tiny .coopb .cbh { font-size: 13dp; }
 #win.tiny .coopb .cbd { font-size: 12.5dp; }
