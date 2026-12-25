@@ -680,6 +680,7 @@ void App::fit_height() {
     Rml::Element* win = element("win");
     if (!win || !ctx_) return;
     const float ratio = ctx_->GetDensityIndependentPixelRatio();
+    win->SetClass("mid", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 860.f);   // the first page is set tighter, so it fits without a scroll bar
     win->SetClass("short", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 760.f);
     win->SetClass("narrow", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1300.f);
     win->SetClass("tiny", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1160.f);

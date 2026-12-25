@@ -695,9 +695,8 @@ namespace {
 
 std::string empty_html(const AppState& s, const Localizer& loc) {
     std::string h = "<div class=\"empty\"><div class=\"ebox\">";
-    h += "<div class=\"ehead\"><div class=\"etxt\">";
     if (s.show_stepper) h += stepper(s, loc, 2);
-    h += "<h2>" + html_escape(loc.tr("empty.title")) + "</h2><p>" + loc.tr("empty.body") + "</p></div>" + brand_logo(s, "") + "</div>";
+    h += brand_logo(s, " big") + "<h2>" + html_escape(loc.tr("empty.title")) + "</h2><p class=\"lead\">" + loc.tr("empty.body") + "</p>";
     h += "<div class=\"how\"><div><b>1</b><span>" + html_escape(loc.tr("empty.how1")) + "</span></div><i>→</i><div><b>2</b><span>" + html_escape(loc.tr("empty.how2")) +
          "</span></div><i>→</i><div><b>3</b><span>" + loc.tr("empty.how3") + "</span></div></div>";
     h += "<div class=\"ecards\">";
@@ -705,12 +704,11 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
          btn("primary", "go|explore", "main", html_escape(loc.tr("empty.explore.btn"))) + "</div>";
     h += "<div class=\"ecard\"><div class=\"et\">" + ico("plus") + "<span>" + html_escape(loc.tr("empty.file.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.file.body")) + "</div>" +
          btn("", "pcpick", "main", html_escape(loc.tr("pc.btn"))) + "</div>";
-    h += "<div class=\"ecard sug\"><div class=\"et\"><span class=\"tag\">" + html_escape(loc.tr("empty.sug.tag")) + "</span></div><div class=\"pic\" style=\"background-color:#2f5a26\"></div>";
-    h += "<div class=\"et\"><span>" + html_escape(loc.tr("empty.sug.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.sug.body")) + "</div>";
+    h += "<div class=\"ecard sug\"><div class=\"et\"><span class=\"grow\">" + html_escape(loc.tr("empty.sug.title")) + "</span><span class=\"tag\">" + html_escape(loc.tr("empty.sug.tag")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.sug.body")) + "</div>";
     h += "<div class=\"sbtns\">" + btn("small primary", "sugptbr", "main", html_escape(loc.tr("empty.sug.btn"))) + "</div></div>";
     h += "</div>";
+    h += "<div class=\"rndentry\">" + rnd_button(loc) + "</div>";   // as wide as the three cards
     h += "<p class=\"muted small\">" + html_escape(loc.tr("empty.folder", {s.setup.mods_dir})) + "</p>";
-    h += "<div class=\"sbtns rndentry\">" + rnd_button(loc) + "</div>";
     return h + "</div></div>";
 }
 

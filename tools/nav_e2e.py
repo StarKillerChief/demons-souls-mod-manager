@@ -1136,12 +1136,17 @@ def t22(size):
     moved = ImageChops.difference(Image.open(shot_of(lc[2])).convert("L"), Image.open(shot_of(lc[4])).convert("L")).getbbox()
     check(T, size, "lic", "o analógico direito rola o texto das licenças", bool(moved) and moved[3] - moved[1] > 100, str(moved), shot=shot_of(lc[3]))
     hp = run(T, size, "help", "library", ["pad down", "pad start", "pad y", "pad down", "pad a", "navdump", "pad b"], pad="ps5")
-    check(T, size, "help", "Problemas e pedidos: três escolhas, e a segunda lista os mods", hp[3]["focus"] == "modal|report" and hp[4]["focus"] == "modal|helpmods" and any(n.startswith("modal|helpmod|") for n in navdump_of(hp[:7])) and hp[7]["modal"] == 0, " > ".join(s["focus"] for s in hp[2:6]), shot=shot_of(hp[5]))
+    check(T, size, "help", "Reportar e solicitar: três escolhas, e a segunda lista os mods", hp[3]["focus"] == "modal|report" and hp[4]["focus"] == "modal|helpmods" and any(n.startswith("modal|helpmod|") for n in navdump_of(hp[:7])) and hp[7]["modal"] == 0, " > ".join(s["focus"] for s in hp[2:6]), shot=shot_of(hp[5]))
     ha = run(T, size, "help-ask", "library", ["pad down", "pad start", "pad y", "pad down", "pad down", "pad a"], pad="ps5")
     check(T, size, "help-ask", "o pedido abre o GitHub com o texto pronto", ha[-1].get("url", "").startswith("https://github.com/StarKillerChief/demons-souls-mod-manager/issues/new?title="), ha[-1].get("url", "")[:90])
     ct = run(T, size, "coll-tags", "collections", ["probe .crow", "probe .crow .tag"], pad="ps5")
     rows, tags = ct[1].get("probe", []), ct[2].get("probe", [])
     check(T, size, "coll-tags", "cada mod da coleção diz o estado (instalado, desligado, nova versão)", len(rows) > 0 and len(tags) > len(rows) and all(t["label"].strip() for t in tags), str([t["label"] for t in tags]), shot=shot_of(ct[2]))
+    em = run(T, size, "first-page", "empty", ["probe .ecard", "probe .btn.rndbig", "probe .empty", "probe .brandlogo"], pad="ps5")
+    cards, rnd, page, logo = ([p["rect"] for p in em[i].get("probe", [])] for i in (1, 2, 3, 4))
+    fits = len(cards) == 3 and len(rnd) == 1 and len(logo) == 1 and rnd[0][1] + rnd[0][3] <= page[0][1] + page[0][3]
+    wide = fits and abs(rnd[0][0] - cards[0][0]) <= 3 and abs(rnd[0][0] + rnd[0][2] - cards[2][0] - cards[2][2]) <= 3
+    check(T, size, "first-page", "a primeira página cabe na janela, e o Item Randomizer tem a largura dos três cartões", fits and wide, "%s %s %s" % (cards, rnd, page), shot=shot_of(em[1]))
     for key, want in (("y", "modal|close"), ("b", None), ("x", None)):
         st = run(T, size, "quick-" + key, "library", ["pad down", "pad start", "pad " + key, "wait 200"], pad="ps5")
         if key == "y":
