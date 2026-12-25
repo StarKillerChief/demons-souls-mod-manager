@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 10;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 11;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -682,9 +682,9 @@ const std::vector<KitSprite>& kit_sprites() {
         // 8 px (1x) gutters between the big pieces: a 9-slice's outer column is sampled with bilinear filtering and would otherwise pick up the
         // neighbouring sprite's edge (the thin vertical lines beside every frame in wave 3 were the button bevel's and the old frame's edges)
         {"frame", 0, 0, 64, 64},     {"cell", 160, 0, 64, 40},   {"cellred", 232, 0, 64, 40},
-        {"orb_blue", 304, 0, 34, 35}, {"orb_red", 346, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 30, 96, 30, 30},
-        {"g_lr", 60, 96, 30, 30},    {"g_l1", 90, 96, 30, 30},    {"g_circ", 120, 96, 30, 30}, {"g_cross", 150, 96, 30, 30},
-        {"g_ud", 180, 96, 30, 30},   {"g_r1", 210, 96, 30, 30},   {"rule", 0, 136, 256, 31},
+        {"orb_blue", 304, 0, 34, 35}, {"orb_red", 346, 0, 34, 35}, {"g_sq", 0, 96, 30, 30},    {"g_tri", 34, 96, 30, 30},
+        {"g_lr", 68, 96, 30, 30},    {"g_l1", 102, 96, 30, 30},    {"g_circ", 136, 96, 30, 30}, {"g_cross", 170, 96, 30, 30},
+        {"g_ud", 204, 96, 30, 30},   {"g_r1", 238, 96, 30, 30},   {"rule", 0, 136, 256, 31},
         {"dlg", 0, 200, 160, 136},   {"dlgon", 176, 200, 160, 136}, {"dlgm", 344, 200, 160, 136},
     };
     return k;

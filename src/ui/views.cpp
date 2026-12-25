@@ -698,8 +698,8 @@ std::string empty_html(const AppState& s, const Localizer& loc) {
     if (s.show_stepper) h += stepper(s, loc, 2);
     // the logo on the left, as tall as the words on its right: title, what mods are, a line, the three steps
     h += "<div class=\"ehead\">" + brand_logo(s, "") + "<div class=\"etxt\"><h2>" + html_escape(loc.tr("empty.title")) + "</h2><p class=\"lead\">" + loc.tr("empty.body") + "</p><div class=\"eline\"></div>";
-    h += "<div class=\"how\"><div><b>1</b><span>" + html_escape(loc.tr("empty.how1")) + "</span></div><i>→</i><div><b>2</b><span>" + html_escape(loc.tr("empty.how2")) +
-         "</span></div><i>→</i><div><b>3</b><span>" + loc.tr("empty.how3") + "</span></div></div></div></div>";
+    h += "<div class=\"how\"><div><b>1</b><span>" + html_escape(loc.tr("empty.how1")) + "</span></div><i class=\"harrow\"></i><div><b>2</b><span>" + html_escape(loc.tr("empty.how2")) +
+         "</span></div><i class=\"harrow\"></i><div><b>3</b><span>" + loc.tr("empty.how3") + "</span></div></div></div></div>";
     h += "<div class=\"ecards\">";
     h += "<div class=\"ecard main\"><div class=\"et\">" + ico("search") + "<span>" + html_escape(loc.tr("empty.explore.title")) + "</span></div><div class=\"ed\">" + html_escape(loc.tr("empty.explore.body")) + "</div>" +
          btn("primary", "go|explore", "main", html_escape(loc.tr("empty.explore.btn"))) + "</div>";

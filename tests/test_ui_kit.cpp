@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The interface kit: the look-alike pieces, the cuts from a synthetic menu texture pack (solid colours, byte by byte),
 // the stamp that decides when it is rebuilt. No game file is read.
+#include <algorithm>
 #include <fstream>
 #include <cstring>
 #include <iterator>
@@ -163,6 +164,16 @@ TEST(the_look_alike_kit_is_complete_and_deterministic) {
     mean /= double(s1.px.size());
     CHECK(mean > 4 && mean < 70);   // dark, but not black
     (void)a;
+}
+
+TEST(no_two_sprites_of_the_sheet_touch) {   // neighbours that touch bleed into each other when the sheet is enlarged and scaled: thin lines beside the arrows icon
+    const auto& all = kit_sprites();
+    for (size_t i = 0; i < all.size(); ++i)
+        for (size_t j = i + 1; j < all.size(); ++j) {
+            const KitSprite &a = all[i], &b = all[j];
+            const int gap_x = std::max(a.x, b.x) - std::min(a.x + a.w, b.x + b.w), gap_y = std::max(a.y, b.y) - std::min(a.y + a.h, b.y + b.h);
+            CHECK(std::max(gap_x, gap_y) >= 4);
+        }
 }
 
 TEST(every_sprite_of_the_sheet_fits_and_has_pixels) {

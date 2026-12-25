@@ -110,6 +110,11 @@ def main():
         r = [(6.7, y + 2.5), (6.7, y - 2.5), (8.4, y - 2.5), (9.4, y - 2.1), (9.6, y - 1.2), (9.4, y - 0.4), (8.4, y), (6.7, y)]
         draw(name, [arc(8, y, 5.1, 0, 360), r, [(8.3, y), (9.7, y + 2.5)]], [tri], width=1.1)
     draw("tri_down", [], [[(3, 5), (8, 12), (13, 5)]])
+    # the thick arrow between the three steps of the first page; shown larger than the other icons, so it has twice their pixels
+    global SIZE, SCALE
+    SIZE, SCALE = 64, 4.0
+    draw("arrow", [[(1.6, 8), (10.5, 8)]], [[(9, 3), (15.4, 8), (9, 13)]], width=2.6)
+    SIZE, SCALE = 32, 2.0
 
 
 if __name__ == "__main__":

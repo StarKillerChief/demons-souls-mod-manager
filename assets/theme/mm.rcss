@@ -36,13 +36,13 @@
 	orb_blue: 608px 0px 68px 70px;
 	orb_red: 692px 0px 68px 70px;
 	g_sq: 0px 192px 60px 60px;
-	g_tri: 60px 192px 60px 60px;
-	g_lr: 120px 192px 60px 60px;
-	g_l1: 180px 192px 60px 60px;
-	g_circ: 240px 192px 60px 60px;
-	g_cross: 300px 192px 60px 60px;
-	g_ud: 360px 192px 60px 60px;
-	g_r1: 420px 192px 60px 60px;
+	g_tri: 68px 192px 60px 60px;
+	g_lr: 136px 192px 60px 60px;
+	g_l1: 204px 192px 60px 60px;
+	g_circ: 272px 192px 60px 60px;
+	g_cross: 340px 192px 60px 60px;
+	g_ud: 408px 192px 60px 60px;
+	g_r1: 476px 192px 60px 60px;
 	dlgon: 352px 400px 320px 272px;
 	dlgon-in: 496px 520px 32px 32px;
 	rule: 0px 272px 512px 62px;
@@ -1021,14 +1021,16 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .coopb .cbn span { font-size: 14dp; }
 #win.narrow .coopb .cbn { margin-right: 12dp; padding-right: 12dp; }
 /* ---- the first page without mods: logo left, words and steps right, the three ways, then the randomizer as wide as they are ---- */
-.ebox .stepper { margin-bottom: 22dp; }
+.ebox .stepper { margin-bottom: 22dp; text-align: center; }
+.ebox .stepper > span { margin: 0 8dp; }
 .ehead { display: flex; flex-direction: row; align-items: center; margin-bottom: 24dp; }
 .ehead .brandlogo { flex: none; width: 320dp; height: 164dp; margin: 0 28dp 0 0; }
 .ehead .etxt { flex: 1; min-width: 0; }
 .ebox .etxt p.lead { margin: 0; }
 .eline { height: 1dp; background-color: #57513f; margin: 14dp 0; }
 .ebox .how { margin: 0; justify-content: space-between; }
-.ebox .how i { margin: 0 6dp; }
+.ebox .how i { display: block; flex: none; width: 34dp; height: 34dp; margin: 0 8dp; decorator: image(../icons/arrow.png contain center center); image-color: #c8402f; }
+#win.tiny .ebox .how i { width: 24dp; height: 24dp; margin: 0 4dp; }
 .ebox .how span { white-space: nowrap; }
 .ebox p.small { text-align: center; }
 .ebox .ecard .tag { flex: none; font-weight: normal; }
