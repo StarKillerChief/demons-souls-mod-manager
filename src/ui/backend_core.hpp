@@ -14,6 +14,9 @@
 
 namespace desmm::ui {
 
+/// Our own list of mods: a file of the program's repository, so a new mod reaches everybody without a new version.
+inline constexpr const char* kOfficialCatalog = "https://raw.githubusercontent.com/StarKillerChief/demons-souls-mod-manager/HEAD/catalog/index.json";
+
 struct CoreBackendOptions {
     LocateOptions locate;       // --mods / --data / --program / DESMM_* (the environment is read by the core)
     std::string app_version = "0.1.0";
@@ -24,6 +27,7 @@ struct CoreBackendOptions {
     IReleaseResolver* releases = nullptr;
     IProcessRunner* runner = nullptr;
     bool builtin_catalog = true;
+    std::string official_catalog;   // where our own list of mods is read from; "" = off (tests)
     std::vector<std::string> default_catalog_urls;
     // Nexus (docs/nexus.md)
     IKeyStore* nexus_keys = nullptr;              // null = the key encrypted with DPAPI in the manager's folder
@@ -79,6 +83,7 @@ public:
     bool restore_list(std::vector<RestoreRow>& out, ErrorInfo& err) override;
     bool restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) override;
     OpResult restore_create(const std::string& label, const ProgressFn& progress) override;
+    OpResult restore_delete(const std::vector<std::string>& ids) override;
     OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult make_report(const std::string& out_path, const std::string& mods_in_use = {}) override;
     bool report_set(ReportSet& out) override;
@@ -100,6 +105,7 @@ public:
     bool nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) override;
     std::string nexus_thumb(const std::string& url) override;
     std::string thumb_dir() override;
+    bool github_page(const std::string& catalog_id, CatalogRow& row) override;
     bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;

@@ -96,6 +96,8 @@ public:
     std::vector<RestorePoint> list() const;   // oldest first
     Result<RestorePoint> get(const std::string& id) const;
     Status remove(const std::string& id);
+    /// Deletes points the player chose. A copy of a mod that a point left behind still needs goes to that point first.
+    Status remove_chosen(const std::vector<std::string>& ids);
     /// Removes the oldest points beyond the limits. Returns how many went. Always keeps the newest point.
     size_t prune(const RestoreLimits& limits, int64_t now);
 

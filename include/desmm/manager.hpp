@@ -29,6 +29,7 @@
 #include "desmm/merge.hpp"
 #include "desmm/download.hpp"
 #include "desmm/error.hpp"
+#include "desmm/file_safety.hpp"
 #include "desmm/http.hpp"
 #include "desmm/load_order.hpp"
 #include "desmm/locator.hpp"
@@ -52,6 +53,9 @@ struct ManagerOptions {
     IReleaseResolver* releases = nullptr;   // not owned; null = GitHub over `http`
     IProcessRunner* runner = nullptr;       // not owned; null = the platform runner (only the PT-BR build tool is ever run)
     bool builtin_catalog = true;            // the index the program carries (the PT-BR translation)
+    bool ask_antivirus = true;              // every file of a mod is shown to the antivirus of this PC before it is installed (AMSI)
+    VirusScan virus_scan;                   // tests: answers in its place
+    std::string official_catalog;           // our own list, read from GitHub: new mods appear without a new version of this program ("" = off)
     std::vector<std::string> default_catalog_urls;   // catalogs used when the player has not set any (none are shipped yet)
     INexusSource* nexus = nullptr;          // not owned; null = the real NexusClient over `http`
     IKeyStore* nexus_keys = nullptr;        // not owned; null = the key encrypted with Windows DPAPI in <manager>/nexus.key
@@ -468,6 +472,9 @@ public:
     Result<std::filesystem::path> nexus_thumbnail(const std::string& url);
     /// The pictures and videos of a mod's page: a Nexus mod (nexus_id > 0) or a GitHub repository ("owner/name", its README).
     Result<std::vector<MediaItem>> mod_media(int64_t nexus_id, const std::string& github_repo);
+    /// What a mod's GitHub page says: the latest release (version, size of the file, downloads, date) and the README as text, in Portuguese too
+    /// when the page has it. Kept for an hour; an older copy is used when GitHub cannot be reached. Uses the network; not under the lock.
+    Result<GithubPage> github_page(const std::string& repo, const std::string& asset = {});
     /// Installs files of one Nexus mod: the main file, then optional extras (each its own folder). Premium accounts and
     /// files with direct download go through the API; otherwise the call fails with NexusNeedsWebsite and the player
     /// starts the download on the page (see install_nexus_link).
@@ -510,6 +517,8 @@ public:
     // --- restore points ---
     Result<std::vector<RestorePoint>> restore_points();
     Result<RestorePoint> create_restore_point(const std::string& label, const OpContext& ctx = {});
+    /// Deletes the points and the copies of mods only they kept. The mods themselves are not touched.
+    Status delete_restore_points(const std::vector<std::string>& ids);
     Result<RestoreReport> apply_restore_point(const std::string& id, const OpContext& ctx = {});
     /// A restore point for a bisection session (the search itself lives in the UI layer for now).
     Result<RestorePoint> begin_bisection(const OpContext& ctx = {});
@@ -542,6 +551,7 @@ private:
     Result<PendingReport> apply_pending_unlocked();
     Status refuse_while_running(const std::string& what) const;
     std::filesystem::path staging_dir() const;
+    VirusScan virus_scan() const;   // the antivirus a mod is shown to; null when it is not to be asked
     WriteScope write_scope() const;   // where a mod may be written, and what it may never replace (write_plan.hpp)
     Result<ArchiveAnalysis> analyze_unlocked(const std::filesystem::path& archive, ZipArchive* open_zip = nullptr);
     Result<InstallOutcome> install_unlocked(const InstallRequest& request, const OpContext& ctx, double lo, double hi);
@@ -571,6 +581,7 @@ private:
     Result<MergeReport> merge_plan_unlocked(const std::vector<ModView>& views, MergeWork* work);
     void plan_pair_unlocked(const std::vector<ModView>& views, MergeReport& report, std::string* signature);
     Status build_pair_unlocked(const std::vector<ModView>& views, const PairState& pair, MergeWork& work, const OpContext& ctx);
+    Result<std::string> readme_kept(const std::string& repo, const std::string& file);
     void tidy_after_op();
     /// Takes the cross-process lock for a change (waiting up to opt_.lock_wait_ms) and re-reads state.json if another
     /// process changed it. On failure `why` is a plain-language "another copy of the manager is busy".

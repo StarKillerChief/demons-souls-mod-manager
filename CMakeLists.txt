@@ -31,6 +31,7 @@ endif()
 add_library(desmm_core STATIC
     src/core/util.cpp
     src/core/write_plan.cpp
+    src/core/file_safety.cpp
     src/core/delta.cpp
     src/core/error.cpp
     src/core/json.cpp
@@ -304,6 +305,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_archives.cpp
         tests/test_install.cpp
         tests/test_restore.cpp
+        tests/test_file_safety.cpp
         tests/test_download.cpp
         tests/test_misc.cpp
         tests/test_lock.cpp

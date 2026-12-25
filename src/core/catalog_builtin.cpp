@@ -10,6 +10,7 @@ const char* builtin_catalog_json() {
     return R"JSON({
   "schema": 1,
   "name": "Built in",
+  "authors": ["StarKillerChief"],
   "mods": [
     {
       "id": "ptbr",

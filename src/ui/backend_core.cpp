@@ -85,7 +85,7 @@ ErrorInfo CoreBackend::to_error(const Diagnostic& d) {
     e.message = d.message;
     e.hint = d.hint;
     if (d.code == ErrorCode::NexusRateLimited && !d.related.empty()) e.subject = d.related.front();   // the seconds to wait
-    if (d.code == ErrorCode::ModIncompatible && !d.related.empty()) e.detail_pt = d.related.front();   // the analysis's PT-BR sentence
+    if ((d.code == ErrorCode::ModIncompatible || d.code == ErrorCode::ModUnsafe) && !d.related.empty()) e.detail_pt = d.related.front();   // the analysis's PT-BR sentence
     return e;
 }
 
@@ -126,6 +126,7 @@ bool CoreBackend::open_locked(ErrorInfo* err) {
     mo.releases = opt_.releases;
     mo.runner = opt_.runner;
     mo.builtin_catalog = opt_.builtin_catalog;
+    mo.official_catalog = opt_.official_catalog;
     mo.default_catalog_urls = opt_.default_catalog_urls;
     mo.nexus_keys = opt_.nexus_keys;
     mo.nexus_sso_slug = opt_.nexus_sso_slug;
@@ -753,6 +754,14 @@ OpResult CoreBackend::restore_create(const std::string& label, const ProgressFn&
     if (!m) return {false, false, err};
     auto r = m->create_restore_point(label, make_ctx(progress, nullptr));
     if (!r.ok()) return to_result(Status(r.error()));
+    return {};
+}
+
+OpResult CoreBackend::restore_delete(const std::vector<std::string>& ids) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    if (auto st = m->delete_restore_points(ids); !st.ok()) return to_result(st);
     return {};
 }
 

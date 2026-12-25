@@ -36,7 +36,10 @@ std::vector<MediaItem> nexus_media(const NexusModDetail& mod);
 std::string github_repo_of(const std::string& url);
 /// The pictures and videos of a README as GitHub renders it. Badges, icons, animations and drawings (svg) are left out.
 std::vector<MediaItem> readme_media(const std::string& html, const std::string& repo);
-/// The rendered README. "" when the repository has none.
-Result<std::string> fetch_readme_html(IHttpClient& http, const std::string& repo);
+/// The rendered README, or another page of the repository's root ("README.pt-BR.md"). "" when the repository has none.
+Result<std::string> fetch_readme_html(IHttpClient& http, const std::string& repo, const std::string& file = {});
+/// What a README says about the mod, as plain text: no pictures, no title, no line of links, and nothing from "Install" or "Download" on
+/// (this program does that part). Paragraphs are separated by an empty line.
+std::string readme_text(const std::string& html);
 
 }  // namespace desmm

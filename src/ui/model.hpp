@@ -309,6 +309,7 @@ struct GenOptionRow {
 };
 
 struct CatalogRow {
+    bool certified = false;   // from our own list
     std::string id, name, author, description, changelog, badge, category, homepage, version, updated, created;
     std::string source;               // "GitHub" | "Nexus" | "Página"
     std::string kind;                 // github | nexus | generated | none
@@ -559,6 +560,7 @@ public:
     virtual bool restore_list(std::vector<RestoreRow>& out, ErrorInfo& err) = 0;
     virtual bool restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) = 0;
     virtual OpResult restore_create(const std::string& label, const ProgressFn& progress) = 0;
+    virtual OpResult restore_delete(const std::vector<std::string>& ids) = 0;
     virtual OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
 
     /// Builds the problem-report .zip at `out_path`. Nothing is sent anywhere.
@@ -590,6 +592,8 @@ public:
     virtual std::string nexus_thumb(const std::string& url) = 0;
     virtual std::string thumb_dir() = 0;
     /// The pictures and videos of a mod's page: a Nexus mod (nexus_id > 0) or a GitHub repository's README. False = could not be read.
+    /// Fills in what the mod's GitHub page says (version, size, downloads, date, long text). Uses the network.
+    virtual bool github_page(const std::string& catalog_id, CatalogRow& row) = 0;
     virtual bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) = 0;
     virtual OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// What this Nexus mod needs before it works. Does network calls. False when it cannot be told.

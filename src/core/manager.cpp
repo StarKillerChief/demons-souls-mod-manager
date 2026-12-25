@@ -386,6 +386,13 @@ Result<RestorePoint> Manager::create_restore_point(const std::string& label, con
     return p;
 }
 
+Status Manager::delete_restore_points(const std::vector<std::string>& ids) {
+    std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    return restore_->remove_chosen(ids);
+}
+
 Result<RestorePoint> Manager::begin_bisection(const OpContext& ctx) {
     std::lock_guard<std::mutex> lock(mu_);
     ProcessLock plock_;

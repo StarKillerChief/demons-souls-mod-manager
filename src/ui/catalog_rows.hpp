@@ -7,6 +7,8 @@
 
 namespace desmm::ui {
 
+/// "pt-BR text<TAB>English text" (one text when both are the same); pick_text() takes the right one.
+std::string both_languages(const LText& t);
 CatalogRow catalog_row_of(const CatalogEntry& entry, const CatalogData& data);
 CollectionRow collection_row_of(const Collection& collection, const CatalogData& data);
 CatalogView catalog_view_of(const CatalogData& data);

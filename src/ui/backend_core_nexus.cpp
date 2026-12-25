@@ -6,6 +6,7 @@
 #include "desmm/nexus.hpp"
 #include "desmm/util.hpp"
 #include "ui/backend_core.hpp"
+#include "ui/catalog_rows.hpp"
 #include "ui/nexus_flow.hpp"
 #include "ui/platform_ui.hpp"
 
@@ -339,6 +340,22 @@ bool CoreBackend::mod_media(int64_t nexus_id, const std::string& repo, std::vect
     auto items = m->mod_media(nexus_id, repo);
     if (!items.ok()) return false;
     for (const MediaItem& i : items.value()) out.push_back({i.video, i.thumb_url, i.full_url, i.title, i.video_id, {}, {}});
+    return true;
+}
+
+bool CoreBackend::github_page(const std::string& catalog_id, CatalogRow& row) {
+    Manager* m = mgr(nullptr);
+    if (!m) return false;
+    const CatalogData cat = m->catalog_loaded();
+    const CatalogEntry* e = cat.find(catalog_id);
+    if (!e || e->source.repo.empty()) return false;
+    auto p = m->github_page(e->source.repo, e->source.asset);
+    if (!p.ok()) return false;
+    row.version = p->version;
+    row.updated = p->updated;
+    row.size = p->size;
+    row.downloads = p->downloads;
+    row.details = both_languages(p->text);
     return true;
 }
 

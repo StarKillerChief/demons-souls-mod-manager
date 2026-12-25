@@ -212,6 +212,8 @@ std::vector<InstallNote> install_notes(const ArchiveAnalysis& a, const ModInfo& 
 
 // ------------------------------------------------------------------------------------------------------ analyzing
 
+VirusScan Manager::virus_scan() const { return opt_.virus_scan ? opt_.virus_scan : opt_.ask_antivirus ? system_virus_scan() : VirusScan(); }
+
 WriteScope Manager::write_scope() const {
     WriteScope s;
     s.mods_dir = loc_.mods_dir;
@@ -619,13 +621,22 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
             if (it->is_regular_file(ec)) ++files;
         if (files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The build produced no files to install.", "Try again, or use Report a problem."));
     } else {
-        auto st = zip.extract(staging, chosen.path, slice(whole, 30, 85), 0, 100);
+        auto st = zip.extract(staging, chosen.path, slice(whole, 30, 80), 0, 100);
         if (!st.ok()) return abort_with(st.error());
         if (st->files == 0) return abort_with(make_error(ErrorCode::InvalidArgument, name, "The archive has no files to install.", "Check that it is the mod's archive."));
     }
 
     // what was unpacked or built is checked again as it is on disk, before anything of the mods folder changes
     if (auto st = check_mod_write(scope, name, staging); !st.ok()) return abort_with(st.error());
+    // 5b. and what the files are: no program under another name, nothing the antivirus of this PC reports
+    bool antivirus = true;
+    if (auto safe = check_mod_files(staging, virus_scan(), slice(whole, 80, 85)); !safe.ok()) {
+        // the copy of the download goes too: it is not offered again as "already downloaded"
+        if (safe.error().code == ErrorCode::ModUnsafe && !sha.empty()) remove_all_quiet(cache_dir / "archives" / path_from_utf8(sha + ".zip"));
+        return abort_with(safe.error());
+    } else {
+        antivirus = safe->antivirus || !(opt_.virus_scan || opt_.ask_antivirus);
+    }
 
     // 6. swap it in: the old folder (if any) moves into the restore point, so a failure puts it back
     whole.report_step("swap", 85, 95, 0, 1, name);
@@ -709,6 +720,8 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     out.info = classify_mod(target, so);
     out.info.enabled = on;
     out.notes = install_notes(an.value(), out.info, meta);
+    if (!antivirus)
+        out.notes.push_back({"no_antivirus", "", "No antivirus answered on this PC, so the files were not examined by one.", "Nenhum antivírus respondeu neste PC, então os arquivos não foram examinados por um."});
     tidy_after_op();
     whole.report_step("finish", 100, 100, 1, 1, name);
     return out;

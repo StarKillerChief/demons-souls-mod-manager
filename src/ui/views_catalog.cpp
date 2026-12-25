@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <set>
 
+#include "desmm/media.hpp"
 #include "desmm/catalog.hpp"   // fold_text only: the same accent-blind search as the core
 #include "desmm/merge.hpp"     // kMergedModName
 #include "ui/compat_ui.hpp"
@@ -608,18 +609,42 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     if (c.nexus_mod_id > 0) return nexus_side_html(s, loc, c, head);   // a mod found on Nexus; a catalog entry that points at Nexus uses the generic panel
     const ModRow* inst = installed_row_of(s, c);
     const Job* job = catalog_job(s, c.id);
+    // the same order as a Nexus page: picture, name, author and page, what it is and Install beside it, the facts, the long text
+    const std::string repo = github_repo_of(c.homepage), owner = repo.substr(0, repo.find('/'));
+    const bool page = !repo.empty();
     std::string h;
-    const std::string by = "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>";
+    const std::string by = !page ? "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>"
+                                 : "<div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"cauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author.empty() ? owner : c.author) + " " + ico("globe") +
+                                       "</span> · <span class=\"link ext\" data-act=\"curl|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr("gh.page_on")) + " " + ico("globe") + "</span></div>";
     if (const std::string pictures = head ? gallery_html(s, loc, c.id) : std::string(); !pictures.empty()) h = pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by;
     else if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
+    // Install sits beside "Read more" when there is nothing to choose first
+    const bool plain = page && !job && !inst && !c.soon && c.installable && !c.generated && c.variants.empty() && !fully_covered(s, c) && install_failed_html(s, loc, c, std::string()).empty();
+    const std::string desc = pick_text(c.description, s.lang);
+    if (page) {
+        const bool open = s.ex.desc_open.count(c.id) > 0, long_desc = desc.size() > 60;   // App::fit_description measures it
+        h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
+        const std::string go = plain ? btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) : std::string();
+        if (long_desc || !go.empty())
+            h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>";
+    }
     h += covered_box_html(s, loc, c);
-    h += "<p>" + html_escape(pick_text(c.description, s.lang)) + "</p>";
+    if (!page) h += "<p>" + html_escape(desc) + "</p>";
+    std::string facts;
+    if (page) {
+        const std::string when = format_date(c.updated.empty() ? c.created : c.updated, s.lang);
+        facts = "<div class=\"kvg\">" + kv_cell(loc.tr("kv.version"), html_escape(c.version.empty() ? "—" : c.version)) + kv_cell(loc.tr("ex.kv.size"), html_escape(c.size ? human_size(c.size) : "—")) +
+                kv_cell(loc.tr("nx.kv.downloads"), html_escape(c.downloads ? format_count(c.downloads, s.lang) : "—")) + kv_cell(loc.tr("ex.kv.category"), html_escape(category_label(loc, c.category))) + kv_cell(loc.tr("kv.online"), online_text(loc, c.online)) +
+                kv_cell(loc.tr("kv.coop"), "<span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span>") + kv_cell(loc.tr("nx.kv.updated"), html_escape(when.empty() ? "—" : when)) + "</div>";
+    }
     h += "<div class=\"kv\">";
-    if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
-    if (c.size) h += "<div>" + html_escape(loc.tr("ex.kv.size")) + "</div><div>" + html_escape(human_size(c.size)) + "</div>";
-    h += "<div>" + html_escape(loc.tr("ex.kv.category")) + "</div><div>" + html_escape(category_label(loc, c.category)) + "</div>";
-    h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + online_text(loc, c.online) + "</div>";
-    h += "<div>" + html_escape(loc.tr("kv.coop")) + "</div><div><span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span></div>";
+    if (!page) {
+        if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
+        if (c.size) h += "<div>" + html_escape(loc.tr("ex.kv.size")) + "</div><div>" + html_escape(human_size(c.size)) + "</div>";
+        h += "<div>" + html_escape(loc.tr("ex.kv.category")) + "</div><div>" + html_escape(category_label(loc, c.category)) + "</div>";
+        h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + online_text(loc, c.online) + "</div>";
+        h += "<div>" + html_escape(loc.tr("kv.coop")) + "</div><div><span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span></div>";
+    }
     if (!c.requires_names.empty()) {
         std::string names;
         for (size_t i = 0; i < c.requires_names.size(); ++i) names += (i ? ", " : "") + c.requires_names[i];
@@ -655,8 +680,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
         h += "</div>";
     } else if (!c.installable) {
-        if (!c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", html_escape(loc.tr("ex.page.open"))) + "</div>";
-    } else {
+        if (!page && !c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", html_escape(loc.tr("ex.page.open"))) + "</div>";
+    } else if (!plain) {
         h += variant_picker(s, loc, c, true);
         const std::string failed = install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain"))));
         if (!failed.empty()) h += failed;
@@ -664,8 +689,10 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         else h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + "<span class=\"muted small enters\">" + html_escape(loc.tr("ex.enters")) + "</span></div>";
         if (c.kind == "nexus" && !c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", ico("folder") + html_escape(loc.tr("nx.page.open"))) + "</div>";
     }
+    if (page) h += "<div class=\"sbtns pact\">" + btn("sec", "curl|" + c.id, "side", ico("globe") + html_escape(loc.tr("gh.open_on"))) + "</div>" + (c.generated || !c.certified ? std::string() : "<div class=\"cert\">" + ico("check") + "<span>" + html_escape(loc.tr("gh.certified")) + "</span></div>") + facts;
     const std::string news = pick_text(c.changelog, s.lang);
     if (!news.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.news")) + "</div><p class=\"small\">" + html_escape(news) + "</p>";
+    if (const std::string about = pick_text(c.details, s.lang); page && !about.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.about")) + "</div>" + paragraphs(about);
     return h;
 }
 

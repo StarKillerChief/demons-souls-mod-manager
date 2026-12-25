@@ -479,6 +479,11 @@ OpResult FixtureBackend::restore_create(const std::string& label, const Progress
     return {};
 }
 
+OpResult FixtureBackend::restore_delete(const std::vector<std::string>& ids) {
+    restore_.erase(std::remove_if(restore_.begin(), restore_.end(), [&](const RestoreRow& r) { return std::find(ids.begin(), ids.end(), r.id) != ids.end(); }), restore_.end());
+    return {};
+}
+
 OpResult FixtureBackend::restore_apply(const std::string&, const ProgressFn& progress, const std::atomic<bool>*) {
     if (progress) progress({"restore", 70, 1, 2, ""});
     return {};

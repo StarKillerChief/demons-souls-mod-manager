@@ -259,6 +259,7 @@ void App::rebuild_regions(bool keep_scroll) {
     dirty_ = true;
     req_fetch_selected();
     fetch_shown_media();
+    fetch_shown_page();
     fetch_missing_covers();
 }
 
@@ -462,11 +463,24 @@ void App::rebuild_nav() {
         for (const auto& [id, e] : nav_elements_)
             if (id.rfind("tabs|go|", 0) == 0) nav_.link(id, Dir::Down, "main|rpnew");
         nav_.link("main|rpnew", Dir::Right, "");
-        for (const char* id : {"rp|0", "list|rpgo|0"}) nav_.link(id, Dir::Up, "main|rpnew");
-        for (const auto& [id, e] : nav_elements_) {
-            if (id.rfind("rp|", 0) == 0) nav_.link(id, Dir::Left, "");
-            if (id.rfind("list|rpgo|", 0) == 0) nav_.link(id, Dir::Right, "");
+        // the list is two columns, "go back to this point" and the bin: Down from the button above is the first row's "go back"
+        std::vector<int> rows;
+        for (const auto& [id, e] : nav_elements_)
+            if (id.rfind("list|rpgo|", 0) == 0) rows.push_back(std::atoi(id.c_str() + 10));
+        std::sort(rows.begin(), rows.end());
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const std::string go = "list|rpgo|" + std::to_string(rows[i]), bin = "list|rpdel|" + std::to_string(rows[i]);
+            for (const std::string& id : {go, bin}) {
+                const std::string kind = id == go ? "list|rpgo|" : "list|rpdel|";
+                nav_.link(id, Dir::Up, i ? kind + std::to_string(rows[i - 1]) : std::string("main|rpnew"));
+                nav_.link(id, Dir::Down, i + 1 < rows.size() ? kind + std::to_string(rows[i + 1]) : std::string());
+            }
+            nav_.link(go, Dir::Left, "");
+            nav_.link(go, Dir::Right, bin);
+            nav_.link(bin, Dir::Left, go);
+            nav_.link(bin, Dir::Right, "");
         }
+        if (!rows.empty()) nav_.link("main|rpnew", Dir::Down, "list|rpgo|" + std::to_string(rows.front()));
     }
     // Collections: Down from the page's two tabs is the first thing under them, and its row of buttons ends at the last one
     if (state_.screen == Screen::Collections && state_.modal.kind == ModalKind::None) {
@@ -626,7 +640,7 @@ void App::focus_node(const std::string& id) {
         state_.photo_focus = photo;
         refresh_prompts();
     }
-    if (state_.screen == Screen::Restore && (id.rfind("rp|", 0) == 0 || id.rfind("list|rpgo|", 0) == 0)) {   // the panel follows: only one row is ever lit
+    if (state_.screen == Screen::Restore && (id.rfind("list|rpgo|", 0) == 0 || id.rfind("list|rpdel|", 0) == 0)) {   // the panel follows: only one row is ever lit
         const std::string act = it->second->GetAttribute<Rml::String>("data-act", "");
         const int at = std::atoi(act.substr(act.find('|') + 1).c_str());
         if (at != state_.rsel) return do_action("rsel|" + std::to_string(at));
@@ -1082,7 +1096,8 @@ void App::open_modal(Modal m) {
         nav_.focus_first("modal");
         // a question that opens on its answer: the thing the person came for
         const std::string main_button = state_.modal.kind == ModalKind::Play ? "modal|playok" : state_.modal.kind == ModalKind::Reinstall ? "modal|reinstallok|" + state_.modal.arg
-                                      : state_.modal.kind == ModalKind::Report && !state_.modal.arg.empty() ? "modal|repissue" : std::string();
+                                      : state_.modal.kind == ModalKind::Report && !state_.modal.arg.empty() ? "modal|repissue"
+                                      : state_.modal.kind == ModalKind::Language ? "modal|langset|" + state_.lang : std::string();
         if (!main_button.empty()) nav_.focus(main_button);
         if (!nav_.focused().empty()) focus_node(nav_.focused());
     }
@@ -1181,7 +1196,12 @@ void App::refresh_restore(bool reload_diff) {
             --busy_;
             if (*ok) {
                 state_.restore = std::move(*rows);
-                if (state_.rsel >= int(state_.restore.size())) state_.rsel = 0;
+                if (state_.rsel >= int(state_.restore.size())) state_.rsel = std::max(0, int(state_.restore.size()) - 1);
+                if (restore_focus_) {   // after a deletion the focus goes to the point that took the place
+                    restore_focus_ = false;
+                    if (state_.restore.empty()) focus_after_refresh_ = "main|rpnew";
+                    else focus_after_refresh_ = "list|rpdel|" + std::to_string(restore_group(loc_, state_.restore, size_t(state_.rsel), int64_t(std::time(nullptr))).last);
+                }
                 state_.diff.clear();
                 rebuild_regions();
                 if (reload_diff) load_diff();
@@ -1681,6 +1701,15 @@ void App::do_action(const std::string& act) {
         return rebuild_regions();
     }
     if (k == "lang") return change_language(a1);
+    if (k == "langs") {
+        Modal m;
+        m.kind = ModalKind::Language;
+        return open_modal(std::move(m));
+    }
+    if (k == "langset") {
+        close_modal();
+        return change_language(a1);
+    }
     if (k == "winmin") {
         if (plat_.minimize) plat_.minimize();
         return;
@@ -1847,6 +1876,33 @@ void App::do_action(const std::string& act) {
         state_.diff.clear();
         open_modal(std::move(m));
         return load_diff();
+    }
+    if (k == "rpdel") {
+        Modal m;
+        m.kind = ModalKind::RestoreDelete;
+        m.arg = a1;
+        return open_modal(std::move(m));
+    }
+    if (k == "rpdelok") {
+        const RestoreGroup g = restore_group(loc_, state_.restore, size_t(std::atoi(a1.c_str())), int64_t(std::time(nullptr)));
+        std::vector<std::string> ids;
+        for (size_t i = g.first; i <= g.last && i < state_.restore.size(); ++i) ids.push_back(state_.restore[i].id);
+        close_modal();
+        if (ids.empty()) return;
+        ++busy_;
+        auto res = std::make_shared<OpResult>();
+        worker_.submit([this, ids, res, at = g.first] {
+            *res = be_.restore_delete(ids);
+            main_.push([this, res, at, n = ids.size()] {
+                --busy_;
+                if (!res->ok) show_error(res->error);
+                else set_toast(loc_.tr(n > 1 ? "toast.rp_deleted.n" : "toast.rp_deleted", {std::to_string(n)}));
+                state_.rsel = int(at);
+                restore_focus_ = kb_mode_;
+                refresh_restore();
+            });
+        });
+        return;
     }
     if (k == "rpgook") {
         const size_t i = size_t(std::atoi(a1.c_str()));
@@ -2671,7 +2727,7 @@ void App::handle_ui_action(UiAction a) {
     }
     const bool in_modal = state_.modal.kind != ModalKind::None;
     if (state_.modal.kind == ModalKind::Quick) {   // each line's own button
-        const char* act = a == UiAction::Context ? "help" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::PageDown ? "about" : nullptr;
+        const char* act = a == UiAction::Context ? "help" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::TabPrev ? "langs" : a == UiAction::PageDown ? "about" : nullptr;
         if (act) {
             if (nav_elements_.count(std::string("modal|quick|") + act)) do_action(std::string("quick|") + act);
             return;

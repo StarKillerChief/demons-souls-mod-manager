@@ -68,6 +68,7 @@ enum class ErrorCode : int {
     // Compatibility (docs/compatibility.md).
     ModIncompatible = 80,    // the package is a kind Soulbrandt cannot load and the manager does not install (a Block finding)
     ConvertMismatch = 81,    // building a mod from the player's own files failed: their file is not the one the mod was made for
+    ModUnsafe = 83,          // a program hidden among the mod's files, or something the antivirus of this PC reported
     ConvertDamaged = 82,     // the package's own patch, data.json or list cannot be used: nothing is built
 };
 

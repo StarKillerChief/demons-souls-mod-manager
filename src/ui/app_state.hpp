@@ -26,9 +26,11 @@ enum class ModalKind {
     Clash,            // two mods that cannot be on together (arg, install_name; input = the reason): which one stays?
     InstallVariants,  // the archive holds several versions: pick one (install_path, variants, pick)
     RestoreNew,       // name the point
+    RestoreDelete,    // arg = the row's point: gone for good
     RestoreApply,     // arg = id: what changes, then go
     Report,           // arg = the saved file once the report was written (to Downloads, without a dialog)
     FolderPick,       // the in-app folder picker (arg = current folder, names = its sub-folders); "Use this folder" picks it
+    Language,         // the languages of the program
     Quick,            // Options / Start: the actions of the bottom bar, each with its own button
     PcPick,           // "Install from this computer": recent downloads (drops, arg = the folder shown) to tick, then the usual review
     Error,            // error + the buttons that fix it

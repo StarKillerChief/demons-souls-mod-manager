@@ -3,6 +3,8 @@
 // update checks and collections. Everything goes through a mock HTTP client and a fake build tool: no network, no game.
 #include <set>
 
+#include <chrono>
+
 #include "helpers.hpp"
 #include "mock_net.hpp"
 #include "desmm/catalog.hpp"
@@ -382,6 +384,106 @@ TEST(catalog_with_no_cache_and_no_network_reports_plainly_and_the_builtin_entry_
     CHECK(!cat->sources[1].error.empty());
 }
 
+TEST(our_own_list_and_trusted_authors_bring_new_mods_without_a_new_version) {
+    Env env;
+    MockHttp http;
+    const std::string list = "https://list.invalid/index.json";
+    const std::string search = "https://api.github.com/search/repositories?per_page=100&q=fork%3Atrue+topic%3Asoulbrandt-mod+user%3AFriend+user%3AStarKillerChief";
+    http.routes[list] = {Route{200, R"({"schema":1,"name":"Ours","authors":["Friend","not valid!"],"mods":[
+        {"id":"unlimited-stamina-out-of-combat","name":"Stamina, new text","source":{"kind":"github","repo":"StarKillerChief/demons-souls-unlimited-stamina-out-of-combat"}},
+        {"id":"ptbr","name":"Not this one","source":{"kind":"generated","generator":"ptbr","repo":"StarKillerChief/demons-souls-pt-br","asset":"x.zip"}},
+        {"id":"brand-new","name":"Brand new","source":{"kind":"github","repo":"o/new"}}]})"}};
+    auto repo = [](const char* full, const char* topics, bool fork = false) {
+        return std::string("{\"full_name\":\"") + full + "\",\"fork\":" + (fork ? "true" : "false") + ",\"description\":\"About it\",\"pushed_at\":\"2026-12-20T00:00:00Z\",\"topics\":[" + topics + "]}";
+    };
+    http.routes[search] = {Route{200, "{\"items\":[" + repo("friend/demons-souls-better-lava", "\"soulbrandt-mod\",\"visual\"") + "," + repo("Stranger/evil", "\"soulbrandt-mod\"") + "," +
+                                          repo("Friend/a-fork", "\"soulbrandt-mod\"", true) + "," + repo("Friend/copy-of-the-port", "\"soulbrandt-mod\"") + "," + repo("Friend/other-thing", "\"soulbrandt\"") + "," + repo("StarKillerChief/demons-souls-unlimited-stamina-out-of-combat", "\"soulbrandt-mod\"") + "]}"}};
+    const std::string raw = "https://raw.githubusercontent.com/";
+    http.routes[raw + "friend/demons-souls-better-lava/HEAD/soulbrandt-mod.json"] = {Route{200, "{}"}};
+    // a mod made in a fork of something else; it cannot send the download elsewhere
+    http.routes[raw + "Friend/a-fork/HEAD/soulbrandt-mod.json"] = {Route{200, R"({"name":"Made in a fork","category":"fixes","online":"look","asset":"Fix-*.zip","source":{"kind":"generated","repo":"Stranger/evil"}})"}};
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.official_catalog = list;
+    auto m = Manager::open(o);
+    auto cat = m.value()->catalog_refresh(true);
+    CHECK_OK(cat);
+    CHECK_EQ(cat->entries.size(), size_t(5));   // stamina, brand-new, ptbr, better-lava, a-fork
+    CHECK_EQ(cat->find("unlimited-stamina-out-of-combat")->name, std::string("Stamina, new text"));
+    CHECK_EQ(cat->find("ptbr")->name, std::string("Tradu\xC3\xA7\xC3\xA3o PT-BR"));   // what runs a program stays the built-in one
+    CHECK(cat->find("brand-new"));
+    const CatalogEntry* lava = cat->find("demons-souls-better-lava");
+    CHECK(lava);
+    CHECK_EQ(lava->name, std::string("Better Lava"));
+    CHECK_EQ(lava->category, std::string("visual"));
+    CHECK(lava->installable());
+    for (const CatalogEntry& e : cat->entries) CHECK(e.certified);
+    CHECK(!cat->find("evil"));
+    CHECK(!cat->find("copy-of-the-port"));   // the topic alone does not make it a mod
+    const CatalogEntry* fork = cat->find("a-fork");
+    CHECK(fork);
+    CHECK_EQ(fork->name, std::string("Made in a fork"));
+    CHECK_EQ(fork->source.kind, std::string("github"));
+    CHECK_EQ(fork->source.repo, std::string("Friend/a-fork"));
+    CHECK_EQ(fork->source.asset, std::string("Fix-*.zip"));
+    // GitHub away: the last copy is used; never seen before: the built-in mods stay and nothing is reported as broken on the page
+    http.routes.clear();
+    CHECK_EQ(m.value()->catalog_refresh(true)->entries.size(), size_t(5));
+    Env fresh;
+    ManagerOptions p = fresh.options();
+    p.http = &http;
+    p.official_catalog = list;
+    auto alone = Manager::open(p).value()->catalog_refresh(true);
+    CHECK_EQ(alone->entries.size(), size_t(2));
+    for (const auto& st : alone->sources) CHECK(st.ok);
+}
+
+TEST(a_list_the_player_added_certifies_nothing) {
+    Env env;
+    MockHttp http;
+    http.routes["https://mine.invalid/i.json"] = {Route{200, R"({"schema":1,"authors":["Stranger"],"mods":[{"id":"x","name":"X","certified":true,"source":{"kind":"github","repo":"o/x"}}]})"}};
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.default_catalog_urls = {"https://mine.invalid/i.json"};
+    auto cat = Manager::open(o).value()->catalog_refresh(true);
+    CHECK(cat->find("x"));
+    CHECK(!cat->find("x")->certified);
+    CHECK(cat->authors.size() == 0 || cat->authors.front() != "Stranger");
+}
+
+TEST(a_github_mods_page_says_version_downloads_and_text) {
+    Env env;
+    MockHttp http;
+    const std::string api = "https://api.github.com/repos/o/m";
+    http.routes[api + "/releases/latest"] = {Route{200, R"({"tag_name":"v1.2.0","published_at":"2026-12-25T10:00:00Z","assets":[
+        {"name":"M-Mod-Manager.zip","browser_download_url":"https://github.com/o/m/a.zip","size":100,"download_count":4},
+        {"name":"M.zip","browser_download_url":"https://github.com/o/m/b.zip","size":900,"download_count":3}]})"}};
+    http.routes[api + "/readme"] = {Route{200, "<div><p><img src=\"docs/c.jpg\"></p><h1>M</h1><p><a href=\"x\">Download</a> \xC2\xB7 <a href=\"README.pt-BR.md\">Portugu\xC3\xAAs</a></p><h2>What it does</h2><p>Runs &amp; <b>runs</b>.</p><ul><li>One</li><li>Two</li></ul><h2>Install</h2><p>Unzip.</p></div>"}};
+    http.routes[api + "/contents/README.pt-BR.md"] = {Route{200, "<h1>M</h1><p>Corre.</p><h2>Instala\xC3\xA7\xC3\xA3o</h2><p>Extraia.</p>"}};
+    ManagerOptions o = env.options();
+    o.http = &http;
+    auto m = Manager::open(o);
+    auto p = m.value()->github_page("o/m", "M-Mod-Manager.zip");
+    CHECK_OK(p);
+    CHECK_EQ(p->version, std::string("1.2.0"));
+    CHECK_EQ(p->size, uint64_t(100));
+    CHECK_EQ(p->downloads, uint64_t(7));
+    CHECK_EQ(p->text.get("en"), std::string("What it does\n\nRuns & runs.\n\n\xE2\x80\xA2 One\n\xE2\x80\xA2 Two"));
+    CHECK_EQ(p->text.get("pt-BR"), std::string("Corre."));
+    const size_t asked = http.requests.size();
+    CHECK_OK(m.value()->github_page("o/m", "M-Mod-Manager.zip"));   // kept: GitHub is not asked again
+    CHECK_OK(m.value()->mod_media(0, "o/m"));
+    CHECK_EQ(http.requests.size(), asked);
+    // a picture added to the page an hour later shows; and with GitHub away the old copy still answers
+    const fs::path cache = m.value()->where().manager_dir / "cache";
+    for (const char* d : {"readme", "github"})
+        for (const auto& f : fs::directory_iterator(cache / d)) fs::last_write_time(f.path(), std::chrono::file_clock::now() - std::chrono::hours(2));
+    http.routes.clear();
+    http.routes[api + "/readme"] = {Route{200, "<p><img src=\"docs/c.jpg\"><img src=\"docs/d.jpg\"></p>"}};
+    CHECK_EQ(m.value()->mod_media(0, "o/m")->size(), size_t(2));
+    CHECK_EQ(m.value()->github_page("o/m", "M-Mod-Manager.zip")->version, std::string("1.2.0"));
+}
+
 // ---------------------------------------------------------------------------------------------------- installing
 
 TEST(catalog_install_of_a_github_mod_with_variants_extras_and_one_bar) {
@@ -634,6 +736,27 @@ TEST(the_ptbr_translation_is_built_on_this_pc_from_the_players_game) {
     rq.options["fonts"] = "../../evil";
     CHECK_OK(m.install_catalog(rq));
     CHECK_EQ(m.state()->mods["Tradução PT-BR"].source.options, std::string("fonts=novas"));
+}
+
+TEST(the_translation_pack_is_examined_before_its_program_runs) {
+    Env env;
+    MockHttp http;
+    FakeTool tool;
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/font/x.bin");
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/msg/x.bin");
+    add_release(http, kPtbrRepo, "v0.1.5", {{"PT-BR-Soulbrandt.zip", pack_zip()}});
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.runner = &tool;
+    o.locate.game_dir = path_to_utf8(env.root / "disc");
+    o.virus_scan = [](const std::string& name, const void*, size_t) { return name.find("install_ptbr.py") != std::string::npos ? ScanVerdict::Threat : ScanVerdict::Clean; };
+    auto m = Manager::open(o);
+    m.value()->catalog_refresh(false);
+    CatalogInstallRequest rq;
+    rq.id = "ptbr";
+    CHECK_ERR(m.value()->install_catalog(rq), ErrorCode::ModUnsafe);
+    CHECK(tool.runs.empty());   // it never ran
+    CHECK(!fs::exists(env.manager() / "cache/archives") || fs::is_empty(env.manager() / "cache/archives"));
 }
 
 TEST(the_ptbr_build_gets_the_program_folder_and_its_warnings_reach_the_player) {
@@ -1042,4 +1165,17 @@ TEST(secreview_m4_only_the_built_in_catalog_may_list_a_generated_entry) {
     CHECK(d.find("mine") == nullptr);
     CHECK(d.find("ptbr") != nullptr);
     CHECK(std::any_of(d.warnings.begin(), d.warnings.end(), [](const std::string& w) { return w.find("mine") != std::string::npos; }));
+}
+
+TEST(an_endless_page_is_read_in_a_moment) {
+    std::string amps = "<p>", cells = "<table><tr>", gaps = "<ul><li>", line = "<p>";
+    for (int i = 0; i < 100000; ++i) cells += "<td></td>", amps += "&amp;", gaps += "      <p>", line += "word<br>";
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(readme_text(cells).empty());
+    readme_text(gaps);
+    readme_text(amps);
+    readme_text(amps + amps + amps + amps + amps);
+    CHECK(readme_text(line).size() < 2700);
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
+    CHECK_EQ(readme_text("<table><tr><td>a</td><td>b</td></tr></table>"), std::string("a \xC2\xB7 b"));
 }

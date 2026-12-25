@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "ui/catalog_rows.hpp"
 
+#include "desmm/nexus.hpp"
+
 namespace desmm::ui {
 
 namespace {
@@ -17,26 +19,34 @@ std::string no_tabs(std::string s) {
     return s;
 }
 
+}  // namespace
+
 // A text in two languages travels as "pt-BR text<TAB>English text" (one text when both are the same), so the window
 // can pick one without the Backend knowing the UI language.
-std::string both(const LText& t) {
+std::string both_languages(const LText& t) {
     const std::string pt = no_tabs(t.get("pt-BR")), en = no_tabs(t.get("en"));
     if (pt.empty()) return en;
     return pt == en ? pt : pt + "\t" + en;
 }
 
-}  // namespace
-
 CatalogRow catalog_row_of(const CatalogEntry& e, const CatalogData& d) {
     CatalogRow r;
     r.id = e.id;
+    r.certified = e.certified;
     r.name = e.name;
     r.author = e.author;
-    r.description = both(e.description);
-    r.changelog = both(e.changelog);
-    r.badge = both(e.badge);
+    r.description = both_languages(e.description);
+    r.changelog = both_languages(e.changelog);
+    r.badge = both_languages(e.badge);
     r.category = e.category;
     r.homepage = e.homepage;
+    // the page shown is the one the files come from, whatever the list says; the author's name too, unless the list is ours
+    if ((e.source.kind == "github" || e.source.kind == "generated") && !e.source.repo.empty()) {
+        r.homepage = "https://github.com/" + e.source.repo;
+        if (!e.certified) r.author = e.source.repo.substr(0, e.source.repo.find('/'));
+    } else if (e.source.kind == "nexus" && e.source.mod_id > 0) {
+        r.homepage = nexus_mod_page(e.source.mod_id);
+    }
     r.thumb_url = e.thumbnail;   // a catalog may point at a picture on Nexus's servers
     r.version = e.version;
     r.updated = e.updated;
@@ -58,8 +68,8 @@ CatalogRow catalog_row_of(const CatalogEntry& e, const CatalogData& d) {
     for (const auto& v : e.variants) {
         CatalogVariantRow vr;
         vr.id = v.id;
-        vr.label = both(v.label);
-        vr.description = both(v.description);
+        vr.label = both_languages(v.label);
+        vr.description = both_languages(v.description);
         vr.size = v.size;
         vr.recommended = v.recommended;
         vr.optional = v.optional;
@@ -78,7 +88,7 @@ CollectionRow collection_row_of(const Collection& c, const CatalogData& d) {
     r.id = c.id;
     r.name = c.name;
     r.author = c.author;
-    r.description = both(c.description);
+    r.description = both_languages(c.description);
     for (const auto& it : c.items) {
         const CatalogEntry* e = it.id.empty() ? nullptr : d.find(it.id);
         r.items.push_back({it.id, e ? e->name : it.name, it.version, it.on});

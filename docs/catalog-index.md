@@ -27,8 +27,12 @@ are exclusive choices; `optional` ones are extras, each installed as its own fol
 Collections: `{"id","name","author","description","items":[{"id","version","variant","extras","options","on"}]}` in load
 order. Entries that fail validation are skipped with a warning; one bad entry never hides the rest.
 
-Several catalogs may be configured (`<data>\mods-manager\catalogs.json`, edited in Explore > Catalogs); the first entry
-with an id wins. The program carries one entry itself: the PT-BR translation. A failed fetch falls back to the last good
+The official list is `catalog/index.json` of this repository, read when Explore opens (at most a few minutes old). It goes first, so it can also
+correct the entries the program carries (the PT-BR translation and the stamina mod). Its `authors` are GitHub accounts whose repositories with the topic
+`soulbrandt-mod` and a `soulbrandt-mod.json` file are listed by themselves; `authors` in any other catalog is ignored. See [catalog/README.md](../catalog/README.md).
+
+More catalogs may be configured (`<data>\mods-manager\catalogs.json`, edited in Explore > Catalogs); the first entry
+with an id wins. A failed fetch falls back to the last good
 copy (`cache\catalog`), marked as a saved copy.
 
 # Collections

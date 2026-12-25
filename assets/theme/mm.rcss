@@ -344,7 +344,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .setup .opt { margin: 8dp 0; padding: 8dp 16dp; }
 .setup .stepper { margin-bottom: 8dp; }
 .setup .sbar { flex: none; display: flex; flex-direction: row; align-items: center; padding: 10dp 12dp 4dp 12dp; border-top: 1dp #2a2722; }
-.setup .sbar .sblang { font-size: 13.5dp; color: #a8a088; width: 112dp; flex: none; line-height: 1.15; margin-right: 8dp; }
+.setup .sbar .sblang { font-size: 13.5dp; color: #a8a088; width: auto; flex: none; line-height: 1.15; margin-right: 14dp; }
 .setup .sbar .seg { display: flex; flex-direction: row; flex: none; }
 .setup .sbar .segb { white-space: nowrap; font-size: 13.5dp; }
 .setup .sbar .sp { flex: 1; display: block; min-width: 0; }
@@ -664,7 +664,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .cpane { padding-top: 26dp; }
 .ctabs { display: flex; flex-direction: row; margin-bottom: 20dp; }
 .ctab { flex: 1; text-align: center; font-size: 18dp; padding: 12dp 8dp; margin: 0 0 0 0; border: 2dp #3b372f; background-color: #0b0a09ee; color: #b0a58c; cursor: pointer; decorator: none; }
-.ctab .kc, .ctab .ksel { margin: 0 12dp; vertical-align: middle; }
+.ctab .kc, .ctab .ksel, .ctab .ksh { margin: 0 20dp; vertical-align: middle; }
 .ctab:hover { color: #efe3c4; }
 .ctab.cur { border-color: #c9bf94; background-color: #2c2a24; color: #efe3c4; }
 .ctab.kb, .ctab.cur.kb { border-color: #e6d7b0; }
@@ -976,7 +976,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #win.narrow .actions .btn.rndbig .rs { font-size: 12dp; }
 /* ---- the sticks are round ---- */
 .stk.press { width: 26dp; height: 26dp; border-radius: 13dp; line-height: 24dp; font-size: 11dp; border-width: 2dp; }
-.ctab .stk { margin: 0 12dp; }
+.ctab .stk { margin: 0 20dp; }
 /* ---- a collection's list: the row under the focus and the box it is in ---- */
 .clist { border: 1dp transparent; }
 .clist.act { border-color: #8d7a4c; }
@@ -1119,3 +1119,33 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .optrow.rtick.ask { margin: 0 auto 0 -10dp; align-self: center; font-size: 14.5dp; }
 .optrow.rtick.ask .switch { margin-right: 10dp; }
 .optrow.rtick.ask .grow { flex: none; }
+
+/* 26/12: the game is running, the bin of a restore point, the first step with the look of the second */
+.play.running { opacity: 1; decorator: vertical-gradient(#8f2a2160 #5c171460); border-color: #c8584a80; }
+.play.running .pl1 { color: #efe3c488; }
+.play.running .pl2 { color: #f0bd45; }
+.rp .btn.rpbin { margin-left: 8dp; padding-left: 9dp; padding-right: 9dp; }
+.rpbin .ic { margin: 0; }
+#win.narrow .rp .btn.rpbin { margin-left: 6dp; padding: 6dp 7dp; }
+.setup .box { width: 1040dp; }
+.setup .stepper { margin: 0 0 18dp 0; text-align: center; }
+.setup .stepper > span { margin: 0 8dp; }
+.setup .ehead { margin-bottom: 18dp; }
+.setup .ehead .brandlogo { width: 320dp; height: 164dp; margin: 0 28dp 0 0; }
+.setup .etxt p.lead { margin: 0; }
+#win.short .setup .ehead .brandlogo { width: 230dp; height: 118dp; margin-right: 22dp; }
+#win.short .setup .ehead { margin-bottom: 10dp; }
+#win.short .setup .stepper { margin-bottom: 10dp; }
+#win.short .setup .eline { margin: 8dp 0; }
+.ic-lang { decorator: image(../icons/lang.png); }
+.lklang .ic { width: 19dp; height: 19dp; margin: 0 6dp 0 0; vertical-align: -4dp; image-color: #c9bd9f; }
+.setup .sblang { white-space: nowrap; }
+#win.mid .setup .ehead .brandlogo { width: 260dp; height: 133dp; margin-right: 24dp; }
+#win.mid .setup .ehead { margin-bottom: 10dp; }
+#win.mid .setup .stepper { margin-bottom: 8dp; }
+#win.mid .setup .eline { margin: 8dp 0; }
+#win.mid .setup .opt { margin-bottom: 7dp; }
+#win.short .setup .ehead .brandlogo { width: 210dp; height: 108dp; margin-right: 20dp; }
+.cert { display: flex; flex-direction: row; align-items: center; margin: 12dp 0 4dp 0; padding: 8dp 12dp; border: 1dp #4d6b3c; background-color: #14190f; color: #b9cfa2; font-size: 14.5dp; line-height: 1.35; }
+.cert .ic { flex: none; margin: 0 10dp 0 0; image-color: #a9d389; }
+.cert span { flex: 1; }

@@ -738,7 +738,7 @@ def t09(size):
     start = s0[-1]["focus"]
     check(T, size, "first", "Restauração abre em Criar ponto de restauração", start == "main|rpnew", start, shot=shot_of(s0[-1]))
     tb = run(T, size, "tab-first", "collections", ["pad down", "pad rb", "wait 200", "pad down"], pad="ps5")
-    check(T, size, "tab-first", "R1 até Restauração já deixa Criar ponto de restauração escolhido; Baixo entra na lista", tb[3]["focus"] == "main|rpnew" and tb[4]["focus"] == "rp|0", "%s > %s" % (tb[3]["focus"], tb[4]["focus"]), shot=shot_of(tb[3]))
+    check(T, size, "tab-first", "R1 até Restauração já deixa Criar ponto de restauração escolhido; Baixo vai direto para Voltar a este ponto", tb[3]["focus"] == "main|rpnew" and tb[4]["focus"] == "list|rpgo|0", "%s > %s" % (tb[3]["focus"], tb[4]["focus"]), shot=shot_of(tb[3]))
     pg = path_to(ed, start, "list|rpgo|1")
     if pg is not None:
         ap_ = run(T, size, "apply", "restore", ["pad down"] + as_pad(pg) + ["pad a", "pad b"])
@@ -1105,7 +1105,7 @@ def t22(size):
     check(T, size, "bar", "Biblioteca: Atualizar todos, Item Randomizer e Compartilhar existem e têm a mesma altura", len(y) == 3 and max(y) - min(y) <= 1, str(y), shot=shot_of(st[2]))
     check(T, size, "bar-up", "cima no primeiro mod chega a um dos três botões", st[2]["focus"] in ("main|updall", "main|rnd", "main|coopshare"), st[2]["focus"])
     st, n = boxes(size, "quick", "library", ["pad down", "pad start"], [".btn.qline", ".qk"], pad="ps5")
-    check(T, size, "quick", "Options abre o menu rápido com seis linhas, cada uma com o seu botão", n == [6, 6], str(n), shot=shot_of(st[2]))
+    check(T, size, "quick", "Options abre o menu rápido com sete linhas, cada uma com o seu botão", n == [7, 7], str(n), shot=shot_of(st[2]))
     st = run(T, size, "fog", "library", ["pad down", "probe .fogsw", "pad r3", "probe .fogsw", "pad rb", "pad r3", "probe .fogsw", "probe .fmore"], pad="ps5")
     fog = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .fogsw" and s.get("probe")]
     check(T, size, "fog-r3", "R3 pausa e religa a névoa em qualquer aba, e o rodapé mostra o estado", len(fog) == 3 and fog[0] != fog[1] and fog[0] == fog[2] and st[3]["focus"] == st[1]["focus"], str(fog), shot=shot_of(st[3]))
@@ -1160,7 +1160,7 @@ def t22(size):
     check(T, size, "clist", "a lista da coleção mostra a linha escolhida e o contorno", n == [1, 1] and st[4]["focus"] == "crow|1", "%s %s" % (n, st[4]["focus"]), shot=shot_of(st[4]))
     st = run(T, size, "clist-right", "collections-review", ["pad down", "focus-id crow|1", "pad right"], pad="ps5")
     check(T, size, "clist-right", "direita em um mod vai para Instalar e aplicar", st[-1]["focus"] == "main|cplango", st[-1]["focus"])
-    st, n = boxes(size, "rp", "restore", ["pad down", "pad down", "pad down", "wait 100"], [".rp.sel", ".rp.sel.kb"], pad="ps5")
+    st, n = boxes(size, "rp", "restore", ["pad down", "pad down", "pad down", "wait 100"], [".rp.sel", ".rp.sel .btn.kb"], pad="ps5")
     check(T, size, "rp", "Restauração: só a linha escolhida fica vermelha", n == [1, 1], str(n), shot=shot_of(st[4]))
     st = run(T, size, "photo-first", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "pad down"], pad="ps5")
     check(T, size, "photo-first", "abrir um mod já deixa a foto escolhida; baixo segue para o resto", st[4]["focus"] == "side|photo" and st[5]["focus"].startswith("side|") and st[5]["focus"] != "side|photo", "%s > %s" % (st[4]["focus"], st[5]["focus"]), shot=shot_of(st[4]))
@@ -1210,10 +1210,17 @@ def t23(size):
     mod = "Correção de reflexo de lente (exemplo)"
     st = run(T, size, "rein", "library", ["pad down", "focus-id row|" + mod, "pad a", "focus-id side|reinstall|" + mod, "pad a", "pad b"], pad="ps5")
     check(T, size, "reinstall", "Reinstalar pergunta antes, e círculo desiste", st[5]["modal"] != 0 and st[5]["focus"] == "modal|reinstallok|" + mod and st[6]["modal"] == 0, st[5]["focus"], shot=shot_of(st[5]))
-    st = run(T, size, "installed", "explore-nexus", ["pad down", "focus-id card|ptbr", "pad a", "wait 100", "pad down", "pad a"], pad="ps5")
-    check(T, size, "installed", "Instalado, em Explorar: o direcional chega nele e ele pergunta se desinstala", st[5]["focus"].startswith("side|rm|") and st[6]["modal"] != 0, " > ".join(s["focus"] for s in st[4:]), shot=shot_of(st[6]))
-    st = run(T, size, "seelib", "explore-nexus", ["pad down", "focus-id card|ptbr", "pad a", "wait 100", "pad down", "pad down", "pad a"], pad="ps5")
-    check(T, size, "seelib", "Ver na Biblioteca deixa o mod escolhido", st[-1]["focus"] == "row|Tradução PT-BR", st[-1]["focus"], shot=shot_of(st[-1]))
+    # the author's and the page's links come first in the panel: Down goes through them and on to these two
+    head = ["pad down", "focus-id card|ptbr", "pad a", "wait 100"]
+    way = [x["focus"] for x in run(T, size, "installed-way", "explore-nexus", head + ["pad down"] * 8, pad="ps5")][len(head):]
+    downs = {k: next((i for i, f in enumerate(way) if f.startswith("side|" + k + "|")), None) for k in ("rm", "viewlib")}
+    if None in downs.values():
+        check(T, size, "installed", "Instalado e Ver na Biblioteca, em Explorar: o direcional chega neles", False, " > ".join(way))
+    else:
+        st = run(T, size, "installed", "explore-nexus", head + ["pad down"] * downs["rm"] + ["pad a"], pad="ps5")
+        check(T, size, "installed", "Instalado, em Explorar: o direcional chega nele e ele pergunta se desinstala", st[-2]["focus"].startswith("side|rm|") and st[-1]["modal"] != 0, " > ".join(way), shot=shot_of(st[-1]))
+        st = run(T, size, "seelib", "explore-nexus", head + ["pad down"] * downs["viewlib"] + ["pad a"], pad="ps5")
+        check(T, size, "seelib", "Ver na Biblioteca deixa o mod escolhido", st[-1]["focus"] == "row|Tradução PT-BR", st[-1]["focus"], shot=shot_of(st[-1]))
     st = run(T, size, "tabs-by", "library", ["probe .ptitle .by .link", "click-id side|stab|files", "probe .ptitle .by .link", "click-id side|stab|page", "probe .ptitle .by .link", "probe .side .by"], pad="ps5")
     by = [[p["label"] for p in st[i].get("probe", [])] for i in (1, 3, 5)]
     check(T, size, "author", "autor e página do mod sob o nome em todas as abas, uma vez só", len(by[0]) == 2 and by[0] == by[1] == by[2] and len(st[6].get("probe", [])) == 1, str(by), shot=shot_of(st[5]))
@@ -1226,7 +1233,35 @@ def t23(size):
     check(T, size, "report-focus", "relatório salvo: Abrir issue no GitHub já vem escolhido", st[-1]["focus"] == "modal|repissue", st[-1]["focus"], shot=shot_of(st[-1]))
 
 
-TESTS = [("T-23", t23), ("T-22", t22), ("T-21", t21), ("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
+def t24(size):
+    """25/12, second round: the bin of a restore point, the language, the game running, a GitHub mod's panel, the first step."""
+    T = "T-24"
+    st = run(T, size, "bin", "restore", ["pad down", "pad down", "pad right", "pad down", "pad left", "pad up", "pad up", "pad down", "pad right", "probe .rpbin", "pad a", "pad b", "pad a", "pad right", "pad a", "wait 100", "probe .rpbin"], pad="ps5")
+    f = [s["focus"] for s in st]
+    check(T, size, "bin-nav", "Restauração: Baixo vai para Voltar a este ponto, direita para a lixeira, e as duas colunas andam retas",
+          f[2:10] == ["list|rpgo|0", "list|rpdel|0", "list|rpdel|1", "list|rpgo|1", "list|rpgo|0", "main|rpnew", "list|rpgo|0", "list|rpdel|0"], " > ".join(f[1:10]), shot=shot_of(st[9]))
+    check(T, size, "bin-ask", "a lixeira pergunta antes, com Cancelar escolhido, e círculo desiste", f[11] == "modal|close" and st[12]["modal"] == 0 and f[12] == "list|rpdel|0", "%s > %s" % (f[11], f[12]), shot=shot_of(st[11]))
+    had, now = len(st[10].get("probe", [])), len(st[17].get("probe", []))
+    check(T, size, "bin-done", "confirmar apaga um ponto e o foco fica na linha seguinte", now == had - 1 and f[16].startswith("list|rpdel|"), "%d > %d, foco %s" % (had, now, f[16]), shot=shot_of(st[16]))
+    st = run(T, size, "lang", "library", ["pad down", "pad start", "pad lb", "pad down", "pad a", "wait 100", "pad start", "pad lb"], pad="ps5")
+    check(T, size, "lang", "Menu rápido, L1: a lista de idiomas abre no atual e escolher outro troca na hora", st[3]["focus"] == "modal|langset|pt-BR" and st[5]["modal"] == 0 and st[8]["focus"] == "modal|langset|en",
+          " > ".join(s["focus"] for s in st[2:]), shot=shot_of(st[4]))
+    st = run(T, size, "lang-kb", "library", ["click-id foot|langs", "wait 50"])
+    check(T, size, "lang-mouse", "sem controle, Idioma fica no rodapé e abre a lista", st[1]["modal"] != 0, "modal %s" % st[1]["modal"], shot=shot_of(st[1]))
+    st = run(T, size, "running", "open", ["probe .play .pl2, .play.running", "wait 50"])
+    pr = st[1].get("probe", [])
+    inside = len(pr) == 2 and all(a >= b for a, b in zip(pr[1]["rect"][:2], pr[0]["rect"][:2])) and pr[1]["rect"][0] + pr[1]["rect"][2] <= pr[0]["rect"][0] + pr[0]["rect"][2] + 1
+    check(T, size, "running", "com o jogo aberto, JOGAR diz Jogo aberto, dentro do botão", inside, str([p["rect"] for p in pr]), shot=shot_of(st[1]))
+    st = run(T, size, "gh", "explore", ["wait 300", "navdump", "focus-id card|ptbr", "probe .kvg"], pad="ps5")
+    nd = navdump_of(st)
+    check(T, size, "gh", "mod do GitHub: autor, página e Abrir no GitHub no painel, com os dados em grade", any(n.startswith("side|cauthor|") for n in nd) and any(n.startswith("side|curl|") for n in nd) and st[4].get("probe"),
+          ", ".join(sorted(n for n in nd if n.startswith("side|"))), shot=shot_of(st[4]))
+    st = run(T, size, "first", "setup", ["probe .setup .ehead .brandlogo, .setup .etxt, .setup .box", "wait 30"])
+    r = sorted((p["rect"] for p in st[1].get("probe", [])), key=lambda q: q[2])
+    check(T, size, "first-step", "primeira etapa: logo à esquerda e textos à direita, na mesma altura", len(r) == 3 and r[0][0] + r[0][2] <= r[1][0] and abs((r[0][1] + r[0][3] / 2) - (r[1][1] + r[1][3] / 2)) < 60, str(r), shot=shot_of(st[1]))
+
+
+TESTS = [("T-24", t24), ("T-23", t23), ("T-22", t22), ("T-21", t21), ("T-16", t16), ("T-17", t17), ("T-18", t18), ("T-01", t01), ("T-02", t02), ("T-03", t03), ("T-04", t04), ("T-05", t05), ("T-06", t06), ("T-07", t07), ("T-08", t08), ("T-09", t09), ("T-10", t10), ("T-11", t11), ("T-12", t12), ("T-13", t13), ("T-14", t14), ("T-15", t15), ("T-19", t19), ("T-20", t20)]
 
 
 def contact_sheet(test, size, shots):

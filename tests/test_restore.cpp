@@ -276,3 +276,51 @@ TEST(restore_point_ids_are_unique_within_a_second) {
     CHECK(p1->id != p2->id);
     CHECK(p1->id < p2->id);   // and they sort in the order they were made
 }
+
+TEST(restore_points_can_be_deleted_and_older_ones_still_work) {
+    Env env;
+    auto& m = env.mgr();
+    CHECK_OK(m.install_archive(rq(zip_of(env, "A.zip", {file("menu/a.tpf", "one")}), "A", true)));
+    auto kept = m.create_restore_point("with version one");
+    CHECK_OK(kept);
+    CHECK_OK(m.install_archive(rq(zip_of(env, "A2.zip", {file("menu/a.tpf", "two")}), "A", true, true)));   // the automatic point now holds version one
+    CHECK_OK(m.create_restore_point("with version two"));
+    std::vector<std::string> others;
+    const auto points = m.restore_points();
+    for (const auto& p : points.value())
+        if (p.id != kept->id) others.push_back(p.id);
+    CHECK(others.size() >= 2);
+    others.push_back("not-there");
+    CHECK_OK(m.delete_restore_points(others));
+    CHECK_EQ(m.restore_points()->size(), size_t(1));
+    CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("two"));   // the mods were not touched
+    CHECK_OK(m.apply_restore_point(kept->id));
+    CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("one"));
+    CHECK_OK(m.delete_restore_points({kept->id}));
+    CHECK_ERR(m.apply_restore_point(kept->id), ErrorCode::RestorePointNotFound);
+}
+
+TEST(a_restore_point_with_an_edited_record_moves_nothing_out_of_its_place) {
+    Env env;
+    auto& m = env.mgr();
+    CHECK_OK(m.install_archive(rq(zip_of(env, "A.zip", {file("menu/a.tpf", "one")}), "A", true)));
+    auto kept = m.create_restore_point("with version one");
+    CHECK_OK(kept);
+    CHECK_OK(m.install_archive(rq(zip_of(env, "A2.zip", {file("menu/a.tpf", "two")}), "A", true, true)));
+    std::string holder;
+    size_t edited = 0;
+    const auto points = m.restore_points();
+    for (const auto& p : points.value()) {
+        const fs::path meta = env.manager() / "restore" / p.id / "meta.json";
+        std::string text = th::read_file(meta);
+        if (!p.displaced.empty()) holder = p.id;
+        for (size_t at; (at = text.find("\"name\": \"A\"")) != std::string::npos; ++edited) text.replace(at, 11, "\"name\": \"../../../../out\"");
+        put(env.manager(), "restore/" + p.id + "/meta.json", text);
+    }
+    CHECK(edited >= 2);
+    CHECK(!holder.empty());
+    CHECK_ERR(m.delete_restore_points({holder}), ErrorCode::StateCorrupt);
+    CHECK_EQ(th::read_file(env.manager() / "restore" / holder / "folders/A/menu/a.tpf"), std::string("one"));
+    CHECK(!fs::exists(env.root / "out"));
+    CHECK(!fs::exists(env.manager() / "out"));
+}

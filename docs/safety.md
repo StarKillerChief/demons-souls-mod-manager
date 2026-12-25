@@ -16,6 +16,17 @@ Every install, update, collection item, conversion, combined-texture build, "Fix
 Archives are also refused while they are read (`zip_reader.hpp`): absolute, drive and network paths, `..`, backslashes,
 links, bombs and size limits. Nothing a mod brings is ever run.
 
+## What a mod's files are
+
+After unpacking and before anything enters the mods folder (and, for a mod built on the PC, before the build tool of its pack runs), `check_mod_files` (`include/desmm/file_safety.hpp`) reads every file:
+
+* a Windows (PE) or PC Linux (ELF) program under another name, such as a "texture" that is an `.exe`, is refused;
+* every file is shown whole to the antivirus of the PC through Windows' own interface (AMSI: Defender, Kaspersky, ...). A reported file means
+  nothing is installed and the manager's copy of the download is deleted. This program sends nothing anywhere; what the antivirus itself does
+  is up to its own settings. With no antivirus on the PC, the mod is installed without this check and the window says so; with one that does not answer about a file, it is not.
+
+It lowers the risk and does not prove a file harmless. Mods from GitHub are also limited to certified authors (`catalog/README.md`).
+
 ## The one thing that is run: the translation builder
 
 The built-in PT-BR entry is different from every other mod. It downloads a pack from one repository fixed in the code

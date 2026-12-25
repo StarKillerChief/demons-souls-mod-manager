@@ -188,6 +188,37 @@ void App::nexus_fetch_thumbs() {
 
 /// A mod that lives on GitHub has no picture in its catalog entry: the first picture of its page is its cover, in the lists too.
 /// Asked once; the file name is remembered with the others.
+/// The GitHub mod whose page is on screen (Explore's panel, the Library's "Mod page" tab): its version, downloads and text, asked once.
+void App::fetch_shown_page() {
+    std::string id;
+    if (state_.screen == Screen::Explore) {
+        if (const CatalogRow* r = explore_selected(state_)) id = r->id;
+    } else if (state_.screen == Screen::Library) {
+        for (const auto& m : state_.lib.mods)
+            if (m.name == state_.sel) id = m.catalog;
+    }
+    const CatalogRow* r = id.empty() ? nullptr : find_catalog_row(state_.ex, id);
+    if (!r || r->from_nexus() || r->detail_loaded || github_repo_of(r->homepage).empty() || !github_asked_.insert(id).second) return;
+    ++busy_;
+    auto got = std::make_shared<CatalogRow>();
+    worker_.submit([this, id, got] {
+        const bool ok = be_.github_page(id, *got);
+        main_.push([this, id, got, ok] {
+            --busy_;
+            CatalogRow* to = find_row(state_.ex, id);
+            if (!to || !ok) return;
+            to->detail_loaded = true;
+            if (!got->version.empty()) to->version = got->version;
+            if (!got->updated.empty()) to->updated = got->updated;
+            if (got->size) to->size = got->size;
+            if (got->downloads) to->downloads = got->downloads;
+            to->details = got->details;
+            media_dirty_ = true;   // only the panel is drawn again: the search field may have the keyboard
+            if (state_.screen == Screen::Library && state_.modal.kind == ModalKind::None) rebuild_regions();
+        });
+    });
+}
+
 void App::fetch_missing_covers() {
     if (state_.screen != Screen::Library && state_.screen != Screen::Explore) return;
     std::vector<std::pair<std::string, std::string>> todo;   // catalog id, repository

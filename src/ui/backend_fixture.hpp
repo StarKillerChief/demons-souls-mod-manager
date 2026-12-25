@@ -69,6 +69,7 @@ public:
     bool restore_list(std::vector<RestoreRow>& out, ErrorInfo& err) override;
     bool restore_diff(const std::string& id, std::vector<DiffRow>& out, ErrorInfo& err) override;
     OpResult restore_create(const std::string& label, const ProgressFn& progress) override;
+    OpResult restore_delete(const std::vector<std::string>& ids) override;
     OpResult restore_apply(const std::string& id, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult make_report(const std::string&, const std::string& mods_in_use) override {
         last_report_mods = mods_in_use;
@@ -111,6 +112,7 @@ public:
     bool nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& err) override;
     std::string nexus_thumb(const std::string& url) override;
     std::string thumb_dir() override { return thumb_dir_; }
+    bool github_page(const std::string& catalog_id, CatalogRow& row) override;
     bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;

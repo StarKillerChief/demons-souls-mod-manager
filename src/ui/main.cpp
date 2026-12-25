@@ -1401,6 +1401,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 bo.runner = fake_tool.get();
             }
             if (a.has("--catalog")) bo.default_catalog_urls = {a.get("--catalog")};
+            bo.official_catalog = a.get("--official");   // a check against the real list names it
             bo.nxm_root = a.get("--nxm-root", "Software\\DesmmSnapshot\\Classes");   // never the real nxm handler
 #ifdef _WIN32
             {
@@ -2075,6 +2076,7 @@ int main(int argc, char** argv) {
     bo.nexus_sso_slug = args.get("--nexus-sso-slug", env_get("DESMM_NEXUS_SSO_SLUG"));   // empty until Nexus issues one
     bo.nxm_root = args.get("--nxm-root", "Software\\Classes");
     bo.inbox = &inbox;
+    bo.official_catalog = kOfficialCatalog;
 #ifdef _WIN32
     {
         wchar_t exe[MAX_PATH * 4];

@@ -43,6 +43,7 @@ ReleaseInfo release_from(const Json& j, const std::string& repo) {
             as.name = e.str("name");
             as.url = e.str("browser_download_url");
             as.size = uint64_t(e.int_or("size"));
+            as.downloads = uint64_t(std::max<int64_t>(0, e.int_or("download_count")));
             as.content_type = e.str("content_type");
             const std::string digest = e.str("digest");   // "sha256:<hex>"
             if (digest.compare(0, 7, "sha256:") == 0 && is_sha256_hex(digest.substr(7))) as.sha256 = ascii_lower(digest.substr(7));

@@ -19,7 +19,7 @@ namespace desmm {
 
 namespace {
 
-std::string github_page(const std::string& repo) { return "https://github.com/" + repo; }
+std::string github_address(const std::string& repo) { return "https://github.com/" + repo; }
 
 // The file an installed Nexus mod should be at: what replaced its file (the author's update chain), else the newest main
 // file when that one has a newer version number. nullptr when the installed file is not listed any more and nothing fits.
@@ -115,6 +115,7 @@ CatalogLoadOptions Manager::catalog_options_unlocked(bool network) {
     o.network = network;
     o.http = network ? http() : nullptr;
     o.builtin = opt_.builtin_catalog;
+    o.official = opt_.official_catalog;
     if (auto s = sources_unlocked(); s.ok()) o.sources = s.value();
     o.cache_dir = loc_.manager_dir / "cache" / "catalog";
     o.url_policy = opt_.url_policy;
@@ -325,11 +326,17 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
             return make_error(ErrorCode::IoError, e.id, "The files of an earlier build are in use and could not be removed.", "Close whatever is using them and try again.");
         auto zip = ZipArchive::open(dl->path, opt_.zip_limits);
         if (!zip.ok()) return zip.error();
-        auto ex = zip->extract(pack, "", slice(ctx, 35, 45), 0, 100);
+        auto ex = zip->extract(pack, "", slice(ctx, 35, 41), 0, 100);
         if (!ex.ok()) {
             remove_all_quiet(pack);
             return ex.error();
         }
+    }
+    // its program is about to run: what came is examined first, and not only the mod it makes
+    if (auto safe = check_mod_files(pack, virus_scan(), slice(ctx, 41, 45)); !safe.ok()) {
+        remove_all_quiet(pack);
+        if (safe.error().code == ErrorCode::ModUnsafe) remove_all_quiet(dl->path);
+        return safe.error();
     }
     const fs::path script = find_file_below(pack, "install_ptbr.py", 4);
     const fs::path python = script.empty() ? fs::path() : script.parent_path().parent_path().parent_path() / "python" / "python.exe";
@@ -616,7 +623,7 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
             continue;
         }
         u.latest_version = rel->tag;
-        u.release_url = github_page(rel->repo) + "/releases/tag/" + rel->tag;
+        u.release_url = github_address(rel->repo) + "/releases/tag/" + rel->tag;
         u.notes = cut(rel->body, 1500);
         bool comparable = false;
         compare_versions(rel->tag, c.meta.version, &comparable);
@@ -817,7 +824,7 @@ Result<Collection> Manager::export_collection(const std::string& name, const std
         it.options = v.meta.source.options;
         it.on = v.info.enabled;
         if (v.meta.source.kind == "randomizer") it.id = kRandomizerId;   // it travels as its code (in `options`), never as files
-        if (!v.meta.source.repo.empty()) it.homepage = github_page(v.meta.source.repo);
+        if (!v.meta.source.repo.empty()) it.homepage = github_address(v.meta.source.repo);
         else if (v.meta.source.url.compare(0, 8, "https://") == 0 && v.meta.source.kind != "file") it.homepage = v.meta.source.url;
         if (!it.id.empty()) by_catalog[it.id] = c.items.size();
         c.items.push_back(std::move(it));

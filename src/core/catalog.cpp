@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
+#include <optional>
 #include <set>
 #include <sstream>
 
@@ -106,6 +108,24 @@ bool plain_glob(const std::string& s) {
     return true;
 }
 
+// A GitHub account's name: it goes into a search address.
+bool valid_account(const std::string& s) {
+    return !s.empty() && s.size() <= 39 && s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
+}
+
+// "demons-souls-better-lava" -> "Better Lava"
+std::string name_of_repo(std::string n) {
+    for (const char* head : {"demons-souls-", "demonssouls-", "soulbrandt-", "des-"})
+        if (const std::string h = head; n.size() > h.size() && ascii_lower(n.substr(0, h.size())) == h) n.erase(0, h.size());
+    bool start = true;
+    for (char& c : n) {
+        if (c == '-' || c == '_') c = ' ';
+        if (start) c = char(std::toupper((unsigned char)c));
+        start = c == ' ';
+    }
+    return n;
+}
+
 // Returns an error text (empty = fine).
 std::string read_source(const Json* j, CatalogSource& s) {
     if (!j || !j->is_object()) return {};   // no source: a listing that only links to the author's page
@@ -156,6 +176,9 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
         return make_error(ErrorCode::InvalidArgument, origin, "The catalog \"" + origin + "\" has no list of mods.", "Check the address, or remove it from the catalog list.");
     std::set<std::string> seen;
     auto warn = [&](const std::string& what) { out.warnings.push_back(origin + ": " + what); };
+    if (const Json* a = root->get("authors"); a && a->is_array())
+        for (const Json& v : a->array)
+            if (v.is_string() && valid_account(v.string) && out.authors.size() < 100) out.authors.push_back(v.string);
     size_t index = 0;
     for (const Json& e : mods->array) {
         ++index;
@@ -262,6 +285,73 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
     return out;
 }
 
+std::vector<CatalogEntry> parse_github_search(const std::string& json, const std::vector<std::string>& authors) {
+    std::vector<CatalogEntry> out;
+    auto root = Json::parse(json, 8u << 20);
+    const Json* items = root.ok() && root->is_object() ? root->get("items") : nullptr;
+    if (!items || !items->is_array()) return out;
+    for (const Json& e : items->array) {
+        if (!e.is_object() || e.bool_or("archived") || e.bool_or("disabled")) continue;
+        const std::string repo = e.str("full_name");
+        if (!valid_github_repo(repo)) continue;
+        const std::string owner = repo.substr(0, repo.find('/')), name = repo.substr(repo.find('/') + 1);
+        if (std::none_of(authors.begin(), authors.end(), [&](const std::string& a) { return ascii_lower(a) == ascii_lower(owner); })) continue;
+        std::set<std::string> topics;
+        if (const Json* t = e.get("topics"); t && t->is_array())
+            for (const Json& v : t->array)
+                if (v.is_string()) topics.insert(v.string);
+        if (!topics.count(kModTopic)) continue;
+        CatalogEntry c;
+        c.id = ascii_lower(name);
+        if (!valid_id(c.id)) continue;
+        c.name = name_of_repo(name);
+        c.author = owner;
+        c.description.set("en", text_of(e.str("description"), 600));
+        c.category = "other";
+        for (const char* k : {"language", "visual", "fixes", "gameplay"})
+            if (topics.count(k)) c.category = k;
+        c.online = c.category == "gameplay" ? "gameplay" : c.category == "visual" || c.category == "language" ? "look" : "unknown";
+        c.homepage = "https://github.com/" + repo;
+        c.updated = text_of(e.str("pushed_at"), 40);
+        c.created = text_of(e.str("created_at"), 40);
+        c.source.kind = "github";
+        c.source.repo = repo;
+        c.origin = "github search";
+        out.push_back(std::move(c));
+    }
+    return out;
+}
+
+Result<CatalogEntry> parse_mod_card(const std::string& json, const CatalogEntry& found) {
+    auto card = Json::parse(json, 1u << 20);
+    if (!card.ok() || !card->is_object()) return make_error(ErrorCode::InvalidArgument, found.source.repo, std::string(kModCard) + " is not a valid file.", "");
+    // read by the same rules as an entry of a list; where the mod is downloaded from is this repository, whatever the file says
+    Json source = Json::object_();
+    source.set("kind", Json::string_("github"));
+    source.set("repo", Json::string_(found.source.repo));
+    if (const std::string asset = card->str("asset"); !asset.empty()) source.set("asset", Json::string_(asset));
+    card->set("source", std::move(source));
+    card->set("id", Json::string_(found.id));
+    if (card->str("name").empty()) card->set("name", Json::string_(found.name));
+    Json mods = Json::array_(), root = Json::object_();
+    mods.push(std::move(card.value()));
+    root.set("schema", Json::integer_(1));
+    root.set("mods", std::move(mods));
+    auto d = parse_catalog_index(root.dump(), found.source.repo);
+    if (!d.ok()) return d.error();
+    if (d->entries.empty()) return make_error(ErrorCode::InvalidArgument, found.source.repo, d->warnings.empty() ? "The file names no mod." : d->warnings.front(), "");
+    CatalogEntry c = std::move(d->entries.front());
+    if (c.author.empty()) c.author = found.author;
+    if (c.description.empty()) c.description = found.description;
+    if (c.category == "other") c.category = found.category;
+    if (c.online == "unknown") c.online = found.online;
+    if (c.homepage.empty()) c.homepage = found.homepage;
+    c.updated = found.updated;
+    c.created = found.created;
+    c.origin = found.origin;
+    return c;
+}
+
 // --- loading --------------------------------------------------------------------------------------------------------
 
 namespace {
@@ -319,19 +409,115 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
         for (auto& w : d.warnings) all.warnings.push_back(std::move(w));
         all.sources.push_back(std::move(st));
     };
+    std::error_code ec;
+    // An address, answered from the network or from the last good copy. `good` says whether an answer is worth keeping.
+    auto fetch = [&](const std::string& url, const std::function<bool(const std::string&)>& good, std::string& error, bool& stale) -> std::optional<std::string> {
+        const std::string key = sha256_hex(url).substr(0, 16);
+        const fs::path cached = opt.cache_dir / (key + ".json"), etag_file = opt.cache_dir / (key + ".etag");
+        std::optional<std::string> copy;
+        if (auto c = read_text_file(cached, 8u << 20); c.ok()) copy = std::move(c.value());
+        if (opt.network && opt.http) {
+            std::string etag_in, etag_out;
+            if (copy)
+                if (auto e = read_text_file(etag_file, 1024); e.ok()) etag_in = e.value();
+            bool not_modified = false;
+            auto body = http_get_text(*opt.http, url, opt.url_policy, opt.timeout_ms, etag_in, &etag_out, &not_modified);
+            if (body.ok()) {
+                if (not_modified && copy) return copy;
+                if (!not_modified) {
+                    fs::create_directories(opt.cache_dir, ec);
+                    // the copy is kept only if it parses, so a bad answer never replaces a good one
+                    if (good(body.value())) {
+                        (void)write_file_atomic(cached, body.value());
+                        if (!etag_out.empty()) (void)write_file_atomic(etag_file, etag_out);
+                    }
+                    return std::move(body.value());
+                }
+            } else {
+                error = body.error().message;
+            }
+        } else if (!opt.network) {
+            error = "Offline: the saved copy of the catalog is shown.";
+        }
+        stale = copy.has_value();
+        return copy;
+    };
+    auto is_index = [](const std::string& t) { return parse_catalog_index(t, "").ok(); };
+    // a "generated" entry ends in a program being run: only the list this program carries may name one
+    auto drop_generated = [](CatalogData& d, const std::string& url) {
+        auto& entries = d.entries;
+        for (size_t i = entries.size(); i-- > 0;)
+            if (entries[i].source.kind == "generated") {
+                d.warnings.push_back("\"" + entries[i].id + "\" from " + url + " is ignored: only the built-in catalog may list a generated mod");
+                entries.erase(entries.begin() + std::ptrdiff_t(i));
+            }
+    };
+    // Our own list first: it may correct what this version carries. When it cannot be read the built-in one is enough, so it is a line
+    // in the log and not a notice on the page.
+    if (!opt.official.empty()) {
+        CatalogSourceStatus st;
+        st.url = opt.official;
+        std::string error;
+        if (auto text = fetch(opt.official, is_index, error, st.stale)) {
+            if (auto d = parse_catalog_index(*text, opt.official); d.ok()) {
+                st.ok = true;
+                st.error = error;
+                drop_generated(d.value(), opt.official);
+                for (CatalogEntry& e : d->entries) e.certified = true;
+                all.authors = d->authors;
+                merge(std::move(d.value()), st);
+            } else {
+                error = d.error().message;
+            }
+        }
+        if (!st.ok) all.warnings.push_back(opt.official + ": " + error);
+    }
     if (opt.builtin) {
         CatalogSourceStatus st;
         st.url = "(built in)";
         auto d = parse_catalog_index(builtin_catalog_json(), "built in");
         if (d.ok()) {
             st.ok = true;
+            // the official list corrects these on purpose: that is not worth a warning
+            for (size_t i = d->entries.size(); i-- > 0;)
+                if (ids.count(d->entries[i].id)) d->entries.erase(d->entries.begin() + std::ptrdiff_t(i));
+            for (CatalogEntry& e : d->entries) e.certified = true;
+            for (const std::string& who : d->authors)
+                if (std::none_of(all.authors.begin(), all.authors.end(), [&](const std::string& a) { return ascii_lower(a) == ascii_lower(who); })) all.authors.push_back(who);
             merge(std::move(d.value()), st);
         } else {
             st.error = d.error().message;
             all.sources.push_back(st);
         }
     }
-    std::error_code ec;
+    // The accounts we trust: a repository of theirs with the topic is listed by itself, with nothing for us to do.
+    if (!opt.official.empty())
+        for (size_t i = 0; i < all.authors.size() && !ctx.cancelled(); i += 5) {
+            std::string url = std::string("https://api.github.com/search/repositories?per_page=100&q=fork%3Atrue+topic%3A") + kModTopic;
+            for (size_t k = i; k < std::min(i + 5, all.authors.size()); ++k) url += "+user%3A" + all.authors[k];
+            std::string error;
+            bool stale = false;
+            auto text = fetch(url, [](const std::string& t) { auto j = Json::parse(t, 8u << 20); return j.ok() && j->is_object() && j->get("items"); }, error, stale);
+            if (!text) {
+                all.warnings.push_back("GitHub's search: " + error);
+                continue;
+            }
+            for (CatalogEntry& e : parse_github_search(*text, all.authors)) {
+                const bool listed = ids.count(e.id) || std::any_of(all.entries.begin(), all.entries.end(), [&](const CatalogEntry& x) { return ascii_lower(x.source.repo) == ascii_lower(e.source.repo); });
+                if (listed) continue;
+                // the topic says "look here", the file says "this repository is a mod": a copy of the game's port or a tool has no such file
+                std::string why;
+                bool old = false;
+                auto card = fetch("https://raw.githubusercontent.com/" + e.source.repo + "/HEAD/" + kModCard, [](const std::string& t) { auto j = Json::parse(t, 1u << 20); return j.ok() && j->is_object(); }, why, old);
+                auto mod = card ? parse_mod_card(*card, e) : Result<CatalogEntry>(make_error(ErrorCode::NotFound, e.source.repo, why, ""));
+                if (!mod.ok()) {
+                    all.warnings.push_back(e.source.repo + " is not listed: " + mod.error().message);
+                    continue;
+                }
+                mod->certified = true;
+                if (ids.insert(mod->id).second) all.entries.push_back(std::move(mod.value()));
+            }
+        }
     size_t n = 0;
     for (const CatalogSourceCfg& cfg : opt.sources) {
         ++n;
@@ -340,8 +526,6 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
         ctx.report_step("resolve", 0, 100, n - 1, opt.sources.size(), cfg.url);
         CatalogSourceStatus st;
         st.url = cfg.url;
-        const std::string key = sha256_hex(cfg.url).substr(0, 16);
-        const fs::path cached = opt.cache_dir / (key + ".json"), etag_file = opt.cache_dir / (key + ".etag");
         std::string text;
         if (!is_url(cfg.url)) {   // a file on this PC
             auto t = read_text_file(path_from_utf8(cfg.url), 8u << 20);
@@ -352,50 +536,13 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
             }
             text = std::move(t.value());
         } else {
-            bool have_cache = false;
-            std::string cached_text;
-            if (auto c = read_text_file(cached, 8u << 20); c.ok()) {
-                have_cache = true;
-                cached_text = std::move(c.value());
+            auto t = fetch(cfg.url, is_index, st.error, st.stale);
+            if (!t) {
+                if (st.error.empty()) st.error = "The catalog could not be loaded.";
+                all.sources.push_back(st);
+                continue;
             }
-            bool fetched = false;
-            std::string error;
-            if (opt.network && opt.http) {
-                std::string etag_in, etag_out;
-                if (have_cache)
-                    if (auto e = read_text_file(etag_file, 1024); e.ok()) etag_in = e.value();
-                bool not_modified = false;
-                auto body = http_get_text(*opt.http, cfg.url, opt.url_policy, opt.timeout_ms, etag_in, &etag_out, &not_modified);
-                if (body.ok()) {
-                    if (not_modified && have_cache) {
-                        text = cached_text;
-                        fetched = true;
-                    } else if (!not_modified) {
-                        text = std::move(body.value());
-                        fetched = true;
-                        fs::create_directories(opt.cache_dir, ec);
-                        // the copy is kept only if it parses, so a bad answer never replaces a good one
-                        if (parse_catalog_index(text, cfg.url).ok()) {
-                            (void)write_file_atomic(cached, text);
-                            if (!etag_out.empty()) (void)write_file_atomic(etag_file, etag_out);
-                        }
-                    }
-                } else {
-                    error = body.error().message;
-                }
-            } else if (!opt.network) {
-                error = "Offline: the saved copy of the catalog is shown.";
-            }
-            if (!fetched) {
-                if (!have_cache) {
-                    st.error = error.empty() ? "The catalog could not be loaded." : error;
-                    all.sources.push_back(st);
-                    continue;
-                }
-                text = cached_text;
-                st.stale = true;
-                st.error = error;
-            }
+            text = std::move(*t);
         }
         auto d = parse_catalog_index(text, cfg.url);
         if (!d.ok()) {
@@ -404,13 +551,8 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
             continue;
         }
         st.ok = true;
-        // a "generated" entry ends in a program being run: only the list this program carries may name one
-        auto& entries = d->entries;
-        for (size_t i = entries.size(); i-- > 0;)
-            if (entries[i].source.kind == "generated") {
-                d->warnings.push_back("\"" + entries[i].id + "\" from " + cfg.url + " is ignored: only the built-in catalog may list a generated mod");
-                entries.erase(entries.begin() + std::ptrdiff_t(i));
-            }
+        drop_generated(d.value(), cfg.url);
+        d->authors.clear();   // only our own list may trust somebody
         merge(std::move(d.value()), st);
     }
     return all;

@@ -209,6 +209,17 @@ bool FixtureBackend::mod_media(int64_t nexus_id, const std::string& repo, std::v
     return true;
 }
 
+bool FixtureBackend::github_page(const std::string& catalog_id, CatalogRow& row) {
+    const CatalogEntry* e = catalog_data().find(catalog_id);
+    if (!e || e->source.repo.empty()) return false;
+    row.version = e->version.empty() ? "1.0.0" : e->version;
+    row.updated = "2026-12-20T12:00:00Z";
+    row.size = e->size ? e->size : 48210;
+    row.downloads = e->downloads ? e->downloads : 1234;
+    row.details = "O que ele faz\n\n• Texto de exemplo da página do mod no GitHub.\n• Segunda linha de exemplo.\tWhat it does\n\n• Sample text of the mod's page on GitHub.\n• A second sample line.";
+    return true;
+}
+
 std::string FixtureBackend::nexus_thumb(const std::string& url) {
     if (thumb_dir_.empty()) return {};
     const size_t slash = url.rfind('/');

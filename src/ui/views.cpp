@@ -321,6 +321,7 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
             if (pt && !e.detail_pt.empty()) return loc.tr("err.incompatible", {e.detail_pt});
             return loc.tr("err.incompatible", {e.message});
         }
+        case 83: return loc.language().compare(0, 2, "pt") == 0 && !e.detail_pt.empty() ? e.detail_pt : e.message;   // which file, and what was found
         case 81: key = "err.convert_mismatch"; break;
         case 82: key = "err.convert_damaged"; break;
         case 70: key = "err.generated"; break;
@@ -354,6 +355,22 @@ std::string step_text(const Localizer& loc, const Job& j) {
 std::string view_titlebar_title(const Localizer& loc) { return "<span class=\"tico\"></span>" + html_escape(loc.tr("app.title")); }
 
 std::string brand_logo(const AppState& s, const char* extra) { return std::string("<div class=\"brandlogo") + (s.art_present ? "" : " own") + extra + "\"></div>"; }
+
+// The automatic points that read the same and were made in the same minute (older versions made several for one action) are shown as one row
+// with a count; the row stands for all of them.
+RestoreGroup restore_group(const Localizer& loc, const std::vector<RestoreRow>& all, size_t at, int64_t now) {
+    // the points the automatic texture merge made (an older version made one per step, several in one minute) read as one row
+    auto about_merge = [](const RestoreRow& x) { return x.automatic && (x.label.find(kMergedModName) != std::string::npos || x.label.find("Merged textures (made by the manager)") != std::string::npos); };
+    auto alike = [&](const RestoreRow& a, const RestoreRow& b) {
+        if (!a.automatic || !b.automatic || about_merge(a) != about_merge(b)) return false;
+        return when_text(loc, a.created_unix, now) == when_text(loc, b.created_unix, now) && (about_merge(a) || restore_label(loc, a) == restore_label(loc, b));
+    };
+    RestoreGroup g{at, at, at < all.size() && about_merge(all[at])};
+    if (at >= all.size()) return g;
+    while (g.first > 0 && alike(all[g.first - 1], all[at])) --g.first;
+    while (g.last + 1 < all.size() && alike(all[at], all[g.last + 1])) ++g.last;
+    return g;
+}
 
 namespace {
 
@@ -462,8 +479,8 @@ std::string view_play(const AppState& s, const Localizer& loc) {
     const bool can = can_play(s);
     const bool pad = (s.prompt == "ps" || s.prompt == "xbox") && s.screen != Screen::Setup;   // held, its button opens Play; a tap is the quick menu
     const bool pulse = s.first_done && can;
-    std::string cls = std::string("play") + (can ? "" : " disabled") + (pulse ? " pulse" : "");
-    return std::string(can ? "<div class=\"pglow\"></div>" : "") + "<button class=\"" + cls + "\"" + (can ? " data-act=\"play\" data-nav=\"top\" data-hint=\"" + html_escape(loc.tr("hint.play")) + "\"" : "") + "><span id=\"playfill\"></span><span class=\"pl1\">" + html_escape(loc.tr("play")) + "</span>" + (can && pad ? "<span class=\"pl2\">" + html_escape(loc.tr("play.hold")) + " " + glyph(s, Pr::Start) + "</span>" : std::string()) + "</button>";
+    std::string cls = std::string("play") + (can ? "" : " disabled") + (pulse ? " pulse" : "") + (s.lib.game_running ? " running" : "");
+    return std::string(can ? "<div class=\"pglow\"></div>" : "") + "<button class=\"" + cls + "\"" + (can ? " data-act=\"play\" data-nav=\"top\" data-hint=\"" + html_escape(loc.tr("hint.play")) + "\"" : "") + "><span id=\"playfill\"></span><span class=\"pl1\">" + html_escape(loc.tr("play")) + "</span>" + (can && pad ? "<span class=\"pl2\">" + html_escape(loc.tr("play.hold")) + " " + glyph(s, Pr::Start) + "</span>" : s.lib.game_running ? "<span class=\"pl2\">" + html_escape(loc.tr("play.running")) + "</span>" : std::string()) + "</button>";
 }
 
 /// A long account name keeps the header on one line: the first characters and an ellipsis (the full name is in the sign-in box).
@@ -576,6 +593,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         h += btn("small report", "help", "foot", ico("flag") + html_escape(loc.tr("help.title")));   // the highlighted way to ask for help
         if (!pad) h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
     }
+    if (!pad && s.screen != Screen::Setup) h += "<span class=\"link lklang\" data-act=\"langs\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("lang.hint")) + "\">" + ico("lang") + html_escape(loc.tr("lang.title")) + "</span>";
     if (!pad || s.screen == Screen::Setup) h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + html_escape(loc.tr("about")) + "</span>";
     return h;
 }
@@ -634,6 +652,9 @@ std::string stepper(const AppState& s, const Localizer& loc, int cur) {
     return h + "</div>";
 }
 
+// Each language by its own name, so it is found from any other.
+constexpr std::pair<const char*, const char*> kLanguages[] = {{"pt-BR", "Português (Brasil)"}, {"en", "English"}};
+
 std::string lang_switch(const AppState& s, const Localizer& loc) {
     (void)loc;
     std::string h = "<span class=\"seg\">";
@@ -644,15 +665,18 @@ std::string lang_switch(const AppState& s, const Localizer& loc) {
 
 std::string setup_html(const AppState& s, const Localizer& loc) {
     const SetupInfo& si = s.setup;
-    std::string h = "<div class=\"setup\"><div class=\"box\"><div class=\"sbody\" id=\"setupscroll\">" +
-                    brand_logo(s, "") + stepper(s, loc, 1);
+    std::string h = "<div class=\"setup\"><div class=\"box\"><div class=\"sbody\" id=\"setupscroll\">" + stepper(s, loc, 1);
+    // as on the first page of the next step: the logo on the left, the words on its right, what to do below
+    auto head = [&](const std::string& title, const std::string& body) {
+        return "<div class=\"ehead\">" + brand_logo(s, "") + "<div class=\"etxt\"><h2>" + title + "</h2><div class=\"eline\"></div><p class=\"lead\">" + body + "</p></div></div>";
+    };
     auto other_folder = [&] {
         return "<div class=\"opt other\" data-act=\"setup_pick\" data-nav=\"setup\" data-chain=\"setup\">" + ico("folder") + "<div><b>" + html_escape(loc.tr("setup.other.title")) + "</b><div>" +
                html_escape(loc.tr("setup.other.sub")) + "</div></div></div>";
     };
     std::string bar = "<div class=\"sbar\"><span class=\"sblang\">" + html_escape(loc.tr("setup.language")) + "</span>" + lang_switch(s, loc) + "<span class=\"sp\"></span>";
     if (!si.program_found) {
-        h += "<h2>" + html_escape(loc.tr("setup.notfound.title")) + "</h2><p>" + html_escape(loc.tr("setup.notfound.body")) + "</p>";
+        h += head(html_escape(loc.tr("setup.notfound.title")), html_escape(loc.tr("setup.notfound.body")));
         h += other_folder();
         h += "<div class=\"sbtns\">" + btn("sec", "setup_retry", "setup\" data-chain=\"setup", ico("refresh") + html_escape(loc.tr("setup.retry"))) + "</div>";
         h += "<p class=\"small muted\">" + html_escape(loc.tr("setup.notfound.hint")) + "</p></div>";
@@ -664,7 +688,7 @@ std::string setup_html(const AppState& s, const Localizer& loc) {
     for (size_t i = 0; i < copies.size(); ++i)
         if (copies[i].supported && (newest < 0 || desmm::compare_version_core(copies[i].version, copies[size_t(newest)].version) > 0)) newest = int(i);
     const std::string ver = si.version.empty() ? "?" : si.version;
-    h += "<h2>" + html_escape(loc.tr("setup.title")) + "</h2><p>" + loc.tr(copies.size() > 1 ? "setup.body.n" : "setup.body.1", {std::to_string(copies.size())}) + "</p>";
+    h += head(html_escape(loc.tr("setup.title")), loc.tr(copies.size() > 1 ? "setup.body.n" : "setup.body.1", {std::to_string(copies.size())}));
     for (size_t i = 0; i < copies.size(); ++i) {
         const SetupCopy& c = copies[i];
         const bool cur = c.dir == si.program_dir;
@@ -1058,29 +1082,19 @@ std::string restore_html(const AppState& s, const Localizer& loc) {
     const int64_t now = int64_t(std::time(nullptr));
     std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + big_button("bred wide", "rpnew", "flag", loc.tr("rp.create"), loc.tr("rp.intro")) + "</div><div class=\"pane\"><div class=\"scroll\" id=\"listscroll\">";
     if (s.restore.empty()) h += "<p class=\"muted\">" + html_escape(loc.tr("rp.none")) + "</p>";
-    // The automatic points that read the same and were made in the same minute (older versions made several for one action) are shown as one
-    // row with a count; nothing is deleted. The row stands for the newest of them.
     for (size_t i = 0; i < s.restore.size(); ++i) {
         const auto& r = s.restore[i];
-        // the points the automatic texture merge made (an older version made one per step, several in one minute) read as one row
-        auto about_merge = [](const RestoreRow& x) { return x.automatic && (x.label.find(kMergedModName) != std::string::npos || x.label.find("Merged textures (made by the manager)") != std::string::npos); };
-        const bool merge_row = about_merge(r);
-        const std::string label = merge_row ? loc.tr("rp.merged.group") : restore_label(loc, r), when = when_text(loc, r.created_unix, now);
-        size_t same = 0;
-        if (r.automatic)
-            for (size_t j = i + 1; j < s.restore.size() && s.restore[j].automatic && when_text(loc, s.restore[j].created_unix, now) == when &&
-                                   (merge_row ? about_merge(s.restore[j]) : (!about_merge(s.restore[j]) && restore_label(loc, s.restore[j]) == label));
-                 ++j)
-                ++same;
-        const size_t first = i;
-        i += same;   // the older, identical ones are folded into this row
-        const bool sel = int(first) <= s.rsel && s.rsel <= int(first + same);
-        const std::string go_to = std::to_string(first + same);   // a folded row stands for the OLDEST of its points: the state before that batch of automatic steps
-        h += std::string("<div class=\"rp") + (sel ? " sel" : "") + "\" data-act=\"rsel|" + go_to + "\" data-nav=\"list\" data-key=\"rp|" + std::to_string(first) + "\"><div class=\"when\">" + html_escape(when) +
+        const RestoreGroup g = restore_group(loc, s.restore, i, now);
+        const std::string label = g.merge ? loc.tr("rp.merged.group") : restore_label(loc, r), when = when_text(loc, r.created_unix, now);
+        const size_t same = g.last - g.first, first = i;
+        i = g.last;   // the older, identical ones are folded into this row
+        const bool sel = int(first) <= s.rsel && s.rsel <= int(g.last);
+        const std::string go_to = std::to_string(g.last);   // a folded row stands for the OLDEST of its points: the state before that batch of automatic steps
+        h += std::string("<div class=\"rp") + (sel ? " sel" : "") + "\" data-act=\"rsel|" + go_to + "\"><div class=\"when\">" + html_escape(when) +
              "</div><div class=\"rinfo\"><div class=\"rname rn2\" title=\"" + html_escape(label) + "\">" + html_escape(label) + "</div><div class=\"rmeta\"><span>" + html_escape(loc.tr("rp.count", {std::to_string(r.on), std::to_string(r.mods)})) + "</span>" +
              (r.automatic ? "<span class=\"tag\">" + html_escape(loc.tr("rp.auto")) + "</span>" : "<span class=\"tag upd\">" + html_escape(loc.tr("rp.byyou")) + "</span>") +
-             (same ? " <span class=\"tag\">" + html_escape(loc.tr(merge_row ? "rp.same.merge" : "rp.same", {std::to_string(same + 1)})) + "</span>" : std::string()) + "</div></div>" +
-             btn("small", "rpgo|" + go_to, "list", ico("undo") + html_escape(loc.tr("rp.go"))) + "</div>";
+             (same ? " <span class=\"tag\">" + html_escape(loc.tr(g.merge ? "rp.same.merge" : "rp.same", {std::to_string(same + 1)})) + "</span>" : std::string()) + "</div></div>" +
+             btn("small", "rpgo|" + go_to, "list", ico("undo") + html_escape(loc.tr("rp.go"))) + btn("small rpbin", "rpdel|" + go_to, "list", ico("trash")) + "</div>";
     }
     h += "</div></div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     if (!s.restore.empty() && size_t(s.rsel) < s.restore.size()) {
@@ -1185,6 +1199,14 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::NewGroup:
             return "<h3>" + html_escape(loc.tr("ng.title")) + "</h3><p>" + html_escape(loc.tr("ng.body")) + "</p><input type=\"text\" maxlength=\"40\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" data-nav=\"modal\"/>" +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "ngok", "modal", html_escape(loc.tr("ng.ok"))));
+        case ModalKind::RestoreDelete: {
+            const RestoreGroup g = restore_group(loc, s.restore, size_t(std::atoi(m.arg.c_str())), int64_t(std::time(nullptr)));
+            if (g.first >= s.restore.size()) return {};
+            const size_t n = g.last - g.first + 1;
+            const std::string label = g.merge ? loc.tr("rp.merged.group") : restore_label(loc, s.restore[g.first]), when = when_text(loc, s.restore[g.first].created_unix, int64_t(std::time(nullptr)));
+            return "<h3>" + html_escape(loc.tr(n > 1 ? "rpd.title.n" : "rpd.title", {std::to_string(n)})) + "</h3><p><b>" + html_escape(label) + "</b> · " + html_escape(when) + "</p><p>" + html_escape(loc.tr(n > 1 ? "rpd.body.n" : "rpd.body")) + "</p>" +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rpdelok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr(n > 1 ? "rpd.ok.n" : "rpd.ok"))));
+        }
         case ModalKind::RestoreApply: {
             const size_t i = size_t(std::atoi(m.arg.c_str()));
             std::string h = "<h3>" + html_escape(loc.tr("rpa.title")) + "</h3>";
@@ -1266,6 +1288,12 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         }
         case ModalKind::Help:
         case ModalKind::HelpMods: return help_modal_html(s, loc);
+        case ModalKind::Language: {
+            std::string h = "<h3>" + html_escape(loc.tr("lang.title")) + "</h3><p>" + html_escape(loc.tr("lang.body")) + "</p>";
+            for (const auto& [code, name] : kLanguages)
+                h += std::string("<div class=\"opt") + (s.lang == code ? " cur" : "") + "\" data-act=\"langset|" + code + "\" data-nav=\"modal\"><span class=\"rad\"></span><div><b>" + name + "</b></div></div>";
+            return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
+        }
         case ModalKind::Quick: {   // Options / Start: every line has its own button, shown on it
             auto line = [&](Pr p, const char* act, const std::string& text, bool off = false) {
                 const bool pad = s.prompt == "ps" || s.prompt == "xbox";
@@ -1275,7 +1303,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             for (const auto& r : s.lib.mods) any_on = any_on || (r.on && !r.made_by_manager);
             return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Start, "playok", loc.tr("quick.play"), !can_play(s)) + line(Pr::Context, "help", loc.tr("help.title")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
                    line(Pr::Fog, "fogtog", loc.tr(s.reduce_motion ? "fog.foot.os" : s.fog_paused ? "quick.fog.on" : "quick.fog.off"), s.reduce_motion) + line(Pr::TabNext, "openmods", loc.tr("foot.openmods")) +
-                   line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
+                   line(Pr::TabPrev, "langs", loc.tr("lang.title")) + line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
         }
         case ModalKind::PcPick: {
             size_t n = 0;
@@ -1315,8 +1343,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string body;
             body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
             body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
-            if (!m.error.message.empty() && m.error.code != 80 && s.lang.compare(0, 2, "en") != 0) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.code", {std::to_string(m.error.code)})) + "</p>";   // the core's sentence is English
-            else if (!m.error.message.empty() && m.error.code != 80) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
+            if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83 && s.lang.compare(0, 2, "en") != 0) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.code", {std::to_string(m.error.code)})) + "</p>";   // the core's sentence is English
+            else if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
             // the next step, as a button, from the cause (BUG-005): wait, try again, or go to the page
             int status = 0;

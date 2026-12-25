@@ -26,7 +26,7 @@ O Mod Manager olha nela em dois casos: quando você abre **Instalar do computado
 ## Com quem o Mod Manager se conecta
 
 - **Nexus Mods**, para procurar, mostrar e baixar mods (`nexusmods.com`, a página de login `users.nexusmods.com` e os servidores de download, `nexus-cdn.com`).
-- **GitHub**, para ver se há versões novas, se atualizar quando você pedir, baixar mods publicados lá e mostrar as fotos da página do próprio mod lá (`githubusercontent.com`).
+- **GitHub**, para ver se há versões novas, se atualizar quando você pedir, baixar mods publicados lá, mostrar as fotos e o texto da página do próprio mod lá (`githubusercontent.com`) e, quando você abre Explorar, ler a nossa lista de mods e procurar os repositórios dos autores que estão nela.
 - **YouTube**, só para mods que têm vídeo na página: a imagem de prévia (`i.ytimg.com`) quando você olha o mod, e o vídeo (`youtube-nocookie.com`, o player do YouTube que não usa cookies de rastreamento até você dar play) quando você manda tocar. O player não guarda cookies nem histórico depois de fechar.
 - **Catálogos que você mesmo adicionar**, se adicionar algum.
 

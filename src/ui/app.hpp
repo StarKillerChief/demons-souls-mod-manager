@@ -280,6 +280,7 @@ private:
     std::string shown_media_id() const;    // whose pictures the screen shows now ("" = none)
     void fetch_shown_media();
     void fetch_missing_covers();
+    void fetch_shown_page();
     void fetch_picture(const std::string& id, const std::string& url, bool full);
     void refresh_media();
     bool step_media(const std::string& id, int to);
@@ -387,6 +388,8 @@ private:
     std::map<std::string, Rml::Element*> nav_elements_;
     std::vector<std::string> nav_order_;   // the navigation ids in document order (Tab order)
     std::string kb_focus_;            // the element with the keyboard focus ring
+    bool restore_focus_ = false;             // a point was deleted: its neighbour's bin takes the focus
+    std::set<std::string> github_asked_;     // GitHub pages already asked for
     std::string focus_after_refresh_;   // after an uninstall: the neighbouring row takes the focus once the list is back (never another Desinstalar)
     std::string panel_origin_;        // Explore: the card the focus was on when it moved into the side panel (B goes back to it)
     std::string top_origin_;    // the panel's thing Up left from, when that led to the header: Down goes back to it

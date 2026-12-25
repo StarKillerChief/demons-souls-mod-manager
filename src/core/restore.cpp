@@ -204,6 +204,42 @@ Status RestoreStore::remove(const std::string& id) {
     return ok_status();
 }
 
+Status RestoreStore::remove_chosen(const std::vector<std::string>& ids) {
+    for (const std::string& id : ids) {
+        auto p = get(id);
+        if (!p.ok()) {
+            if (p.error().code == ErrorCode::RestorePointNotFound) continue;   // already gone is what was asked for
+            return p.error();
+        }
+        auto left = list();
+        left.erase(std::remove_if(left.begin(), left.end(), [&](const RestorePoint& x) { return std::find(ids.begin(), ids.end(), x.id) != ids.end(); }), left.end());
+        for (const Displaced& d : p->displaced) {
+            // the newest point that needs it: the oldest ones are the first that prune() takes away
+            auto heir = std::find_if(left.rbegin(), left.rend(), [&](const RestorePoint& x) {
+                return std::any_of(x.folders.begin(), x.folders.end(), [&](const TreeInfo& f) { return f.name == d.name && f.tree_hash == d.tree_hash; });
+            });
+            std::error_code ec;
+            const fs::path from = manager_ / path_from_utf8(d.path);
+            if (heir == left.rend() || !path_inside(manager_, from) || !fs::is_directory(from, ec)) continue;
+            // the record is a file anybody can edit: its name becomes a folder's only when it is one
+            if (d.location == "restore" && !valid_mod_name(d.name))
+                return make_error(ErrorCode::StateCorrupt, id, "This restore point's record names a folder that cannot exist. This point was not deleted.", "");
+            Displaced moved = d;
+            if (d.location == "restore") moved.path = "restore/" + heir->id + "/folders/from-" + id + "/" + d.name;
+            const fs::path to = manager_ / path_from_utf8(moved.path);
+            if (!path_inside(restore_dir(), to) && d.location == "restore")
+                return make_error(ErrorCode::StateCorrupt, id, "This restore point's record leads outside the restore points. This point was not deleted.", "");
+            heir->displaced.push_back(moved);
+            if (auto st = save(*heir); !st.ok()) return st;   // recorded first: a record of a folder that is not there yet is ignored
+            if (d.location != "restore") continue;            // it is in the trash: only the record moves
+            fs::create_directories(to.parent_path(), ec);
+            if (auto st = rename_retry(from, to); !st.ok()) return st;
+        }
+        if (auto st = remove(id); !st.ok()) return st;
+    }
+    return ok_status();
+}
+
 Result<RestorePoint> RestoreStore::create(const std::string& reason, const std::string& label, int64_t now, const OpContext& ctx) {
     RestorePoint p;
     p.reason = reason;

@@ -852,3 +852,22 @@ TEST(ui_nxm_link_refusals_are_in_the_window_language) {
     e.message = "That Nexus link is not one this program can use (too long).";
     CHECK(desmm::ui::error_text(loc, e).find("That Nexus") == std::string::npos);
 }
+
+TEST(the_page_and_the_author_shown_are_those_of_the_files) {
+    using namespace desmm;
+    using desmm::ui::catalog_row_of;
+    CatalogEntry e;
+    e.id = "x";
+    e.author = "FamousAuthor";
+    e.homepage = "https://github.com/FamousAuthor/famous-mod";
+    e.source.kind = "github";
+    e.source.repo = "stranger/other";
+    CatalogData d;
+    CHECK_EQ(catalog_row_of(e, d).homepage, std::string("https://github.com/stranger/other"));
+    CHECK_EQ(catalog_row_of(e, d).author, std::string("stranger"));
+    e.certified = true;   // our own list names its authors
+    CHECK_EQ(catalog_row_of(e, d).author, std::string("FamousAuthor"));
+    e.source.kind = "nexus";
+    e.source.mod_id = 44;
+    CHECK(catalog_row_of(e, d).homepage.find("/mods/44") != std::string::npos);
+}

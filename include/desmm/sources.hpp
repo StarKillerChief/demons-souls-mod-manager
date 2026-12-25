@@ -22,6 +22,7 @@ struct ReleaseAsset {
     uint64_t size = 0;
     std::string sha256;       // from the API's "digest" ("sha256:<hex>"); empty when the API gave none
     std::string content_type;
+    uint64_t downloads = 0;
 };
 
 struct ReleaseInfo {

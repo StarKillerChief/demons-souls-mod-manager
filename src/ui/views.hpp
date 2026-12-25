@@ -45,6 +45,12 @@ std::string view_prompts(const AppState& s, const Localizer& loc);   // the foot
 std::string view_osk(const AppState& s, const Localizer& loc);       // "" when closed
 std::string view_viewer(const AppState& s, const Localizer& loc);    // "" when closed
 /// The panel's picture with its strip; "" when nothing is known of that mod's pictures.
+/// The rows of the Restore page: points `first`..`last` of the list are shown as one.
+struct RestoreGroup {
+    size_t first = 0, last = 0;
+    bool merge = false;   // made by the automatic texture merge
+};
+RestoreGroup restore_group(const Localizer& loc, const std::vector<RestoreRow>& all, size_t at, int64_t now);
 std::string gallery_html(const AppState& s, const Localizer& loc, const std::string& id);
 const MediaSet* media_of(const AppState& s, const std::string& id);  // null when it has nothing to show
 std::string media_key(const ModRow& m);                              // a Library mod's name in AppState::media

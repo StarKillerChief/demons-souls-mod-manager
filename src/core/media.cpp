@@ -28,9 +28,15 @@ std::string host_of(const std::string& url) {
     return ascii_lower(url.substr(from, to == std::string::npos ? std::string::npos : to - from));
 }
 
-std::string unescape(std::string s) {
-    for (size_t at = 0; (at = s.find("&amp;", at)) != std::string::npos; ++at) s.replace(at, 5, "&");
-    return s;
+std::string unescape(const std::string& s) {   // one pass: a page may be nothing but these
+    std::string out;
+    out.reserve(s.size());
+    for (size_t at = 0; at < s.size();) {
+        const bool amp = s[at] == '&' && s.compare(at, 5, "&amp;") == 0;
+        out.push_back(s[at]);
+        at += amp ? 5 : 1;
+    }
+    return out;
 }
 
 /// The value of `name="..."` inside one tag ("" = none).
@@ -153,10 +159,128 @@ std::vector<MediaItem> readme_media(const std::string& html, const std::string& 
     return out;
 }
 
-Result<std::string> fetch_readme_html(IHttpClient& http, const std::string& repo) {
+std::string readme_text(const std::string& html) {
+    constexpr size_t kMost = 2600;
+    std::string out, line, heading;
+    bool in_heading = false, links_only = true, any_link = false, tight = false;   // tight: the last thing written was a line of a list or a table
+    int skip = 0, in_link = 0, cells = 0;   // skip: inside something that is not text
+    bool words = false;                     // the line has something to read
+    // a page may be one endless line, or a million empty cells: the pieces are kept short too, and spaces are not collected
+    auto add = [](std::string& to, const std::string& piece) {
+        if (to.size() >= 4 * kMost) return false;
+        if (piece.find_first_not_of(" \t\r\n") == std::string::npos) {
+            if (!to.empty() && to.back() != ' ') to.push_back(' ');
+            return false;
+        }
+        to.append(piece, 0, 4 * kMost);
+        return true;
+    };
+    auto tidy = [](const std::string& s) {
+        std::string t;
+        for (unsigned char c : s) {
+            if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+            if (c == ' ' && (t.empty() || t.back() == ' ')) continue;
+            t.push_back(char(c));
+        }
+        while (!t.empty() && t.back() == ' ') t.pop_back();
+        return t;
+    };
+    auto flush = [&](const char* gap) {
+        const std::string t = tidy(unescape(line));
+        line.clear();
+        words = false;
+        const bool only_links = any_link && links_only;
+        links_only = true;
+        any_link = false;
+        if (t.empty() || only_links) return;   // "Download · Install · English | Português"
+        const bool item = gap[1] == '\0';
+        if (!out.empty()) out += item && !tight ? "\n\n" : gap;   // a list starts after an empty line, its lines follow each other
+        tight = item;
+        out += t;
+    };
+    for (size_t i = 0; i < html.size() && out.size() < kMost;) {
+        if (html[i] != '<') {
+            const size_t end = std::min(html.find('<', i), html.size());
+            if (!skip) {
+                const std::string piece = html.substr(i, std::min(end - i, 4 * kMost));
+                const bool said = add(in_heading ? heading : line, piece);
+                if (said && !in_heading) words = true;
+                if (said && !in_link && !in_heading) {
+                    const std::string t = tidy(unescape(piece));
+                    for (char c : t)
+                        if (std::isalnum((unsigned char)c)) links_only = false;
+                }
+            }
+            i = end;
+            continue;
+        }
+        if (html.compare(i, 4, "<!--") == 0) {
+            const size_t end = html.find("-->", i);
+            i = end == std::string::npos ? html.size() : end + 3;
+            continue;
+        }
+        const size_t end = html.find('>', i);
+        if (end == std::string::npos) break;
+        const bool close = i + 1 < html.size() && html[i + 1] == '/';
+        size_t n = i + 1 + (close ? 1 : 0);
+        std::string tag;
+        while (n < end && std::isalnum((unsigned char)html[n])) tag.push_back(char(std::tolower((unsigned char)html[n++])));
+        i = end + 1;
+        if (tag == "svg" || tag == "pre" || tag == "script" || tag == "style" || tag == "details") {
+            skip = std::max(0, skip + (close ? -1 : 1));
+            continue;
+        }
+        if (skip) continue;
+        if (tag == "a") {
+            in_link = std::max(0, in_link + (close ? -1 : 1));
+            any_link = true;
+        } else if (tag.size() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6') {
+            if (!close) {
+                flush("\n\n");
+                in_heading = true;
+                heading.clear();
+            } else {
+                in_heading = false;
+                const std::string h = tidy(unescape(heading)), low = ascii_lower(h);
+                if (tag == "h1" || h.empty()) continue;   // the mod's own name
+                bool stop = false;
+                for (const char* w : {"install", "instal", "download", "baix", "credit", "cr\xC3\xA9" "dit", "licen"}) stop = stop || low.compare(0, std::string(w).size(), w) == 0;
+                if (stop) break;
+                line = h;
+                links_only = false;
+                flush("\n\n");
+            }
+        } else if (tag == "p" || tag == "div" || tag == "table" || tag == "ul" || tag == "ol" || tag == "blockquote" || tag == "hr") {
+            if (tidy(line) != "\xE2\x80\xA2") flush("\n\n");   // <li><p>: the mark waits for its text
+        } else if (tag == "li") {
+            flush("\n");
+            if (!close) line = "\xE2\x80\xA2 ";
+        } else if (tag == "tr") {
+            flush("\n");
+            cells = 0;
+        } else if ((tag == "td" || tag == "th") && !close) {
+            if (cells++ && words) add(line, " \xC2\xB7 ");
+        } else if (tag == "br") {
+            add(line, " ");
+        }
+    }
+    flush("\n\n");
+    if (out.size() > kMost) {
+        // at the end of a paragraph when one ends near there, else after a whole word
+        const size_t para = out.rfind("\n\n", kMost);
+        const bool whole = para != std::string::npos && para + 700 > kMost;
+        const size_t cut = whole ? para : out.rfind(' ', kMost);
+        out.resize(cut == std::string::npos ? kMost : cut);
+        out += whole ? "\n\n\xE2\x80\xA6" : "\xE2\x80\xA6";
+    }
+    return out;
+}
+
+Result<std::string> fetch_readme_html(IHttpClient& http, const std::string& repo, const std::string& file) {
+    if (file.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != std::string::npos) return make_error(ErrorCode::InvalidArgument, file, "Not a file name.", "");
     if (!valid_github_repo(repo)) return make_error(ErrorCode::InvalidArgument, repo, "Not a repository name.", "");
     HttpRequest rq;
-    rq.url = "https://api.github.com/repos/" + repo + "/readme";
+    rq.url = "https://api.github.com/repos/" + repo + (file.empty() ? "/readme" : "/contents/" + file);
     rq.headers = {{"Accept", "application/vnd.github.html+json"}, {"X-GitHub-Api-Version", "2022-11-28"}};
     rq.timeout_ms = 15000;
     std::string body;

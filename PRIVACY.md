@@ -26,7 +26,7 @@ The program looks in it in two cases: when you open **Install from this computer
 ## What the program connects to
 
 - **Nexus Mods**, to search, show and download mods (`nexusmods.com`, its sign-in page `users.nexusmods.com` and its download servers, `nexus-cdn.com`).
-- **GitHub**, to check for new versions, update itself when you ask, download mods published there, and show the pictures of a mod's own page there (`githubusercontent.com`).
+- **GitHub**, to check for new versions, update itself when you ask, download mods published there, show the pictures and the text of a mod's own page there (`githubusercontent.com`), and read our list of mods and search the repositories of the authors on it when you open Explore.
 - **YouTube**, only for mods whose page has a video: its preview picture (`i.ytimg.com`) when you look at that mod, and the video itself (`youtube-nocookie.com`, YouTube's player without tracking cookies until you play) when you press play. The player keeps no cookies or history after it closes.
 - **Catalogs you add yourself**, if you add any.
 

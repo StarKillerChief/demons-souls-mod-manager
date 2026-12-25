@@ -96,6 +96,8 @@ def main():
     draw("folder", [[(1.5, 3.5), (5.5, 3.5), (7, 5), (14.5, 5), (14.5, 13), (1.5, 13), (1.5, 3.5)]], width=1.2)
     draw("flag", [[(3, 15), (3, 2)], [(3, 2), (12, 2), (10, 5), (12, 8), (3, 8)]], width=1.3)
     draw("lock", [arc(8, 6.5, 3, 180, 360) + [(11, 7)], [(5, 6.5), (5, 7)]], [[(3.5, 7), (12.5, 7), (12.5, 14), (3.5, 14)]], width=1.4)
+    # the language: a Latin letter and a Chinese one
+    draw("lang", [[(0.8, 14.5), (4, 6), (7.2, 14.5)], [(2, 11.6), (6, 11.6)], [(7.4, 3.2), (15.4, 3.2)], [(11.4, 1), (11.4, 3.2)], [(14, 3.2), (12.4, 7), (8.4, 11)], [(8.8, 3.2), (10.6, 7), (15, 11)]], width=1.2)
     # an external link / the web: a globe (a circle, its equator and two meridians)
     draw("globe", [arc(8, 8, 6, 0, 360), [(2, 8), (14, 8)], [(8, 2), (8, 14)], [(8 + 3.2 * math.cos(math.radians(a)), 8 + 6 * math.sin(math.radians(a))) for a in range(-90, 91, 10)],
                    [(8 - 3.2 * math.cos(math.radians(a)), 8 + 6 * math.sin(math.radians(a))) for a in range(-90, 91, 10)]], width=1.2)

@@ -51,6 +51,7 @@ struct CatalogSource {
 };
 
 struct CatalogEntry {
+    bool certified = false;   // from the built-in list, our own list or one of its authors; never set by a file's contents
     std::string id;
     std::string name;
     std::string author;
@@ -82,6 +83,13 @@ struct CatalogEntry {
     size_t extra_variants() const;
 };
 
+/// What a mod's GitHub page says (Manager::github_page).
+struct GithubPage {
+    std::string version, updated;
+    uint64_t size = 0, downloads = 0;
+    LText text;
+};
+
 struct CatalogSourceCfg {
     std::string url;              // https URL, or a path to a local index.json
     bool enabled = true;
@@ -99,6 +107,7 @@ struct CatalogData {
     std::vector<CatalogEntry> entries;
     std::vector<Collection> collections;
     std::vector<CatalogSourceStatus> sources;
+    std::vector<std::string> authors;     // GitHub accounts whose mods are listed by themselves (official and built-in lists only)
     std::vector<std::string> warnings;
     const CatalogEntry* find(const std::string& id) const;
 };
@@ -113,12 +122,22 @@ struct CatalogLoadOptions {
     IHttpClient* http = nullptr;               // null = no network
     bool network = true;                       // false = cache and local files only
     bool builtin = true;
+    std::string official;                      // our own list (https); it goes before the built-in one, so it can correct it. "" = off
     std::vector<CatalogSourceCfg> sources;
     std::filesystem::path cache_dir;           // <manager>/cache/catalog
     UrlPolicy url_policy;
     int timeout_ms = 20000;
     std::string app_version = "0.1.0";
 };
+
+/// The topic an author puts on a repository to have it listed. Only accounts named in `authors` count: anybody can use a topic, and
+/// fake copies of this port already use "soulbrandt".
+inline constexpr const char* kModTopic = "soulbrandt-mod";
+/// GitHub's repository search, as catalog entries. Forks, archived ones and accounts outside `authors` are left out.
+std::vector<CatalogEntry> parse_github_search(const std::string& json, const std::vector<std::string>& authors);
+/// A repository of a mod says so itself, in this file at its root: the fields of a list's entry, all optional (docs/catalog-index.md).
+inline constexpr const char* kModCard = "soulbrandt-mod.json";
+Result<CatalogEntry> parse_mod_card(const std::string& json, const CatalogEntry& found);
 
 /// Loads every enabled source in order (the built-in one first), merges them (the first entry with an id wins) and
 /// remembers each good index in the cache so the catalog still opens offline.

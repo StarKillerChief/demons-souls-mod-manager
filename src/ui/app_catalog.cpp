@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <ctime>
 
+#include "desmm/media.hpp"
 #include "ui/app.hpp"
 #include "ui/views_catalog.hpp"
 #include "ui/views_requirements.hpp"
@@ -47,6 +48,8 @@ void App::catalog_load(bool network) {
             if (*ok) {
                 state_.ex.view = std::move(*view);
                 state_.ex.loaded = true;
+                github_asked_.clear();   // new rows: their pages are read again (from the copy on disk when it is recent)
+                for (auto it = thumbs_tried_.begin(); it != thumbs_tried_.end();) it = it->compare(0, 6, "cover|") == 0 ? thumbs_tried_.erase(it) : std::next(it);
                 nexus_fetch_thumbs();   // the pictures of entries that name one
                 if (!find_catalog_row(state_.ex, state_.ex.sel)) {
                     const auto rows = visible_catalog_rows(state_);
@@ -513,6 +516,11 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         state_.sel = a1;
         rebuild_regions(false);
         if (kb_mode_ && nav_.focus("row|" + a1)) focus_node("row|" + a1);   // the mod itself, not whatever is nearest
+        return true;
+    }
+    if (k == "cauthor") {
+        if (const CatalogRow* r = find_catalog_row(ex, a1))
+            if (const std::string repo = github_repo_of(r->homepage); !repo.empty()) open_url_for("https://github.com/" + repo.substr(0, repo.find('/')));
         return true;
     }
     if (k == "curl") {

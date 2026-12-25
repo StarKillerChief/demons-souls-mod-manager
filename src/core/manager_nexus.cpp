@@ -165,25 +165,83 @@ Result<std::vector<MediaItem>> Manager::mod_media(int64_t nexus_id, const std::s
         return nexus_media(d.value());
     }
     if (!valid_github_repo(repo)) return make_error(ErrorCode::InvalidArgument, repo, "Not a repository name.", "");
-    // GitHub allows 60 unsigned questions an hour: a README is asked for once a day
-    const fs::path kept = where().manager_dir / "cache" / "readme" / path_from_utf8(sha256_hex(ascii_lower(repo)).substr(0, 40) + ".html");
+    auto html = readme_kept(repo, {});
+    if (!html.ok()) return html.error();
+    return readme_media(html.value(), repo);
+}
+
+// GitHub allows 60 unsigned questions an hour, so an answer is kept for one; an older one is better than nothing when GitHub cannot be asked.
+static constexpr auto kGithubFresh = std::chrono::hours(1);
+
+Result<std::string> Manager::readme_kept(const std::string& repo, const std::string& file) {
+    const fs::path kept = where().manager_dir / "cache" / "readme" / path_from_utf8(sha256_hex(ascii_lower(repo) + (file.empty() ? "" : "|" + file)).substr(0, 40) + ".html");
     std::error_code ec;
-    if (fs::is_regular_file(kept, ec)) {
-        const auto age = std::chrono::file_clock::now() - fs::last_write_time(kept, ec);
-        if (!ec && age < std::chrono::hours(24))
-            if (auto t = read_text_file(kept, 4u << 20); t.ok()) return readme_media(t.value(), repo);
-    }
+    if (fs::is_regular_file(kept, ec) && std::chrono::file_clock::now() - fs::last_write_time(kept, ec) < kGithubFresh)
+        if (auto t = read_text_file(kept, 4u << 20); t.ok()) return t;
     IHttpClient* client = nullptr;
     {
         std::lock_guard<std::mutex> lock(mu_);
         client = http();
     }
-    if (!client) return make_error(ErrorCode::NetworkError, "github", "This build has no way to reach the internet.", "");
-    auto html = fetch_readme_html(*client, repo);
-    if (!html.ok()) return html.error();
+    Result<std::string> html = client ? fetch_readme_html(*client, repo, file) : Result<std::string>(make_error(ErrorCode::NetworkError, "github", "This build has no way to reach the internet.", ""));
+    if (!html.ok()) {
+        if (auto t = read_text_file(kept, 4u << 20); t.ok()) return t;
+        return html;
+    }
     fs::create_directories(kept.parent_path(), ec);
     (void)write_file_atomic(kept, html.value());
-    return readme_media(html.value(), repo);
+    return html;
+}
+
+Result<GithubPage> Manager::github_page(const std::string& repo, const std::string& asset) {
+    if (!valid_github_repo(repo)) return make_error(ErrorCode::InvalidArgument, repo, "Not a repository name.", "");
+    GithubPage out;
+    const fs::path kept = where().manager_dir / "cache" / "github" / path_from_utf8(sha256_hex(ascii_lower(repo) + "|" + asset).substr(0, 40) + ".json");
+    std::error_code ec;
+    auto read_kept = [&] {
+        auto t = read_text_file(kept, 1u << 16);
+        auto j = t.ok() ? Json::parse(t.value()) : Result<Json>(t.error());
+        if (!j.ok() || !j->is_object()) return false;
+        out.version = j->str("version");
+        out.updated = j->str("updated");
+        out.size = uint64_t(std::max<int64_t>(0, j->int_or("size")));
+        out.downloads = uint64_t(std::max<int64_t>(0, j->int_or("downloads")));
+        return true;
+    };
+    bool release = fs::is_regular_file(kept, ec) && std::chrono::file_clock::now() - fs::last_write_time(kept, ec) < kGithubFresh && read_kept();
+    if (!release) {
+        IReleaseResolver* resolver = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            resolver = resolver_unlocked();
+        }
+        auto r = resolver ? resolver->latest(repo) : Result<ReleaseInfo>(make_error(ErrorCode::NetworkError, "github", "This build has no way to reach the internet.", ""));
+        if (r.ok()) {
+            release = true;
+            out.version = r->tag.size() > 1 && (r->tag[0] == 'v' || r->tag[0] == 'V') && std::isdigit((unsigned char)r->tag[1]) ? r->tag.substr(1) : r->tag;
+            out.updated = r->published_at;
+            for (const ReleaseAsset& a : r->assets) out.downloads += a.downloads;
+            if (auto a = pick_asset(r.value(), asset); a.ok()) out.size = a->size;
+            Json j = Json::object_();
+            j.set("version", out.version);
+            j.set("updated", out.updated);
+            j.set("size", Json::integer_(int64_t(out.size)));
+            j.set("downloads", Json::integer_(int64_t(out.downloads)));
+            fs::create_directories(kept.parent_path(), ec);
+            (void)write_file_atomic(kept, j.dump(2) + "\n");
+        } else {
+            release = read_kept();
+        }
+    }
+    auto html = readme_kept(repo, {});
+    if (html.ok()) {
+        out.text.set("en", readme_text(html.value()));
+        if (html->find("README.pt-BR.md") != std::string::npos)
+            if (auto pt = readme_kept(repo, "README.pt-BR.md"); pt.ok() && !pt->empty()) out.text.set("pt-BR", readme_text(pt.value()));
+    } else if (!release) {
+        return html.error();
+    }
+    return out;
 }
 
 int64_t Manager::nexus_guess_mod(const std::string& name) {

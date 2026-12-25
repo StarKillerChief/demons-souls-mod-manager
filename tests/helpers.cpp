@@ -174,6 +174,7 @@ desmm::ManagerOptions Env::options() {
     o.clock = [this] { return clock; };
     o.game_running = [this] { return running; };
     o.download_retry_ms = 0;
+    o.ask_antivirus = false;   // the checks do not depend on the antivirus of the PC they run on
     return o;
 }
 
