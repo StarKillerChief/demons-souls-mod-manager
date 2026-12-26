@@ -232,6 +232,10 @@ private:
     bool take_awaited_link(const std::string& link);   // the player pressed Install and this is the page's answer
     void pump_nxm();                                   // asks about the next link, once no other dialog is open
     void run_nxm_install(const std::string& link);
+    /// The download holds several versions: asks which one, then goes on with the file that is here and calls `done` with the result.
+    void ask_version(const OpResult& res, const std::string& name, const std::string& key, std::function<void(const OpResult&)> done);
+    std::function<void(int)> version_chosen_;
+    int moves_waiting_ = 0;   // order changes not written yet: the list is read again after the last one
     void start_nexus_install(const std::string& id, std::optional<int> archive_variant = std::nullopt);
     /// Installs one file of a Nexus page (its own folder); `from_queue` = a step of "Install the recommended".
     void start_nexus_file(const std::string& id, const std::string& variant_id);

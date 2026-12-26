@@ -288,7 +288,28 @@ OpResult FixtureBackend::install_nexus_link(const std::string& link, const Progr
     OpResult r;
     for (const char* step : {"resolve", "download", "verify", "extract", "swap", "finish"})
         if (progress) progress({step, 50, 1, 2, ""});
+    if (link.find("/mods/1399/") != std::string::npos) {   // a page whose file holds several versions
+        r.needs_variant = r.can_resume = true;
+        r.name = "Archstones de exemplo";
+        r.variants = {{0, "warpmod_a", 5, 1600000, false}, {1, "warpmod_b_nocheat", 5, 1600000, false}};
+        return r;
+    }
     r.name = "Fonte maior para legendas (exemplo)";
+    r.names = {r.name};
+    r.enabled = true;
+    return r;
+}
+
+OpResult FixtureBackend::install_choice(int variant, const ProgressFn&, const std::atomic<bool>*) {
+    ModRow m;
+    m.name = "Archstones de exemplo";
+    m.on = true;
+    m.source = "Nexus";
+    m.version = std::to_string(variant);
+    m.catalog = "nexus-1399";
+    lib_.mods.push_back(m);
+    OpResult r;
+    r.name = m.name;
     r.names = {r.name};
     r.enabled = true;
     return r;

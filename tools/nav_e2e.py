@@ -515,6 +515,11 @@ def t05(size):
     rt, lt = tog[6], tog[7]
     check(T, size, "rt", "RT desce o mod na ordem", mod_names(rt).index(name) == mod_names(y).index(name) + 1, " > ".join(mod_names(rt)), shot=shot_of(rt))
     check(T, size, "lt", "LT sobe o mod de volta", mod_names(lt).index(name) == mod_names(y).index(name), "", shot=shot_of(lt))
+    check(T, size, "order-ring", "o anel acompanha o mod que mudou de lugar", rt["focus"] == lt["focus"] == target, "%s / %s" % (rt["focus"], lt["focus"]))
+    wide = float(size.split("x")[0]) / float((size.split("@") + ["1"])[1]) >= 1500   # narrower, the words leave the bar; the row keeps its keys
+    ok = run(T, size, "order-keys", "library", ["pad down", "pad down", "probe .row.kb .okeys .ksh", "probe #foot .pv"], pad="ps5")
+    keys, foot = [b["label"] for b in ok[3].get("probe", [])], [b["label"] for b in ok[4].get("probe", [])]
+    check(T, size, "order-keys", "a linha escolhida mostra L2 e R2 ao lado das setas, e o rodapé diz Mudar a ordem", keys == ["L2", "R2"] and ("Mudar a ordem" in foot or not wide) and "Do computador" not in foot, "%s | %s" % (keys, ", ".join(foot)), shot=shot_of(ok[2]))
     kbo = run(T, size, "kbd-order", "library", ["key Down", "key Down", "key End", "key Home"])
     check(T, size, "end-home", "End/Home mudam a ordem pelo teclado", mod_names(kbo[3]).index(name) == 2 and mod_names(kbo[4]).index(name) == 1,
           " > ".join(short(n, 10) for n in mod_names(kbo[3])))
@@ -1077,6 +1082,12 @@ def t20(size):
         check(T, size, screen + "-yes", "A em '%s' fecha a pergunta" % verb, yes[-1]["modal"] == 0, "modal %s" % yes[-1]["modal"], shot=shot_of(yes[-1]))
         esc = run(T, size, screen + "-esc", screen, ["key Esc", "navdump"])
         check(T, size, screen + "-esc", "Esc cancela", esc[-1]["modal"] == 0 and mod_names(esc[-1]) == mod_names(esc[0]), "")
+    # a file that holds several versions: the question comes, nothing says "installed" before the answer, and then the mod is in the Library
+    v = run(T, size, "versions", "modal-nxm-versions", ["click-id modal|nxmok", "wait 50", "navdump", "click-id modal|vok", "wait 50", "navdump"])
+    check(T, size, "versions-ask", "pacote com várias versões: pergunta qual, sem dizer que instalou", v[3]["modal"] != 0 and any(n["nav"] == "modal|vok" for n in v[3]["navdump"]) and not v[3]["toast"] and mod_names(v[3]) == mod_names(v[0]),
+          "modal %s, aviso '%s'" % (v[3]["modal"], v[3]["toast"]), shot=shot_of(v[3]))
+    check(T, size, "versions-done", "depois da escolha o mod aparece na Biblioteca com o nome dele", v[-1]["modal"] == 0 and "Archstones de exemplo" in mod_names(v[-1]) and "Archstones de exemplo" in (v[4]["toast"] or ""),
+          "aviso '%s'" % v[4]["toast"], shot=shot_of(v[-1]))
 
 
 

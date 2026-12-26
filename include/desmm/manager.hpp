@@ -73,7 +73,7 @@ struct ManagerOptions {
     int download_retry_ms = 1000;
     RestoreLimits restore_limits;
     int trash_days = 7;
-    std::string app_version = "0.1.0";
+    std::string app_version = "0.1.1";
     bool apply_pending_on_open = true;
     int lock_wait_ms = 30000;               // how long a change waits for another process (UI / CLI) to finish its own
     /// Test seam: the built-in Better Archstones + Storm Ruler Anywhere recipe when null (pair.hpp).
@@ -182,6 +182,7 @@ struct InstallOutcome {
     std::string restore_id;
     ModInfo info;                    // the installed folder, classified
     ArchiveAnalysis analysis;        // always filled; for NeedsVariant it lists the choices
+    std::optional<InstallRequest> resume;   // for NeedsVariant: set `variant` and give it to install_archive; nothing is downloaded again
     std::vector<std::string> warnings;   // what a build tool asked the player to know ("AVISO"/"ATENCAO" lines), as it printed them
     std::vector<InstallNote> notes;      // what was left out, what will have no effect
 };
@@ -279,6 +280,7 @@ struct CatalogInstallOutcome {
     std::vector<InstallOutcome> installed;
     std::vector<std::string> notes;       // e.g. "the pinned version was not found, the latest was used"
     ArchiveAnalysis needs_variant;        // when status is NeedsVariant: the choices
+    std::optional<InstallRequest> resume; // and, when one file was asked for, the install to go on with (see InstallOutcome)
     /// Nexus files the API refused (a free account): install_collection leaves them to the caller.
     std::vector<NexusInstallRequest> needs_website;
 };

@@ -928,18 +928,21 @@ void App::move_mod(const std::string& name, int how, unsigned amount) {
     auto it = std::find_if(v.begin(), v.end(), [&](const ModRow& m) { return m.name == name; });
     if (it == v.end()) return;
     const size_t i = size_t(it - v.begin());
+    if (how == 0 && i > 0 && v[i - 1].made_by_manager) return;   // the combined mod stays on top
     if (how == 0 && i > 0) std::swap(v[i], v[i - 1]);
     else if (how == 1 && i + 1 < v.size()) std::swap(v[i], v[i + 1]);
     else if (how == 0 || how == 1) return;
     rebuild_regions();
     ++busy_;
+    ++moves_waiting_;
     auto res = std::make_shared<OpResult>();
     worker_.submit([this, name, how, amount, res] {
         *res = be_.move(name, how, amount);
         main_.push([this, res] {
             --busy_;
+            --moves_waiting_;
             if (!res->ok) show_error(res->error);
-            refresh_library();
+            if (moves_waiting_ == 0) refresh_library();   // pressed again meanwhile: the list on the screen is ahead of the file, do not jump back
         });
     });
 }
@@ -1622,6 +1625,12 @@ void App::do_action(const std::string& act) {
             const int pick = state_.modal.pick;
             close_modal();
             if (NexusFlow* f = nexus_flow()) f->choose_variant(pick);
+            return;
+        }
+        if (state_.modal.arg == "choice|") {   // the file is here already: only the version was missing
+            const int pick = state_.modal.pick;
+            close_modal();
+            if (version_chosen_) std::exchange(version_chosen_, nullptr)(pick);
             return;
         }
         if (state_.modal.arg.rfind("cat|", 0) == 0) {   // a catalog download that holds several versions inside

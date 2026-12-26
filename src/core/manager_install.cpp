@@ -525,6 +525,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
         an = analyze_unlocked(rq.archive, &zip);
     }
     if (!an.ok()) return an.error();
+    if (!rq.name.empty()) an->suggested_name = rq.name;   // a kept download is called by its SHA-256: never a name to show
     InstallOutcome out;
     out.analysis = an.value();
     const bool convert = !staged && !an->conversion.kind.empty() && !rq.allow_incompatible;
@@ -542,6 +543,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (an->needs_choice && !wanted) {
         out.status = InstallOutcome::Status::NeedsVariant;
         out.name = rq.name.empty() ? an->suggested_name : rq.name;
+        out.resume = rq;
         return out;
     }
     int variant = wanted.value_or(0);

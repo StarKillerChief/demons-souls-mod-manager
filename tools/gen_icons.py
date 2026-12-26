@@ -116,8 +116,10 @@ def main():
     global SIZE, SCALE
     SIZE, SCALE = 64, 4.0
     draw("arrow", [[(1.6, 8), (10.5, 8)]], [[(9, 3), (15.4, 8), (9, 13)]], width=2.6)
-    # "move": an arrow head up and one down, apart from each other
-    draw("dpad_ud", [], [[(8, 0.8), (13.2, 6.4), (2.8, 6.4)], [(8, 15.2), (13.2, 9.6), (2.8, 9.6)]])
+    # "move": the directional pad, four separate keys like the PlayStation's; up and down filled, left and right only outlined
+    key = [(5.7, 0.9), (10.3, 0.9), (10.3, 4.9), (8, 7.2), (5.7, 4.9)]
+    side = [(1.5, 6.3), (4.8, 6.3), (6.5, 8), (4.8, 9.7), (1.5, 9.7), (1.5, 6.3)]
+    draw("dpad_ud", [side, [(16 - x, y) for x, y in side]], [key, [(x, 16 - y) for x, y in key]], width=0.9)
     SIZE, SCALE = 32, 2.0
     # the soft light behind "Play": a soft-edged box, tinted by the window
     w, h = 128, 64

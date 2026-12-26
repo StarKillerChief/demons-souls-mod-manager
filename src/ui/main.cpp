@@ -1785,6 +1785,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                 settle();
                 if (screen == "modal-nxm-replace") app.mutable_state().modal.parent = "Correção de reflexo de lente (exemplo)";
             }
+            if (screen == "modal-nxm-versions") {   // the same, for a file that holds several versions
+                app.dispatch("testnxm|nxm://demonssouls/mods/1399/files/13991?key=a&expires=9999999999");
+                settle();
+            }
             if (screen == "modal-uninstall") app.dispatch("rm|Correção de reflexo de lente (exemplo)");
             if (screen == "modal-restore-new") {
                 app.dispatch("go|restore");

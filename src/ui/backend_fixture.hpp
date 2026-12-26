@@ -116,6 +116,7 @@ public:
     bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult nexus_link_preview(const std::string& link, NxmPreview& out) override;
     OpResult nexus_link_mod(const std::string& name, const std::string& page) override;
     int64_t nexus_guess(const std::string& name) override;

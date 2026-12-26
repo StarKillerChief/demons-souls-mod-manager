@@ -385,7 +385,7 @@ std::string glyph(const AppState& s, Pr p) {
     const std::string& st = s.prompt;
     if (st == "ps") {
         switch (p) {
-            case Pr::Move: return "<span class=\"pg g-ud\"></span>";   // ours: two arrow heads with a gap (the game's picture reads as a diamond)
+            case Pr::Move: return "<span class=\"pg g-ud\"></span>";   // ours: the directional pad with up and down lit; not two triangles, which are the order buttons in the Library
             case Pr::Accept: return "<span class=\"pg g-cross\"></span>";
             case Pr::Back: return "<span class=\"pg g-circ\"></span>";
             case Pr::TabPrev: return "<span class=\"ksh\">L1</span>";   // drawn with the font: the game's 30-pixel picture is blocky on a PC screen
@@ -403,7 +403,7 @@ std::string glyph(const AppState& s, Pr p) {
     }
     if (st == "xbox") {
         switch (p) {
-            case Pr::Move: return kc_icon("tup") + kc_icon("tdown");
+            case Pr::Move: return "<span class=\"pg g-ud\"></span>";
             case Pr::Accept: return "<span class=\"xb xa\">A</span>";
             case Pr::Back: return "<span class=\"xb xbb\">B</span>";
             case Pr::TabPrev: return kc("LB");
@@ -451,6 +451,12 @@ const char* plate_key(Screen sc) {
 }
 
 }  // namespace
+
+size_t player_mods(const AppState& s) {
+    size_t n = 0;
+    for (const auto& m : s.lib.mods) n += m.made_by_manager ? 0 : 1;
+    return n;
+}
 
 std::string filters_glyph(const AppState& s) { return glyph(s, Pr::Filters); }
 std::string page_tab_glyph(const AppState& s, bool next) { return glyph(s, next ? Pr::PageNext : Pr::PagePrev); }
@@ -518,7 +524,8 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
         h += "</div>";
     }
     h += "<span class=\"navg\">" + glyph(s, Pr::TabNext) + "</span><span class=\"sp\"></span>";
-    h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + ico("plus") + "<span class=\"lbl\">" + html_escape(loc.tr("pc.btn")) + "</span></div>";
+    const bool pad = (s.prompt == "ps" || s.prompt == "xbox") && !manager_update_available(s);   // Select / View is on the button it presses (an update takes it)
+    h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + (pad ? glyph(s, Pr::Select) + "<span class=\"ic ic-plus tight\"></span>" : ico("plus")) + "<span class=\"lbl\">" + html_escape(loc.tr("pc.btn")) + "</span></div>";
     const NexusAccount& a = s.nexus;
     const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {short_name(a.name, 12)}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
     h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\"><span class=\"nxl\">" + html_escape(label) + "</span><span class=\"nxs\">Nexus</span></div>";
@@ -573,8 +580,7 @@ std::string view_prompts(const AppState& s, const Localizer& loc) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.select"));
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Toggle), loc.tr("prompt.toggle"));
         if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
-        const bool pad_update = (s.prompt == "ps" || s.prompt == "xbox") && manager_update_available(s);   // View / Select opens the update then
-        h += prompt_item(glyph(s, Pr::Select), loc.tr(pad_update ? "up.mm.go" : "prompt.pcpick"), true);
+        if (s.screen == Screen::Library && player_mods(s) > 1 && !s.lib.profile.usable) h += prompt_item(glyph(s, Pr::PagePrev) + glyph(s, Pr::PageNext), loc.tr("prompt.order"), true);   // goes first when space is short: the row itself shows the keys
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
     }
     return h;
@@ -755,12 +761,6 @@ std::string row_hint(const AppState& s, const Localizer& loc, const ModRow& m) {
 }
 
 // The combined texture pack the manager makes: pinned above the mods it joins, so no order arrows, no switch, no number.
-size_t player_mods(const AppState& s) {
-    size_t n = 0;
-    for (const auto& m : s.lib.mods) n += m.made_by_manager ? 0 : 1;
-    return n;
-}
-
 std::string merged_row_html(const AppState& s, const Localizer& loc, const ModRow& m, bool sel) {
     (void)s;
     std::string h = std::string("<div class=\"row merged") + (sel ? " sel" : "") + "\" data-act=\"sel|" + html_escape(m.name) + "\" data-nav=\"list\" data-key=\"row|" + html_escape(m.name) + "\" data-mod=\"" + html_escape(m.name) + "\" data-hint=\"" + html_escape(loc.tr("merged.why")) + "\">";
@@ -780,7 +780,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     const bool locked = s.lib.profile.usable;   // a mod profile decides: the list is read only (docs/143 2c)
     if (m.made_by_manager) return merged_row_html(s, loc, m, sel);
     if (locked) h += "<div class=\"ord\"></div>";
-    else h += "<div class=\"ord\"><span class=\"arr up\" data-act=\"mv|" + html_escape(m.name) + "|-1\"></span><span class=\"arr down\" data-act=\"mv|" + html_escape(m.name) + "|1\"></span></div>";
+    else h += "<div class=\"ord\">" + (s.prompt == "ps" || s.prompt == "xbox" ? "<div class=\"okeys\">" + glyph(s, Pr::PagePrev) + glyph(s, Pr::PageNext) + "</div>" : std::string()) + "<div class=\"oarr\"><span class=\"arr up\" data-act=\"mv|" + html_escape(m.name) + "|-1\"></span><span class=\"arr down\" data-act=\"mv|" + html_escape(m.name) + "|1\"></span></div></div>";
     h += "<div class=\"num\">" + std::to_string(number) + "</div>";
     {
         const std::string ps = picture_style(s, m.catalog, m.swatch ? m.swatch : swatch_for(m.name));

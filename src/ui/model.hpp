@@ -283,6 +283,7 @@ struct OpResult {
     std::vector<std::string> notes;   // plain-language remarks from the core (e.g. a pinned version that was gone)
     bool needs_variant = false;       // the downloaded file holds several versions: `variants` are the choices
     std::vector<VariantChoice> variants;
+    bool can_resume = false;          // with needs_variant: install_choice() goes on with the file that is already here
     std::vector<std::string> related; // error: names / links the core attached (e.g. the author's page)
     std::vector<std::string> warnings;   // what a build tool asked the player to know, plain PT-BR as the tool printed it (shown with the "installed" message)
     std::vector<std::pair<std::string, std::string>> install_notes;   // text key and its {0}: what was left out or will have no effect (same message)
@@ -604,6 +605,8 @@ public:
     virtual bool queue_ui(QueueUi&) { return false; }
     /// The nxm:// link of the website's download button.
     virtual OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// Goes on with the last install that answered needs_variant and can_resume, with the version chosen.
+    virtual OpResult install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// What that link would install, to ask the player first. Changes nothing.
     virtual OpResult nexus_link_preview(const std::string& link, NxmPreview& out) = 0;
     /// Links a mod installed from a file to its Nexus page (`page` is the address or the number).

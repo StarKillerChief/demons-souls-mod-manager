@@ -434,9 +434,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
     const std::string row_name = r->name;
     install_with_requirements(id, rq, row_name, [this, id, vid, key, name, row_name, rq](bool only_this) mutable {
     rq.only_this = only_this;
-    start_job(
-        "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
-        [this, id, vid, key, name, row_name, rq](const OpResult& res) {
+    const std::function<void(const OpResult&)> done = [this, id, vid, key, name, row_name, rq](const OpResult& res) {
             if (res.cancelled) {
                 state_.ex.rec_queue.erase(id);
                 refresh_library();
@@ -484,6 +482,19 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
                     start_nexus_file(id, next);
                 }
             }
+    };
+    start_job(
+        "catalog", name, [this, rq](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus(rq, pr, c); },
+        [this, id, key, name, row_name, done](const OpResult& res) {
+            if (!res.needs_variant) return done(res);
+            std::vector<std::string> next;   // "Install the recommended" goes on after the answer
+            const auto q = state_.ex.rec_queue.find(id);
+            const bool more = q != state_.ex.rec_queue.end();
+            if (more) next = std::move(q->second), state_.ex.rec_queue.erase(q);
+            ask_version(res, row_name, key, [this, id, more, next, done](const OpResult& r) {
+                if (more) state_.ex.rec_queue[id] = next;
+                done(r);
+            });
         },
         key, false);
     });
@@ -575,27 +586,45 @@ void App::pump_nxm() {
     });
 }
 
+void App::ask_version(const OpResult& res, const std::string& name, const std::string& key, std::function<void(const OpResult&)> done) {
+    Modal m;
+    m.kind = ModalKind::InstallVariants;
+    m.arg = "choice|";
+    m.install_name = res.name.empty() ? name : res.name;
+    m.variants = res.variants;
+    m.pick = res.variants.empty() ? 0 : res.variants.front().index;
+    version_chosen_ = [this, name, key, done](int v) {
+        start_job("catalog", name, [this, v](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_choice(v, pr, c); }, done, key, false);
+    };
+    refresh_library();
+    open_modal(std::move(m));
+}
+
 void App::run_nxm_install(const std::string& link) {
+    auto done = [this, link](const OpResult& res) {
+        if (res.cancelled) {
+            refresh_library();
+            return;
+        }
+        if (!res.ok) {
+            if (res.error.code == 49) {   // sign in, and the same link is tried again
+                pending_nxm_ = link;
+                pending_nxm_approved_ = true;
+            }
+            nexus_failed(res, {}, {});
+            refresh_library();
+            return;
+        }
+        state_.ex.waiting.clear();
+        refresh_library(res.name);
+        set_toast(with_warnings(loc_.tr("toast.installed", {res.name}), res.warnings));
+        check_updates_async(true);
+    };
     start_job(
         "catalog", loc_.tr("nx.job.link"), [this, link](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.install_nexus_link(link, pr, c); },
-        [this, link](const OpResult& res) {
-            if (res.cancelled) {
-                refresh_library();
-                return;
-            }
-            if (!res.ok) {
-                if (res.error.code == 49) {   // sign in, and the same link is tried again
-                    pending_nxm_ = link;
-                    pending_nxm_approved_ = true;
-                }
-                nexus_failed(res, {}, {});
-                refresh_library();
-                return;
-            }
-            state_.ex.waiting.clear();
-            refresh_library(res.name);
-            set_toast(with_warnings(loc_.tr("toast.installed", {res.name}), res.warnings));
-            check_updates_async(true);
+        [this, done](const OpResult& res) {
+            if (res.needs_variant) return ask_version(res, loc_.tr("nx.job.link"), "nxm", done);
+            done(res);
         },
         "nxm", false);
 }

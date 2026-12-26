@@ -19,7 +19,7 @@ inline constexpr const char* kOfficialCatalog = "https://raw.githubusercontent.c
 
 struct CoreBackendOptions {
     LocateOptions locate;       // --mods / --data / --program / DESMM_* (the environment is read by the core)
-    std::string app_version = "0.1.0";
+    std::string app_version = "0.1.1";
     std::string log_name = "ui.log";
     // Seams for tests and the end-to-end checks (null / empty = the real thing).
     IHttpClient* http = nullptr;
@@ -109,6 +109,7 @@ public:
     bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    OpResult install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult nexus_link_preview(const std::string& link, NxmPreview& out) override;
     OpResult nexus_link_mod(const std::string& name, const std::string& page) override;
     int64_t nexus_guess(const std::string& name) override;
@@ -142,6 +143,7 @@ private:
     std::unique_ptr<RequirementQueue> queue_;   // after mgr_: destroyed first
     Diagnostic open_error_;
     bool open_failed_ = false;
+    std::optional<InstallRequest> choice_;   // the install that waits for a version (worker thread only)
     int hidden_at_ = -1;   // where the unlisted compatibility patch sits in the load order (-1 = none)
 };
 

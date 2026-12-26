@@ -908,7 +908,7 @@
  "prompt.select": "Selecionar",
  "lib.nopage": "Este mod não tem página na internet.",
  "prompt.openpage": "Abrir no navegador",
- "prompt.pcpick": "Do computador",
+ "prompt.order": "Mudar a ordem",
  "prompt.otherfolder": "Outra pasta",
  "prompt.continue": "Continuar",
  "rep.saved.title": "Relatório pronto",

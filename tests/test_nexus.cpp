@@ -727,6 +727,37 @@ TEST(nexus_checking_updates_without_a_key_or_with_the_site_down_says_so_in_plain
     CHECK(b->at(0).error.find("Sign in") != std::string::npos);
 }
 
+// The file behind the link holds several versions: the answer is the question (with the page's name, not the kept file's SHA-256),
+// nothing is installed yet, and the chosen version goes on without a second download.
+TEST(nexus_a_link_to_a_file_with_several_versions_asks_and_then_goes_on) {
+    Nx t;
+    const std::string zip = th::build_zip({file("Low/menu/a.tpf", "low"), file("High/menu/a.tpf", "high")});
+    t.http.routes[files_url(91)] = {Route{200, files_json({{1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", true, zip.size()}})}};
+    t.http.routes[cdn_url(91, 1001)] = {Route{200, zip}};
+    const std::string qs = "?key=AbC-123_x&expires=" + std::to_string(t.env.clock + 600);
+    t.http.routes[link_url(91, 1001, qs)] = {Route{200, link_json(cdn_url(91, 1001))}};
+    auto r = t.m->install_nexus_link(parse_nxm_link("nxm://demonssouls/mods/91/files/1001" + qs).value());
+    CHECK_OK(r);
+    CHECK(r->status == CatalogInstallOutcome::Status::NeedsVariant);
+    CHECK_EQ(r->needs_variant.suggested_name, std::string("Cool Fog"));
+    CHECK_EQ(r->needs_variant.variants.size(), size_t(2));
+    CHECK(subfolder_names(t.env.mods()).empty());
+    CHECK(r->resume.has_value());
+    const size_t asked = t.http.requests.size();
+    InstallRequest go = *r->resume;
+    for (const ArchiveVariant& v : r->needs_variant.variants)
+        if (v.label == "High") go.variant = v.index;
+    auto done = t.m->install_archive(go);
+    CHECK_OK(done);
+    CHECK_EQ(t.http.requests.size(), asked);
+    CHECK_EQ(done->name, std::string("Cool Fog"));
+    CHECK_EQ(th::read_file(t.env.mods() / "Cool Fog/menu/a.tpf"), std::string("high"));
+    const ModMeta meta = t.m->state()->mods["Cool Fog"];
+    CHECK_EQ(meta.source.nexus_mod_id, int64_t(91));
+    CHECK_EQ(meta.source.nexus_file_id, int64_t(1001));
+    CHECK_EQ(meta.version, std::string("1.0"));
+}
+
 TEST(nexus_the_website_download_link_installs_one_file_and_checks_the_link_first) {
     Nx t;
     const std::string good_qs = "?key=AbC-123_x&expires=" + std::to_string(t.env.clock + 600);

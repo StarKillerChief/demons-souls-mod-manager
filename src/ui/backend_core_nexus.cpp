@@ -383,6 +383,8 @@ OpResult CoreBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& 
         out.needs_variant = true;
         for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
         out.name = res->needs_variant.suggested_name;
+        choice_ = res->resume;
+        out.can_resume = choice_.has_value();
         return out;
     }
     out.names = res->names;
@@ -475,6 +477,8 @@ OpResult CoreBackend::install_nexus_link(const std::string& link, const Progress
         out.needs_variant = true;
         for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
         out.name = res->needs_variant.suggested_name;
+        choice_ = res->resume;
+        out.can_resume = choice_.has_value();
         return out;
     }
     out.names = res->names;
@@ -491,6 +495,33 @@ OpResult CoreBackend::install_nexus_link(const std::string& link, const Progress
             }
         }
     log("installed from a Nexus download link: mod " + std::to_string(parsed->mod_id));
+    return out;
+}
+
+OpResult CoreBackend::install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return fail_with(err);
+    if (!choice_) return to_result(Status(make_error(ErrorCode::NotFound, "", "There is no install waiting for a version.", "Install the mod again.")));
+    InstallRequest rq = *choice_;
+    rq.variant = variant;
+    auto res = m->install_archive(rq, make_ctx(progress, cancel));
+    if (!res.ok()) return to_result(Status(res.error()));
+    choice_.reset();
+    log("installed " + res->name + ", version " + std::to_string(variant));
+    auto_merge(m);
+    OpResult out;
+    out.name = res->name;
+    out.names = {res->name};
+    out.enabled = res->enabled;
+    out.queued = res->order_queued;
+    out.profile_active = res->profile_active;
+    out.warnings = res->warnings;
+    for (const InstallNote& n : res->notes) out.install_notes.push_back({"note." + n.code, n.list});
+    if (res->info.problem != Problem::None) {
+        out.problem = problem_code(res->info.problem);
+        out.reason = res->info.reason;
+    }
     return out;
 }
 

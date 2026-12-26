@@ -196,7 +196,15 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .row.dropbottom { border-bottom-color: #efe3c4; border-bottom-width: 3dp; }
 .sep { display: flex; flex-direction: row; align-items: center; margin: 12dp 0 8dp 0; color: #b0a58c; font-size: 12dp; letter-spacing: 2dp; }
 .sep .line { flex: 1; height: 1dp; background-color: #3b372f; margin-left: 12dp; display: block; }
-.ord { display: flex; flex-direction: column; width: 26dp; margin-right: 4dp; }
+.ord { display: flex; flex-direction: row; flex: none; width: 26dp; margin-right: 4dp; }
+.oarr { display: flex; flex-direction: column; flex: none; width: 26dp; }
+/* with a controller: the keys that move the mod, beside its arrows, on the row under the ring; the room is always kept, so nothing shifts */
+#win.pad .ord { width: 58dp; }
+.okeys { display: none; flex-direction: column; flex: none; width: 32dp; visibility: hidden; }
+#win.pad .okeys { display: flex; }
+.okeys .ksh, .okeys .kc { display: block; width: 28dp; min-width: 0; height: 20dp; line-height: 19dp; margin: 3dp 0; padding: 0; font-size: 12dp; box-sizing: border-box; }
+.row.kb .okeys { visibility: visible; }
+.row.kb .arr { image-color: #f0bd45; }
 .arr { display: block; flex: none; width: 26dp; height: 26dp; margin: 0; cursor: pointer; image-color: #857b66; }
 .arr:hover { image-color: #efe3c4; }
 .arr.up { decorator: image(../icons/tri_up.png scale-none center center); }
@@ -273,7 +281,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .kc { display: inline-block; flex: none; white-space: nowrap; min-width: 24dp; height: 22dp; padding: 0 8dp; margin-right: 4dp; border: 1dp #6a634f; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 20dp; text-align: center; }
 .kc .ic { width: 10dp; height: 10dp; margin: 0; }
 .pg { display: inline-block; width: 26dp; height: 26dp; margin-right: 4dp; }
-.g-ud { width: 22dp; height: 22dp; margin: 2dp 6dp 2dp 2dp; decorator: image(../icons/dpad_ud.png contain center center); image-color: #f0bd45; }
+.g-ud { width: 22dp; height: 22dp; margin: 2dp 6dp 2dp 2dp; decorator: image(../icons/dpad_ud.png contain center center); image-color: #efe3c4; }
 .g-cross { decorator: image(g_cross); }
 .g-circ { decorator: image(g_circ); }
 .g-tri { decorator: image(g_tri); }
@@ -588,6 +596,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 
 /* ---- install from this computer: top button, drag hint, drag overlay ---- */
 .pcchip { margin-left: 0; color: #d6c9ab; }
+.pcchip .ksel, .pcchip .kc { height: 18dp; line-height: 17dp; font-size: 9.5dp; padding: 0 7dp; margin: 0 8dp 0 0; vertical-align: middle; }
 .pcchip .ic { width: 12dp; height: 12dp; margin: 0 8dp 0 0; vertical-align: middle; image-color: #d6c9ab; }
 .draghint { margin-left: 16dp; align-self: center; }
 #drop .dropsmall b { color: #efe3c4; }
@@ -645,7 +654,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .nxs { display: none; }
 #win.hl1 .navg { margin: 0 2dp; } #win.hl1 .plate { width: 190dp; } #win.hl1 #navhost { margin-left: 16dp; }
 #win.hl2 .plate, #win.hl2 #brand { display: none; } #win.hl2 #navhost { margin-left: 0; }
-#win.hl3 .pcchip .lbl { display: none; } #win.hl3 .pcchip .ic { margin: 0; } #win.hl3 .nxchip { margin-left: 8dp; }
+#win.hl3 .pcchip .lbl { display: none; } #win.hl3 .pcchip .ic { margin: 0; }
+.pcchip .ic.tight { display: none; } #win.hl3 .pcchip .ic.tight { display: inline-block; }   /* no words: the plus says what the key does */ #win.hl3 .nxchip { margin-left: 8dp; }
 #win.hl5 .navg { display: none; }
 #win.hl4 .tab { padding: 4dp 8dp; font-size: 15dp; letter-spacing: 0; } #win.hl4 .nxchip { padding: 4dp 8dp; font-size: 12dp; } #win.hl4 #hero { padding: 0 12dp; } #win.hl4 .play { padding: 8dp 16dp; letter-spacing: 2dp; } #win.hl4 #play { margin-left: 8dp; }
 #win.hl5 .nxl { display: none; } #win.hl5 .nxs { display: inline; }
@@ -701,7 +711,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 /* only when nothing follows the list: pulled down over what follows, a notice was drawn on top of a mod's row */
 .pane > .scroll.clist:last-child { margin-bottom: -10dp; padding-bottom: 18dp; }
 
-/* ---- wave 6: the prompt bar's own density levels (see App::fit_footer): fl1 closer spacing, fl2 the "from this computer" hint goes,
+/* ---- wave 6: the prompt bar's own density levels (see App::fit_footer): fl1 closer spacing, fl2 the "change order" hint goes,
    fl3 smaller type, fl4 the "open the mods folder" link goes. Each step also applies the ones before it. ---- */
 #win.fl1 .pr { margin-right: 14dp; } #win.fl1 .pv { margin-left: 6dp; } #win.fl1 #foot .link { margin-left: 10dp; } #win.fl1 #foot { padding: 0 16dp; }
 #win.fl2 .pr.low { display: none; }

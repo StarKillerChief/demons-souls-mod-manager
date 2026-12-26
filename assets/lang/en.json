@@ -908,7 +908,7 @@
  "prompt.select": "Select",
  "lib.nopage": "This mod has no web page.",
  "prompt.openpage": "Open in browser",
- "prompt.pcpick": "From computer",
+ "prompt.order": "Change order",
  "prompt.otherfolder": "Other folder",
  "prompt.continue": "Continue",
  "rep.saved.title": "Report ready",

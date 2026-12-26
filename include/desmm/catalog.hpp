@@ -135,7 +135,7 @@ struct CatalogLoadOptions {
     std::filesystem::path cache_dir;           // <manager>/cache/catalog
     UrlPolicy url_policy;
     int timeout_ms = 20000;
-    std::string app_version = "0.1.0";
+    std::string app_version = "0.1.1";
 };
 
 /// The topic an author puts on a repository to have it listed. Only accounts named in `authors` count: anybody can use a topic, and
