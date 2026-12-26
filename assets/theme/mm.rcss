@@ -171,6 +171,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .notice .bang { display: block; width: 24dp; font-weight: bold; font-size: 20dp; line-height: 1; margin-right: 0; }
 .notice .grow { flex: 1; }
 .notice .btn { margin-left: 12dp; }
+.notice .nbtn { margin-top: 8dp; }
+.notice .nbtn .btn { margin-left: 0; }
 .notice b { color: #efe3c4; }
 .notice.warn { border-left-color: #b4822f; background-color: #1d160aa8; }
 .notice.warn .bang { color: #d8a653; }
@@ -461,6 +463,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .card .cd { display: block; font-size: 13.5dp; color: #b0a58c; line-height: 1.25; margin-top: 4dp; height: 17dp; overflow: hidden; display: none; }
 .card .cstat { display: flex; flex-direction: row; margin-top: 7dp; }
 .card .cf { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin-top: 6dp; }
+.card .tag.cf { display: inline-block; margin-top: 0; }
 .card .cf .bar { flex: 1; }
 .card .cf .pct { margin-left: 8dp; }
 .state { display: flex; flex-direction: row; align-items: center; font-size: 13.5dp; color: #9bb77f; }
@@ -1002,6 +1005,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 /* ---- Options / Start: the quick menu ---- */
 .qlist { display: flex; flex-direction: column; margin: 12dp 0 0 0; }
 .btn.qline { display: flex; flex-direction: row; align-items: center; margin: 0 0 8dp 0; padding: 9dp 14dp; text-align: left; letter-spacing: 0; font-size: 16dp; }
+.btn .bkey { display: inline-block; margin-right: 10dp; vertical-align: middle; }
 .btn.qline .qk { display: flex; align-items: center; width: 88dp; height: 26dp; flex: none; text-align: left; }
 /* ---- Library: the three buttons share one line; the card under the list says how many mods are on and where they can be played together ---- */
 .actions.three { flex-wrap: nowrap; }
@@ -1156,3 +1160,5 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .cert { display: flex; flex-direction: row; align-items: center; margin: 12dp 0 4dp 0; padding: 8dp 12dp; border: 1dp #4d6b3c; background-color: #14190f; color: #b9cfa2; font-size: 14.5dp; line-height: 1.35; }
 .cert .ic { flex: none; margin: 0 10dp 0 0; image-color: #a9d389; }
 .cert span { flex: 1; }
+/* the logo lines up with the title beside it: its picture has mist around the letters */
+.setup .ehead .brandlogo { position: relative; top: -14dp; }

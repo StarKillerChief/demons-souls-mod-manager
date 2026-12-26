@@ -63,6 +63,7 @@ struct ReqItem {
     bool likely = false;              // Soulbrandt may already do it: the player chooses
     std::string why;                  // not_needed: "soulbrandt" | "ps3" | "manager"; unavailable: "removed" | "other_game"
     uint64_t size = 0;                // of the download, 0 = not known
+    int64_t asked_by = 0;             // external: the mod whose page links it
 };
 struct ReqPlanUi {
     std::vector<ReqItem> steps;       // in install order: what is needed first, the chosen mod last
@@ -119,6 +120,11 @@ struct ModHint {
     std::string code;                 // conflict.hidden_textures | conflict.hidden_files | merge.stale | mod.unread_files
     std::string text_pt;              // the check's own plain PT-BR sentence
     std::string text_en;
+    // a mod above this one covers files or pictures of it: the window words it itself, the names go to the Files tab
+    std::string other;                // the mod above ("" = none: the sentence is shown as it is)
+    size_t files = 0;
+    std::vector<std::string> pictures;
+    bool lock_on_mark = false;
 };
 
 /// Another installed mod that gets in the way of this one when both are on (incompatible.hpp).
@@ -131,6 +137,8 @@ struct ModRow {
     std::string name;                 // the folder name: the mod's identity everywhere
     std::string version;              // "" when unknown
     std::string source;               // "GitHub" | "Nexus" | "Arquivo" | "Pasta" (a hand-placed folder)
+    std::string arrived;              // how it came: "app" (this program fetched it) | "file" | "folder" | "" (not known, or made here)
+    std::string file_kind;            // of a file: ".zip", ".7z", ".rar"
     bool on = false;
     bool online = true;               // look-only: online play stays on
     bool queued = false;              // the change waits for the game to close
@@ -198,6 +206,7 @@ struct LibraryView {
     ProfileInfo profile;
     bool game_running = false;
     bool any_queued = false;
+    bool combine_due = false;         // the combined mod has to be made again: settle_order() does it, when the player is done
 };
 
 // --- restore points ------------------------------------------------------------------------------------------------
@@ -511,6 +520,8 @@ public:
     virtual OpResult set_enabled(const std::string& name, bool on) = 0;
     /// how: 0 up, 1 down, 2 top, 3 bottom, 4 to index `amount`
     virtual OpResult move(const std::string& name, int how, unsigned amount) = 0;
+    /// The slow part of a new order or an on / off: makes the combined mod again. Cancelled when the player goes on changing things.
+    virtual OpResult settle_order(const std::atomic<bool>* cancel) { (void)cancel; return {}; }
     virtual OpResult set_meta(const std::string& name, const MetaChange& change) = 0;
 
     virtual AnalysisResult analyze(const std::string& archive_path) = 0;

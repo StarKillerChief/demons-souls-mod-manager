@@ -555,6 +555,7 @@ TEST(pair_the_window_shows_only_the_note_and_counts_only_the_players_mods) {
     CHECK_EQ(v.mods.front().name, second);
     const auto order = p.m->list().value();
     CHECK_EQ(order.front().info.name, std::string(kMergedModName));
+    CHECK(w.be.settle_order(nullptr).ok);
     // a folder changed outside the window: the unseen patch is redone when the list is read
     th::write_file(p.env.mods() / "Storm Ruler Anywhere" / Pair::k2, "edited by hand");
     v = w.library();

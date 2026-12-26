@@ -73,7 +73,7 @@ struct ManagerOptions {
     int download_retry_ms = 1000;
     RestoreLimits restore_limits;
     int trash_days = 7;
-    std::string app_version = "0.1.1";
+    std::string app_version = "0.1.2";
     bool apply_pending_on_open = true;
     int lock_wait_ms = 30000;               // how long a change waits for another process (UI / CLI) to finish its own
     /// Test seam: the built-in Better Archstones + Storm Ruler Anywhere recipe when null (pair.hpp).
@@ -598,6 +598,7 @@ private:
     mutable std::mutex mu_;
     ManagerState state_;
     std::unique_ptr<HashCache> hashes_;
+    std::shared_ptr<struct MergeCache> merge_cache_ = make_merge_cache();   // what each shared file came to (merge.cpp)
     std::unique_ptr<RestoreStore> restore_;
     std::unique_ptr<IHttpClient> owned_http_;
     std::unique_ptr<IReleaseResolver> owned_releases_;

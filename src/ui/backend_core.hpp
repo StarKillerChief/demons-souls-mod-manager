@@ -19,7 +19,7 @@ inline constexpr const char* kOfficialCatalog = "https://raw.githubusercontent.c
 
 struct CoreBackendOptions {
     LocateOptions locate;       // --mods / --data / --program / DESMM_* (the environment is read by the core)
-    std::string app_version = "0.1.1";
+    std::string app_version = "0.1.2";
     std::string log_name = "ui.log";
     // Seams for tests and the end-to-end checks (null / empty = the real thing).
     IHttpClient* http = nullptr;
@@ -120,6 +120,7 @@ public:
     void log_line(const std::string& line) override { log(line); }
     std::string art_dir() override;
     std::string program_version() override;
+    OpResult settle_order(const std::atomic<bool>* cancel) override;
 
 private:
     Manager* mgr(ErrorInfo* err);          // opens on first use; null (and `err`) when it cannot
@@ -129,7 +130,7 @@ private:
     OpContext make_ctx(const ProgressFn& p, const std::atomic<bool>* cancel);
     void log(const std::string& line);
     std::string scrub(std::string text);   // the key, the account name and address queries, before a log or a report
-    void auto_merge(Manager* m);   // after every change to the mods: build, refresh or remove the combined texture pack (no question asked)
+    bool auto_merge(Manager* m, const std::atomic<bool>* cancel = nullptr);   // after every change to the mods: build, refresh or remove the combined texture pack (no question asked)
     NexusAccount account_of(Manager* m);
     std::filesystem::path log_path();
 
@@ -144,6 +145,7 @@ private:
     Diagnostic open_error_;
     bool open_failed_ = false;
     std::optional<InstallRequest> choice_;   // the install that waits for a version (worker thread only)
+    bool combine_later_ = false, combine_failed_ = false;   // worker thread only
     int hidden_at_ = -1;   // where the unlisted compatibility patch sits in the load order (-1 = none)
 };
 

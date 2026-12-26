@@ -304,6 +304,9 @@ std::string pic_style(const AppState& s, const CatalogRow& c) {
     return st;
 }
 
+/// Another program of this kind on Nexus, not a mod: there is nothing to put in the mods folder.
+bool is_other_manager(const CatalogRow& c) { return c.nexus_mod_id == 174; }
+
 std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow& c) {
     const Job* job = catalog_job(s, c.id);
     const size_t n_inst = installed_files(s, c);
@@ -319,6 +322,8 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
         const bool several = nexus && c.detail_loaded && main_variants(c) + extra_variants(c) > 1;
         foot = "<span class=\"state\">" + ico("check") + "<span>" + html_escape(several ? loc.tr("ex.n_installed", {std::to_string(n_inst)}) : loc.tr("ex.installed")) + "</span></span>";
         if (const ModRow* im = installed_row_of(s, c); im && !im->update.empty()) foot += btn("small", "upd|" + im->name, "cards", html_escape(loc.tr("ex.update")));
+    } else if (is_other_manager(c)) {
+        foot = "<span class=\"tag cf\">" + html_escape(loc.tr("ex.other_manager.tag")) + "</span>";
     } else if (cp.pre_block) {
         foot = "<span class=\"tag cf\">" + html_escape(loc.tr(cp.needs_program ? "ex.needs_program" : "compat.tag.block")) + "</span>";
     } else {
@@ -551,7 +556,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     const bool long_desc = desc.size() > 60;   // may be more than two lines: App::fit_description measures it and takes the button away when it is not
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
     // the main action beside "Read more": always in the same place, however many notices the mod has; the open text pushes both down
-    const bool blocked = cp.pre_block;
+    const bool blocked = cp.pre_block || is_other_manager(c);
     std::string go, note;
     if (!waiting && c.detail_loaded && !blocked && nx.signed_in && !job)
         if (const auto rec = recommended_files(s, c); !rec.empty()) {
@@ -566,6 +571,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         const bool have = installed_files(s, c) > 0;
         h += notice("info", "i", "<span class=\"small\"><b>" + html_escape(loc.tr("tag.adapted")) + ".</b> " + html_escape(loc.tr(have ? "adapted.done" : "adapted.will")) + "</span>");
     }
+    if (is_other_manager(c)) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("ex.other_manager")) + "</span>");
     h += covered_box_html(s, loc, c);
     h += needs_block_html(s, loc, c);
     h += compat_notices_html(loc, s.lang, cp);
@@ -1028,7 +1034,7 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
         case ModalKind::NexusLogin: return nexus_login_modal(s, loc);
         case ModalKind::NexusSite: {
             const bool button = m.pick == 1;
-            std::string h = "<h3>" + html_escape(loc.tr("nxs.title")) + "</h3><p>" + html_escape(loc.tr(button ? "nxs.body.button" : "nxs.body.manual", {m.install_name})) + "</p>";
+            std::string h = "<h3>" + html_escape(loc.tr("nxs.title")) + "</h3><p>" + html_names(loc.tr(button ? "nxs.body.button" : "nxs.body.manual", {mod_name(m.install_name)})) + "</p>";
             h += "<p class=\"small muted\">" + html_escape(loc.tr("nxs.note")) + "</p>";
             if (button && !s.nexus.handler_ours)
                 h += handler_warning_html(s.nexus, loc) + "<p class=\"small\">" + html_escape(loc.tr("nxs.handler.ask")) + "</p><div class=\"sbtns tight\">" + btn("small", "nxhandler|on|keep", "modal", html_escape(loc.tr("nx.handler.use"))) + "</div>";
@@ -1043,13 +1049,13 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
             const bool replaces = !m.parent.empty();
             std::string h = "<h3>" + html_escape(loc.tr("nxm.title")) + "</h3><p>" + html_escape(loc.tr("nxm.body")) + "</p>";
             h += "<p><b>" + html_escape(m.install_name) + "</b></p><p class=\"small muted\">" + html_escape(loc.tr("nxm.file", {m.input})) + "</p>";
-            if (replaces) h += notice("warn", "!", html_escape(loc.tr("nxm.replaces", {m.parent})));
+            if (replaces) h += notice("warn", "!", html_names(loc.tr("nxm.replaces", {mod_name(m.parent)})));
             h += "<p class=\"small\">" + html_escape(loc.tr("nxm.note")) + "</p>";
             // Cancel comes first, so it is what the focus starts on
             return h + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "nxmok", "modal", ico("down") + html_escape(loc.tr(replaces ? "nxm.replace" : "nxm.install"))));
         }
         case ModalKind::NexusLink: {
-            std::string h = "<h3>" + html_escape(loc.tr("nxl.title")) + "</h3><p>" + loc.tr("nxl.body", {html_escape(m.arg)}) + "</p>";
+            std::string h = "<h3>" + html_escape(loc.tr("nxl.title")) + "</h3><p>" + html_names(loc.tr("nxl.body", {mod_name(m.arg)})) + "</p>";
             if (!m.note.empty()) h += notice("warn", "!", html_escape(m.note));
             h += "<input type=\"text\" id=\"modal-input\" value=\"" + html_escape(m.input) + "\" placeholder=\"nexusmods.com/demonssouls/mods/...\" data-nav=\"modal\"/>";
             return h + "<p class=\"small muted\">" + html_escape(loc.tr("nxl.note")) + "</p>" +

@@ -23,6 +23,8 @@ ModRow mod(const char* name, bool on, const char* src, const char* ver, bool onl
     m.name = name;
     m.on = on;
     m.source = src;
+    m.arrived = m.source == "Arquivo" ? "file" : m.source == "Pasta" ? "folder" : "app";
+    if (m.arrived == "file") m.file_kind = ".zip";
     m.version = ver;
     m.online = online;
     if (!online) m.why_offline = {"params"};

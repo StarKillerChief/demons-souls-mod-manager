@@ -25,6 +25,7 @@ Json source_json(const ModSource& s) {
     if (!s.locked.empty()) j.set("locked", s.locked);
     if (s.certified) j.set("certified", true);
     if (!s.options.empty()) j.set("options", s.options);
+    if (!s.arrived.empty()) j.set("arrived", s.arrived);
     return j;
 }
 
@@ -45,6 +46,7 @@ ModSource source_from(const Json* j) {
     s.locked = j->str("locked");
     s.certified = j->bool_or("certified");
     s.options = j->str("options");
+    s.arrived = j->str("arrived");
     return s;
 }
 

@@ -34,6 +34,14 @@ std::string not_needed_text(const Localizer& loc, const ReqItem& i) {
     return t(loc, i.why == "manager" ? "req.not_needed_mm" : i.why == "ps3" ? "req.not_needed_ps3" : i.why == "tested" ? "req.not_needed_tested" : "req.not_needed");
 }
 
+/// "from outside Nexus": its author's link is on the mod's own page, never opened from here straight away
+std::string external_text(const Localizer& loc, const ReqItem& i, bool button) {
+    if (i.asked_by <= 0) return t(loc, "req.external");
+    const std::string act = "reqpage|" + std::to_string(i.asked_by);
+    if (button) return btn("small", act, "modal", t(loc, "req.external.link") + " " + ico("globe"));
+    return t(loc, "req.external") + "<br/><span class=\"link ext\" data-act=\"" + act + "\" data-nav=\"side\">" + t(loc, "req.external.link") + " " + ico("globe") + "</span>";
+}
+
 std::string buttons(const std::string& inner) { return "<div class=\"mb\">" + inner + "</div>"; }
 
 std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::string& go, const std::string& only, bool collection = false) {
@@ -42,7 +50,7 @@ std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::str
     std::string h = "<h3>" + t(loc, collection ? "creq.title" : "req.title") + "</h3><p class=\"small muted\">" +
                     (!collection ? t(loc, "req.order") : extra ? html_escape(plural(loc, "creq.missing", extra)) + " " + t(loc, "req.order") : t(loc, "creq.by_hand")) + "</p><div class=\"qlist\">";
     int n = 0;
-    bool likely = false;
+    bool likely = false, outside = false;
     for (const ReqItem& i : p.steps) {
         likely = likely || (i.likely && !i.main);
         std::string state;
@@ -57,11 +65,12 @@ std::string needs_modal(const Localizer& loc, const ReqPlanUi& p, const std::str
         if (i.action == "installed") state = t(loc, "req.installed"), tone = "ok";
         else if (i.action == "not_needed") state = not_needed_text(loc, i), tone = "info";
         else if (i.action == "mentioned") state = t(loc, "req.mentioned"), tone = "muted";
-        else if (i.action == "external") state = t(loc, "req.external"), tone = "warn";
+        else if (i.action == "external") state = external_text(loc, i, true), tone = "warn", outside = true;
         else state = t(loc, i.why == "other_game" ? "req.other_game" : "req.removed"), tone = "warn";
-        h += row("", name_of(loc, i), state, tone);
+        h += row("", name_of(loc, i) + (i.action == "external" && i.asked_by > 0 ? "<div class=\"small warnc\">" + t(loc, "req.external") + "</div>" : std::string()), state, tone);
     }
     h += "</div>";
+    if (outside) h += "<p class=\"small muted\">" + t(loc, "req.external.how") + "</p>";
     if (likely) h += "<p class=\"small muted\">" + t(loc, "req.likely") + "</p>";
     if (!p.complete) h += "<p class=\"small warnc\">" + t(loc, "req.incomplete") + "</p>";
     if (collection) {
@@ -122,7 +131,7 @@ std::string queue_modal(const Localizer& loc, const QueueUi& q) {
         // the reason only in the window's language: the core's English sentence stays out of a PT-BR window
         std::string why = q.failed_error.message.empty() ? std::string() : error_text(loc, q.failed_error);
         if (loc.language() != "en" && !why.empty() && why.find(q.failed_error.message) != std::string::npos) why.clear();
-        h += notice("err", "!", "<span class=\"small\">" + html_escape(loc.tr("queue.failed", {q.failed_name})) + (why.empty() ? std::string() : " " + html_escape(why)) + "</span>");
+        h += notice("err", "!", "<span class=\"small\">" + detail::html_names(loc.tr("queue.failed", {detail::mod_name(q.failed_name)})) + (why.empty() ? std::string() : " " + html_escape(why)) + "</span>");
         std::string b = btn("primary", "reqretry", "modal", t(loc, "queue.retry"));
         if (q.total > 1 && !q.failed_main) b += btn("sec", "reqanyway", "modal", t(loc, "queue.anyway"));
         b += btn("sec", "reqcancel", "modal", t(loc, "cancel"));
@@ -195,7 +204,7 @@ std::string needs_block_html(const AppState& s, const Localizer& loc, const Cata
             if (i.action == "installed") line(name_of(loc, i), ico("check"), "okc");
             else if (i.action == "not_needed") line(name_of(loc, i), not_needed_text(loc, i), "infoc");
             else if (i.action == "mentioned") line(name_of(loc, i), t(loc, "need.mentioned"), "muted");
-            else if (i.action == "external") line(name_of(loc, i), t(loc, "req.external"), "warnc");
+            else if (i.action == "external") line(name_of(loc, i), external_text(loc, i, false), "warnc");
             else line(name_of(loc, i), t(loc, i.why == "other_game" ? "req.other_game" : "req.removed"), "warnc");
         }
     }

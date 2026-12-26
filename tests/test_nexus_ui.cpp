@@ -2,6 +2,7 @@
 // The window's Nexus parts that need no renderer: picture decoding, the Explore views for Nexus mods, the account and
 // website-download modals, the share-code box and the fixture Backend's made-up Nexus. Synthetic data only.
 #include "ui/views_requirements.hpp"
+#include <array>
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -764,6 +765,31 @@ TEST(ui_the_combined_texture_pack_is_a_fixed_row_with_the_why_and_no_handles) {
     CHECK(!has(h, "rm|Merged textures"));                                              // no Uninstall
 }
 
+TEST(ui_each_mod_says_how_it_came_in_the_list_and_in_the_details) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.screen = Screen::Library;
+    s.stab = "det";
+    ModRow m;
+    m.name = "Um mod";
+    m.on = true;
+    const std::string file = "Instalado de um arquivo do PC (.rar)";
+    for (const auto& [arrived, kind, text] : std::vector<std::array<std::string, 3>>{
+             {"app", "", "Baixado neste Mod Manager"}, {"file", ".rar", file}, {"folder", "", "Colocado na pasta de mods"}}) {
+        m.arrived = arrived;
+        m.file_kind = kind;
+        s.lib.mods = {m};
+        s.sel = m.name;
+        const std::string h = view_screen(s, l);
+        const size_t first = h.find("<span class=\"tag\">" + text + "</span>");
+        CHECK(first != std::string::npos);
+        CHECK(h.find(text, first + text.size() + 20) != std::string::npos);   // the line of the details
+    }
+    s.lib.mods[0].arrived = "";                                               // not known: nothing is claimed
+    const std::string h = view_screen(s, l);
+    CHECK(!has(h, "Baixado neste") && !has(h, "Colocado na pasta de mods"));
+}
+
 TEST(ui_the_checks_remarks_show_in_the_details_with_their_plain_sentences) {
     Localizer l = loc_of();
     AppState s = nx_state();
@@ -778,7 +804,19 @@ TEST(ui_the_checks_remarks_show_in_the_details_with_their_plain_sentences) {
     s.stab = "det";
     std::string h = view_screen(s, l);
     CHECK(has(h, "Parte do que este mod muda fica escondida por outro mod."));
-    CHECK(has(h, "2 arquivo(s) deste mod n\xC3\xA3o s\xC3\xA3o usados pelo jogo."));
+    CHECK(!has(h, "2 arquivo(s) deste mod"));                                          // a plain remark under the facts, the list in Files
+    CHECK(has(h, "traz alguns arquivos que o jogo n\xC3\xA3o usa"));
+    ModHint covered{"warning", "conflict.hidden_files", "long", "long", "Outro mod", 15, {"Title", "Logo_03"}, true};
+    s.lib.mods[0].hints.push_back(covered);
+    h = view_screen(s, l);
+    CHECK(has(h, "<b>Outro mod</b> esconde 15 arquivos e 2 imagens de <b>Mod com aviso</b>."));
+    CHECK(!has(h, "Logo_03"));                                                         // no names here
+    CHECK(has(h, "stab|files|go"));
+    s.stab = "files";
+    h = view_screen(s, l);
+    CHECK(has(h, "Title, Logo_03"));
+    CHECK(has(h, "2 arquivo(s) deste mod"));
+    s.stab = "det";
     CHECK(has(h, "tag cf"));                                                           // a warning marks the row
     ModRow quiet;
     quiet.name = "Mod calmo";

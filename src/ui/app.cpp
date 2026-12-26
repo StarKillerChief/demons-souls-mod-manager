@@ -257,6 +257,7 @@ void App::rebuild_regions(bool keep_scroll) {
     rebuild_nav();
     refresh_ctx();
     dirty_ = true;
+    if (follow_in_ > 0) return;   // the ring is walking down the list: ask for nothing yet
     req_fetch_selected();
     fetch_shown_media();
     fetch_shown_page();
@@ -645,6 +646,7 @@ void App::focus_node(const std::string& id) {
         const int at = std::atoi(act.substr(act.find('|') + 1).c_str());
         if (at != state_.rsel) return do_action("rsel|" + std::to_string(at));
     }
+    if (!test_hold_panel && state_.screen == Screen::Library && state_.modal.kind == ModalKind::None && id.rfind("row|", 0) == 0 && id.substr(4) != state_.sel) return follow_row(id.substr(4));
     mark_active_panel();
     dirty_ = true;
 }
@@ -817,6 +819,8 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
                 bool have = false;
                 for (const auto& m : state_.lib.mods) have = have || m.name == state_.sel;
                 if (!have) state_.sel = state_.lib.mods.empty() ? std::string() : state_.lib.mods.front().name;
+                settle_in_ = state_.lib.combine_due ? 1.2 : -1;
+                state_.settling = state_.lib.combine_due;
                 rebuild_regions();
                 library_fetch_thumbs();
                 check_clashes();
@@ -829,8 +833,40 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
     });
 }
 
+void App::changed_order() {
+    settle_in_ = -1;
+    settle_stop_->store(true);   // a combined mod being made now would be of the old order
+}
+
+void App::tick_settle(double dt) {
+    if (follow_in_ > 0 && (follow_in_ -= dt) <= 0) {
+        follow_in_ = -1;
+        select_mod(state_.sel);   // the ring rests: now ask for what the panel lacks
+    }
+    if (settle_in_ <= 0 || settling_ || moves_waiting_ > 0 || (settle_in_ -= dt) > 0) return;
+    settle_in_ = -1;
+    settling_ = true;
+    auto stop = settle_stop_ = std::make_shared<std::atomic<bool>>(false);
+    worker_.submit([this, stop] {
+        be_.settle_order(stop.get());
+        main_.push([this, stop] {
+            settling_ = false;
+            if (!stop->load()) refresh_library();   // stopped: the change that stopped it reads the list
+        });
+    });
+}
+
+/// The ring came to another mod of the list: its panel comes along, at its top. Questions to the internet wait until the ring rests.
+void App::follow_row(const std::string& name) {
+    state_.sel = name;
+    follow_in_ = 0.3;
+    if (Rml::Element* e = element("sidescroll")) e->SetScrollTop(0);
+    rebuild_regions();
+}
+
 void App::select_mod(const std::string& name) {
     state_.sel = name;
+    follow_in_ = -1;
     if (state_.nexus.signed_in)   // who made it stands at the top of the panel: asked once per mod
         for (const auto& m : state_.lib.mods)
             if (m.name == name && m.catalog.compare(0, 6, "nexus-") == 0)
@@ -908,14 +944,17 @@ void App::toggle_mod(const std::string& name) {
             if (random_moves_keys(m)) set_toast(loc_.tr("rnd.keys.warn"));
         }
     rebuild_regions();
+    changed_order();
     ++busy_;
+    ++moves_waiting_;
     auto res = std::make_shared<OpResult>();
     worker_.submit([this, name, now_on, res] {
         *res = be_.set_enabled(name, now_on);
         main_.push([this, res] {
             --busy_;
+            --moves_waiting_;
             if (!res->ok) show_error(res->error);
-            refresh_library();
+            if (moves_waiting_ == 0) refresh_library();
         });
     });
 }
@@ -933,6 +972,7 @@ void App::move_mod(const std::string& name, int how, unsigned amount) {
     else if (how == 1 && i + 1 < v.size()) std::swap(v[i], v[i + 1]);
     else if (how == 0 || how == 1) return;
     rebuild_regions();
+    changed_order();
     ++busy_;
     ++moves_waiting_;
     auto res = std::make_shared<OpResult>();
@@ -960,6 +1000,7 @@ void App::drop_mod_at(const std::string& name, int target_index) {
     v.erase(it);
     v.insert(v.begin() + target_index, std::move(row));
     rebuild_regions();
+    changed_order();
     ++busy_;
     auto res = std::make_shared<OpResult>();
     worker_.submit([this, name, target_index, res] {
@@ -1033,6 +1074,8 @@ void App::commit_note() {
 
 void App::cancel_all_jobs() {
     for (auto& j : state_.jobs) j.cancel->store(true);
+    if (settle_in_ > 0 || moves_waiting_ > 0) worker_.submit([this] { be_.settle_order(nullptr); });   // closed before it was due
+    settle_in_ = -1;
 }
 
 Job* App::find_job(int id) {
@@ -1101,7 +1144,9 @@ void App::open_modal(Modal m) {
         // a question that opens on its answer: the thing the person came for
         const std::string main_button = state_.modal.kind == ModalKind::Play ? "modal|playok" : state_.modal.kind == ModalKind::Reinstall ? "modal|reinstallok|" + state_.modal.arg
                                       : state_.modal.kind == ModalKind::Report && !state_.modal.arg.empty() ? "modal|repissue"
-                                      : state_.modal.kind == ModalKind::Language ? "modal|langset|" + state_.lang : std::string();
+                                      : state_.modal.kind == ModalKind::Language ? "modal|langset|" + state_.lang
+                                      : state_.modal.kind == ModalKind::Needs ? "modal|reqall"   // the links to the web are before it
+                                      : state_.modal.kind == ModalKind::CollectionNeeds ? (nav_elements_.count("modal|collall") ? "modal|collall" : "modal|collonly") : std::string();
         if (!main_button.empty()) nav_.focus(main_button);
         if (!nav_.focused().empty()) focus_node(nav_.focused());
     }
@@ -1384,6 +1429,7 @@ void App::do_action(const std::string& act) {
     }
     if (k == "stab") {
         state_.stab = a1;
+        if (kb_mode_ && a2 == "go") focus_after_refresh_ = "side|stab|" + a1;   // from a button that is not on that tab
         if (a1 == "page") open_mod_page(state_.sel);   // fetches the page's files when the entry is not loaded yet
         return rebuild_regions();
     }
@@ -2096,6 +2142,7 @@ bool App::update(double dt) {
             dirty_ = true;
         }
     }
+    tick_settle(dt);
     scroll_by_stick(dt);
     tick_osk_hold(dt);
     tick_play_hold(dt);
@@ -2119,6 +2166,8 @@ int App::next_wake_ms() const {
     if (state_.screen == Screen::Setup) ms = -1;
     if (flow_ && flow_->active()) ms = ms < 0 ? 300 : std::min(ms, 300);
     if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) ms = ms < 0 ? 300 : std::min(ms, 300);
+    for (double due : {settle_in_, follow_in_})
+        if (due > 0) ms = ms < 0 ? int(due * 1000) + 1 : std::min(ms, int(due * 1000) + 1);
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
     if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
     // the fog drifts a few pixels a second: ten frames a second look smooth and keep an idle window cheap on a weak PC
@@ -2754,10 +2803,22 @@ void App::handle_ui_action(UiAction a) {
         case UiAction::Down: move_focus(Dir::Down); break;
         case UiAction::Left: move_focus(Dir::Left); break;
         case UiAction::Right: move_focus(Dir::Right); break;
-        case UiAction::Accept: click_focused(); break;
+        case UiAction::Accept:
+            if (!in_modal && state_.screen == Screen::Library && kb_focus_.rfind("row|", 0) == 0) {   // the panel shows this mod already: go on into it
+                if (nav_.focus("side|stab|" + state_.stab)) return focus_node("side|stab|" + state_.stab);   // its tabs: nothing there acts at once
+                for (const std::string& id : nav_order_)
+                    if (id.rfind("side|", 0) == 0 && nav_.focus(id)) return focus_node(id);
+                break;
+            }
+            click_focused();
+            break;
         case UiAction::Back:
             if (!in_modal && state_.screen == Screen::Explore && kb_focus_.rfind("side|", 0) == 0 && !panel_origin_.empty() && nav_.has_node(panel_origin_)) {
                 focus_node(panel_origin_);   // from the panel back to the card it was opened from
+                break;
+            }
+            if (!in_modal && state_.screen == Screen::Library && kb_focus_.rfind("side|", 0) == 0 && nav_.has_node("row|" + state_.sel)) {   // from the panel back to its mod
+                focus_node("row|" + state_.sel);
                 break;
             }
             if (in_modal && state_.modal.kind == ModalKind::SelfUpdating) do_action("selfcancel");

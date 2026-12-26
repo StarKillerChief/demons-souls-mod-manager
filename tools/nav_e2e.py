@@ -265,7 +265,7 @@ def ring_survey(test, size, screen, do=None, groups=None):
     steps0 = run(test, size, "ring-%s" % screen, screen, ["navdump"], do=do)
     nd = navdump_of(steps0)
     ids = [i for i, e in nd.items() if e["fully_visible"] and (not groups or i.split("|")[0] in groups)]
-    steps = run(test, size, "ring-%s" % screen, screen, ["navdump"] + ["focus-id " + i for i in ids], do=do)
+    steps = run(test, size, "ring-%s" % screen, screen, ["navdump"] + ["focus-id " + i for i in sorted(ids, key=lambda i: not i.startswith("side|"))], do=do)
     base = shot_of(steps[1])
     out = []
     for s in steps[2:]:
@@ -503,10 +503,10 @@ def t05(size):
     check(T, size, "rows", "Baixo percorre as 5 linhas em ordem", rows == ["row|" + n for n in mod_names(pad[0])], "obtido: " + " > ".join(short(r[4:], 14) for r in rows))
     target = "row|Correção de reflexo de lente (exemplo)"
     name = target[4:]
-    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "pad a", "probe #foot .pv", "pad x", "pad rt", "pad lt"])
+    tog = run(T, size, "toggle", "library", ["pad down", "pad down", "wait 50", "probe #foot .pv", "pad x", "pad rt", "pad lt"])
     a, y = tog[3], tog[5]
     pv = [b["label"] for b in tog[4].get("probe", [])]
-    check(T, size, "a-selects", "A na linha só seleciona; a barra de baixo diz isso e mostra X para ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Selecionar" in pv and "Ligar/desligar" in pv,
+    check(T, size, "a-selects", "escolher uma linha não liga nem desliga; a barra diz Ver detalhes e Ligar/desligar", mod_on(a, name) == mod_on(tog[2], name) and "Ver detalhes" in pv and "Ligar/desligar" in pv,
           "barra: %s" % ", ".join(pv), shot=shot_of(a))
     check(T, size, "y-toggles", "X (quadrado) liga/desliga o mod", mod_on(y, name) != mod_on(a, name), "depois de X %s" % mod_on(y, name), shot=shot_of(y))
     nx = run(T, size, "nexus-page", "library", ["pad down", "pad y", "pad down", "pad y"], pad="ps5")
@@ -520,6 +520,11 @@ def t05(size):
     ok = run(T, size, "order-keys", "library", ["pad down", "pad down", "probe .row.kb .okeys .ksh", "probe #foot .pv"], pad="ps5")
     keys, foot = [b["label"] for b in ok[3].get("probe", [])], [b["label"] for b in ok[4].get("probe", [])]
     check(T, size, "order-keys", "a linha escolhida mostra L2 e R2 ao lado das setas, e o rodapé diz Mudar a ordem", keys == ["L2", "R2"] and ("Mudar a ordem" in foot or not wide) and "Do computador" not in foot, "%s | %s" % (keys, ", ".join(foot)), shot=shot_of(ok[2]))
+    names = mod_names(ok[2])
+    shown = lambda st: next((i[8:] for i in navdump_of(st) if i.startswith("side|rm|")), "")
+    fo = run(T, size, "follow", "library", ["pad down", "pad down", "navdump", "pad down", "wait 400", "navdump", "pad a", "pad b"], pad="ps5")
+    check(T, size, "follow", "o painel da direita acompanha a linha escolhida, sem apertar nada", [shown([s]) for s in (fo[3], fo[6])] == [names[1], names[2]], "%s | %s" % (shown([fo[3]]), shown([fo[6]])), shot=shot_of(fo[5]))
+    check(T, size, "follow-a", "X entra no painel do mod, e círculo volta à linha dele", fo[7]["focus"].startswith("side|stab|") and fo[8]["focus"] == "row|" + names[2], fo[7]["focus"] + " > " + fo[8]["focus"], shot=shot_of(fo[7]))
     kbo = run(T, size, "kbd-order", "library", ["key Down", "key Down", "key End", "key Home"])
     check(T, size, "end-home", "End/Home mudam a ordem pelo teclado", mod_names(kbo[3]).index(name) == 2 and mod_names(kbo[4]).index(name) == 1,
           " > ".join(short(n, 10) for n in mod_names(kbo[3])))
@@ -1210,6 +1215,10 @@ def t23(size):
     check(T, size, "play-noask", "Jogar agora?: a caixa Não perguntar novamente fica à esquerda, marca com X, e Jogar abre o jogo", len(pr) == 3 and any("on" in p["class"].split() for p in pr) and st2[8].get("url") == "game:started" and st2[8]["modal"] == 0, str([(p["class"], p["rect"]) for p in pr]), shot=shot_of(st2[4]))
     st2 = run(T, size, "play-direct", "about", ["pad down", "focus-id modal|playask", "pad a", "pad b", "wait 100", "hold start 900", "wait 200"], pad="ps5")
     check(T, size, "play-direct", "com a pergunta desligada em Sobre, segurar Options abre o jogo direto", st2[5]["modal"] == 0 and not st2[5].get("url") and st2[7]["modal"] == 0 and st2[7].get("url") == "game:started", "%s %s" % (st2[7]["modal"], st2[7].get("url")), shot=shot_of(st2[3]))
+    ro = run(T, size, "req-out", "req-outside", ["pad down", "focus-id modal|reqpage|3096", "pad a", "wait 100"], pad="ps5")
+    check(T, size, "req-out", "um requisito de fora do Nexus leva à página do mod que pede ele", "nexusmods.com/demonssouls/mods/3096" in (ro[-1].get("url") or ro[-2].get("url") or ""), str(ro[-1].get("url")), shot=shot_of(ro[1]))
+    pc = run(T, size, "pc-key", "library", ["pad down", "pad back", "probe #modal .bkey", "pad b", "key Ctrl+O", "probe #modal .bkey"], pad="ps5")
+    check(T, size, "pc-key", "Procurar em outra pasta mostra o botão do controle e a tecla", len(pc[3].get("probe", [])) == 1 and len(pc[6].get("probe", [])) == 1, "", shot=shot_of(pc[2]))
     check(T, size, "play-glow", "JOGAR tem o brilho atrás dele", len(box) == 2, str(box))
     st = run(T, size, "chips", "explore-nexus", ["probe .fbox .chip"], pad="ps5")
     rows = sorted({round(p["rect"][1] / 6) for p in st[1].get("probe", [])})

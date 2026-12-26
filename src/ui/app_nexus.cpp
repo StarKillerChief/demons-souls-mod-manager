@@ -737,6 +737,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         }
         return true;
     }
+    if (k == "reqpage") return open_url_for("https://www.nexusmods.com/demonssouls/mods/" + std::to_string(std::atoll(a1.c_str())) + "?tab=description"), true;   // what it needs from outside Nexus is linked there, by its author
     if (k == "nxpage") {
         if (const CatalogRow* r = find_catalog_row(ex, a1)) {
             const CatalogVariantRow* v = selected_variant(ex, *r);

@@ -41,7 +41,7 @@ std::string card(const Localizer& loc, const char* kind, const std::string& titl
 
 std::string joined(const std::vector<std::string>& names) {
     std::string out;
-    for (size_t i = 0; i < names.size(); ++i) out += (i ? ", " : "") + names[i];
+    for (size_t i = 0; i < names.size(); ++i) out += (i ? ", " : "") + detail::mod_name(names[i]);
     return out;
 }
 
@@ -99,7 +99,7 @@ std::string done_html(const AppState& s, const Localizer& loc) {
     for (const std::string& n : s.rando.others)
         if (std::find(above.begin(), above.end(), n) == above.end()) others.push_back(n);
     h += above_card(loc, above);
-    if (!others.empty()) h += "<div class=\"rcard info\">" + html_escape(loc.tr("rnd.others", {joined(others)})) + "</div>";
+    if (!others.empty()) h += "<div class=\"rcard info\">" + detail::html_names(loc.tr("rnd.others", {joined(others)})) + "</div>";
     h += card(loc, "warn", "rnd.done.card.title", (options & kRandoKeys) ? "rnd.newchar.keys" : "rnd.done.card.body");
     h += "<div class=\"mb\">" + btn("primary", "close", "modal", t(loc, "close")) + btn("sec", "rndspoil", "modal", t(loc, "rnd.spoiler")) + "</div>";
     return h;

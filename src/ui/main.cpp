@@ -1103,6 +1103,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             // where each direction leads from every focusable element: the focus is put on the element (test shortcut), then a
             // real d-pad press of the virtual pad moves it; the focus the screen had is put back at the end
             const std::string before = app.nav().focused();
+            app.test_hold_panel = true;
             std::vector<std::string> ids;
             for (const auto& [id, e] : app.nav_elements()) ids.push_back(id);
             std::string list;
@@ -1123,6 +1124,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
                 list += std::string(n++ ? "," : "") + row + "}";
             }
             if (!before.empty()) app.test_focus_nav(before);
+            app.test_hold_panel = false;
             env.settle();
             env.hooks.events.clear();   // the probe's own presses ask for nothing
             extra += ",\"edges\":[" + list + "]";

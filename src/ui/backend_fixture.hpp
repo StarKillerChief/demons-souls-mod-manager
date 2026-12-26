@@ -141,6 +141,8 @@ public:
     /// The req-* snapshot screens: what to make up, and the window actions that reach them.
     void prepare_requirement_screen(const std::string& screen);
     std::vector<std::string> requirement_steps(const std::string& screen) const;
+    bool outside_sample = false;                // needs two programs from outside Nexus
+    bool manager_sample = false;                // another mod manager among the mods
     bool covered_sample = false;                // Nexus lists "Gray outline removal", which Soulbrandt already does
     QueueUi sample_queue;                       // what queue_ui() answers (snapshots set it; empty = none)
     void set_setup_override(const SetupInfo& si) { setup_ = si; }

@@ -43,6 +43,15 @@ std::string source_label(const ModSource& s, bool adopted) {
     return "Pasta";
 }
 
+/// How the mod came to this PC. Before 0.1.2 a mod tied to its page kept no note of it, but its address names no file.
+std::string arrival_of(const ModSource& s, bool adopted) {
+    if (!s.arrived.empty()) return s.arrived;
+    if (s.kind == "file") return "file";
+    if (s.kind == "nexus") return s.url.find("file_id=") == std::string::npos ? "file" : "app";
+    if (s.kind == "github" || s.kind == "generated") return "app";
+    return s.kind == "unknown" && adopted ? "folder" : "";
+}
+
 std::string lower(std::string s) {
     for (char& c : s) c = char(std::tolower((unsigned char)c));
     return s;
@@ -227,7 +236,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     if (auto before = m->list(true); before.ok())
         for (const ModView& v : before.value())
             if (v.info.name == kMergedModName) patch_only = !holds_textures(v.info);
-    if (patch_only)
+    if (patch_only && !combine_later_)
         if (auto mp = m->merge_plan(); mp.ok() && !mp->up_to_date) auto_merge(m);
     hidden_at_ = -1;
     auto list = m->list(true);
@@ -238,13 +247,29 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     auto cf = m->conflicts(true);
     // the same remarks the check makes about mods that hide each other's files (hidden textures / files, a stale combined pack)
     std::map<std::string, std::vector<ModHint>> hints;
+    bool combine_due = false;
     if (auto mp = m->merge_plan(); mp.ok()) {
-        for (const HiddenContent& h : mp->hidden)
-            hints[h.loser].push_back({"warning", h.combinable ? "conflict.hidden_textures" : "conflict.hidden_files", h.message_pt.empty() ? h.message : h.message_pt, h.message});
+        combine_due = !mp->up_to_date && !combine_failed_;
+        for (const HiddenContent& h : mp->hidden) {
+            if (h.combinable) {   // about to be combined: nothing stays hidden
+                if (!combine_due) hints[h.loser].push_back({"warning", "conflict.hidden_textures", h.message_pt.empty() ? h.message : h.message_pt, h.message});
+                continue;
+            }
+            // one remark for each mod above, whatever it covers
+            std::vector<ModHint>& of = hints[h.loser];
+            auto it = std::find_if(of.begin(), of.end(), [&](const ModHint& x) { return x.other == h.winner; });
+            if (it == of.end()) {
+                of.push_back({"warning", "conflict.hidden_files", h.message_pt.empty() ? h.message : h.message_pt, h.message, h.winner});
+                it = of.end() - 1;
+            }
+            if (h.same_picture) it->pictures = h.textures;
+            else it->files = h.count;
+            it->lock_on_mark = it->lock_on_mark || h.lock_on_mark;
+        }
         if (mp->pair.state == "combined" && mp->merged_mod_present && mp->up_to_date) {
             for (const std::string& n : {mp->pair.archstones, mp->pair.ruler}) hints[n].push_back({"info", "pair.combined", kPairNotePt, kPairNoteEn});
         }
-        if (mp->merged_mod_present && !mp->up_to_date)
+        if (mp->merged_mod_present && !mp->up_to_date && !combine_due)
             hints[kMergedModName].push_back({"warning", "merge.stale",
                 "Os mods combinados n\xC3\xA3o batem mais com os mods (algum mudou). Eles s\xC3\xA3o refeitos na pr\xC3\xB3xima altera\xC3\xA7\xC3\xA3o.",
                 "The combined mods do not match the mods any more."});
@@ -255,6 +280,7 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
             if (!f.merged) by_path[f.path] = &f;   // merged files (docs/143 4d) have no loser
 
     out = LibraryView{};
+    out.combine_due = combine_due;
     out.game_running = m->game_running();
     if (auto pr = m->profile(); pr.ok() && pr->present) {
         out.profile.present = true;
@@ -294,6 +320,10 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
         out.any_queued = out.any_queued || v.queued;
         r.version = v.meta.version;
         r.source = source_label(v.meta.source, v.adopted);
+        r.arrived = arrival_of(v.meta.source, v.adopted);
+        if (r.arrived == "file")
+            for (const char* ext : {".zip", ".7z", ".rar"})
+                if (const std::string a = lower(v.meta.source.asset), e = ext; a.size() > e.size() && a.compare(a.size() - e.size(), e.size(), e) == 0) r.file_kind = e;
         r.online = v.info.online_ok();
         r.note = v.meta.note;
         r.catalog = v.meta.source.catalog;
@@ -428,13 +458,25 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     return true;
 }
 
-void CoreBackend::auto_merge(Manager* m) {
+bool CoreBackend::auto_merge(Manager* m, const std::atomic<bool>* cancel) {
     // plug and play: when two mods change different textures of one pack, the manager makes the combined pack by itself, with no question
     // asked; nothing is written when no pack needs it, and an error here never fails the change the player asked for
-    if (!m) return;
-    auto r = m->merge_apply();
+    if (!m) return true;
+    combine_later_ = false;
+    auto r = m->merge_apply(make_ctx({}, cancel));
+    combine_failed_ = !r.ok() && r.error().code != ErrorCode::Cancelled;
     if (!r.ok()) log("merge skipped: " + r.error().message);
     else if (r->action != MergeOutcome::Action::Nothing) log(std::string("merged textures ") + (r->action == MergeOutcome::Action::Built ? "built" : "removed"));
+    return r.ok();
+}
+
+OpResult CoreBackend::settle_order(const std::atomic<bool>* cancel) {
+    ErrorInfo err;
+    Manager* m = mgr(&err);
+    if (!m) return {false, false, err};
+    if (auto_merge(m, cancel))   // never again and again when it does not help
+        if (auto mp = m->merge_plan(); mp.ok() && !mp->up_to_date) combine_failed_ = true;
+    return {};
 }
 
 OpResult CoreBackend::set_enabled(const std::string& name, bool on) {
@@ -442,7 +484,7 @@ OpResult CoreBackend::set_enabled(const std::string& name, bool on) {
     Manager* m = mgr(&err);
     if (!m) return {false, false, err};
     OpResult r = to_result(m->set_enabled(name, on));
-    if (r.ok) auto_merge(m);
+    if (r.ok) combine_later_ = true, combine_failed_ = false;   // the list first: load_library says when settle_order() is due
     return r;
 }
 
@@ -463,7 +505,7 @@ OpResult CoreBackend::move(const std::string& name, int how, unsigned amount) {
             break;
     }
     OpResult r = to_result(m->move(name, spec));
-    if (r.ok) auto_merge(m);
+    if (r.ok) combine_later_ = true, combine_failed_ = false;
     return r;
 }
 
@@ -877,6 +919,7 @@ OpResult CoreBackend::launch_game() {
     const Locations& L = m->where();
     if (L.exe_path.empty()) return to_result(Status(make_error(ErrorCode::SoulbrandtNotFound, "", "Soulbrandt.exe was not found.", "Choose the Soulbrandt folder again.")));
     if (m->game_running()) return to_result(Status(make_error(ErrorCode::GameRunning, "play", "Soulbrandt is already running.", "")));
+    if (combine_later_) auto_merge(m);   // the game starts with what the list shows
     if (!launch_detached(L.exe_path, L.program_dir))
         return to_result(Status(make_error(ErrorCode::IoError, path_to_utf8(L.exe_path), "Windows would not start Soulbrandt.", "Try starting it from its folder.")));
     return {};
@@ -942,6 +985,7 @@ std::vector<LocalFile> CoreBackend::list_downloads(int days) {
         if (e2) continue;
         const auto age = std::chrono::duration_cast<std::chrono::hours>(now - when).count();
         if (age > int64_t(days) * 24) continue;
+        if (path_to_utf8(it->path().filename()).rfind("desmm-relatorio-", 0) == 0) continue;   // our own problem report
         LocalFile f;
         f.path = path_to_utf8(it->path());
         f.name = path_to_utf8(it->path().filename());

@@ -29,6 +29,7 @@ struct ModSource {
     std::string locked;             // the SHA-256 it was approved with: only what the list approves next is an update ("" = follows the releases)
     bool certified = false;         // it came from our own list: only our own list may say what comes next
     std::string options;            // generated mods: "fonts=novas" (what the player chose; reused when it is rebuilt)
+    std::string arrived;            // a mod tied to its Nexus page later: how it had come, "file" or "folder" ("" = as `kind` says)
 };
 
 struct VariantRecord {

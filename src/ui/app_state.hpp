@@ -250,6 +250,7 @@ struct AppState {
     std::vector<RestoreRow> restore;
     std::vector<DiffRow> diff;          // for restore[rsel]
     std::vector<Job> jobs;
+    bool settling = false;              // the combined mod is about to be made again, or is being made
     Modal modal;
     bool art_present = false;           // the header paintings loaded
     bool pad_options = false;           // a PS4 / PS5 pad: its Start is called Options

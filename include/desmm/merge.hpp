@@ -7,6 +7,7 @@
 // shared. Everything else a whole-file overlap hides is reported as "hidden content" with the mods' names.
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,8 @@
 namespace desmm {
 
 struct MergeWork;
+struct MergeCache;
+std::shared_ptr<MergeCache> make_merge_cache();
 
 /// The folder the manager keeps its combined texture packs in (a mod like any other).
 inline constexpr const char* kMergedModName = "Combined mods (made by the manager)";
@@ -31,6 +34,8 @@ struct HiddenContent {
     size_t count = 0;                    // how many files in all
     std::vector<std::string> textures;   // for a texture pack: the textures of the loser that the winner's file does not have
     bool combinable = false;             // the manager can build one file with both mods' textures
+    bool same_picture = false;           // both mods change these textures: combining cannot keep both
+    bool lock_on_mark = false;           // one of them is the lock-on mark
     std::string message;                 // English, one sentence
     std::string message_pt;              // plain PT-BR
 };

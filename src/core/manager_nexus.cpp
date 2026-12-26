@@ -546,6 +546,7 @@ Result<NexusLinkInfo> Manager::link_nexus(const std::string& name, int64_t mod_i
     ProcessLock plock_;
     if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
     ModMeta& m = state_.mods[name];
+    if (m.source.kind != "nexus") m.source.arrived = m.source.kind == "file" ? "file" : m.source.kind == "unknown" ? "folder" : "";
     m.source.kind = "nexus";
     m.source.url = nexus_mod_page(mod_id);
     m.source.nexus_mod_id = mod_id;

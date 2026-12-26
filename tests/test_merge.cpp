@@ -272,6 +272,31 @@ TEST(merge_goes_stale_when_a_mod_changes_and_goes_away_when_not_needed) {
     CHECK(none->action == MergeOutcome::Action::Nothing);
 }
 
+TEST(merge_a_new_order_is_worked_out_again_and_a_cancelled_build_leaves_the_old_one) {
+    Rig r;
+    CHECK_OK(r.mgr->merge_apply());
+    const fs::path merged = r.env.mods() / kMergedModName / "menu" / "menu.tpf.dcx";
+    const std::string before = th::read_file(merged);
+    const auto list = r.mgr->list().value();
+    MoveSpec up;
+    up.kind = MoveSpec::Kind::Up;
+    CHECK_OK(r.mgr->move(list[2].info.name, up));   // the two mods change places
+    auto p = r.mgr->merge_plan();
+    CHECK_OK(p);
+    CHECK(!p->up_to_date);
+    const std::atomic<bool> stop{true};
+    OpContext ctx;
+    ctx.cancel = &stop;
+    auto o = r.mgr->merge_apply(ctx);
+    CHECK(!o.ok() && o.error().code == ErrorCode::Cancelled);
+    CHECK_EQ(th::read_file(merged), before);
+    CHECK_OK(r.mgr->merge_apply());
+    CHECK(r.mgr->merge_plan()->up_to_date);
+    CHECK_OK(r.mgr->move(list[1].info.name, up));   // and back: the same pack as at first
+    CHECK_OK(r.mgr->merge_apply());
+    CHECK_EQ(th::read_file(merged), before);
+}
+
 TEST(merge_a_copy_of_the_games_file_hides_nothing) {
     Rig r;
     put(r.env.mods(), "PTBR/menu/menu.tpf.dcx", th::read_file(r.env.root.path() / "disc/PS3_GAME/USRDIR/menu/menu.tpf.dcx"));   // a copy of the disc's file

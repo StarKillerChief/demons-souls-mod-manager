@@ -1207,6 +1207,39 @@ TEST(ui_requirements_ask_first_and_only_this_mod_leaves_the_others) {
     CHECK_EQ(be->nexus_installs.size(), size_t(1));
 }
 
+TEST(ui_a_program_from_outside_nexus_leads_to_the_page_of_the_mod_that_asks_for_it) {
+    auto fx = std::make_unique<FixtureBackend>(Fixture::Library);
+    fx->prepare_requirement_screen("req-outside");
+    fx->set_nexus_account(true, true);
+    Localizer l = load_loc();
+    App app(*fx, l, AppSettings{}, Platform{}, true);
+    app.mutable_state().nexus = fx->nexus_account();
+    const auto settle = [&] {
+        for (int i = 0; i < 10; ++i) app.update(0.05);
+    };
+    for (const char* step : {"go|explore", "bsel|nexus-3096", "cinstgo|nexus-3096"}) app.dispatch(step), settle();
+    CHECK(app.state().modal.kind == ModalKind::Needs);
+    const std::string html = view_modal(app.state(), l);
+    CHECK(html.find("ReShade") != std::string::npos);
+    CHECK(html.find("reqpage|3096") != std::string::npos);
+}
+
+TEST(ui_another_mod_manager_cannot_be_installed_as_a_mod) {
+    auto fx = std::make_unique<FixtureBackend>(Fixture::Library);
+    fx->prepare_requirement_screen("req-manager");
+    fx->set_nexus_account(true, true);
+    Localizer l = load_loc();
+    App app(*fx, l, AppSettings{}, Platform{}, true);
+    app.mutable_state().nexus = fx->nexus_account();
+    for (const char* step : {"go|explore", "bsel|nexus-174"}) {
+        app.dispatch(step);
+        for (int i = 0; i < 10; ++i) app.update(0.05);
+    }
+    const std::string html = view_screen(app.state(), l);
+    CHECK(html.find("nexus-174") != std::string::npos);
+    for (const char* act : {"cinstgo|nexus-174", "nxrec|nexus-174", "nxf|nexus-174", "inst|nexus-174"}) CHECK(html.find(act) == std::string::npos);
+}
+
 
 #ifdef _WIN32
 namespace {

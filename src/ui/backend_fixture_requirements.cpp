@@ -29,6 +29,10 @@ bool FixtureBackend::requirement_plan(int64_t mod_id, ReqPlanUi& out) {
         out.steps = {item(2210, "Correção de cortes de luz (exemplo)", "install", false, 19), item(3096, "Dificuldade ajustável (exemplo)", "install", true, 12)};
         out.others = {item(915, "Armaduras sem desbotar (exemplo)", "installed"), item(8, "Gray outline removal", "not_needed", false, 0, "tested"),
                       item(0, "DeS-BNDBuild", "not_needed", false, 0, "manager")};
+        if (outside_sample) {
+            out.others = {item(0, "ReShade", "external"), item(0, ".NET Framework 4.8", "external")};
+            for (ReqItem& i : out.others) i.asked_by = mod_id;
+        }
         return true;
     }
     return false;
@@ -62,6 +66,8 @@ void FixtureBackend::set_missing_requirement(const std::string& mod) {
 }
 
 void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
+    outside_sample = screen == "req-outside" || screen == "req-outside-panel";
+    manager_sample = screen == "req-manager";
     if (screen == "req-soulbrandt") {
         covered_sample = true;
         SetupInfo si = setup_info();
@@ -95,8 +101,10 @@ std::vector<std::string> FixtureBackend::requirement_steps(const std::string& sc
     if (screen == "req-queue") return {"queueshow"};
     if (screen == "req-manual") return {"queueshow|manual"};
     if (screen == "req-soulbrandt") return {"go|explore", "bsel|nexus-192"};
+    if (screen == "req-manager") return {"go|explore", "bsel|nexus-174"};
+    if (screen == "req-outside-panel") return {"go|explore", "bsel|nexus-3096"};
     if (screen == "req-panel") return {"go|explore", "bsel|nexus-3096"};
-    if (screen == "req-modal") return {"go|explore", "bsel|nexus-3096", "cinstgo|nexus-3096"};
+    if (screen == "req-modal" || screen == "req-outside") return {"go|explore", "bsel|nexus-3096", "cinstgo|nexus-3096"};
     return {};
 }
 

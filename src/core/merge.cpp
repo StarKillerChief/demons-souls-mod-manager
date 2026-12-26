@@ -2,11 +2,15 @@
 // Whole-file overlaps that hide a lower mod's changes, and the "Combined mods" mod that keeps what two mods change apart.
 // See include/desmm/merge.hpp.
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
+#include <thread>
 
 #include "desmm/json.hpp"
 #include "desmm/manager.hpp"
@@ -23,7 +27,8 @@ struct MergeWork {
     struct Pack {
         std::string path;       // lower case
         std::string rel;        // as the first mod spells it
-        std::string bytes;      // the combined file
+        std::string bytes;      // the combined file: filled only when the mod is built
+        std::string signature = {};   // this file's line of the signature
     };
     std::vector<Pack> packs;
     std::string signature;      // what the combined packs were built from
@@ -100,10 +105,173 @@ bool is_release(const ModInfo& m, const FileSums& sums, std::map<std::string, st
     return true;
 }
 
+// --- one file that several mods change ---
+
+struct PathPlan {
+    enum class Kind { Combinable, SamePicture, WholeFile };
+    struct Part {   // what one mod's copy hides of another's
+        Kind kind = Kind::WholeFile;
+        std::string winner, loser;
+        std::set<std::string> textures;
+        bool mark = false;            // the lock-on mark is one of them
+        bool nothing_shows = false;   // nothing the lower mod changes in this file is left
+    };
+    std::optional<MergeItem> item;
+    std::vector<Part> parts;
+    std::string signature;            // the item's line in the combined mod's marker, when it is needed
+};
+
+fs::path file_of(const ModInfo& m, const std::string& low) {
+    const ModFile* f = file_in(m, low);
+    return f ? m.root / path_from_utf8(f->rel) : fs::path();
+}
+
+/// A few at a time: these files are large, and a game may be running beside us.
+void in_parallel(size_t n, const std::function<void(size_t)>& fn) {
+    const size_t threads = std::min<size_t>({n, 3, std::max(1u, std::thread::hardware_concurrency() / 2)});
+    if (threads < 2) {
+        for (size_t i = 0; i < n; ++i) fn(i);
+        return;
+    }
+    std::atomic<size_t> next{0};
+    std::vector<std::thread> pool;
+    for (size_t t = 0; t < threads; ++t)
+        pool.emplace_back([&] {
+            for (size_t i = next++; i < n; i = next++) fn(i);
+        });
+    for (std::thread& t : pool) t.join();
+}
+
+Result<TpfFile> read_pack(const fs::path& f) {
+    auto bytes = read_text_file(f, 256ull << 20);
+    return bytes.ok() ? tpf_read_file(bytes.value()) : Result<TpfFile>(bytes.error());
+}
+
+/// One combined file: the game's own pack with every mod's changes on it, the highest mod (the first here) last.
+Result<std::string> combine_pack(const std::string& path, const std::vector<const ModInfo*>& mods, const fs::path& usr) {
+    auto base = read_pack(usr / path_from_utf8(path));
+    if (!base.ok()) return base.error();
+    std::vector<TpfFile> files;
+    for (const ModInfo* m : mods) {
+        auto f = read_pack(file_of(*m, path));
+        if (!f.ok()) return f.error();
+        files.push_back(std::move(f.value()));
+    }
+    std::vector<TpfLayer> layers;
+    for (size_t i = mods.size(); i-- > 0;) layers.push_back({mods[i]->name, &files[i]});
+    const TpfMerge m = tpf_merge(base.value(), layers);
+    return ends(path, ".dcx") ? dcx_encode_edge(tpf_write(m.merged)) : tpf_write(m.merged);
+}
+
+/// Reads only. prov: the mods with this file, the highest first (two or more).
+PathPlan plan_path(const std::string& path, const std::vector<const ModInfo*>& prov, const fs::path& usr, bool disc_known) {
+    PathPlan out;
+    std::error_code ec;
+    const fs::path disc = disc_known ? usr / path_from_utf8(path) : fs::path();
+    const bool disc_has = !disc.empty() && fs::is_regular_file(disc, ec);
+    // a plain copy the game never opens (it opens "<file>.dcx"): no mod loses anything there
+    if (disc_has && opens_only_compressed(path) && fs::is_regular_file(usr / path_from_utf8(path + ".dcx"), ec)) return out;
+
+    if ((ends(path, ".tpf") || ends(path, ".tpf.dcx")) && disc_has) {
+        MergeItem item;
+        item.path = path;
+        Result<TpfFile> base = read_pack(disc);
+        std::vector<TpfFile> files;
+        std::vector<const ModInfo*> changing;
+        std::string why;
+        if (!base.ok()) why = "the game's own file could not be read";
+        for (size_t i = 0; i < prov.size() && why.empty(); ++i) {
+            auto tf = read_pack(file_of(*prov[i], path));
+            if (!tf.ok()) {
+                why = "\"" + prov[i]->name + "\" has a texture pack the manager cannot read";
+                break;
+            }
+            if (tpf_changed(base.value(), tf.value()).empty()) continue;   // a copy of the game's own file: changes nothing
+            files.push_back(std::move(tf.value()));
+            changing.push_back(prov[i]);
+        }
+        if (why.empty()) {
+            if (changing.size() < 2) return out;
+            // the winner's file is changing[0]'s. Of each lower mod's textures: which would combining bring back, and
+            // which stay hidden because a higher mod changes the very same picture?
+            for (const ModInfo* c : changing) item.mods.push_back(c->name);
+            item.combinable = true;
+            const TpfFile& top = files[0];
+            std::vector<TpfLayer> layers;
+            for (size_t i = changing.size(); i-- > 0;) layers.push_back({changing[i]->name, &files[i]});
+            TpfMerge m = tpf_merge(base.value(), layers);
+            item.given.assign(changing.size(), {});
+            for (size_t li = 0; li < layers.size(); ++li) item.given[changing.size() - 1 - li] = m.given[li];
+            for (size_t i = 1; i < changing.size(); ++i) {
+                size_t kept = 0;
+                PathPlan::Part back{PathPlan::Kind::Combinable, changing[0]->name, changing[i]->name, {}, false, false};
+                std::map<size_t, PathPlan::Part> hidden;   // by the mod above that hides it
+                for (const std::string& n : tpf_changed(base.value(), files[i])) {
+                    const TpfTexture* game = base->find(n);
+                    const TpfTexture* mine = files[i].find(n);
+                    const TpfTexture* theirs = top.find(n);
+                    const TpfTexture* result = m.merged.find(n);
+                    const Survives s = result ? change_survives(game, *mine, *result) : Survives::None;
+                    if (s != Survives::None) ++kept;
+                    if (s != Survives::None && (!theirs || theirs->data != mine->data)) {
+                        item.needed = true;
+                        back.textures.insert(n);
+                    }
+                    if (s == Survives::All) continue;
+                    // the highest mod above this one that changes the same picture
+                    for (size_t j = 0; j < i; ++j) {
+                        const TpfTexture* higher = files[j].find(n);
+                        if (!higher || higher->data == mine->data || (game && higher->data == game->data && higher->entry == game->entry)) continue;
+                        if (s == Survives::AllButReticle && !changes_reticle(game, *higher)) continue;
+                        PathPlan::Part& h = hidden[j];
+                        h.kind = PathPlan::Kind::SamePicture;
+                        h.winner = changing[j]->name;
+                        h.loser = changing[i]->name;
+                        h.textures.insert(n);
+                        h.mark = h.mark || (changes_reticle(game, *mine) && changes_reticle(game, *higher));
+                        item.clashes.push_back(n + " (" + changing[j]->name + " over " + changing[i]->name + ")");
+                        break;
+                    }
+                }
+                if (!back.textures.empty()) out.parts.push_back(std::move(back));
+                for (auto& [j, h] : hidden) {
+                    h.nothing_shows = kept == 0;
+                    out.parts.push_back(std::move(h));
+                }
+            }
+            if (item.needed) {
+                out.signature = path + "|";
+                for (const ModInfo* c : changing) out.signature += c->name + "=" + sig_of(file_of(*c, path)) + ";";
+                out.signature += "\n";
+            }
+            out.item = std::move(item);
+            return out;
+        }
+        for (const ModInfo* p : prov) item.mods.push_back(p->name);
+        item.why_not = why;
+        out.item = std::move(item);   // and reported below as a plain overlap
+    }
+
+    // any other file: what the lower mods have in it that the winner's file and the game's own file do not
+    const fs::path win = file_of(*prov[0], path);
+    for (size_t i = 1; i < prov.size(); ++i) {
+        const fs::path lf = file_of(*prov[i], path);
+        if (win.empty() || lf.empty() || same_bytes(win, lf)) continue;
+        if (disc_has && same_bytes(lf, disc)) continue;   // a copy of the game's own file: nothing to lose
+        out.parts.push_back({PathPlan::Kind::WholeFile, prov[0]->name, prov[i]->name, {}, false, false});
+    }
+    return out;
+}
+
 // The names the combined mod had before: a folder of one of these, made by us (it has our marker), is renamed.
 constexpr const char* kOldMergedModName = "Merged textures (made by the manager)";
 
 }  // namespace
+
+struct MergeCache {
+    std::map<std::string, std::shared_ptr<const PathPlan>> paths;
+};
+std::shared_ptr<MergeCache> make_merge_cache() { return std::make_shared<MergeCache>(); }
 
 void Manager::migrate_merged_unlocked() {
     const fs::path old = loc_.mods_dir / path_from_utf8(kOldMergedModName), next = loc_.mods_dir / path_from_utf8(kMergedModName);
@@ -327,11 +495,6 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
     std::map<std::string, size_t> position;
     for (const ModView& v : views) position[v.info.name] = v.position;
 
-    auto file_of = [&](const ModInfo& m, const std::string& low) -> fs::path {
-        for (const ModFile& f : m.file_list)
-            if (ascii_lower(f.rel) == low) return m.root / path_from_utf8(f.rel);
-        return {};
-    };
     auto rel_of = [&](const ModInfo& m, const std::string& low) -> std::string {
         for (const ModFile& f : m.file_list)
             if (ascii_lower(f.rel) == low) return f.rel;
@@ -351,125 +514,51 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
     plan_pair_unlocked(views, rep, &pair_signature);
     const std::set<std::string> paired(rep.pair.files.begin(), rep.pair.files.end());
 
+    // What each file comes to depends only on that file of those mods, in that order: remembered, so a change of order works out
+    // only the files whose mods changed places.
+    struct Job {
+        const FileConflict* fc;
+        std::vector<const ModInfo*> prov;
+        std::string key;
+        std::shared_ptr<const PathPlan> plan;
+    };
+    std::vector<Job> jobs;
     for (const FileConflict& fc : idx.files) {
         if (fc.merged) continue;
         // the two mods the manager makes work together: nothing of theirs is lost to each other in these files
         if (rep.pair.state == "combined" && paired.count(fc.path)) continue;
-        std::vector<const ModInfo*> prov;
+        Job j{&fc, {}, {}, nullptr};
         for (const std::string& n : fc.providers)
-            if (auto it = by_name.find(n); it != by_name.end()) prov.push_back(it->second);
-        if (prov.size() < 2) continue;
-        const fs::path disc = rep.disc_known ? usr / path_from_utf8(fc.path) : fs::path();
-        const bool disc_has = !disc.empty() && fs::is_regular_file(disc, ec);
-        const bool is_tpf = ends(fc.path, ".tpf") || ends(fc.path, ".tpf.dcx");
-        // a plain copy the game never opens (it opens "<file>.dcx"): no mod loses anything there
-        if (rep.disc_known && disc_has && opens_only_compressed(fc.path) && fs::is_regular_file(usr / path_from_utf8(fc.path + ".dcx"), ec)) continue;
-
-        bool texture_route = false;
-        if (is_tpf && disc_has) {
-            texture_route = true;
-            MergeItem item;
-            item.path = fc.path;
-            auto base_bytes = read_text_file(disc, 256ull << 20);
-            Result<TpfFile> base = base_bytes.ok() ? tpf_read_file(base_bytes.value()) : Result<TpfFile>(base_bytes.error());
-            std::vector<TpfFile> files;
-            std::vector<const ModInfo*> changing;
-            std::string why;
-            if (!base.ok()) why = "the game's own file could not be read";
-            for (size_t i = 0; i < prov.size() && why.empty(); ++i) {
-                auto bytes = read_text_file(file_of(*prov[i], fc.path), 256ull << 20);
-                auto tf = bytes.ok() ? tpf_read_file(bytes.value()) : Result<TpfFile>(bytes.error());
-                if (!tf.ok()) {
-                    why = "\"" + prov[i]->name + "\" has a texture pack the manager cannot read";
-                    break;
-                }
-                if (tpf_changed(base.value(), tf.value()).empty()) continue;   // a copy of the game's own file: changes nothing
-                files.push_back(std::move(tf.value()));
-                changing.push_back(prov[i]);
-            }
-            if (!why.empty()) {
-                item.mods = fc.providers;
-                item.why_not = why;
-                rep.items.push_back(std::move(item));
-                texture_route = false;   // reported below as a plain overlap
-            } else if (changing.size() >= 2) {
-                // the winner's file is changing[0]'s. Of each lower mod's textures: which would combining bring back, and
-                // which stay hidden because a higher mod changes the very same picture?
-                for (size_t i = 0; i < changing.size(); ++i) item.mods.push_back(changing[i]->name);
-                item.combinable = true;
-                const TpfFile& top = files[0];
-                std::vector<TpfLayer> layers;
-                for (size_t i = changing.size(); i-- > 0;) layers.push_back({changing[i]->name, &files[i]});
-                TpfMerge m = tpf_merge(base.value(), layers);
-                item.given.assign(changing.size(), {});
-                for (size_t li = 0; li < layers.size(); ++li) item.given[changing.size() - 1 - li] = m.given[li];
-                for (size_t i = 1; i < changing.size(); ++i) {
-                    size_t kept = 0, hidden_here = 0;
-                    std::set<std::pair<std::string, std::string>> hidden_by;
-                    for (const std::string& n : tpf_changed(base.value(), files[i])) {
-                        const TpfTexture* game = base->find(n);
-                        const TpfTexture* mine = files[i].find(n);
-                        const TpfTexture* theirs = top.find(n);
-                        const TpfTexture* result = m.merged.find(n);
-                        const Survives s = result ? change_survives(game, *mine, *result) : Survives::None;
-                        if (s != Survives::None) ++kept;
-                        if (s != Survives::None && (!theirs || theirs->data != mine->data)) {
-                            item.needed = true;
-                            Group& g = groups[{changing[0]->name, changing[i]->name}];
-                            g.h.winner = changing[0]->name;
-                            g.h.loser = changing[i]->name;
-                            if (g.h.paths.empty() || g.h.paths.back() != fc.path) g.h.paths.push_back(fc.path);
-                            g.h.combinable = true;
-                            g.tex.insert(n);
-                        }
-                        if (s == Survives::All) continue;
-                        // the highest mod above this one that changes the same picture
-                        for (size_t j = 0; j < i; ++j) {
-                            const TpfTexture* higher = files[j].find(n);
-                            if (!higher || higher->data == mine->data || (game && higher->data == game->data && higher->entry == game->entry)) continue;
-                            if (s == Survives::AllButReticle && !changes_reticle(game, *higher)) continue;
-                            const std::pair<std::string, std::string> key{changing[j]->name, changing[i]->name};
-                            Group& g = same[key];
-                            g.h.winner = key.first;
-                            g.h.loser = key.second;
-                            if (g.h.paths.empty() || g.h.paths.back() != fc.path) g.h.paths.push_back(fc.path);
-                            g.tex.insert(n);
-                            if (changes_reticle(game, *mine) && changes_reticle(game, *higher)) mark.insert(key);
-                            item.clashes.push_back(n + " (" + changing[j]->name + " over " + changing[i]->name + ")");
-                            hidden_by.insert(key);
-                            ++hidden_here;
-                            break;
-                        }
-                    }
-                    if (hidden_here && !kept) nothing_shows.insert(hidden_by.begin(), hidden_by.end());
-                }
-                if (item.needed) {
-                    signature += fc.path + "|";
-                    for (const ModInfo* c : changing) signature += c->name + "=" + sig_of(file_of(*c, fc.path)) + ";";
-                    signature += "\n";
-                    if (work) {
-                        MergeWork::Pack p;
-                        p.path = fc.path;
-                        p.rel = rel_of(*changing[0], fc.path);
-                        p.bytes = ends(fc.path, ".dcx") ? dcx_encode_edge(tpf_write(m.merged)) : tpf_write(m.merged);
-                        work->packs.push_back(std::move(p));
-                    }
-                }
-                rep.items.push_back(std::move(item));
-            }
+            if (auto it = by_name.find(n); it != by_name.end()) j.prov.push_back(it->second);
+        if (j.prov.size() < 2) continue;
+        j.key = fc.path + "|" + (rep.disc_known ? path_to_utf8(usr) + "=" + sig_of(usr / path_from_utf8(fc.path)) : std::string());
+        for (const ModInfo* m : j.prov) j.key += "|" + m->name + "=" + sig_of(file_of(*m, fc.path));
+        if (auto it = merge_cache_->paths.find(j.key); it != merge_cache_->paths.end()) j.plan = it->second;
+        jobs.push_back(std::move(j));
+    }
+    std::vector<Job*> missing;
+    for (Job& j : jobs)
+        if (!j.plan) missing.push_back(&j);
+    in_parallel(missing.size(), [&](size_t i) { missing[i]->plan = std::make_shared<const PathPlan>(plan_path(missing[i]->fc->path, missing[i]->prov, usr, rep.disc_known)); });
+    if (merge_cache_->paths.size() > 4000) merge_cache_->paths.clear();
+    for (const Job& j : jobs) {
+        merge_cache_->paths[j.key] = j.plan;
+        for (const PathPlan::Part& part : j.plan->parts) {
+            const std::pair<std::string, std::string> key{part.winner, part.loser};
+            Group& g = (part.kind == PathPlan::Kind::Combinable ? groups : part.kind == PathPlan::Kind::SamePicture ? same : others)[key];
+            g.h.winner = part.winner;
+            g.h.loser = part.loser;
+            g.h.paths.push_back(j.fc->path);
+            g.tex.insert(part.textures.begin(), part.textures.end());
+            if (part.mark) mark.insert(key);
+            if (part.nothing_shows) nothing_shows.insert(key);
         }
-        if (texture_route) continue;
-
-        // any other file: what the lower mods have in it that the winner's file and the game's own file do not
-        const fs::path win = file_of(*prov[0], fc.path);
-        for (size_t i = 1; i < prov.size(); ++i) {
-            const fs::path lf = file_of(*prov[i], fc.path);
-            if (win.empty() || lf.empty() || same_bytes(win, lf)) continue;
-            if (disc_has && same_bytes(lf, disc)) continue;   // a copy of the game's own file: nothing to lose
-            Group& g = others[{prov[0]->name, prov[i]->name}];
-            g.h.winner = prov[0]->name;
-            g.h.loser = prov[i]->name;
-            g.h.paths.push_back(fc.path);
+        if (j.plan->item) {
+            rep.items.push_back(*j.plan->item);
+            if (j.plan->item->needed) {
+                signature += j.plan->signature;
+                if (work) work->packs.push_back({j.fc->path, rel_of(*by_name.at(j.plan->item->mods.front()), j.fc->path), {}, j.plan->signature});
+            }
         }
     }
 
@@ -523,6 +612,8 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
         HiddenContent h = std::move(g.h);
         h.count = h.paths.size();
         h.textures.assign(g.tex.begin(), g.tex.end());
+        h.same_picture = true;
+        h.lock_on_mark = mark.count(key) > 0;
         const std::string w = "\"" + h.winner + "\"", l = "\"" + h.loser + "\"";
         std::string what = join(h.textures, 6), what_pt = what;
         if (mark.count(key)) {
@@ -590,6 +681,40 @@ Result<MergeOutcome> Manager::merge_apply(const OpContext& ctx) {
                 if (auto st = refuse_with_profile(ov.value()); !st.ok()) return st.error();
             }
             std::error_code ec;
+            // only what changed is made again: a file combined from the same copies, in the same order, is taken over from the folder we have
+            std::map<std::string, const ModInfo*> by_name;
+            const ModInfo* present = nullptr;
+            std::string had;
+            for (const ModView& v : views.value()) {
+                by_name[v.info.name] = &v.info;
+                if (is_merged_mod(v.info)) present = &v.info;
+            }
+            if (present)
+                if (auto marker = read_text_file(present->folder / kMergeMarker, 1u << 20); marker.ok())
+                    if (auto j = Json::parse(marker.value()); j.ok()) had = "\n" + j->str("signature");
+            std::vector<MergeWork::Pack*> todo;
+            for (MergeWork::Pack& p : work.packs) {
+                if (!p.bytes.empty()) continue;   // the pair's scripts are made already
+                if (present && had.find("\n" + p.signature) != std::string::npos)
+                    if (auto b = read_text_file(file_of(*present, p.path), 256ull << 20); b.ok() && !b->empty()) p.bytes = std::move(b.value());
+                if (p.bytes.empty()) todo.push_back(&p);
+            }
+            std::vector<std::optional<Diagnostic>> wrong(todo.size());
+            in_parallel(todo.size(), [&](size_t i) {
+                std::vector<const ModInfo*> mods;
+                for (const MergeItem& it : plan->items)
+                    if (it.path == todo[i]->path)
+                        for (const std::string& n : it.mods) mods.push_back(by_name.at(n));
+                if (ctx.cancelled()) {
+                    wrong[i] = make_error(ErrorCode::Cancelled, kMergedModName, "Cancelled.", "");
+                    return;
+                }
+                auto b = combine_pack(todo[i]->path, mods, loc_.game_usrdir);
+                if (b.ok()) todo[i]->bytes = std::move(b.value());
+                else wrong[i] = b.error();
+            });
+            for (const auto& w : wrong)
+                if (w) return *w;
             const fs::path stage = staging_dir() / path_from_utf8("merge-" + std::to_string(now()));
             remove_all_quiet(stage);
             for (const auto& p : work.packs) {
