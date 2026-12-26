@@ -221,6 +221,7 @@ struct GithubInstallRequest {
     bool replace = false;
     bool allow_unverified = false;   // accept an asset the API gave no digest for
     std::string sha256;              // the only file accepted, whatever GitHub says about it ("" = the digest GitHub gives)
+    std::string same_as;             // putting a mod back: the SHA-256 of the file it was installed from. Checked like sha256, never recorded as a lock
     // Recorded with the mod when it comes from the catalog (see ModSource):
     std::string catalog_id, variant_id, extra_id, asset_pattern;
     bool certified = false;

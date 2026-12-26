@@ -1015,8 +1015,35 @@ TEST(a_list_the_player_added_cannot_speak_for_a_mod_of_ours) {
     CHECK(m.state()->mods["A"].source.locked.empty());
     add_release(http, "o/a", "v2.0", {{"a.zip", evil}});
     CHECK(m.check_updates()->front().update_available);   // while it is trusted
+    // a record of version 0.1.0 has no mark: the player's list still says nothing about it, and an update writes the mark
+    const fs::path state_file = m.where().manager_dir / "state.json";
+    std::string state = th::read_file(state_file);
+    const size_t at = state.find("\"certified\"");
+    CHECK(at != std::string::npos);
+    const size_t end = state.find("true", at);
+    state.replace(end, 4, "false");
+    th::write_file(state_file, state);
+    CHECK(!Manager::open(o).value()->state()->mods["A"].source.certified);
+    {
+        auto old = Manager::open(o);
+        ours("\"o\"", "");   // our list has no such entry, the player's has
+        CHECK_OK(old.value()->catalog_refresh(true));
+        CHECK_OK(old.value()->update_mod("A"));   // from the account's own page, not the hash of the player's list
+        CHECK(old.value()->state()->mods["A"].source.locked.empty());
+        CHECK(old.value()->state()->mods["A"].source.certified);
+        CHECK_EQ(content(), std::string("evil"));
+        // putting it back downloads the same file or nothing
+        fs::remove_all(old.value()->where().manager_dir / "cache" / "archives");
+        add_release(http, "o/a", "v2.0", {{"a.zip", v1, false}});
+        CHECK_ERR(old.value()->reinstall("A"), ErrorCode::NotApproved);
+        CHECK_EQ(content(), std::string("evil"));
+        add_release(http, "o/a", "v2.0", {{"a.zip", evil}});
+        CHECK_OK(old.value()->reinstall("A"));
+        CHECK(old.value()->state()->mods["A"].source.locked.empty());
+    }
     ours("", "");
-    nothing_new();
+    CHECK(!m.check_updates()->front().update_available);
+    CHECK_ERR(m.update_mod("A"), ErrorCode::NotApproved);
 }
 
 TEST(a_version_lock_that_is_half_written_is_not_accepted) {

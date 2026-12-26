@@ -592,24 +592,25 @@ namespace {
 struct NextVersion {
     const CatalogEntry* entry = nullptr;   // the entry that locks it to an approved file (sha256)
     std::string sha256;
+    bool ours = false;                     // only our own list may say what comes next
     bool refused = false;                  // our list controls it and does not approve anything: no update at all
 };
 
 NextVersion next_version(const CatalogData& lists, const ModSource& src) {
     NextVersion n;
+    const std::string owner = ascii_lower(src.repo.substr(0, src.repo.find('/')));
+    const bool trusted = std::any_of(lists.authors.begin(), lists.authors.end(), [&](const std::string& who) { return ascii_lower(who) == owner; });
+    n.ours = src.certified || trusted;   // version 0.1.0 did not write the mark; what it could install from our list is from these accounts
     const CatalogEntry* e = src.kind == "github" && !src.catalog.empty() ? lists.find(src.catalog) : nullptr;
     // another project, or a list the player added answering for a mod of ours, says nothing
-    if (e && (ascii_lower(e->source.repo) != ascii_lower(src.repo) || (src.certified && !e->certified))) e = nullptr;
+    if (e && (ascii_lower(e->source.repo) != ascii_lower(src.repo) || (n.ours && !e->certified))) e = nullptr;
     if (e) n.sha256 = e->locked_sha256(src.variant_id, src.extra);
     if (!n.sha256.empty()) {
         n.entry = e;
         return n;
     }
     if (!src.locked.empty()) n.refused = true;
-    else if (src.certified) {   // it follows its author's releases only while we trust the account
-        const std::string owner = ascii_lower(src.repo.substr(0, src.repo.find('/')));
-        n.refused = std::none_of(lists.authors.begin(), lists.authors.end(), [&](const std::string& who) { return ascii_lower(who) == owner; });
-    }
+    else if (src.certified) n.refused = !trusted;   // it follows its author's releases only while we trust the account
     return n;
 }
 }  // namespace
@@ -843,7 +844,7 @@ Result<InstallOutcome> Manager::update_mod(const std::string& name, bool allow_u
     const NextVersion next = next_version(*catalog_, meta.source);
     const CatalogEntry* listed = next.entry;
     g.sha256 = next.sha256;
-    g.certified = meta.source.certified;
+    g.certified = !meta.source.catalog.empty() && next.ours;
     std::string approved_asset;
     if (!g.sha256.empty()) {
         g.tag = listed->source.tag;
