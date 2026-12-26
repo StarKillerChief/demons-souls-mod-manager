@@ -801,6 +801,7 @@ Result<InstallOutcome> Manager::install_github_unlocked(const GithubInstallReque
     ir.source.variant_id = rq.variant_id;
     ir.source.extra = rq.extra_id;
     ir.source.locked = rq.sha256;
+    ir.source.certified = rq.certified;
     ir.source.asset_pattern = rq.asset_pattern.empty() ? (wanted.find_first_of("*?") != std::string::npos ? wanted : std::string()) : rq.asset_pattern;
     ir.version = rel->tag;
     return install_unlocked(ir, ctx, 65, 100);
@@ -889,6 +890,7 @@ Result<InstallOutcome> Manager::reinstall(const std::string& name, const OpConte
         gr.variant_id = meta.source.variant_id;
         gr.extra_id = meta.source.extra;
         gr.asset_pattern = meta.source.asset_pattern;
+        gr.certified = meta.source.certified;
         gr.sha256 = meta.source.locked;   // the same approved file, not what is there now
         return install_github_unlocked(gr, ctx, 0, 100);
     }

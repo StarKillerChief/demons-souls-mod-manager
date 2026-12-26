@@ -223,6 +223,7 @@ struct GithubInstallRequest {
     std::string sha256;              // the only file accepted, whatever GitHub says about it ("" = the digest GitHub gives)
     // Recorded with the mod when it comes from the catalog (see ModSource):
     std::string catalog_id, variant_id, extra_id, asset_pattern;
+    bool certified = false;
 };
 
 /// Whether a mod can be installed again as it is, and from where (the Library's "Reinstall" button).

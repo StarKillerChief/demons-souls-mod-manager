@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -63,6 +64,7 @@ public:
 private:
     CoreUpdatesOptions opt_;
     std::unique_ptr<IHttpClient> http_;
+    std::mutex mu_;   // the check and the update run on different threads
     std::optional<updates::ManagerRelease> release_;
 };
 

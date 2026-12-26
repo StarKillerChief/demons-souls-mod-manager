@@ -971,6 +971,54 @@ TEST(somebody_elses_mod_is_locked_to_the_version_we_checked) {
     CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("two"));
 }
 
+/// A mod of our list answers only to our list, also after we take it off: not to its author's page, and not to a list the player added.
+TEST(a_list_the_player_added_cannot_speak_for_a_mod_of_ours) {
+    Env env;
+    MockHttp http;
+    const std::string list = "https://list.invalid/index.json";
+    const std::string v1 = zip_of({file("menu/a.tpf", "one")}), evil = zip_of({file("menu/a.tpf", "evil")});
+    auto ours = [&](const std::string& authors, const std::string& mods) { http.routes[list] = {Route{200, R"({"schema":1,"authors":[)" + authors + R"(],"mods":[)" + mods + "]}"}}; };
+    auto entry = [](const std::string& tag, const std::string& bytes) { return R"({"id":"a","name":"A","source":{"kind":"github","repo":"o/a","tag":")" + tag + R"(","sha256":")" + sha256_hex(bytes) + "\"}}"; };
+    const std::string loose = R"({"id":"a","name":"A","source":{"kind":"github","repo":"o/a"}})";
+    add_release(http, "o/a", "v1.0", {{"a.zip", v1}});
+    use_index(env, index_json("[" + entry("v2.0", evil) + "]"));   // the player's own list, same id and project
+    ManagerOptions o = opts_with(env, &http);
+    o.official_catalog = list;
+    auto mr = Manager::open(o);
+    auto& m = *mr.value();
+    auto content = [&] { return th::read_file(env.mods() / "A/menu/a.tpf"); };
+    auto nothing_new = [&] {
+        CHECK(!m.check_updates()->front().update_available);
+        CHECK_ERR(m.update_mod("A"), ErrorCode::NotApproved);
+        CHECK_EQ(content(), std::string("one"));
+    };
+    CatalogInstallRequest rq;
+    rq.id = "a";
+    rq.allow_unverified = true;
+    // locked to a version, then dropped from ours
+    ours("", entry("v1.0", v1));
+    CHECK_OK(m.catalog_refresh(true));
+    CHECK_OK(m.install_catalog(rq));
+    CHECK(m.state()->mods["A"].source.certified);
+    add_release(http, "o/a", "v2.0", {{"a.zip", evil}});
+    ours("", "");
+    nothing_new();
+    ours("", loose);   // still written there, but without a lock: not listed, and the id is not free either
+    nothing_new();
+    CHECK(!m.catalog_refresh(true)->find("a"));
+    // an account of ours, trusted for its next releases, then taken off
+    CHECK_OK(m.uninstall("A"));
+    add_release(http, "o/a", "v1.0", {{"a.zip", v1}});
+    ours("\"o\"", loose);
+    CHECK_OK(m.catalog_refresh(true));
+    CHECK_OK(m.install_catalog(rq));
+    CHECK(m.state()->mods["A"].source.locked.empty());
+    add_release(http, "o/a", "v2.0", {{"a.zip", evil}});
+    CHECK(m.check_updates()->front().update_available);   // while it is trusted
+    ours("", "");
+    nothing_new();
+}
+
 TEST(a_version_lock_that_is_half_written_is_not_accepted) {
     const std::string sha(64, 'a');
     auto one = [&](const std::string& source, const std::string& more = "") { return parse_catalog_index(index_json("[{\"id\":\"a\",\"name\":\"A\",\"source\":{\"kind\":\"github\",\"repo\":\"o/a\"" + source + "}" + more + "}]"), "t"); };

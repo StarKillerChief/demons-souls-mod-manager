@@ -129,19 +129,28 @@ ReleaseCheck CoreUpdates::check() {
         if (opt_.log) opt_.log("update check (manager): " + m.error().message);
         return out;
     }
-    release_ = m.value();
-    if (release_) {
-        out.manager_version = release_->manifest.version;
-        out.manager_size = release_->manifest.size;
-        out.notes_en = release_->manifest.notes_en;
-        out.notes_pt = release_->manifest.notes_pt;
-        out.manager_page = release_->page_url;
+    const std::optional<updates::ManagerRelease> found = m.value();
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        release_ = found;
+    }
+    if (found) {
+        out.manager_version = found->manifest.version;
+        out.manager_size = found->manifest.size;
+        out.notes_en = found->manifest.notes_en;
+        out.notes_pt = found->manifest.notes_pt;
+        out.manager_page = found->page_url;
     }
     return out;
 }
 
 updates::StageResult CoreUpdates::prepare(const UpdateProgress& progress, const std::atomic<bool>* cancel) {
-    if (!release_ || !http_) return {updates::Fail::Network, "no release to update to"};
+    std::optional<updates::ManagerRelease> release;
+    {
+        std::lock_guard<std::mutex> l(mu_);
+        release = release_;
+    }
+    if (!release || !http_) return {updates::Fail::Network, "no release to update to"};
     // the updater does not work on a network path (ui/cmdline.hpp): say so now, not after the program has closed
     if (const std::wstring dir = opt_.program_dir.wstring(); dir.size() >= 2 && (dir[0] == L'\\' || dir[0] == L'/') && (dir[1] == L'\\' || dir[1] == L'/'))
         return {updates::Fail::ReadOnly, "the program is on a network path"};
@@ -149,7 +158,7 @@ updates::StageResult CoreUpdates::prepare(const UpdateProgress& progress, const 
     o.program_dir = opt_.program_dir;
     o.exe_name = path_to_utf8(opt_.exe.filename());
     o.current_version = opt_.current_version;
-    auto r = updates::stage_update(*http_, opt_.server, *release_, o, progress, cancel);
+    auto r = updates::stage_update(*http_, opt_.server, *release, o, progress, cancel);
     if (!r.ok() && opt_.log) opt_.log("update: " + r.detail);
     return r;
 }

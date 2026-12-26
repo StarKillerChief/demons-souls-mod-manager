@@ -212,6 +212,7 @@ Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what,
     g.variant_id = what.extra_id.empty() ? what.variant_id : std::string();
     g.extra_id = what.extra_id;
     g.asset_pattern = what.asset.find_first_of("*?") != std::string::npos ? what.asset : std::string();
+    g.certified = e.certified;
     g.sha256 = e.locked_sha256(g.variant_id, g.extra_id);
     if (!g.sha256.empty()) {   // the approved version and no other, whatever was asked for
         if (notes && !what.tag.empty() && what.tag != e.source.tag) notes->push_back("\"" + e.name + "\" was installed in the version we checked (" + e.source.tag + "), not in " + what.tag + ".");
@@ -586,6 +587,33 @@ Result<CatalogInstallOutcome> Manager::install_catalog_unlocked(const CatalogIns
 
 // ------------------------------------------------------------------------------------------------------------ updates
 
+namespace {
+/// What the lists say about the next version of an installed GitHub mod.
+struct NextVersion {
+    const CatalogEntry* entry = nullptr;   // the entry that locks it to an approved file (sha256)
+    std::string sha256;
+    bool refused = false;                  // our list controls it and does not approve anything: no update at all
+};
+
+NextVersion next_version(const CatalogData& lists, const ModSource& src) {
+    NextVersion n;
+    const CatalogEntry* e = src.kind == "github" && !src.catalog.empty() ? lists.find(src.catalog) : nullptr;
+    // another project, or a list the player added answering for a mod of ours, says nothing
+    if (e && (ascii_lower(e->source.repo) != ascii_lower(src.repo) || (src.certified && !e->certified))) e = nullptr;
+    if (e) n.sha256 = e->locked_sha256(src.variant_id, src.extra);
+    if (!n.sha256.empty()) {
+        n.entry = e;
+        return n;
+    }
+    if (!src.locked.empty()) n.refused = true;
+    else if (src.certified) {   // it follows its author's releases only while we trust the account
+        const std::string owner = ascii_lower(src.repo.substr(0, src.repo.find('/')));
+        n.refused = std::none_of(lists.authors.begin(), lists.authors.end(), [&](const std::string& who) { return ascii_lower(who) == owner; });
+    }
+    return n;
+}
+}  // namespace
+
 Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, bool include_nexus) {
     struct Cand {
         std::string name;
@@ -607,7 +635,7 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
     std::vector<UpdateInfo> out;
     if (cands.empty() && nexus_cands.empty()) return out;
     // the next approved version of a locked mod is in our list: it is read again for them
-    if (std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return !c.meta.source.locked.empty(); })) (void)catalog_refresh(true, ctx);
+    if (std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return !c.meta.source.locked.empty() || (c.meta.source.certified && c.meta.source.kind == "github"); })) (void)catalog_refresh(true, ctx);
     {
         std::lock_guard<std::mutex> lock(mu_);
         if (!catalog_) catalog_ = std::make_shared<const CatalogData>(load_catalogs(catalog_options_unlocked(false)));
@@ -624,11 +652,9 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
         u.repo = c.meta.source.repo;
         u.installed_version = c.meta.version;
         // locked to an approved version: the list says what comes next, not the author's page
-        const CatalogEntry* e = c.meta.source.kind == "github" && !c.meta.source.catalog.empty() ? listed->find(c.meta.source.catalog) : nullptr;
-        if (e && ascii_lower(e->source.repo) != ascii_lower(c.meta.source.repo)) e = nullptr;
-        const bool locked = e && !e->locked_sha256(c.meta.source.variant_id, c.meta.source.extra).empty();
-        if (locked || !c.meta.source.locked.empty()) {
-            if (!locked) {
+        const NextVersion next = c.meta.source.kind == "github" ? next_version(*listed, c.meta.source) : NextVersion{};
+        if (const CatalogEntry* e = next.entry; e || next.refused) {
+            if (!e) {
                 u.error = "This mod is not on the list of checked mods any more.";
             } else {
                 u.latest_version = e->source.tag;
@@ -814,15 +840,17 @@ Result<InstallOutcome> Manager::update_mod(const std::string& name, bool allow_u
     GithubInstallRequest g;
     g.repo = meta.source.repo;
     if (!catalog_) catalog_ = std::make_shared<const CatalogData>(load_catalogs(catalog_options_unlocked(false)));
-    const CatalogEntry* listed = meta.source.catalog.empty() ? nullptr : catalog_->find(meta.source.catalog);
-    if (listed && ascii_lower(listed->source.repo) == ascii_lower(meta.source.repo)) g.sha256 = listed->locked_sha256(meta.source.variant_id, meta.source.extra);
+    const NextVersion next = next_version(*catalog_, meta.source);
+    const CatalogEntry* listed = next.entry;
+    g.sha256 = next.sha256;
+    g.certified = meta.source.certified;
     std::string approved_asset;
     if (!g.sha256.empty()) {
         g.tag = listed->source.tag;
         approved_asset = listed->source.asset;
         for (const CatalogVariant& v : listed->variants)
             if (v.id == (meta.source.extra.empty() ? meta.source.variant_id : meta.source.extra) && !v.asset.empty()) approved_asset = v.asset;
-    } else if (!meta.source.locked.empty())
+    } else if (next.refused)
         return make_error(ErrorCode::NotApproved, name, "\"" + name + "\" is not on the list of checked mods any more, so there is nothing to update it to.", "Nothing was changed.",
                           {"\"" + name + "\" saiu da lista de mods conferidos, ent\xC3\xA3o n\xC3\xA3o h\xC3\xA1 vers\xC3\xA3o nova para instalar. Nada mudou."});
     g.asset = !approved_asset.empty() ? approved_asset : !meta.source.asset_pattern.empty() ? meta.source.asset_pattern : meta.source.asset;

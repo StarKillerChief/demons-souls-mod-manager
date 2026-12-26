@@ -27,6 +27,7 @@ struct ModSource {
     std::string extra;              // set when this folder is an optional extra of `catalog`
     std::string asset_pattern;      // the release asset pattern of the choice, to find the same file in a newer release
     std::string locked;             // the SHA-256 it was approved with: only what the list approves next is an update ("" = follows the releases)
+    bool certified = false;         // it came from our own list: only our own list may say what comes next
     std::string options;            // generated mods: "fonts=novas" (what the player chose; reused when it is rebuilt)
 };
 

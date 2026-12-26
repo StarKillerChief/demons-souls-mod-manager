@@ -23,6 +23,7 @@ Json source_json(const ModSource& s) {
     if (!s.extra.empty()) j.set("extra", s.extra);
     if (!s.asset_pattern.empty()) j.set("asset_pattern", s.asset_pattern);
     if (!s.locked.empty()) j.set("locked", s.locked);
+    if (s.certified) j.set("certified", true);
     if (!s.options.empty()) j.set("options", s.options);
     return j;
 }
@@ -42,6 +43,7 @@ ModSource source_from(const Json* j) {
     s.extra = j->str("extra");
     s.asset_pattern = j->str("asset_pattern");
     s.locked = j->str("locked");
+    s.certified = j->bool_or("certified");
     s.options = j->str("options");
     return s;
 }

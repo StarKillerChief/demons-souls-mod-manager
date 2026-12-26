@@ -522,14 +522,14 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
             all.sources.push_back(st);
         }
     }
-    // What we list from anybody else is one approved version: the release and the SHA-256 of each file, or it is not listed.
+    // What we list from anybody else is one approved version: the release and the SHA-256 of each file, or it is not listed. The id stays
+    // taken, so that a list the player added cannot answer for it.
     for (size_t i = all.entries.size(); i-- > 0;) {
         const CatalogEntry& e = all.entries[i];
         if (!e.certified || e.source.kind != "github" || e.fully_locked()) continue;
         const std::string owner = ascii_lower(e.source.repo.substr(0, e.source.repo.find('/')));
         if (std::any_of(all.authors.begin(), all.authors.end(), [&](const std::string& a) { return ascii_lower(a) == owner; })) continue;
         all.warnings.push_back("\"" + e.id + "\" is not listed: it is not locked to an approved version (tag and sha256)");
-        ids.erase(e.id);
         all.entries.erase(all.entries.begin() + std::ptrdiff_t(i));
     }
     // The accounts we trust: a repository of theirs with the topic is listed by itself, with nothing for us to do.
