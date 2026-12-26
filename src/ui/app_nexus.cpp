@@ -36,7 +36,7 @@ void App::refresh_nexus_account(bool validate) {
     ++busy_;
     auto acc = std::make_shared<NexusAccount>();
     const bool checked = state_.nexus_checked;
-    worker_.submit([this, acc, validate, checked] {
+    net_.submit([this, acc, validate, checked] {
         *acc = be_.nexus_account();
         bool did_check = false;
         if (validate && acc->signed_in && !checked) {   // a short request that also tells Premium from free
@@ -85,7 +85,7 @@ void App::nexus_search(bool reset) {
     auto page = std::make_shared<NexusPage>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, q, gen, reset, page, err, ok] {
+    net_.submit([this, q, gen, reset, page, err, ok] {
         *ok = be_.nexus_search(q, *page, *err);
         main_.push([this, q, gen, reset, page, err, ok] {
             --busy_;
@@ -163,7 +163,7 @@ void App::nexus_fetch_thumbs() {
             }
     if (todo->empty()) return;
     ++busy_;
-    worker_.submit([this, todo] {
+    pics_.submit([this, todo] {
         for (const auto& [id, url] : *todo) {
             const std::string name = be_.nexus_thumb(url);
             if (name.empty()) continue;
@@ -201,7 +201,7 @@ void App::fetch_shown_page() {
     if (!r || r->from_nexus() || r->detail_loaded || github_repo_of(r->homepage).empty() || !github_asked_.insert(id).second) return;
     ++busy_;
     auto got = std::make_shared<CatalogRow>();
-    worker_.submit([this, id, got] {
+    net_.submit([this, id, got] {
         const bool ok = be_.github_page(id, *got);
         main_.push([this, id, got, ok] {
             --busy_;
@@ -233,7 +233,7 @@ void App::fetch_missing_covers() {
             if (m.nexus_mod_id <= 0) want(m.catalog, m.page_url);
     for (const auto& [id, repo] : todo) {
         ++busy_;
-        worker_.submit([this, id = id, repo = repo] {
+        pics_.submit([this, id = id, repo = repo] {
             std::vector<MediaRow> list;
             std::string name;
             if (be_.mod_media(0, repo, list))
@@ -310,7 +310,7 @@ void App::nexus_fetch_detail(const std::string& id) {
     auto d = std::make_shared<NexusDetail>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, id, mod_id, d, err, ok] {
+    net_.submit([this, id, mod_id, d, err, ok] {
         *ok = be_.nexus_detail(mod_id, *d, *err);
         main_.push([this, id, d, err, ok] {
             --busy_;
@@ -550,7 +550,7 @@ void App::pump_nxm() {
     ++busy_;
     auto info = std::make_shared<NxmPreview>();
     auto res = std::make_shared<OpResult>();
-    worker_.submit([this, link, info, res] {
+    net_.submit([this, link, info, res] {
         *res = be_.nexus_link_preview(link, *info);
         main_.push([this, link, info, res] {
             --busy_;
@@ -761,7 +761,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         ++busy_;
         auto acc = std::make_shared<NexusAccount>();
         auto res = std::make_shared<OpResult>();
-        worker_.submit([this, key = std::move(key), acc, res]() mutable {
+        net_.submit([this, key = std::move(key), acc, res]() mutable {
             *res = be_.nexus_sign_in(key, *acc);
             std::fill(key.begin(), key.end(), '\0');   // the key does not outlive the call
             main_.push([this, acc, res] {
@@ -797,7 +797,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         ++busy_;
         auto acc = std::make_shared<NexusAccount>();
         auto res = std::make_shared<OpResult>();
-        worker_.submit([this, acc, res] {
+        net_.submit([this, acc, res] {
             *res = be_.nexus_sign_in_sso(nullptr, *acc);
             main_.push([this, acc, res] {
                 --busy_;
@@ -824,7 +824,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         ++busy_;
         auto acc = std::make_shared<NexusAccount>();
         auto res = std::make_shared<OpResult>();
-        worker_.submit([this, acc, res] {
+        net_.submit([this, acc, res] {
             *res = be_.nexus_sign_out(*acc);
             main_.push([this, acc, res] {
                 --busy_;
@@ -847,7 +847,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         ++busy_;
         auto acc = std::make_shared<NexusAccount>();
         auto res = std::make_shared<OpResult>();
-        worker_.submit([this, on, acc, res] {
+        net_.submit([this, on, acc, res] {
             *res = be_.nexus_set_handler(on, *acc);
             main_.push([this, on, acc, res] {
                 --busy_;

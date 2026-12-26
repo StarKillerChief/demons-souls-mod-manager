@@ -220,6 +220,7 @@ struct GithubInstallRequest {
     bool enable = true;              // a catalog's mod lands on
     bool replace = false;
     bool allow_unverified = false;   // accept an asset the API gave no digest for
+    std::string sha256;              // the only file accepted, whatever GitHub says about it ("" = the digest GitHub gives)
     // Recorded with the mod when it comes from the catalog (see ModSource):
     std::string catalog_id, variant_id, extra_id, asset_pattern;
 };

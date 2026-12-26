@@ -773,9 +773,18 @@ Result<InstallOutcome> Manager::install_github_unlocked(const GithubInstallReque
     dr.size = asset->size;
     dr.allow_unverified = rq.allow_unverified;
     dr.label = asset->name;
+    auto changed = [&] {
+        return make_error(ErrorCode::NotApproved, rq.repo, "\"" + asset->name + "\" is not the file we checked: it was changed on its page afterwards. Nothing was installed.",
+                          "Wait until we check the new file.", {"\"" + asset->name + "\" n\xC3\xA3o \xC3\xA9 o arquivo que conferimos: ele foi trocado na p\xC3\xA1gina depois. Nada foi instalado."});
+    };
+    if (!rq.sha256.empty()) {   // an approved version: this file or none
+        if (!asset->sha256.empty() && ascii_lower(asset->sha256) != rq.sha256) return changed();
+        dr.sha256 = rq.sha256;
+        dr.allow_unverified = false;
+    }
     const OpContext dl_ctx = slice(ctx, 5, 65);
     auto dl = download_to_cache(*client, dr, dopt, dl_ctx, 0, 100);
-    if (!dl.ok()) return dl.error();
+    if (!dl.ok()) return !rq.sha256.empty() && dl.error().code == ErrorCode::HashMismatch ? changed() : dl.error();
 
     InstallRequest ir;
     ir.archive = dl->path;
@@ -791,6 +800,7 @@ Result<InstallOutcome> Manager::install_github_unlocked(const GithubInstallReque
     ir.source.catalog = rq.catalog_id;
     ir.source.variant_id = rq.variant_id;
     ir.source.extra = rq.extra_id;
+    ir.source.locked = rq.sha256;
     ir.source.asset_pattern = rq.asset_pattern.empty() ? (wanted.find_first_of("*?") != std::string::npos ? wanted : std::string()) : rq.asset_pattern;
     ir.version = rel->tag;
     return install_unlocked(ir, ctx, 65, 100);
@@ -879,6 +889,7 @@ Result<InstallOutcome> Manager::reinstall(const std::string& name, const OpConte
         gr.variant_id = meta.source.variant_id;
         gr.extra_id = meta.source.extra;
         gr.asset_pattern = meta.source.asset_pattern;
+        gr.sha256 = meta.source.locked;   // the same approved file, not what is there now
         return install_github_unlocked(gr, ctx, 0, 100);
     }
     return make_error(ErrorCode::NotFound, name, "The manager no longer has the files of \"" + name + "\", and there is no release to download them from again.",

@@ -16,8 +16,9 @@ bool game_update_available(const AppState& s);
 /// The INSTALLED Soulbrandt is newer than the highest one this program was tested with.
 bool game_untested(const AppState& s);
 
-/// The notices of the line under the header ("" = none).
-std::string update_notices_html(const AppState& s, const Localizer& loc);
+/// In the strip under the header, where the program's name and version stand while there is nothing newer.
+std::string game_update_button(const AppState& s, const Localizer& loc);
+std::string manager_update_button(const AppState& s, const Localizer& loc);
 /// The dialogs SoulbrandtUpdate, SelfUpdate, SelfUpdating and SelfUpdateFailed.
 std::string update_modal_html(const AppState& s, const Localizer& loc);
 /// The details panel of an adapted mod on an untested Soulbrandt ("" otherwise).

@@ -37,6 +37,7 @@ struct CatalogVariant {
     int64_t file_id = 0;          // nexus: the file
     uint64_t size = 0;
     bool recommended = false;     // the author's pick
+    std::string sha256;           // github: the only file accepted for this choice (see CatalogSource::sha256)
     bool optional = false;        // an extra: any number may be ticked, each is its own folder in the mods list
 };
 
@@ -48,6 +49,9 @@ struct CatalogSource {
     std::string game = "demonssouls";   // nexus
     int64_t mod_id = 0;           // nexus
     std::vector<int64_t> file_ids;      // nexus
+    // An approved version: only this release and only a file with this SHA-256 is installed or offered as an update.
+    std::string tag;              // github: the release
+    std::string sha256;           // github: of the asset, 64 hex digits, lower case (each variant has its own)
 };
 
 struct CatalogEntry {
@@ -79,6 +83,10 @@ struct CatalogEntry {
     /// The mod's folder name.
     std::string folder_name() const;
     bool installable() const { return !soon && (source.kind == "github" || source.kind == "generated" || (source.kind == "nexus" && source.mod_id > 0)); }
+    /// The only SHA-256 accepted for a choice ("" and "" = the entry's own file); "" = not locked to a version.
+    std::string locked_sha256(const std::string& variant_id, const std::string& extra_id) const;
+    /// Every file of the entry names the release and the SHA-256 it was approved with.
+    bool fully_locked() const;
     size_t main_variants() const;
     size_t extra_variants() const;
 };

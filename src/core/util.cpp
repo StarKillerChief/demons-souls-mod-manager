@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "desmm/util.hpp"
 
+#include <mutex>
 #include <algorithm>
 #include <map>
 #include <regex>
@@ -75,6 +76,8 @@ Result<std::string> read_text_file(const fs::path& p, uint64_t max_size) {
 }
 
 Status write_file_atomic(const fs::path& path, std::string_view data) {
+    static std::mutex one_at_a_time;   // the temporary file has a fixed name
+    std::lock_guard<std::mutex> l(one_at_a_time);
     std::error_code ec;
     if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
     fs::path tmp = path;

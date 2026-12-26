@@ -212,6 +212,12 @@ Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what,
     g.variant_id = what.extra_id.empty() ? what.variant_id : std::string();
     g.extra_id = what.extra_id;
     g.asset_pattern = what.asset.find_first_of("*?") != std::string::npos ? what.asset : std::string();
+    g.sha256 = e.locked_sha256(g.variant_id, g.extra_id);
+    if (!g.sha256.empty()) {   // the approved version and no other, whatever was asked for
+        if (notes && !what.tag.empty() && what.tag != e.source.tag) notes->push_back("\"" + e.name + "\" was installed in the version we checked (" + e.source.tag + "), not in " + what.tag + ".");
+        g.tag = e.source.tag;
+        return install_github_unlocked(g, ctx, lo, hi);
+    }
     auto r = install_github_unlocked(g, ctx, lo, hi);
     if (!r.ok() && r.error().code == ErrorCode::ReleaseNotFound && !what.tag.empty()) {
         if (notes) notes->push_back("The version " + what.tag + " of \"" + e.name + "\" is not on GitHub any more, so the latest one was installed.");
@@ -587,6 +593,7 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
     };
     std::vector<Cand> cands, nexus_cands;
     IReleaseResolver* resolver = nullptr;
+    std::shared_ptr<const CatalogData> listed;
     {
         std::lock_guard<std::mutex> lock(mu_);
         refresh_state_unlocked();
@@ -599,6 +606,13 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
     }
     std::vector<UpdateInfo> out;
     if (cands.empty() && nexus_cands.empty()) return out;
+    // the next approved version of a locked mod is in our list: it is read again for them
+    if (std::any_of(cands.begin(), cands.end(), [](const Cand& c) { return !c.meta.source.locked.empty(); })) (void)catalog_refresh(true, ctx);
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!catalog_) catalog_ = std::make_shared<const CatalogData>(load_catalogs(catalog_options_unlocked(false)));
+        listed = catalog_;
+    }
     std::map<std::string, Result<ReleaseInfo>> releases;
     size_t done = 0;
     for (const Cand& c : cands) {
@@ -609,6 +623,27 @@ Result<std::vector<UpdateInfo>> Manager::check_updates(const OpContext& ctx, boo
         u.source_kind = c.meta.source.kind;
         u.repo = c.meta.source.repo;
         u.installed_version = c.meta.version;
+        // locked to an approved version: the list says what comes next, not the author's page
+        const CatalogEntry* e = c.meta.source.kind == "github" && !c.meta.source.catalog.empty() ? listed->find(c.meta.source.catalog) : nullptr;
+        if (e && ascii_lower(e->source.repo) != ascii_lower(c.meta.source.repo)) e = nullptr;
+        const bool locked = e && !e->locked_sha256(c.meta.source.variant_id, c.meta.source.extra).empty();
+        if (locked || !c.meta.source.locked.empty()) {
+            if (!locked) {
+                u.error = "This mod is not on the list of checked mods any more.";
+            } else {
+                u.latest_version = e->source.tag;
+                u.release_url = github_address(e->source.repo) + "/releases/tag/" + e->source.tag;
+                bool comparable = false;
+                compare_versions(e->source.tag, c.meta.version, &comparable);
+                u.update_available = comparable ? is_newer_version(e->source.tag, c.meta.version) : e->source.tag != c.meta.version;
+                if (u.update_available && !c.meta.ignored_update_version.empty() && c.meta.ignored_update_version == e->source.tag) {
+                    u.update_available = false;
+                    u.ignored = true;
+                }
+            }
+            out.push_back(std::move(u));
+            continue;
+        }
         if (!resolver) {
             u.error = "This build has no way to reach the internet.";
             out.push_back(std::move(u));
@@ -778,7 +813,19 @@ Result<InstallOutcome> Manager::update_mod(const std::string& name, bool allow_u
 
     GithubInstallRequest g;
     g.repo = meta.source.repo;
-    g.asset = !meta.source.asset_pattern.empty() ? meta.source.asset_pattern : meta.source.asset;
+    if (!catalog_) catalog_ = std::make_shared<const CatalogData>(load_catalogs(catalog_options_unlocked(false)));
+    const CatalogEntry* listed = meta.source.catalog.empty() ? nullptr : catalog_->find(meta.source.catalog);
+    if (listed && ascii_lower(listed->source.repo) == ascii_lower(meta.source.repo)) g.sha256 = listed->locked_sha256(meta.source.variant_id, meta.source.extra);
+    std::string approved_asset;
+    if (!g.sha256.empty()) {
+        g.tag = listed->source.tag;
+        approved_asset = listed->source.asset;
+        for (const CatalogVariant& v : listed->variants)
+            if (v.id == (meta.source.extra.empty() ? meta.source.variant_id : meta.source.extra) && !v.asset.empty()) approved_asset = v.asset;
+    } else if (!meta.source.locked.empty())
+        return make_error(ErrorCode::NotApproved, name, "\"" + name + "\" is not on the list of checked mods any more, so there is nothing to update it to.", "Nothing was changed.",
+                          {"\"" + name + "\" saiu da lista de mods conferidos, ent\xC3\xA3o n\xC3\xA3o h\xC3\xA1 vers\xC3\xA3o nova para instalar. Nada mudou."});
+    g.asset = !approved_asset.empty() ? approved_asset : !meta.source.asset_pattern.empty() ? meta.source.asset_pattern : meta.source.asset;
     g.name = name;
     g.replace = true;
     g.allow_unverified = allow_unverified;

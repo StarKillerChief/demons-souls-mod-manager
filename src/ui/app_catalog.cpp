@@ -40,7 +40,7 @@ void App::catalog_load(bool network) {
     auto view = std::make_shared<CatalogView>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, network, view, err, ok] {
+    net_.submit([this, network, view, err, ok] {
         *ok = be_.catalog_load(network, *view, *err);
         main_.push([this, view, err, ok] {
             --busy_;
@@ -192,7 +192,7 @@ void App::check_updates_async(bool include_nexus) {
     auto rows = std::make_shared<std::vector<UpdateRow>>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, rows, err, ok, include_nexus] {
+    net_.submit([this, rows, err, ok, include_nexus] {
         *ok = be_.check_updates(*rows, *err, include_nexus);
         main_.push([this, rows, ok, include_nexus] {
             --busy_;

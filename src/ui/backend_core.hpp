@@ -135,7 +135,9 @@ private:
     CoreBackendOptions opt_;
     std::mutex mu_;
     std::mutex secret_mu_;
+    std::mutex log_mu_;
     std::set<std::string> account_names_;
+    std::vector<std::unique_ptr<Manager>> retired_;   // of folders chosen before, kept until the end
     std::unique_ptr<Manager> mgr_;
     std::unique_ptr<RequirementQueue> queue_;   // after mgr_: destroyed first
     Diagnostic open_error_;

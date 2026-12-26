@@ -1501,7 +1501,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                            "--update-test-server", upd_server, "--kit-dir", path_to_utf8(kit), "--lang", lang, "--screen", "library", "--size", "1280x720"};
             uo.log = [](const std::string& line) { std::fprintf(stderr, "%s\n", line.c_str()); };
             upd = std::make_unique<CoreUpdates>(std::move(uo));
-        } else if (fixture && a.has("--updates")) {
+        } else if (fixture) {
             auto fake = std::make_unique<FixtureUpdates>();
             FakeUpdates spec;
             spec.parse(a.get("--updates"), *fake);
@@ -1517,6 +1517,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             upd = std::move(fake);
         }
         if (upd) app.set_updates(upd.get());
+        app.set_offer_update(a.has("--offer-update"));
         if (!app.attach(ctx, (assets / "ui").generic_string())) {
             std::fprintf(stderr, "cannot load assets/ui/main.rml from %s\n", assets.string().c_str());
             rc = 4;
@@ -2185,6 +2186,7 @@ int main(int argc, char** argv) {
     uo.relaunch = relaunch_args(argv8);
     CoreUpdates self_update(std::move(uo));
     app.set_updates(&self_update);
+    app.set_offer_update(true);
     app.start();
     if (updated || undone) app.show_update_result(updated);
     bool confirm_start = args.has("--after-update");

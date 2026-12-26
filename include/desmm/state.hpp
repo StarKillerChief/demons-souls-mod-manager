@@ -26,6 +26,7 @@ struct ModSource {
     std::string variant_id;         // the catalog variant that was chosen ("" = the entry has none)
     std::string extra;              // set when this folder is an optional extra of `catalog`
     std::string asset_pattern;      // the release asset pattern of the choice, to find the same file in a newer release
+    std::string locked;             // the SHA-256 it was approved with: only what the list approves next is an update ("" = follows the releases)
     std::string options;            // generated mods: "fonts=novas" (what the player chose; reused when it is rebuilt)
 };
 

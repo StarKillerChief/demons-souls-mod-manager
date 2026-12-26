@@ -25,7 +25,9 @@ After unpacking and before anything enters the mods folder (and, for a mod built
   nothing is installed and the manager's copy of the download is deleted. This program sends nothing anywhere; what the antivirus itself does
   is up to its own settings. With no antivirus on the PC, the mod is installed without this check and the window says so; with one that does not answer about a file, it is not.
 
-It lowers the risk and does not prove a file harmless. Mods from GitHub are also limited to certified authors (`catalog/README.md`).
+It lowers the risk and does not prove a file harmless. Mods from GitHub are also limited to our own list
+(`catalog/README.md`), where somebody else's mod is one version we examined: its release and the SHA-256 of its file are written there, and any other
+file is refused, also when putting an installed mod back. Only our own account's new releases enter without that.
 
 ## The one thing that is run: the translation builder
 

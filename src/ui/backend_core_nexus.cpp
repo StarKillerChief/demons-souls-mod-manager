@@ -351,9 +351,11 @@ bool CoreBackend::github_page(const std::string& catalog_id, CatalogRow& row) {
     if (!e || e->source.repo.empty()) return false;
     auto p = m->github_page(e->source.repo, e->source.asset);
     if (!p.ok()) return false;
-    row.version = p->version;
-    row.updated = p->updated;
-    row.size = p->size;
+    if (!e->fully_locked()) {   // locked: the card says the approved version, not the newest on the page
+        row.version = p->version;
+        row.updated = p->updated;
+        row.size = p->size;
+    }
     row.downloads = p->downloads;
     row.details = both_languages(p->text);
     return true;

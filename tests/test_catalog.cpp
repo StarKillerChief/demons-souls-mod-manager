@@ -392,7 +392,8 @@ TEST(our_own_list_and_trusted_authors_bring_new_mods_without_a_new_version) {
     http.routes[list] = {Route{200, R"({"schema":1,"name":"Ours","authors":["Friend","not valid!"],"mods":[
         {"id":"unlimited-stamina-out-of-combat","name":"Stamina, new text","source":{"kind":"github","repo":"StarKillerChief/demons-souls-unlimited-stamina-out-of-combat"}},
         {"id":"ptbr","name":"Not this one","source":{"kind":"generated","generator":"ptbr","repo":"StarKillerChief/demons-souls-pt-br","asset":"x.zip"}},
-        {"id":"brand-new","name":"Brand new","source":{"kind":"github","repo":"o/new"}}]})"}};
+        {"id":"brand-new","name":"Brand new","source":{"kind":"github","repo":"o/new","tag":"v1","sha256":"abababababababababababababababababababababababababababababababab"}},
+        {"id":"not-locked","name":"Not locked","source":{"kind":"github","repo":"o/loose"}}]})"}};
     auto repo = [](const char* full, const char* topics, bool fork = false) {
         return std::string("{\"full_name\":\"") + full + "\",\"fork\":" + (fork ? "true" : "false") + ",\"description\":\"About it\",\"pushed_at\":\"2026-12-20T00:00:00Z\",\"topics\":[" + topics + "]}";
     };
@@ -412,6 +413,7 @@ TEST(our_own_list_and_trusted_authors_bring_new_mods_without_a_new_version) {
     CHECK_EQ(cat->find("unlimited-stamina-out-of-combat")->name, std::string("Stamina, new text"));
     CHECK_EQ(cat->find("ptbr")->name, std::string("Tradu\xC3\xA7\xC3\xA3o PT-BR"));   // what runs a program stays the built-in one
     CHECK(cat->find("brand-new"));
+    CHECK(!cat->find("not-locked"));   // somebody else's mod is one approved version, or nothing
     const CatalogEntry* lava = cat->find("demons-souls-better-lava");
     CHECK(lava);
     CHECK_EQ(lava->name, std::string("Better Lava"));
@@ -911,6 +913,87 @@ TEST(update_check_reports_installed_latest_and_what_to_warn_about) {
     add_release(http, "o/a", "v1.2", {{"a.zip", zip_of({file("menu/a.tpf", "a3")})}});
     for (auto& u : m.check_updates().value())
         if (u.name == "A") CHECK(u.update_available);
+}
+
+TEST(somebody_elses_mod_is_locked_to_the_version_we_checked) {
+    Env env;
+    MockHttp http;
+    const std::string list = "https://list.invalid/index.json";
+    const std::string v1 = zip_of({file("menu/a.tpf", "one")}), v2 = zip_of({file("menu/a.tpf", "two")}), bad = zip_of({file("menu/a.tpf", "changed")});
+    auto listed = [&](const std::string& tag, const std::string& sha) {
+        http.routes[list] = {Route{200, R"({"schema":1,"authors":["StarKillerChief"],"mods":[{"id":"a","name":"A","source":{"kind":"github","repo":"o/a","tag":")" + tag + R"(","sha256":")" + sha + "\"}}]}"}};
+    };
+    listed("v1.0", sha256_hex(v1));
+    add_release(http, "o/a", "v1.0", {{"a.zip", v1}});
+    ManagerOptions o = opts_with(env, &http);
+    o.official_catalog = list;
+    auto mr = Manager::open(o);
+    auto& m = *mr.value();
+    CHECK_OK(m.catalog_refresh(true));
+    // the author swaps the file of the approved release: refused before and after GitHub tells its digest
+    CatalogInstallRequest rq;
+    rq.id = "a";
+    rq.allow_unverified = true;
+    for (bool digest : {true, false}) {
+        add_release(http, "o/a", "v1.0", {{"a.zip", bad, digest}});
+        auto r = m.install_catalog(rq);
+        CHECK_ERR(r, ErrorCode::NotApproved);
+        CHECK(!r.error().related.empty());
+        CHECK(!fs::exists(env.mods() / "A"));
+    }
+    // the approved file goes in, also when a newer release exists or a shared code asks for another version
+    add_release(http, "o/a", "v1.0", {{"a.zip", v1}});
+    add_release(http, "o/a", "v2.0", {{"a.zip", v2}});
+    rq.tag = "v2.0";
+    auto in = m.install_catalog(rq);
+    CHECK_OK(in);
+    CHECK_EQ(in->notes.size(), size_t(1));
+    CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("one"));
+    CHECK_EQ(m.state()->mods["A"].source.locked, sha256_hex(v1));
+    // the newer release is not an update until our list has it
+    CHECK(!m.check_updates()->front().update_available);
+    CHECK_OK(m.update_mod("A"));
+    CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("one"));
+    listed("v2.0", sha256_hex(v2));
+    auto up = m.check_updates();
+    CHECK(up->front().update_available);
+    CHECK_EQ(up->front().latest_version, std::string("v2.0"));
+    CHECK_OK(m.update_mod("A"));
+    CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("two"));
+    // putting the same version back without the kept copy: still only the approved file
+    fs::remove_all(m.where().manager_dir / "cache" / "archives");
+    add_release(http, "o/a", "v2.0", {{"a.zip", bad}});
+    CHECK_ERR(m.reinstall("A"), ErrorCode::NotApproved);
+    // taken off the list: nothing is offered and the installed mod stays
+    http.routes[list] = {Route{200, R"({"schema":1,"authors":[],"mods":[]})"}};
+    CHECK(!m.check_updates()->front().update_available);
+    CHECK_ERR(m.update_mod("A"), ErrorCode::NotApproved);
+    CHECK_EQ(th::read_file(env.mods() / "A/menu/a.tpf"), std::string("two"));
+}
+
+TEST(a_version_lock_that_is_half_written_is_not_accepted) {
+    const std::string sha(64, 'a');
+    auto one = [&](const std::string& source, const std::string& more = "") { return parse_catalog_index(index_json("[{\"id\":\"a\",\"name\":\"A\",\"source\":{\"kind\":\"github\",\"repo\":\"o/a\"" + source + "}" + more + "}]"), "t"); };
+    CHECK(one(",\"tag\":\"v1\",\"sha256\":\"" + sha + "\"")->entries.front().fully_locked());
+    CHECK(!one(",\"tag\":\"v1\"")->entries.front().fully_locked());
+    CHECK(one(",\"sha256\":\"" + sha + "\"")->entries.empty());
+    CHECK(one(",\"tag\":\"v1\",\"sha256\":\"abc\"")->entries.empty());
+    const std::string two = ",\"variants\":[{\"id\":\"x\",\"asset\":\"x.zip\",\"sha256\":\"" + sha + "\"},{\"id\":\"y\",\"asset\":\"y.zip\"}]";
+    auto part = one(",\"tag\":\"v1\"", two);
+    CHECK(!part->entries.front().fully_locked());   // every choice needs its own
+    CHECK_EQ(part->entries.front().locked_sha256("x", ""), sha);
+}
+
+/// The list players read today: only our own account is listed by itself, and anybody else's mod is one version we checked.
+TEST(our_published_list_locks_everybody_elses_mods) {
+    const fs::path file = fs::path(DESMM_SOURCE_DIR) / "catalog" / "index.json";
+    auto d = parse_catalog_index(th::read_file(file), "ours");
+    CHECK_OK(d);
+    CHECK(d->warnings.empty());
+    CHECK_EQ(d->authors.size(), size_t(1));
+    CHECK_EQ(d->authors.front(), std::string("StarKillerChief"));
+    for (const CatalogEntry& e : d->entries)
+        if (e.source.kind == "github" && e.source.repo.rfind("StarKillerChief/", 0) != 0) CHECK(e.fully_locked());
 }
 
 TEST(updating_replaces_the_mod_keeps_the_notes_and_makes_a_restore_point) {

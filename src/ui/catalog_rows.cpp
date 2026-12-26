@@ -49,6 +49,7 @@ CatalogRow catalog_row_of(const CatalogEntry& e, const CatalogData& d) {
     }
     r.thumb_url = e.thumbnail;   // a catalog may point at a picture on Nexus's servers
     r.version = e.version;
+    if (e.fully_locked()) r.version = e.source.tag.size() > 1 && (e.source.tag[0] == 'v' || e.source.tag[0] == 'V') && e.source.tag[1] >= '0' && e.source.tag[1] <= '9' ? e.source.tag.substr(1) : e.source.tag;
     r.updated = e.updated;
     r.created = e.created;
     r.kind = e.source.kind;

@@ -224,7 +224,7 @@ void App::fetch_shown_media() {
         }
         ++busy_;
         auto list = std::make_shared<std::vector<MediaRow>>();
-        worker_.submit([this, id, nexus, repo, list] {
+        net_.submit([this, id, nexus, repo, list] {
             const bool ok = be_.mod_media(nexus, repo, *list);
             main_.push([this, id, list, ok] {
                 --busy_;
@@ -252,7 +252,7 @@ void App::fetch_shown_media() {
 void App::fetch_picture(const std::string& id, const std::string& url, bool full) {
     if (url.empty() || !pictures_asked_.insert(id + (full ? "|f|" : "|t|") + url).second) return;
     ++busy_;
-    worker_.submit([this, id, url, full] {
+    pics_.submit([this, id, url, full] {
         const std::string name = be_.nexus_thumb(url);
         main_.push([this, id, url, full, name] {
             --busy_;

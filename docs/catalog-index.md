@@ -14,21 +14,23 @@ Entry: `id` (`[a-z0-9._-]`, unique), `name`, `author`, `description` ({"pt-BR","
 files after), `badge`, `changelog`, `requires` (ids, installed first in the same operation), `conflicts` (ids of mods that get in the way of this one: the player is warned and keeps both or one of them), `contains` (ids this mod already has inside: the same warning, and this one is put higher in the order), `soon`, `hidden`,
 `source`, `variants`.
 
-Sources: `{"kind":"github","repo":"owner/name","asset":"Mod-*.zip"}` (the asset may use `*` and `?`);
+Sources: `{"kind":"github","repo":"owner/name","asset":"Mod-*.zip","tag":"v1.0","sha256":"..."}` (the asset may use `*` and `?`; `tag` and
+`sha256` lock the entry to one approved file: anything else is refused (`mod.not_approved`) and updates follow the entry, not the author's latest
+release. In our own list they are required for every account outside `authors`; with variants, each one carries its own `sha256`);
 `{"kind":"nexus","game":"demonssouls","mod_id":N,"file_ids":[...]}` (installs through the Nexus client when the player is signed in
 to Nexus, see `docs/nexus.md`; the first of `file_ids`, or the variant's `file_id`, is the file, `optional` variants are extras;
 the Nexus mods the Explore tab finds by itself are not listed in any index); `{"kind":"generated","generator":"ptbr","repo":"...","asset":"..."}` (files built on the player's
 PC; the generator, the program it runs and the one repository it may download from are fixed in the manager, so an index
 cannot make it run anything); no source = a listing that links to the author's page.
 
-Variants: `{"id","label","description","asset","file_id","size","recommended","optional"}`. Variants without `optional`
+Variants: `{"id","label","description","asset","sha256","file_id","size","recommended","optional"}`. Variants without `optional`
 are exclusive choices; `optional` ones are extras, each installed as its own folder just above the mod.
 
 Collections: `{"id","name","author","description","items":[{"id","version","variant","extras","options","on"}]}` in load
 order. Entries that fail validation are skipped with a warning; one bad entry never hides the rest.
 
 The official list is `catalog/index.json` of this repository, read when Explore opens (at most a few minutes old). It goes first, so it can also
-correct the entries the program carries (the PT-BR translation and the stamina mod). Its `authors` are GitHub accounts whose repositories with the topic
+correct the entries the program carries (the PT-BR translation and the stamina mod). Its `authors` are our own GitHub accounts, whose repositories with the topic
 `soulbrandt-mod` and a `soulbrandt-mod.json` file are listed by themselves; `authors` in any other catalog is ignored. See [catalog/README.md](../catalog/README.md).
 
 More catalogs may be configured (`<data>\mods-manager\catalogs.json`, edited in Explore > Catalogs); the first entry

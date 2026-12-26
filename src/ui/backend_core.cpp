@@ -85,7 +85,7 @@ ErrorInfo CoreBackend::to_error(const Diagnostic& d) {
     e.message = d.message;
     e.hint = d.hint;
     if (d.code == ErrorCode::NexusRateLimited && !d.related.empty()) e.subject = d.related.front();   // the seconds to wait
-    if ((d.code == ErrorCode::ModIncompatible || d.code == ErrorCode::ModUnsafe) && !d.related.empty()) e.detail_pt = d.related.front();   // the analysis's PT-BR sentence
+    if ((d.code == ErrorCode::ModIncompatible || d.code == ErrorCode::ModUnsafe || d.code == ErrorCode::NotApproved) && !d.related.empty()) e.detail_pt = d.related.front();   // the analysis's PT-BR sentence
     return e;
 }
 
@@ -156,11 +156,13 @@ fs::path CoreBackend::log_path() {
 void CoreBackend::log(const std::string& line) {
     const fs::path p = log_path();
     if (p.empty()) return;
+    const std::string text = scrub(line);
+    std::lock_guard<std::mutex> l(log_mu_);
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     if (fs::exists(p, ec) && fs::file_size(p, ec) > (1u << 20)) fs::rename(p, p.string() + ".1", ec);   // one old copy, 1 MB each
     std::ofstream f(p, std::ios::app);
-    f << format_stamp(unix_now()) << ' ' << scrub(line) << '\n';
+    f << format_stamp(unix_now()) << ' ' << text << '\n';
 }
 
 // --- setup ----------------------------------------------------------------------------------------------------------
@@ -191,7 +193,7 @@ SetupInfo CoreBackend::choose_program(const std::string& dir) {
     {
         std::lock_guard<std::mutex> l(mu_);
         queue_.reset();   // it refers to the manager
-        mgr_.reset();
+        if (mgr_) retired_.push_back(std::move(mgr_));   // a question to the internet may still be using it
         if (!dir.empty()) opt_.locate.program_dir = dir;
     }
     return setup_info();

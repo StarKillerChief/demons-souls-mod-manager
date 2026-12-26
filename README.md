@@ -51,7 +51,7 @@
 
 ## Download
 
-There is no public release yet: the program is being tested. Use **Watch → Custom → Releases** on this page to hear about the first one.
+**The public launch has not happened yet.** There is a [test version](https://github.com/StarKillerChief/demons-souls-mod-manager/releases) for anyone who wants to try it early: it works, but may have rough edges. Use **Watch → Custom → Releases** on this page to hear about new versions.
 
 You will need Windows 10 or 11 and [Soulbrandt](https://github.com/JonathanDC64/Soulbrandt) 0.2.0 or later, set up with your own copy of the game.
 

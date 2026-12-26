@@ -466,7 +466,7 @@ void RequirementQueue::fail_item(size_t i, const Diagnostic& d) {
         it.error = d.code;
         it.message = d.message;
         it.hint = d.hint;
-        it.message_pt = (d.code == ErrorCode::ModIncompatible || d.code == ErrorCode::ModUnsafe) && !d.related.empty() ? d.related.front() : std::string();
+        it.message_pt = (d.code == ErrorCode::ModIncompatible || d.code == ErrorCode::ModUnsafe || d.code == ErrorCode::NotApproved) && !d.related.empty() ? d.related.front() : std::string();
     }
     save_unlocked();
 }

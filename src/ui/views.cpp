@@ -321,7 +321,7 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
             if (pt && !e.detail_pt.empty()) return loc.tr("err.incompatible", {e.detail_pt});
             return loc.tr("err.incompatible", {e.message});
         }
-        case 83: return loc.language().compare(0, 2, "pt") == 0 && !e.detail_pt.empty() ? e.detail_pt : e.message;   // which file, and what was found
+        case 83: case 84: return loc.language().compare(0, 2, "pt") == 0 && !e.detail_pt.empty() ? e.detail_pt : e.message;   // which file, and what was found
         case 81: key = "err.convert_mismatch"; break;
         case 82: key = "err.convert_damaged"; break;
         case 70: key = "err.generated"; break;
@@ -463,11 +463,15 @@ std::string view_brand(const AppState& s, const Localizer& loc) {
 std::string view_gamepill(const AppState& s, const Localizer& loc) {
     std::string h;
     const std::string ver = s.program_version.empty() ? "" : " " + html_escape(s.program_version);
-    if (s.screen == Screen::Setup && !s.setup.program_found) return "";
-    if (s.lib.game_running)
-        h += "<span class=\"pill\"><span class=\"dot warn\"></span>Soulbrandt" + ver + " · <b class=\"warnc\">" + html_escape(loc.tr("pill.running")) + "</b></span>";
-    else
-        h += "<span class=\"pill\"><span class=\"dot\"></span>Soulbrandt" + ver + "</span>";
+    const bool setup = s.screen == Screen::Setup;
+    // both versions, always; a newer one turns the name into the button that updates it
+    if (!setup || s.setup.program_found) {
+        const std::string dot = std::string("<span class=\"dot") + (s.lib.game_running ? " warn" : "") + "\"></span>";
+        const std::string open = s.lib.game_running ? " · <b class=\"warnc\">" + html_escape(loc.tr("pill.running")) + "</b>" : std::string();
+        h += "<span class=\"pill\">" + dot + (!setup && game_update_available(s) ? game_update_button(s, loc) : "Soulbrandt" + ver) + open + "</span>";
+    }
+    if (!setup && manager_update_available(s)) h += "<span class=\"pill\">" + manager_update_button(s, loc) + "</span>";
+    else if (!s.upd.current.empty()) h += "<span class=\"pill\">DS Mod Manager " + html_escape(s.upd.current) + "</span>";
     if (s.screen != Screen::Setup) h += "<span class=\"profile\">" + html_escape(loc.tr("profile")) + " <span class=\"profname\">" + html_escape(loc.tr("profile.default")) + "</span></span>";
     return h;
 }
@@ -517,7 +521,8 @@ std::string view_nav(const AppState& s, const Localizer& loc) {
     h += "<div class=\"nxchip pcchip dashed\" data-act=\"pcpick\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.pcpick")) + "\">" + kDashFrame + ico("plus") + "<span class=\"lbl\">" + html_escape(loc.tr("pc.btn")) + "</span></div>";
     const NexusAccount& a = s.nexus;
     const std::string label = a.signed_in ? (a.user_known ? loc.tr("nxa.chip.in", {short_name(a.name, 12)}) : loc.tr("nxa.chip.saved")) : loc.tr("nxa.chip.out");
-    h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\"><span class=\"nxl\">" + html_escape(label) + "</span><span class=\"nxs\">Nexus</span></div></div>";
+    h += std::string("<div class=\"nxchip") + (a.signed_in ? " on" : "") + "\" data-act=\"nxlogin\" data-nav=\"tabs\" data-hint=\"" + html_escape(loc.tr("hint.nxlogin")) + "\"><span class=\"nxl\">" + html_escape(label) + "</span><span class=\"nxs\">Nexus</span></div>";
+    h += "</div>";
     return h;
 }
 
@@ -568,7 +573,6 @@ std::string view_prompts(const AppState& s, const Localizer& loc) {
         h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr("prompt.select"));
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Toggle), loc.tr("prompt.toggle"));
         if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
-        h += prompt_item(glyph(s, Pr::TabPrev) + glyph(s, Pr::TabNext), loc.tr("prompt.tabs"));
         const bool pad_update = (s.prompt == "ps" || s.prompt == "xbox") && manager_update_available(s);   // View / Select opens the update then
         h += prompt_item(glyph(s, Pr::Select), loc.tr(pad_update ? "up.mm.go" : "prompt.pcpick"), true);
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
@@ -593,8 +597,9 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
         h += btn("small report", "help", "foot", ico("flag") + html_escape(loc.tr("help.title")));   // the highlighted way to ask for help
         if (!pad) h += "<span class=\"link lkopen\" data-act=\"openmods\" data-nav=\"foot\">" + html_escape(loc.tr("foot.openmods")) + "</span>";
     }
-    if (!pad && s.screen != Screen::Setup) h += "<span class=\"link lklang\" data-act=\"langs\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("lang.hint")) + "\">" + ico("lang") + html_escape(loc.tr("lang.title")) + "</span>";
     if (!pad || s.screen == Screen::Setup) h += "<span class=\"link\" data-act=\"about\" data-nav=\"foot\">" + html_escape(loc.tr("about")) + "</span>";
+    // the last thing on the right, with every device (a controller also has it in the quick menu, L1)
+    if (s.screen != Screen::Setup) h += "<span class=\"link lklang\" data-act=\"langs\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("lang.hint")) + "\">" + ico("lang") + "<span class=\"lt\">" + html_escape(loc.tr("lang.title")) + "</span></span>";
     return h;
 }
 
@@ -998,6 +1003,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
 }
 
 std::string library_html(const AppState& s, const Localizer& loc) {
+    if (!s.lib_loaded && s.lib.mods.empty()) return "<div class=\"body\"><div class=\"main\"><p class=\"reading\">" + html_escape(loc.tr("lib.reading")) + "</p></div></div>";
     if (s.lib.mods.empty()) return empty_html(s, loc);
     size_t on = 0, offline = 0;
     for (const auto& m : s.lib.mods) {
@@ -1081,7 +1087,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
 std::string restore_html(const AppState& s, const Localizer& loc) {
     const int64_t now = int64_t(std::time(nullptr));
     std::string h = "<div class=\"body\"><div class=\"main\"><div class=\"actions\">" + big_button("bred wide", "rpnew", "flag", loc.tr("rp.create"), loc.tr("rp.intro")) + "</div><div class=\"pane\"><div class=\"scroll\" id=\"listscroll\">";
-    if (s.restore.empty()) h += "<p class=\"muted\">" + html_escape(loc.tr("rp.none")) + "</p>";
+    if (s.restore.empty()) h += "<p class=\"muted\">" + html_escape(loc.tr(s.restore_loaded ? "rp.none" : "rp.reading")) + "</p>";
     for (size_t i = 0; i < s.restore.size(); ++i) {
         const auto& r = s.restore[i];
         const RestoreGroup g = restore_group(loc, s.restore, i, now);
@@ -1343,8 +1349,8 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string body;
             body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
             body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
-            if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83 && s.lang.compare(0, 2, "en") != 0) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.code", {std::to_string(m.error.code)})) + "</p>";   // the core's sentence is English
-            else if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
+            if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83 && m.error.code != 84 && s.lang.compare(0, 2, "en") != 0) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.code", {std::to_string(m.error.code)})) + "</p>";   // the core's sentence is English
+            else if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83 && m.error.code != 84) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
             // the next step, as a button, from the cause (BUG-005): wait, try again, or go to the page
             int status = 0;

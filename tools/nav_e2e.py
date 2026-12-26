@@ -378,7 +378,7 @@ def t02(size):
     if size == SIZES[0]:
         # the test kit's .bat starts the real core with --program pointing at a stand-in Soulbrandt it creates (BUG-002 fixed
         # there): read the .bat, then start the window the way it does
-        bat = os.path.join(os.environ.get("DESMM_TEST_KIT", r"C:\BoletariaWork\desmm-teste"), "Abrir gerenciador (teste).bat")
+        bat = os.path.join(os.environ.get("DESMM_TEST_KIT", r"C:\BoletariaWork\desmm-teste"), "Abrir com pasta vazia (como na primeira vez).bat")
         bat_text = open(bat, encoding="utf-8", errors="replace").read() if os.path.exists(bat) else ""
         has_fake = "--program" in bat_text and "release-info.txt" in bat_text
         kit_root = os.path.join(SCRATCH, "t02-kit")
@@ -967,10 +967,10 @@ def inside(rect, size):
 
 def t16(size):
     T = "T-16"
-    st = run(T, size, "notices", "library", ["probe #upnotes .upn, #ctxbar .btn, #upnotes .kc, #upnotes .upt", "probe #ctxtext", "navdump", "edges"], extra=["--updates", BOTH])
+    st = run(T, size, "notices", "library", ["probe #gamepill .pill, #ctxbar .btn, #gamepill .kc", "probe #ctxtext", "navdump", "edges"], extra=["--updates", BOTH])
     parts = probed(st[1])
-    rows = probed(st[1], "upn")
-    check(T, size, "two", "os dois avisos aparecem juntos", len(rows) == 2, "%d" % len(rows), shot=shot_of(st[1]))
+    rows = probed(st[1], "upb")
+    check(T, size, "two", "os dois botões de atualizar aparecem juntos", len(rows) == 2, "%d" % len(rows), shot=shot_of(st[1]))
     cut = [p.get("label", "") for p in parts if p.get("visible_frac", 0) < 0.999 or not inside(p["rect"], size)]
     check(T, size, "cut", "nada dos avisos fica cortado", not cut, ", ".join(cut), shot=shot_of(st[1]))
     over = len(rows) == 2 and rects_overlap(rows[0]["rect"], rows[1]["rect"])
@@ -991,6 +991,17 @@ def t16(size):
     check(T, size, "view", "View/Back abre a mesma confirmação e não a janela de instalar", st[3]["modal"] == opened and not st[3]["events"] and st[4]["modal"] == 0, str(st[3]["events"]), shot=shot_of(st[3]))
     check(T, size, "button", "o botão Atualizar abre a mesma confirmação", st[5]["modal"] == opened, str(st[5]["modal"]), shot=shot_of(st[5]))
     check(T, size, "game", "o botão Ver abre o aviso do Soulbrandt (outro diálogo)", st[7]["modal"] not in (0, opened), str(st[7]["modal"]), shot=shot_of(st[7]))
+    st = run(T, size, "noupdate", "library", ["key U", "pad back"], extra=["--updates", "installed=0.2.2"])
+    st = run(T, size, "offer", "library", ["pad b", "probe #gamepill .btn", "pad down"], extra=["--updates", BOTH, "--offer-update"], pad="ps5")
+    check(T, size, "offer", "ao abrir com versão nova, a primeira coisa é a pergunta; círculo fecha e os botões ficam na faixa", st[0]["modal"] == opened and st[1]["modal"] == 0 and len(probed(st[2])) == 2 and st[3]["modal"] == 0, str([s["modal"] for s in st]), shot=shot_of(st[0]))
+    st = run(T, size, "strip", "library", ["probe #gamepill .pill", "pad down", "pad up", "probe .lklang", "move-id foot|langs", "click-id foot|langs"], extra=["--updates", "installed=0.2.2"], pad="ps5")
+    names = [p.get("label", "") for p in probed(st[1])]
+    check(T, size, "strip", "a faixa mostra as duas versões", len(names) == 2 and "Soulbrandt 0.2.2" in names[0] and "DS Mod Manager 0.1" in names[1], str(names), shot=shot_of(st[1]))
+    st2 = run(T, size, "foot-fit", "library", ["probe #foot .pr, #foot .fogsw, #foot .fmore, #foot .report, #foot .lklang"], extra=["--updates", BOTH], pad="ps5")
+    bar = [p for p in probed(st2[1]) if p["rect"][2] > 0 and p.get("visible_frac", 0) > 0]
+    hit = [a["label"] + " / " + b["label"] for i, a in enumerate(bar) for b in bar[i + 1:] if rects_overlap(a["rect"], b["rect"])]
+    check(T, size, "foot-fit", "nada do rodapé fica por cima de outra coisa", len(bar) >= 6 and not hit, "%d %s" % (len(bar), hit), shot=shot_of(st2[1]))
+    check(T, size, "lang", "o atalho de idioma fica à vista no rodapé com o controle e abre a lista", st[6]["modal"] != 0 and probed(st[4])[0]["rect"][2] > 10 and inside(probed(st[4])[0]["rect"], size), "", shot=shot_of(st[6]))
     st = run(T, size, "noupdate", "library", ["key U", "pad back"], extra=["--updates", "installed=0.2.2"])
     check(T, size, "u-off", "sem atualização, U não faz nada", st[1]["modal"] == 0, str(st[1]["modal"]), shot=shot_of(st[1]))
     st = run(T, size, "typing", "explore", ["click-id filters|input", "type u", "key U"], extra=["--updates", BOTH])

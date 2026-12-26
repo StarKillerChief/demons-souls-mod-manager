@@ -53,7 +53,7 @@ bool MainQueue::empty() {
     return q_.empty();
 }
 
-Worker::Worker(bool sync) : sync_(sync) {
+Worker::Worker(bool sync, bool drop_waiting) : sync_(sync), drop_waiting_(drop_waiting) {
     if (!sync_) th_ = std::thread([this] { loop(); });
 }
 
@@ -61,6 +61,7 @@ Worker::~Worker() {
     {
         std::lock_guard<std::mutex> l(mu_);
         stop_ = true;
+        if (drop_waiting_) q_.clear();
     }
     cv_.notify_all();
     if (th_.joinable()) th_.join();
@@ -127,7 +128,7 @@ private:
 // --- construction ---------------------------------------------------------------------------------------------------
 
 App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platform, bool sync_worker)
-    : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker) {
+    : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker), net_(sync_worker, true), pics_(sync_worker, true) {
     state_.lang = settings_.lang;
     state_.play_ask = settings_.play_ask;
     state_.fog_paused = settings_.fog_paused;
@@ -223,7 +224,6 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("wtitle")) set_inner(t, view_titlebar_title(loc_));
     set_inner(element("brand"), view_brand(state_, loc_));
     set_inner(element("gamepill"), view_gamepill(state_, loc_));
-    set_inner(element("upnotes"), update_notices_html(state_, loc_));
     set_inner(element("navhost"), view_nav(state_, loc_));
     set_inner(element("play"), view_play(state_, loc_));
     set_inner(element("screen"), view_screen(state_, loc_));
@@ -731,20 +731,21 @@ void App::fit_height() {
     win->SetClass("tiny", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1160.f);
 }
 
-// The line under the header with update notices: they never overlap or get cut. The profile name goes first, then (with both
-// notices) the game's pill, and the caption when it would not fit whole.
+// The line under the header: the versions (or their update buttons) are never cut. The profile name goes first, then the caption when it
+// would not fit whole.
 void App::fit_ctx() {
     Rml::Element* win = element("win");
     Rml::Element* text = element("ctxtext");
     if (!win || !text || !ctx_) return;
-    const bool game = game_update_available(state_) && state_.screen != Screen::Setup;
-    const bool mm = manager_update_available(state_) && state_.screen != Screen::Setup;
-    win->SetClass("un1", game || mm);
-    win->SetClass("un2", game && mm);
+    win->SetClass("un1", false);
     win->SetClass("un3", false);
-    if (!game && !mm) return;
-    ctx_->Update();
-    if (text->GetScrollWidth() > text->GetClientWidth() + 1.f) win->SetClass("un3", true);
+    auto cut = [&] {
+        ctx_->Update();
+        return text->GetScrollWidth() > text->GetClientWidth() + 1.f;
+    };
+    if (!cut()) return;
+    win->SetClass("un1", true);
+    if (cut()) win->SetClass("un3", true);
 }
 
 void App::sync_prompt_style() {
@@ -1195,6 +1196,7 @@ void App::refresh_restore(bool reload_diff) {
         main_.push([this, rows, err, ok, reload_diff] {
             --busy_;
             if (*ok) {
+                state_.restore_loaded = true;
                 state_.restore = std::move(*rows);
                 if (state_.rsel >= int(state_.restore.size())) state_.rsel = std::max(0, int(state_.restore.size()) - 1);
                 if (restore_focus_) {   // after a deletion the focus goes to the point that took the place
@@ -2058,6 +2060,7 @@ bool App::update(double dt) {
     const int ran = main_.drain();
     if (ran) dirty_ = true;
     pump_nxm();   // a link that waited for a dialog to close
+    offer_self_update();
     tick_nexus_flow(dt);
     tick_queue_dialog(dt);
     poll_in_ -= dt;

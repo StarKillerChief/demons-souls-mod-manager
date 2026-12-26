@@ -21,7 +21,7 @@ void App::req_fetch_selected() {
     ++busy_;
     auto plan = std::make_shared<ReqPlanUi>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, id, mod, plan, ok] {
+    net_.submit([this, id, mod, plan, ok] {
         *ok = be_.requirement_plan(mod, *plan);
         main_.push([this, id, plan, ok] {
             --busy_;

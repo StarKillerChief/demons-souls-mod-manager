@@ -61,14 +61,14 @@ private:
 /// One background thread running tasks in order. In `sync` mode (snapshots) a task runs at once on the caller.
 class Worker {
 public:
-    explicit Worker(bool sync);
+    explicit Worker(bool sync, bool drop_waiting = false);   // drop_waiting: what has not started is forgotten when the program closes
     ~Worker();
     void submit(std::function<void()> fn);
     bool sync() const { return sync_; }
 
 private:
     void loop();
-    bool sync_;
+    bool sync_, drop_waiting_;
     bool stop_ = false;
     std::mutex mu_;
     std::condition_variable cv_;
@@ -165,6 +165,8 @@ public:
     void show_update_result(bool ok);
     /// Snapshots: the progress dialog stays open half way, for its picture.
     void set_hold_self_update(bool hold) { hold_self_update_ = hold; }
+    /// The program opened with a newer version waiting: ask once, before anything else.
+    void set_offer_update(bool on) { offer_update_ = on; }
     /// Test hook: the header's current squeeze level (0 = everything shown; see fit_header).
     int header_level() const { return header_level_; }
     int footer_level() const { return footer_level_; }
@@ -357,8 +359,10 @@ private:
     // --- newer versions (app_updates.cpp) ---
     UpdateService* updates_ = nullptr;
     bool hold_self_update_ = false;
+    bool offer_update_ = false, offer_due_ = false;
     void check_releases_async();
     bool do_update_action(const std::vector<std::string>& p);
+    void offer_self_update();
     void open_self_update();
     void start_self_update();
     void fit_ctx();
@@ -375,7 +379,9 @@ private:
     std::shared_ptr<std::atomic<bool>> abort_ = std::make_shared<std::atomic<bool>>(false);
     std::unique_ptr<NexusFlow> flow_;   // before worker_: the worker stops first
     double flow_tick_ = 0;
-    Worker worker_;
+    Worker worker_;                   // the mods folder: one thing at a time
+    Worker net_;                      // questions to the internet, so that the lists on this PC never wait for them
+    Worker pics_;                     // pictures: many, and none is urgent
     int busy_ = 0;                    // background tasks in flight (not jobs with progress)
 
     Rml::Context* ctx_ = nullptr;

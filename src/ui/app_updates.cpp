@@ -20,16 +20,25 @@ void App::check_releases_async() {
     state_.upd.checking = true;
     ++busy_;
     auto found = std::make_shared<ReleaseCheck>();
-    worker_.submit([this, found] {
+    net_.submit([this, found] {
         *found = updates_->check();
         main_.push([this, found] {
             --busy_;
             state_.upd.checking = false;
             if (state_.upd.busy) return;
             state_.upd.rel = *found;   // offline: empty, and nothing is said
+            offer_due_ = offer_update_ && manager_update_available(state_);
+            offer_update_ = false;
             rebuild_regions();
         });
     });
+}
+
+/// The newer version is the first thing asked, as soon as nothing else is on the screen or running. "Later" leaves the button in the strip.
+void App::offer_self_update() {
+    if (!offer_due_ || state_.modal.kind != ModalKind::None || state_.screen == Screen::Setup || state_.osk.open || state_.viewer.open || !state_.jobs.empty() || (flow_ && flow_->active())) return;
+    offer_due_ = false;
+    open_self_update();
 }
 
 /// Said once, when the program opens again after an update (or after one that was undone).
@@ -38,6 +47,7 @@ void App::show_update_result(bool ok) {
         set_toast(loc_.tr("up.done", {state_.upd.current}));
         state_.toast_check = true;
     } else {
+        offer_update_ = offer_due_ = false;   // it was just tried
         set_toast(loc_.tr("up.undone", {state_.upd.current}));
     }
     set_inner(element("toastbox"), view_toast(state_, loc_));

@@ -4,6 +4,10 @@
 #include "ui/osk.hpp"
 #include "ui/video_player.hpp"
 #include "ui/platform_ui.hpp"
+#include <thread>
+#include <functional>
+#include <chrono>
+#include <atomic>
 #include <filesystem>
 #include <algorithm>
 #include <cstdlib>
@@ -309,6 +313,9 @@ TEST(views_offline_mod_warns_and_empty_library_shows_the_three_steps) {
     s.lib.mods.front().on = false;   // nothing that changes gameplay is on: the look-only wording again
     CHECK(view_screen(s, l).find("No servidor padr\xC3\xA3o, o jogo fica offline.") == std::string::npos);
     s.lib.mods.clear();
+    CHECK(view_screen(s, l).find("Lendo seus mods") != std::string::npos);   // not read yet: never the first page
+    CHECK(view_screen(s, l).find("Nenhum mod instalado ainda") == std::string::npos);
+    s.lib_loaded = true;
     const std::string e = view_screen(s, l);
     CHECK(e.find("Nenhum mod instalado ainda") != std::string::npos);
     CHECK(e.find("class=\"how\"") != std::string::npos);
@@ -1108,6 +1115,73 @@ TEST(ui_nav_graph_the_footer_is_only_entered_from_above) {
     CHECK(g.focus("f1"));
     CHECK(g.move(Dir::Right));   // inside the footer, sideways works as ever
     CHECK_EQ(g.focused(), std::string("f2"));
+}
+
+TEST(the_restore_points_do_not_wait_for_the_internet) {
+    struct SlowNet : FixtureBackend {
+        std::atomic<bool> asked{false}, go{false};
+        void hold() {
+            asked = true;
+            for (int i = 0; i < 1000 && !go; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        bool nexus_search(const NexusQuery& q, NexusPage& p, ErrorInfo& e) override {
+            hold();
+            return FixtureBackend::nexus_search(q, p, e);
+        }
+    } be;
+    Localizer l = load_loc();
+    App app(be, l, AppSettings{}, Platform{}, false);   // the real queues
+    const auto until = [&](const std::function<bool()>& f) {
+        for (int i = 0; i < 500 && !f(); ++i) {
+            app.update(0.01);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return f();
+    };
+    app.dispatch("go|explore");
+    CHECK(until([&] { return be.asked.load(); }));
+    CHECK(!app.state().restore_loaded);
+    app.dispatch("go|restore");
+    CHECK(until([&] { return app.state().restore_loaded; }));   // Nexus has not answered yet
+    CHECK(!app.state().restore.empty());
+    CHECK(!app.state().ex.nexus_loaded);
+    be.go = true;
+    CHECK(until([&] { return app.state().ex.nexus_loaded; }));
+}
+
+TEST(a_newer_manager_is_offered_once_when_the_program_opens) {
+    Localizer l = load_loc();
+    const auto opened = [&](bool offer, const char* version, bool undone = false) {
+        FixtureBackend be(Fixture::Library);
+        FixtureUpdates up;
+        up.answer.manager_version = version;
+        AppSettings set;
+        set.setup_done = true;
+        App app(be, l, set, Platform{}, true);
+        app.set_updates(&up);
+        app.set_offer_update(offer);
+        app.start();
+        if (undone) app.show_update_result(false);
+        for (int i = 0; i < 5; ++i) app.update(0.05);
+        const bool asked = app.state().modal.kind == ModalKind::SelfUpdate;
+        if (asked) {
+            const std::string html = view_modal(app.state(), l);
+            CHECK(html.find("Quer atualizar agora?") != std::string::npos);
+            CHECK(html.find("Depois") != std::string::npos);
+            app.dispatch("close");
+            for (int i = 0; i < 5; ++i) app.update(0.05);
+            CHECK(app.state().modal.kind == ModalKind::None);   // "Later" is not asked again
+        }
+        const std::string strip = view_gamepill(app.state(), l);
+        CHECK_EQ(strip.find("selfupd") != std::string::npos, *version != 0);
+        if (!*version) CHECK(strip.find("DS Mod Manager 0.1") != std::string::npos);
+        CHECK_EQ(up.prepared, 0);
+        return asked;
+    };
+    CHECK(opened(true, "0.2"));
+    CHECK(!opened(true, ""));
+    CHECK(!opened(false, "0.2"));
+    CHECK(!opened(true, "0.2", true));   // it was just tried and undone
 }
 
 TEST(ui_requirements_ask_first_and_only_this_mod_leaves_the_others) {

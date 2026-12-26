@@ -14,7 +14,7 @@ namespace desmm::ui {
 // Profile: the same, with a me3 mod profile deciding (the list is read only).
 enum class Fixture { Library, Found, Empty, FirstDone, Open, Program, Profile, Merged, His, Clash };
 
-class FixtureBackend final : public Backend {
+class FixtureBackend : public Backend {
 public:
     explicit FixtureBackend(Fixture f = Fixture::Library);
 

@@ -62,17 +62,12 @@ bool has_translation(const AppState& s) {
 
 }  // namespace
 
-std::string update_notices_html(const AppState& s, const Localizer& loc) {
-    if (s.screen == Screen::Setup) return "";
-    std::string h;
-    if (game_update_available(s))
-        h += "<div class=\"upn sb\"><span class=\"upt\">" + html_escape(loc.tr("up.game.notice", {s.upd.rel.game_version})) + "</span>" + btn("small", "gameupd", "ctx", html_escape(loc.tr("up.game.see"))) + "</div>";
-    if (manager_update_available(s)) {
-        if (!h.empty()) h += "<span class=\"upsep\"></span>";
-        h += "<div class=\"upn mm\"><span class=\"upt\">" + html_escape(loc.tr("up.mm.notice", {s.upd.rel.manager_version})) + "</span>" + update_glyph(s) +
-             btn("small primary", "selfupd", "ctx", html_escape(loc.tr("up.mm.go"))) + "</div>";
-    }
-    return h;
+std::string game_update_button(const AppState& s, const Localizer& loc) {
+    return "<button class=\"btn small upb\" data-act=\"gameupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.game.hint", {s.program_version})) + "\">" + ico("refresh") + html_escape(loc.tr("up.game.btn", {s.upd.rel.game_version})) + "</button>";
+}
+
+std::string manager_update_button(const AppState& s, const Localizer& loc) {
+    return update_glyph(s) + "<button class=\"btn small primary upb\" data-act=\"selfupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.mm.hint", {s.upd.current})) + "\">" + ico("refresh") + html_escape(loc.tr("up.mm.btn", {s.upd.rel.manager_version})) + "</button>";
 }
 
 std::string update_modal_html(const AppState& s, const Localizer& loc) {
@@ -95,7 +90,7 @@ std::string update_modal_html(const AppState& s, const Localizer& loc) {
             for (size_t i = 0; i < notes.size() && i < 4; ++i) h += "<div class=\"un\"><span class=\"ub\">\xE2\x80\xA2</span><span>" + html_escape(notes[i]) + "</span></div>";
             h += "</div>";
         }
-        h += "<p class=\"usub\">" + html_escape(loc.tr("up.mm.keep")) + "</p>";
+        h += "<p>" + html_escape(loc.tr("up.mm.ask")) + "</p><p class=\"usub\">" + html_escape(loc.tr("up.mm.keep")) + "</p>";
         return h + foot(btn("primary", "selfgo", "modal", html_escape(loc.tr("up.mm.reopen"))) + btn("sec", "close", "modal", html_escape(loc.tr("up.later"))),
                         link("selfnotes", "modal", loc.tr("up.mm.all")));
     }

@@ -21,6 +21,19 @@ namespace desmm {
 
 std::string CatalogEntry::folder_name() const { return sanitize_mod_name(name); }
 
+std::string CatalogEntry::locked_sha256(const std::string& variant_id, const std::string& extra_id) const {
+    const std::string& pick = extra_id.empty() ? variant_id : extra_id;
+    if (!pick.empty())
+        for (const auto& v : variants)
+            if (v.id == pick) return v.asset.empty() ? source.sha256 : v.sha256;
+    return source.sha256;
+}
+
+bool CatalogEntry::fully_locked() const {
+    if (source.tag.empty() || (main_variants() == 0 && source.sha256.empty())) return false;
+    return std::all_of(variants.begin(), variants.end(), [&](const CatalogVariant& v) { return !locked_sha256(v.optional ? "" : v.id, v.optional ? v.id : "").empty(); });
+}
+
 size_t CatalogEntry::main_variants() const {
     return size_t(std::count_if(variants.begin(), variants.end(), [](const CatalogVariant& v) { return !v.optional; }));
 }
@@ -126,6 +139,12 @@ std::string name_of_repo(std::string n) {
     return n;
 }
 
+// A SHA-256 as a list gives it: lower case, "" when it is not one.
+std::string read_sha256(const std::string& s) {
+    const std::string h = ascii_lower(s);
+    return h.size() == 64 && h.find_first_not_of("0123456789abcdef") == std::string::npos ? h : std::string();
+}
+
 // Returns an error text (empty = fine).
 std::string read_source(const Json* j, CatalogSource& s) {
     if (!j || !j->is_object()) return {};   // no source: a listing that only links to the author's page
@@ -136,6 +155,13 @@ std::string read_source(const Json* j, CatalogSource& s) {
         s.asset = j->str("asset");
         if (!valid_github_repo(s.repo)) return "the repository \"" + s.repo + "\" is not an owner/name";
         if (!s.asset.empty() && !plain_glob(s.asset)) return "the asset name \"" + s.asset + "\" is not usable";
+        if (kind == "github") {
+            s.tag = text_of(j->str("tag"), 80);
+            const std::string sha = j->str("sha256");
+            s.sha256 = read_sha256(sha);
+            if (!sha.empty() && s.sha256.empty()) return "the sha256 is not 64 hexadecimal digits";
+            if (!s.sha256.empty() && s.tag.empty()) return "a sha256 needs the tag of the release it belongs to";
+        }
         if (kind == "generated") {
             s.generator = j->str("generator");
             const GeneratorDef* g = find_generator(s.generator);
@@ -255,6 +281,12 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
                 cv.asset = v.str("asset");
                 if (!cv.asset.empty() && !plain_glob(cv.asset)) {
                     warn("\"" + c.id + "\": the file name of variant \"" + cv.id + "\" is not usable; it was left out");
+                    continue;
+                }
+                const std::string sha = v.str("sha256");
+                cv.sha256 = read_sha256(sha);
+                if (!sha.empty() && (cv.sha256.empty() || c.source.tag.empty())) {
+                    warn("\"" + c.id + "\": the sha256 of variant \"" + cv.id + "\" is not usable (64 hexadecimal digits, and the source's tag); it was left out");
                     continue;
                 }
                 cv.file_id = v.int_or("file_id");
@@ -489,6 +521,16 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
             st.error = d.error().message;
             all.sources.push_back(st);
         }
+    }
+    // What we list from anybody else is one approved version: the release and the SHA-256 of each file, or it is not listed.
+    for (size_t i = all.entries.size(); i-- > 0;) {
+        const CatalogEntry& e = all.entries[i];
+        if (!e.certified || e.source.kind != "github" || e.fully_locked()) continue;
+        const std::string owner = ascii_lower(e.source.repo.substr(0, e.source.repo.find('/')));
+        if (std::any_of(all.authors.begin(), all.authors.end(), [&](const std::string& a) { return ascii_lower(a) == owner; })) continue;
+        all.warnings.push_back("\"" + e.id + "\" is not listed: it is not locked to an approved version (tag and sha256)");
+        ids.erase(e.id);
+        all.entries.erase(all.entries.begin() + std::ptrdiff_t(i));
     }
     // The accounts we trust: a repository of theirs with the topic is listed by itself, with nothing for us to do.
     if (!opt.official.empty())
