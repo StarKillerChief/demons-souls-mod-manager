@@ -349,7 +349,7 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
     if (!r) return;
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == id) return;   // already running
-    if (!state_.nexus.signed_in) return open_nexus_login(loc_.tr("nxa.need"));
+    if (!state_.nexus.signed_in) return open_nexus_login();
     const CatalogVariantRow* main = selected_variant(state_.ex, *r);
     if (!main || main->unsupported) {
         set_toast(loc_.tr("nx.pick_file"));
@@ -411,7 +411,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
     const std::string key = id + "|" + vid;
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == key) return;   // already running
-    if (!state_.nexus.signed_in) return open_nexus_login(loc_.tr("nxa.need"));
+    if (!state_.nexus.signed_in) return open_nexus_login();
     if (compat_of_row(*r).pre_block || compat_of_file(*r, *v).pre_block) {   // never hand the game a mod that cannot load (spec 08)
         set_toast(loc_.tr("compat.blocked", {compat_headline(compat_of_row(*r).pre_block ? compat_of_row(*r) : compat_of_file(*r, *v), state_.lang)}));
         return;
@@ -506,7 +506,7 @@ void App::nexus_failed(const OpResult& res, const std::string& row_id, const std
     switch (res.error.code) {
         case 49:
             state_.nexus.signed_in = false;
-            return open_nexus_login(loc_.tr("nxa.need"));
+            return open_nexus_login();
         case 50: {
             Modal m;
             m.kind = ModalKind::NexusSite;
@@ -773,12 +773,17 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         open_nexus_login();
         return true;
     }
-    if (k == "nxkeypersonal") {   // the same page, scrolled to the personal key when the site has that anchor (not verified: no live network here)
+    if (k == "nxkeypage") {   // the anchor only scrolls; without it the page still opens (not verified on the live site)
         open_url_for("https://www.nexusmods.com/settings/api-keys#personal-api-key");
         return true;
     }
-    if (k == "nxkeypage") {
-        open_url_for("https://www.nexusmods.com/settings/api-keys");
+    if (k == "nxpaste") {   // for the mouse and the controller: no Ctrl+V needed
+        std::string key = trim(plat_.get_clipboard ? plat_.get_clipboard() : std::string());
+        state_.modal.note = key.empty() ? loc_.tr("nxa.paste.empty") : std::string();
+        rebuild_regions();
+        if (!key.empty())
+            if (auto* f = rmlui_dynamic_cast<Rml::ElementFormControl*>(element("modal-input"))) f->SetValue(key);
+        std::fill(key.begin(), key.end(), '\0');
         return true;
     }
     if (k == "nxlogingo") {

@@ -516,6 +516,21 @@ TEST(explore_cards_show_the_state_of_each_mod) {
     CHECK(g.find("copt|ptbr|fonts|original") != std::string::npos);
     CHECK(g.find("copt|ptbr|fonts|novas") != std::string::npos);
     CHECK(g.find("no seu PC") != std::string::npos);
+    // emoji of a GitHub page have no letters in our fonts: left out instead of an empty box
+    for (auto& r : s.ex.view.rows)
+        if (r.id == "ptbr") r.details = "PC · \xE2\x9C\x85 Suportado \xF0\x9F\x8E\xAE não";
+    CHECK(view_screen(s, l).find("PC · Suportado não") != std::string::npos);
+    // the same order for all of them: Install first, then the choices, the notices, the page (a website: a globe, never a folder) and the facts
+    for (const char* id : {"fog", "hdui", "ptbr"}) {
+        s.ex.sel = id;
+        const std::string whole = view_screen(s, l), p = whole.substr(whole.find("class=\"pdesc"));
+        const size_t go = p.find(std::string("cinstgo|") + id), facts = p.find("class=\"kvg\"");
+        CHECK(go != std::string::npos && facts != std::string::npos);
+        CHECK(go < facts);
+        for (const char* later : {"class=\"sect\"", "class=\"notice", "class=\"kv\"", "curl|"}) CHECK(p.find(later) == std::string::npos || go < p.find(later));
+        CHECK(p.find("ic-folder") == std::string::npos);
+        CHECK(whole.find("nexusmods.com") == std::string::npos);
+    }
 }
 
 TEST(explore_while_loading_failing_and_with_nothing_found) {

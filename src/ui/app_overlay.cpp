@@ -286,6 +286,7 @@ void App::refresh_media() {
         const float top = side->GetScrollTop();
         set_inner(side, explore_side_html(state_, loc_));
         if (ctx_) ctx_->Update();
+        fit_description();
         side->SetScrollTop(top);
         rebuild_nav();
         refresh_ctx();

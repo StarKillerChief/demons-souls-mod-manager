@@ -236,6 +236,7 @@ void App::rebuild_regions(bool keep_scroll) {
     if (auto* t = element("modal")) {
         const ModalKind mk = state_.modal.kind;
         t->SetClass("wide", mk == ModalKind::Randomizer);
+        t->SetClass("nxc", mk == ModalKind::NexusLogin && !state_.nexus.signed_in);
         t->SetClass("req", mk == ModalKind::Needs || mk == ModalKind::CollectionNeeds || mk == ModalKind::Requirements || mk == ModalKind::Queue || mk == ModalKind::QueueManual);
         t->SetClass("rnd", mk == ModalKind::Randomizer || mk == ModalKind::RandoDone || mk == ModalKind::RandoSpoiler);
     }
@@ -276,7 +277,7 @@ void App::fit_description() {
         text[0]->SetClass("open", false);
         ctx_->Update();
     }
-    const bool more = text[0]->GetScrollHeight() > text[0]->GetClientHeight() + 2;
+    const bool more = text[0]->GetScrollHeight() > text[0]->GetClientHeight() * 1.25f;   // a third line, not the rounding of two
     if (open || !more) text[0]->SetClass("open", true);
     if (!more) {
         Rml::Element* row = link[0]->GetParentNode();

@@ -548,7 +548,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
             return true;
         }
             if (install_needs_sign_in(*r, state_.nexus.signed_in)) {
-                open_nexus_login(loc_.tr("nxa.need"));
+                open_nexus_login();
                 return true;
             }
         if (r->kind == "nexus") {

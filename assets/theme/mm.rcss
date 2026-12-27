@@ -161,6 +161,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic-globe { decorator: image(../icons/globe.png); }
 .ic-flag { decorator: image(../icons/flag.png); }
 .ic-lock { decorator: image(../icons/lock.png); image-color: #a89d84; width: 14dp; height: 14dp; }
+.ic-lockbig { decorator: image(../icons/lockbig.png); }
 .ic-tup { decorator: image(../icons/tri_up.png); width: 10dp; height: 10dp; }
 .ic-tleft { decorator: image(../icons/tri_left.png); width: 10dp; height: 10dp; }
 .ic-tright { decorator: image(../icons/tri_right.png); width: 10dp; height: 10dp; }
@@ -623,9 +624,6 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .topact { margin: 4dp 0 8dp 0; }
 
 /* ---- the Nexus connection modal: numbered steps, a divider before the website-button section ---- */
-.nstep { display: flex; flex-direction: row; align-items: flex-start; margin: 8dp 0; font-size: 16dp; color: #b0a58c; line-height: 1.35; }
-.nstep b { display: block; flex: none; width: 24dp; height: 24dp; border-radius: 12dp; border: 1dp #57513f; text-align: center; line-height: 22dp; font-size: 13.5dp; margin-right: 12dp; color: #efe3c4; }
-.nstep span { flex: 1; }
 .divider { height: 1dp; background-color: #3b372f; margin: 16dp 0 4dp 0; }
 .fieldlabel { font-size: 13.5dp; color: #b0a58c; margin: 12dp 0 4dp 0; }
 .stab.disabled { opacity: 0.45; cursor: default; }
@@ -1162,3 +1160,21 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .cert span { flex: 1; }
 /* the logo lines up with the title beside it: its picture has mist around the letters */
 .setup .ehead .brandlogo { position: relative; top: -14dp; }
+
+/* connecting to Nexus: three steps, each with its control under it */
+#modal.nxc { width: 760dp; max-width: 96%; max-height: 96%; padding-top: 24dp; padding-bottom: 20dp; }
+#modal.nxc p.nxlead { margin: 4dp 0 12dp 0; }
+.nxstep { display: flex; flex-direction: row; align-items: flex-start; padding: 14dp 0; border-top: 1dp #2a2721; }
+.nxstep .num { display: block; flex: none; width: 28dp; height: 28dp; border-radius: 14dp; border: 1dp #57513f; text-align: center; line-height: 26dp; font-size: 14dp; margin-right: 16dp; color: #efe3c4; }
+.nxstep .grow { flex: 1; }
+.nxstep .nxt, .nxsafe .nxt { font-size: 17dp; font-weight: bold; color: #efe3c4; line-height: 28dp; }
+#modal .nxstep p { margin: 2dp 0 0 0; font-size: 15dp; line-height: 1.45; }
+.nxctl { display: flex; flex-direction: row; margin-top: 12dp; }
+.nxfield { display: flex; flex-direction: row; align-items: center; margin-top: 12dp; }
+.nxfield input { flex: 1; width: auto; padding: 6dp 10dp; }
+.nxfield .btn { flex: none; margin-left: 12dp; }
+.nxerr { margin-top: 12dp; }
+.nxerr .notice { margin-bottom: 0; }
+.nxsafe { display: flex; flex-direction: row; align-items: flex-start; border-top: 1dp #2a2721; padding: 14dp 0 8dp 0; font-size: 14dp; line-height: 1.45; color: #b0a58c; }
+.nxsafe .ic { flex: none; width: 32dp; height: 32dp; margin: 4dp 14dp 0 -2dp; image-color: #e6d7b0; }
+.nxsafet { flex: 1; }

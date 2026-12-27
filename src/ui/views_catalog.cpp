@@ -435,7 +435,27 @@ std::string install_button_label(const AppState& s, const Localizer& loc, const 
 }
 
 // text with blank lines and line breaks to HTML paragraphs (already escaped)
-std::string paragraphs(const std::string& text) {
+// Pages on GitHub use emoji and dingbats the window's fonts do not have: they would show as empty boxes, so they are left out.
+std::string without_emoji(const std::string& text) {
+    std::string out;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char b = static_cast<unsigned char>(text[i]);
+        const size_t n = b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+        const auto at = [&](size_t k) { return i + k < text.size() ? static_cast<unsigned char>(text[i + k]) & 0x3Fu : 0u; };
+        const unsigned cp = n == 3 ? ((b & 0x0Fu) << 12) | (at(1) << 6) | at(2) : 0;
+        const bool drop = n == 4 || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x2B00 && cp <= 0x2BFF) || cp == 0xFE0F || cp == 0x200D;
+        if (!drop) {
+            out.append(text, i, n);
+        } else if (i + n < text.size() && text[i + n] == ' ' && (out.empty() || out.back() == ' ' || out.back() == '\n')) {
+            i += 1;   // and the space that followed it
+        }
+        i += n;
+    }
+    return out;
+}
+
+std::string paragraphs(const std::string& raw) {
+    const std::string text = without_emoji(raw);
     std::string out, line;
     auto flush = [&] {
         if (!line.empty()) out += "<p>" + line + "</p>";
@@ -615,67 +635,27 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     if (c.nexus_mod_id > 0) return nexus_side_html(s, loc, c, head);   // a mod found on Nexus; a catalog entry that points at Nexus uses the generic panel
     const ModRow* inst = installed_row_of(s, c);
     const Job* job = catalog_job(s, c.id);
-    // the same order as a Nexus page: picture, name, author and page, what it is and Install beside it, the facts, the long text
+    // One order for every mod, wherever it lives: picture, name, author and page, what it is, Install, the choices, the notices, the page's button, the facts, the long text.
     const std::string repo = github_repo_of(c.homepage), owner = repo.substr(0, repo.find('/'));
-    const bool page = !repo.empty();
+    const bool github = !repo.empty(), nexus = !github && c.kind == "nexus", linked = !c.homepage.empty();
+    const std::string author = c.author.empty() ? owner : c.author;
     std::string h;
-    const std::string by = !page ? "<div class=\"by\">" + html_escape(loc.tr("ex.by", {c.author})) + " · " + html_escape(source_label_of(loc, c.source)) + (c.kind == "nexus" ? " · nexusmods.com" : "") + "</div>"
-                                 : "<div class=\"by\">" + html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"cauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(c.author.empty() ? owner : c.author) + " " + ico("globe") +
-                                       "</span> · <span class=\"link ext\" data-act=\"curl|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr("gh.page_on")) + " " + ico("globe") + "</span></div>";
+    std::string by = "<div class=\"by\">" + (github ? html_escape(loc.tr("ex.by_pre")) + " <span class=\"link ext\" data-act=\"cauthor|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(author) + " " + ico("globe") + "</span>" : html_escape(loc.tr("ex.by", {author})));
+    if (linked) by += " · <span class=\"link ext\" data-act=\"curl|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(github ? "gh.page_on" : nexus ? "nx.page_on" : "ex.page_on")) + " " + ico("globe") + "</span>";
+    else by += " · " + html_escape(source_label_of(loc, c.source));
+    by += "</div>";
     if (const std::string pictures = head ? gallery_html(s, loc, c.id) : std::string(); !pictures.empty()) h = pictures + "<h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by;
     else if (head) h = "<div class=\"phead\"><div class=\"pthumb\" style=\"" + pic_style(s, c) + "\"></div><div class=\"ptitle\"><h2 class=\"h20\">" + html_escape(display_name(loc, c.name)) + "</h2>" + by + "</div></div>";
-    // Install sits beside "Read more" when there is nothing to choose first
-    const bool plain = page && !job && !inst && !c.soon && c.installable && !c.generated && c.variants.empty() && !fully_covered(s, c) && install_failed_html(s, loc, c, std::string()).empty();
+    // what it is, and Install beside "Read more"
     const std::string desc = pick_text(c.description, s.lang);
-    if (page) {
-        const bool open = s.ex.desc_open.count(c.id) > 0, long_desc = desc.size() > 60;   // App::fit_description measures it
-        h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
-        const std::string go = plain ? btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) : std::string();
-        if (long_desc || !go.empty())
-            h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>";
-    }
-    h += covered_box_html(s, loc, c);
-    if (!page) h += "<p>" + html_escape(desc) + "</p>";
-    std::string facts;
-    if (page) {
-        const std::string when = format_date(c.updated.empty() ? c.created : c.updated, s.lang);
-        facts = "<div class=\"kvg\">" + kv_cell(loc.tr("kv.version"), html_escape(c.version.empty() ? "—" : c.version)) + kv_cell(loc.tr("ex.kv.size"), html_escape(c.size ? human_size(c.size) : "—")) +
-                kv_cell(loc.tr("nx.kv.downloads"), html_escape(c.downloads ? format_count(c.downloads, s.lang) : "—")) + kv_cell(loc.tr("ex.kv.category"), html_escape(category_label(loc, c.category))) + kv_cell(loc.tr("kv.online"), online_text(loc, c.online)) +
-                kv_cell(loc.tr("kv.coop"), "<span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span>") + kv_cell(loc.tr("nx.kv.updated"), html_escape(when.empty() ? "—" : when)) + "</div>";
-    }
-    h += "<div class=\"kv\">";
-    if (!page) {
-        if (!c.version.empty()) h += "<div>" + html_escape(loc.tr("kv.version")) + "</div><div>" + html_escape(c.version) + "</div>";
-        if (c.size) h += "<div>" + html_escape(loc.tr("ex.kv.size")) + "</div><div>" + html_escape(human_size(c.size)) + "</div>";
-        h += "<div>" + html_escape(loc.tr("ex.kv.category")) + "</div><div>" + html_escape(category_label(loc, c.category)) + "</div>";
-        h += "<div>" + html_escape(loc.tr("kv.online")) + "</div><div>" + online_text(loc, c.online) + "</div>";
-        h += "<div>" + html_escape(loc.tr("kv.coop")) + "</div><div><span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span></div>";
-    }
-    if (!c.requires_names.empty()) {
-        std::string names;
-        for (size_t i = 0; i < c.requires_names.size(); ++i) names += (i ? ", " : "") + c.requires_names[i];
-        h += "<div>" + html_escape(loc.tr("ex.kv.needs")) + "</div><div>" + html_escape(loc.tr("ex.needs.value", {names})) + "</div>";
-    }
-    if (main_variants(c) > 1 || extra_variants(c) > 0) {
-        std::string v = std::to_string(main_variants(c));
-        if (extra_variants(c)) v += " + " + loc.tr("ex.extras_n", {std::to_string(extra_variants(c))});
-        h += "<div>" + html_escape(loc.tr("ex.kv.variants")) + "</div><div>" + html_escape(v) + "</div>";
-    }
-    h += "</div>";
-
-    if (c.generated) {
-        h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.note") + "</span>");
-        if (c.id == "ptbr") h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.standalone") + "</span>");
-        if (!inst && !job)
-            for (const auto& o : c.gen_options) {
-                h += "<div class=\"sect\">" + html_escape_up(loc.tr("gen." + o.id + ".title")) + "</div><div class=\"sbtns\">";
-                const std::string cur = option_choice(s.ex, c, o);
-                for (const auto& ch : o.choices)
-                    h += btn(std::string("small") + (cur == ch ? " primary" : ""), "copt|" + c.id + "|" + o.id + "|" + ch, "side", html_escape(loc.tr("gen." + o.id + "." + ch)));
-                h += "</div>";
-            }
-    }
-
+    const bool open = s.ex.desc_open.count(c.id) > 0, long_desc = desc.size() > 60;   // App::fit_description measures it
+    const bool can = !job && !inst && !c.soon && c.installable;
+    const std::string failed = can ? install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain")))) : std::string();
+    h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
+    std::string go;
+    if (can && failed.empty()) go = fully_covered(s, c) ? btn("sec", "cinstgo|" + c.id, "side", html_escape(loc.tr("sb.anyway"))) : btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c)));
+    if (long_desc || !go.empty())
+        h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>";
     if (job) {
         h += install_progress_html(s, loc, *job, c.generated);
     } else if (c.soon) {
@@ -685,20 +665,48 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         h += "<div class=\"sbtns\">" + (!head ? std::string() : btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib"))));
         if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
         h += "</div>";
-    } else if (!c.installable) {
-        if (!page && !c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", html_escape(loc.tr("ex.page.open"))) + "</div>";
-    } else if (!plain) {
-        h += variant_picker(s, loc, c, true);
-        const std::string failed = install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain"))));
-        if (!failed.empty()) h += failed;
-        else if (fully_covered(s, c)) h += "<div class=\"sbtns\">" + btn("sec", "cinstgo|" + c.id, "side", html_escape(loc.tr("sb.anyway"))) + "</div>";
-        else h += "<div class=\"sbtns\">" + btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c))) + "<span class=\"muted small enters\">" + html_escape(loc.tr("ex.enters")) + "</span></div>";
-        if (c.kind == "nexus" && !c.homepage.empty()) h += "<div class=\"sbtns\">" + btn("small", "curl|" + c.id, "side", ico("folder") + html_escape(loc.tr("nx.page.open"))) + "</div>";
     }
-    if (page) h += "<div class=\"sbtns pact\">" + btn("sec", "curl|" + c.id, "side", ico("globe") + html_escape(loc.tr("gh.open_on"))) + "</div>" + (c.generated || !c.certified ? std::string() : "<div class=\"cert\">" + ico("check") + "<span>" + html_escape(loc.tr("gh.certified")) + "</span></div>") + facts;
+    h += failed;
+    // the choices sit right under the button they change
+    if (can) {
+        if (c.generated)
+            for (const auto& o : c.gen_options) {
+                h += "<div class=\"sect\">" + html_escape_up(loc.tr("gen." + o.id + ".title")) + "</div><div class=\"sbtns\">";
+                const std::string cur = option_choice(s.ex, c, o);
+                for (const auto& ch : o.choices)
+                    h += btn(std::string("small") + (cur == ch ? " primary" : ""), "copt|" + c.id + "|" + o.id + "|" + ch, "side", html_escape(loc.tr("gen." + o.id + "." + ch)));
+                h += "</div>";
+            }
+        h += variant_picker(s, loc, c, true);
+    }
+    h += covered_box_html(s, loc, c);
+    if (c.generated) {
+        h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.note") + "</span>");
+        if (c.id == "ptbr") h += notice("info", "i", "<span class=\"small\">" + loc.tr("ex.gen.standalone") + "</span>");
+    }
+    std::string rows;
+    if (!c.requires_names.empty()) {
+        std::string names;
+        for (size_t i = 0; i < c.requires_names.size(); ++i) names += (i ? ", " : "") + c.requires_names[i];
+        rows += "<div>" + html_escape(loc.tr("ex.kv.needs")) + "</div><div>" + html_escape(loc.tr("ex.needs.value", {names})) + "</div>";
+    }
+    if (main_variants(c) > 1 || extra_variants(c) > 0) {
+        std::string v = std::to_string(main_variants(c));
+        if (extra_variants(c)) v += " + " + loc.tr("ex.extras_n", {std::to_string(extra_variants(c))});
+        rows += "<div>" + html_escape(loc.tr("ex.kv.variants")) + "</div><div>" + html_escape(v) + "</div>";
+    }
+    if (!rows.empty()) h += "<div class=\"kv\">" + rows + "</div>";
+    if (linked) h += "<div class=\"sbtns pact\">" + btn("sec", "curl|" + c.id, "side", ico("globe") + html_escape(loc.tr(github ? "gh.open_on" : nexus ? "nx.open_on" : "ex.page.open"))) + "</div>";
+    if (github && !c.generated && c.certified) h += "<div class=\"cert\">" + ico("check") + "<span>" + html_escape(loc.tr("gh.certified")) + "</span></div>";
+    // the facts (what is not known about a mod that is not on GitHub is left out)
+    const std::string when = format_date(c.updated.empty() ? c.created : c.updated, s.lang);
+    const auto fact = [&](const char* label, const std::string& value) { return value.empty() && !github ? std::string() : kv_cell(loc.tr(label), html_escape(value.empty() ? "—" : value)); };
+    h += "<div class=\"kvg\">" + fact("kv.version", c.version) + fact("ex.kv.size", c.size ? human_size(c.size) : std::string()) + fact("nx.kv.downloads", c.downloads ? format_count(c.downloads, s.lang) : std::string()) +
+         kv_cell(loc.tr("ex.kv.category"), html_escape(category_label(loc, c.category))) + kv_cell(loc.tr("kv.online"), online_text(loc, c.online)) + kv_cell(loc.tr("kv.coop"), "<span class=\"okc\">" + html_escape(loc.tr("kv.coop.yes")) + "</span>") +
+         fact("nx.kv.updated", when) + "</div>";
     const std::string news = pick_text(c.changelog, s.lang);
     if (!news.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.news")) + "</div><p class=\"small\">" + html_escape(news) + "</p>";
-    if (const std::string about = pick_text(c.details, s.lang); page && !about.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.about")) + "</div>" + paragraphs(about);
+    if (const std::string about = pick_text(c.details, s.lang); !about.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.about")) + "</div>" + paragraphs(about);
     return h;
 }
 
@@ -972,16 +980,20 @@ std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
         if (!a.premium && a.user_known) h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.free.body")) + "</p>";
         if (a.hourly_remaining >= 0 && a.hourly_limit > 0) h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.rate", {std::to_string(a.hourly_remaining), std::to_string(a.hourly_limit)})) + "</p>";
     } else {
-        h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nxa.test")) + "</span>");
-        int step_no = 0;
-        for (const char* key : {"nxa.step1", "nxa.step2", "nxa.step3"})
-            h += "<div class=\"nstep\"><b>" + std::to_string(++step_no) + "</b><span>" + html_escape(loc.tr(key)) + "</span></div>";
-        h += "<div class=\"sbtns tight\">" + btn("sec", "nxkeypersonal", "modal", ico("globe") + html_escape(loc.tr("nxa.keys.personal"))) + btn("sec", "nxkeypage", "modal", ico("globe") + html_escape(loc.tr("nxa.keys.open"))) + "</div>";
-        if (!m.note.empty()) h += notice("warn", "!", html_escape(m.note));
-        h += "<div class=\"fieldlabel\">" + html_escape(loc.tr("nxa.key.label")) + "</div>";
-        h += "<input type=\"password\" id=\"modal-input\" value=\"\" placeholder=\"" + html_escape(loc.tr("nxa.key.hint")) + "\" data-nav=\"modal\"/>";
-        h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.safe")) + "</p>";
-        if (a.sso_available) h += "<div class=\"sbtns tight\">" + btn("small", "nxsso", "modal", html_escape(loc.tr("nxa.sso"))) + "</div>";
+        // Three steps, each one with its own control right under it, so nothing has to be matched up by eye.
+        const auto step = [&](int n, const char* title, const char* body, const std::string& control) {
+            return "<div class=\"nxstep\"><b class=\"num\">" + std::to_string(n) + "</b><div class=\"grow\"><div class=\"nxt\">" + html_escape(loc.tr(title)) + "</div><p>" + html_escape(loc.tr(body)) + "</p>" + control + "</div></div>";
+        };
+        h += "<p class=\"nxlead\">" + html_escape(loc.tr("nxa.lead") + " " + loc.tr("nxa.test")) + "</p>";
+        if (a.sso_available) h += "<div class=\"nxctl\">" + btn("small", "nxsso", "modal", html_escape(loc.tr("nxa.sso"))) + "</div>";
+        h += step(1, "nxa.step1.title", "nxa.step1", "<div class=\"nxctl\">" + btn("sec", "nxkeypage", "modal", ico("globe") + html_escape(loc.tr("nxa.keys.open"))) + "</div>");
+        h += step(2, "nxa.step2.title", "nxa.step2", {});
+        std::string field = "<div class=\"nxfield\"><input type=\"password\" id=\"modal-input\" value=\"\" placeholder=\"" + html_escape(loc.tr("nxa.key.hint")) + "\" data-nav=\"modal\"/>" +
+                            btn("sec", "nxpaste", "modal", html_escape(loc.tr("nxa.paste"))) + "</div>";
+        if (!m.note.empty()) field += "<div class=\"nxerr\">" + notice("warn", "!", html_escape(m.note)) + "</div>";
+        h += step(3, "nxa.step3.title", "nxa.step3", field);
+        h += "<div class=\"nxsafe\">" + ico("lockbig") + "<div class=\"nxsafet\"><div class=\"nxt\">" + html_escape(loc.tr("nxa.safe.title")) + "</div>" + html_escape(loc.tr("nxa.safe")) + "</div></div>";
+        return h + "<div class=\"mb\">" + btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "nxlogingo", "modal", ico("check") + html_escape(loc.tr("nxa.signin"))) + "</div>";
     }
     // the nxm:// handler: only for this Windows user, only when asked, and reversible here
     h += "<div class=\"divider\"></div><div class=\"sect\">" + html_escape_up(loc.tr("nxh.title")) + "</div>";
@@ -996,8 +1008,7 @@ std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
     }
     h += "<p class=\"small muted\">" + html_escape(loc.tr("nxh.note")) + "</p>";
     std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
-    if (a.signed_in) buttons += btn("danger", "nxlogout", "modal", html_escape(loc.tr("nxa.signout")));
-    else buttons += btn("primary", "nxlogingo", "modal", ico("check") + html_escape(loc.tr("nxa.signin")));
+    buttons += btn("danger", "nxlogout", "modal", html_escape(loc.tr("nxa.signout")));
     return h + "<div class=\"mb\">" + buttons + "</div>";
 }
 
@@ -1042,7 +1053,7 @@ std::string catalog_modal_html(const AppState& s, const Localizer& loc) {
                 h += "<div class=\"state tight\">" + ico("check") + "<span>" + html_escape(loc.tr("nxh.on")) + "</span></div>";
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("cancel")));
             if (!button) buttons += btn("", "nxinstfile", "modal", ico("plus") + html_escape(loc.tr("nx.install_file")));
-            buttons += btn("primary", "nxsiteopen|" + m.arg, "modal", ico("folder") + html_escape(loc.tr("nx.page.open")));
+            buttons += btn("primary", "nxsiteopen|" + m.arg, "modal", ico("globe") + html_escape(loc.tr("nx.page.open")));
             return h + foot(buttons);
         }
         case ModalKind::NxmConfirm: {

@@ -281,19 +281,20 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     s.nexus.handler_supported = true;
     s.modal.kind = ModalKind::NexusLogin;
     std::string h = view_modal(s, l);
-    CHECK(has(h, "Versão de teste: por enquanto a conexão usa a sua chave pessoal (Personal API Key). O login pelo site chega quando o Nexus aprovar o Mod Manager."));
+    CHECK(has(h, "A chave é só para esta versão de teste. Quando o Nexus aprovar, você entra direto pelo site."));
     CHECK(has(h, "type=\"password\""));                               // typed keys are not shown
     CHECK(has(h, "id=\"modal-input\""));
     CHECK(has(h, "value=\"\""));
     CHECK(has(h, "nxlogingo"));
     CHECK(has(h, "nxkeypage"));
-    CHECK(has(h, "nxkeypersonal"));                                  // the personal-key link and the general keys page: two globe buttons
+    CHECK(!has(h, "nxkeypersonal"));                                 // one button opens the key's page, not two to the same place
+    CHECK(has(h, "nxpaste"));
+    CHECK(has(h, "Não envie a sua chave para ninguém"));
+    CHECK(h.find("nxkeypage") < h.find("Copie a chave") && h.find("Copie a chave") < h.find("modal-input"));   // each control sits in its own step
     CHECK(!has(h, "ic-folder"));                                      // a folder means something local: no folder icon on a website link
-    CHECK(has(h, "class=\"divider\""));
     CHECK(!has(h, "nxsso"));                                          // no slug, no browser sign-in
     CHECK(!has(h, "nxlogout"));
-    CHECK(has(h, "nxhandler|on"));                                    // the handler switch is there, off, and never pre-ticked
-    CHECK(has(h, "sem pedir permissão de administrador"));
+    CHECK(!has(h, "nxhandler"));                                      // the links of the site come after connecting, not in the way of it
     // with a note from a failed attempt
     s.modal.note = "O Nexus não aceitou essa chave.";
     CHECK(has(view_modal(s, l), "O Nexus não aceitou essa chave."));
@@ -307,6 +308,8 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     CHECK(has(h, "Conectado como Jogador"));
     CHECK(has(h, "Premium"));
     CHECK(has(h, "nxlogout"));
+    CHECK(has(h, "nxhandler|on"));                                    // never pre-ticked
+    CHECK(has(h, "sem pedir permissão de administrador"));
     CHECK(!has(h, "type=\"password\""));
     s.nexus.premium = false;
     s.nexus.hourly_remaining = 90;
@@ -698,7 +701,7 @@ TEST(ui_the_about_box_holds_the_fog_switch_and_windows_reduced_motion_wins) {
     CHECK(has(h, "Mostrar animações"));
 }
 
-TEST(ui_the_nexus_login_modal_has_numbered_steps_two_globe_buttons_and_a_divider) {
+TEST(ui_the_nexus_login_modal_has_three_numbered_steps_and_one_button_to_the_page) {
     Localizer l = loc_of();
     AppState s = nx_state();
     s.nexus = NexusAccount{};
@@ -706,10 +709,9 @@ TEST(ui_the_nexus_login_modal_has_numbered_steps_two_globe_buttons_and_a_divider
     s.modal.kind = ModalKind::NexusLogin;
     const std::string h = view_modal(s, l);
     CHECK(has(h, "Conectar ao Nexus Mods"));
-    CHECK(has(h, "class=\"nstep\"><b>1</b>") && has(h, "class=\"nstep\"><b>3</b>"));
-    CHECK(has(h, "Ir para a sua Personal API Key"));
-    CHECK(has(h, "Abrir a página das chaves"));
-    CHECK(h.find("Mod Manager Download") > h.find("class=\"divider\""));   // the website-button section sits under the divider
+    CHECK(has(h, "class=\"num\">1</b>") && has(h, "class=\"num\">2</b>") && has(h, "class=\"num\">3</b>"));
+    CHECK(has(h, "Abrir a página da chave"));
+    CHECK(h.find("ic-globe") != std::string::npos && h.find("ic-globe") == h.rfind("ic-globe"));   // one way to the page, not two
 }
 
 TEST(ui_download_errors_offer_the_next_step_as_a_button) {
