@@ -19,7 +19,7 @@ inline constexpr const char* kOfficialCatalog = "https://raw.githubusercontent.c
 
 struct CoreBackendOptions {
     LocateOptions locate;       // --mods / --data / --program / DESMM_* (the environment is read by the core)
-    std::string app_version = "0.1.2";
+    std::string app_version = "0.1.3";
     std::string log_name = "ui.log";
     // Seams for tests and the end-to-end checks (null / empty = the real thing).
     IHttpClient* http = nullptr;

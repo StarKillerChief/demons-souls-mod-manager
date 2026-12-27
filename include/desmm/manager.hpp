@@ -73,7 +73,7 @@ struct ManagerOptions {
     int download_retry_ms = 1000;
     RestoreLimits restore_limits;
     int trash_days = 7;
-    std::string app_version = "0.1.2";
+    std::string app_version = "0.1.3";
     bool apply_pending_on_open = true;
     int lock_wait_ms = 30000;               // how long a change waits for another process (UI / CLI) to finish its own
     /// Test seam: the built-in Better Archstones + Storm Ruler Anywhere recipe when null (pair.hpp).
