@@ -65,14 +65,23 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
                 std::string left;   // "install the chosen mod anyway" skipped what it needs: do not say everything is in
                 for (const QueueItem& i : s.items)
                     if (i.state == QueueItemState::Skipped) left += (left.empty() ? "" : ", ") + i.mod_name;
-                set_toast(left.empty() ? loc_.tr("nxw.done") : loc_.tr("nxw.done_without", {left}));
+                set_toast(left.empty() ? loc_.tr("nxw.done") : loc_.tr(gave_up_ == left ? "vx.done_rest" : "nxw.done_without", {left}));
+                gave_up_.clear();
                 if (!left.empty()) toast_left_ = 30;
             }
             return;
         }
         case NexusFlowEnd::Later:
             if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
-            set_toast(loc_.tr("nxw.kept"));
+            set_toast(loc_.tr(s.total - s.done > 1 ? "nxw.kept_many" : "nxw.kept_one", {std::to_string(s.total - s.done)}));
+            return refresh_library();
+        case NexusFlowEnd::Closed:
+            if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
+            set_toast(loc_.tr("nxw.closed", {c ? c->mod_name : std::string()}));
+            return refresh_library();
+        case NexusFlowEnd::Cancelled:
+            set_toast(loc_.tr("vx.done", {c ? c->mod_name : std::string()}));
+            gave_up_.clear();
             return refresh_library();
         case NexusFlowEnd::Fallback: {   // no window: the file comes from the normal browser and is picked up from Downloads
             if (!c || !be_.queue_ui(state_.req.queue)) return;

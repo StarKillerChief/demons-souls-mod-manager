@@ -345,7 +345,7 @@ TEST(safety_this_pc_runtime_is_signed_and_a_variable_stops_the_window) {
         void on_nxm(const std::string&) override {}
         void on_open_external(const std::string&) override {}
         void on_open_in_browser() override {}
-        void on_later() override {}
+        void on_close() override {}
         void on_failed(const std::string&) override {}
     } events;
     std::string said;

@@ -609,7 +609,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     if (is_other_manager(c)) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("ex.other_manager")) + "</span>");
     h += covered_box_html(s, loc, c);
     h += needs_block_html(s, loc, c);
-    h += compat_notices_html(loc, s.lang, cp);
+    h += compat_notices_html(loc, s.lang, cp, 2, btn("small", "ps3wrong|" + c.id, "side", ico("globe") + html_escape(loc.tr("ps3.wrong"))));
     if (waiting) {
         h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.waiting")) + "</span>");
         h += "<div class=\"sbtns\">" + btn("small ghost", "nxwaitstop|" + c.id, "side", html_escape(loc.tr("cancel"))) + "</div>";
@@ -907,8 +907,9 @@ std::string install_tab(const AppState& s, const Localizer& loc) {
     if (cs.review) {
         const PlanView& p = cs.plan;
         const bool from_code = cs.plan_source != "catalog";
-        h += "<h2 class=\"ch\">" + html_escape(from_code ? plural(loc, "coll.review.title", p.rows.size()) : loc.tr("coll.review.named", {p.name, std::to_string(p.rows.size())})) + "</h2>";
+        h += "<h2 class=\"ch\">" + html_escape(p.mine ? plural(loc, "coll.review.mine", p.rows.size()) : from_code ? plural(loc, "coll.review.title", p.rows.size()) : loc.tr("coll.review.named", {p.name, std::to_string(p.rows.size())})) + "</h2>";
         if (!cs.paste.empty()) h += "<div class=\"codebox one\">" + html_escape(code_line(cs.paste)) + "</div>" + char_count_line(loc, cs.paste, "coll.paste.count");
+        if (p.mine && !cs.done && !job) h += notice("warn", "!", loc.tr("coll.mine.warn"));
         h += "<div class=\"scroll clist\" id=\"listscroll\">";
         size_t unknown = 0;
         for (size_t i = 0; i < p.rows.size(); ++i) {

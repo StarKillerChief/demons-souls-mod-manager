@@ -153,7 +153,7 @@ static std::string big_button(const char* kind, const std::string& act, const ch
 
 static std::string rnd_button(const Localizer& loc) { return big_button("bgold", "rnd", "shuffle", "Item Randomizer", loc.tr("rnd.entry")); }
 
-std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit) {
+std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit, const std::string& ps5_button) {
     std::string h;
     size_t shown = 0;
     for (const CompatNote& n : c.notes) {
@@ -162,6 +162,7 @@ std::string compat_notices_html(const Localizer& loc, const std::string& lang, c
         const bool strong = n.action == "block" || n.action == "convert" || (n.action == "warn" && n.confidence != "low");
         std::string body = "<span class=\"small\">" + html_escape(compat_note_text(n, lang)) + "</span>";
         if (n.action == "convert") body += "<div class=\"small muted\">" + html_escape(loc.tr("compat.convert.auto")) + "</div>";
+        if (n.kind == "ps5_remake" && !ps5_button.empty()) body += "<div class=\"nbtn\">" + ps5_button + "</div>";
         h += notice(strong ? "warn" : "info", strong ? "!" : "i", body);
         ++shown;
     }
@@ -1242,7 +1243,13 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" + random_remove_warning(s, loc, m.arg) +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));
+        case ModalKind::WrongGame:
+            return "<h3>" + html_escape(loc.tr("wg.title")) + "</h3><p>" + loc.tr(m.pick ? "wg.body.ps5" : "wg.body", {html_escape(m.arg)}) + "</p>" + notice("warn", "!", html_escape(loc.tr("wg.note"))) +
+                   foot(btn("ghost", "close", "modal", html_escape(loc.tr("wg.keep"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("wg.remove"))));
         case ModalKind::InstallVariants: {
+            if (m.giving_up)
+                return "<h3>" + html_escape(loc.tr("vx.title")) + "</h3><p>" + loc.tr("vx.body", {html_escape(m.install_name)}) + "</p>" + notice("warn", "!", "<b>" + html_escape(loc.tr("vx.deleted")) + "</b>") +
+                       foot(btn("ghost", "close", "modal", ico("back") + html_escape(loc.tr("vx.back"))) + btn("danger", "vdrop", "modal", ico("trash") + html_escape(loc.tr("vx.go"))));
             std::string h = "<h3>" + html_escape(loc.tr("vm.title", {std::to_string(m.variants.size())})) + "</h3><p>" + loc.tr("vm.body", {html_escape(m.install_name)}) + "</p>";
             h += "<div class=\"sect\">" + html_escape_up(loc.tr("vm.pick")) + "</div>";
             for (const auto& v : m.variants)

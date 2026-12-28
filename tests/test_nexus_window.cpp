@@ -274,7 +274,7 @@ TEST(nexus_window_close_keeps_the_queue_and_resumes_after_a_restart) {
     t.r.net.refuse.insert(200);
     t.want(101);
     CHECK(t.deliver(103));
-    t.flow->on_later();
+    t.flow->on_close();
     CHECK(!t.win.open && !t.flow->active() && t.q->state().paused);
     CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Later}));
     CHECK_EQ(t.r.order().size(), size_t(1));
@@ -284,7 +284,7 @@ TEST(nexus_window_close_keeps_the_queue_and_resumes_after_a_restart) {
     t.flow->resume();
     CHECK_EQ(t.win.pages, std::vector<std::string>({page_of(102)}));
     // another Install meanwhile: both are queued, nothing is lost
-    t.flow->on_later();
+    t.flow->on_close();
     t.want(200);
     const QueueState s = t.q->state();
     CHECK_EQ(s.items.size(), size_t(3));
@@ -292,6 +292,55 @@ TEST(nexus_window_close_keeps_the_queue_and_resumes_after_a_restart) {
     CHECK(t.deliver(102) && t.deliver(101) && t.deliver(200));
     CHECK(t.ends.back() == NexusFlowEnd::Finished);
     CHECK_EQ(t.r.order().size(), size_t(4));
+}
+
+TEST(nexus_window_closed_on_a_single_mod_forgets_it) {
+    FlowRig t;
+    t.r.mod(200);
+    t.r.net.refuse.insert(200);
+    t.want(200);
+    CHECK_EQ(t.win.view.close, std::string("Close"));
+    t.flow->on_close();
+    CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Closed}));
+    CHECK(!t.q->state().active && !t.win.open);
+    t.want(103);   // the next Install does not bring it back
+    CHECK_EQ(t.q->state().items.size(), size_t(1));
+}
+
+TEST(nexus_window_giving_up_at_the_version_question_deletes_the_file) {
+    for (const bool alone : {true, false}) {
+        FlowRig t;
+        t.r.mod(300);
+        t.r.net.refuse.insert(300);
+        t.r.net.variants.insert(300);
+        t.want(300);
+        if (!alone) {
+            t.flow->on_close();
+            t.want(300), t.want(103);
+        }
+        CHECK(t.deliver(300));
+        CHECK(t.ends.back() == NexusFlowEnd::NeedsVariant);
+        const fs::path file = t.received() / path_from_utf8(t.r.net.file_name(300));
+        CHECK(fs::exists(file));
+        t.flow->give_up_current();
+        CHECK(!fs::exists(file) && t.r.order().empty());
+        if (alone) {
+            CHECK(t.ends.back() == NexusFlowEnd::Cancelled && !t.q->state().active);
+            continue;
+        }
+        CHECK(t.win.open);   // the other mod goes on
+        CHECK(t.deliver(103));
+        CHECK(t.ends.back() == NexusFlowEnd::Finished);
+        CHECK_EQ(t.r.order(), std::vector<std::string>({"Mod 103"}));
+    }
+}
+
+TEST(nexus_window_removes_forgotten_downloads_when_it_starts) {
+    FlowRig t;
+    fs::create_directories(t.received());
+    th::write_file(t.received() / "old.zip", "left by an older run");
+    t.want(103);
+    CHECK(th::list_dir(t.received()).empty());
 }
 
 TEST(nexus_window_falls_back_to_the_browser_and_still_installs) {
@@ -354,7 +403,7 @@ TEST(nexus_window_takes_the_controller_while_it_is_open) {
     t.flow->pad_button(PadButton::South, true, PadFamily::PS5);
     t.flow->pad_axis(PadAxis::LeftX, 0.5f, PadFamily::PS5);
     CHECK(t.win.pads == std::vector<PadButton>({PadButton::South}) && t.win.sticks.size() == 1);
-    t.flow->on_later();
+    t.flow->on_close();
     t.flow->pad_button(PadButton::East, true, PadFamily::PS5);
     CHECK_EQ(t.win.pads.size(), size_t(1));
     float x = 1, y = 1;
@@ -581,7 +630,7 @@ struct Recorder final : INexusWindowEvents {
     void on_nxm(const std::string&) override {}
     void on_open_external(const std::string& u) override { external.push_back(u); }
     void on_open_in_browser() override {}
-    void on_later() override {}
+    void on_close() override {}
     void on_failed(const std::string& why) override { failed = why; }
 };
 
@@ -679,7 +728,7 @@ TEST(secreview_webview_a_hostile_page_gets_nothing) {
         void on_nxm(const std::string& l) override { links.push_back(l); }
         void on_open_external(const std::string& u) override { external.push_back(u); }
         void on_open_in_browser() override {}
-        void on_later() override {}
+        void on_close() override {}
         void on_failed(const std::string& why) override { failed = why; }
     } seen;
     NexusWindowOptions o;

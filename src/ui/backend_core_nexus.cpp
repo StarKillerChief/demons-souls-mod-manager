@@ -384,6 +384,7 @@ OpResult CoreBackend::install_nexus(const NexusInstallUi& rq, const ProgressFn& 
         for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
         out.name = res->needs_variant.suggested_name;
         choice_ = res->resume;
+        waiting_archive_ = res->resume ? res->resume->archive : std::filesystem::path();
         out.can_resume = choice_.has_value();
         return out;
     }
@@ -478,6 +479,7 @@ OpResult CoreBackend::install_nexus_link(const std::string& link, const Progress
         for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
         out.name = res->needs_variant.suggested_name;
         choice_ = res->resume;
+        waiting_archive_ = res->resume ? res->resume->archive : std::filesystem::path();
         out.can_resume = choice_.has_value();
         return out;
     }
@@ -496,6 +498,17 @@ OpResult CoreBackend::install_nexus_link(const std::string& link, const Progress
         }
     log("installed from a Nexus download link: mod " + std::to_string(parsed->mod_id));
     return out;
+}
+
+bool CoreBackend::discard_download() {
+    choice_.reset();
+    const std::filesystem::path file = std::exchange(waiting_archive_, {}).lexically_normal();
+    Manager* m = mgr(nullptr);
+    if (!m || file.empty()) return false;
+    const std::string cache = path_to_utf8((m->where().manager_dir / "cache" / "").lexically_normal()), at = path_to_utf8(file);
+    if (at.compare(0, cache.size(), cache) != 0) return false;   // the player's own file is never touched
+    std::error_code ec;
+    return std::filesystem::remove(file, ec);
 }
 
 OpResult CoreBackend::install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) {

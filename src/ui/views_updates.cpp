@@ -207,6 +207,11 @@ std::string build_request_url(const AppState& s, const Localizer& loc) {
     return "https://github.com/" + std::string(updates::kManagerRepo) + "/issues/new?title=" + enc(loc.tr("help.ask.title")) + "&body=" + enc(loc.tr("help.ask.msg") + "\n\n" + versions_text(s, loc));
 }
 
+std::string wrong_ps5_url(const AppState& s, const Localizer& loc, const CatalogRow& row) {
+    return "https://github.com/" + std::string(updates::kManagerRepo) + "/issues/new?title=" + enc(loc.tr("ps3.wrong.title", {row.name})) + "&body=" +
+           enc(loc.tr("ps3.wrong.body") + "\n\nMod: " + row.name + "\nNexus: " + nexus_mod_page(row.nexus_mod_id) + "\n" + versions_text(s, loc));
+}
+
 std::string report_crumbs_html(const AppState& s, const Localizer& loc) {
     const Modal& m = s.modal;
     std::string h = "<div class=\"crumbs\">";

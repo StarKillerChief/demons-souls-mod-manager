@@ -1709,15 +1709,16 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             }
             // the page's states: collections (the list of my mods), -code (a code made), -paste (the install tab), -review (a pasted code read back),
             // -bad (a cut code), -installing, -installed, -empty (nothing to share); -import is a friend's list made up by hand
-            const bool made = needs_more || screen == "collections-code" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed";
+            const bool made = needs_more || screen == "collections-code" || screen == "collections-mine" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed";
             if (made || screen == "modal-sources") {
                 app.dispatch("cshare");
                 settle();
             }
-            if (needs_more || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed") {
+            if (needs_more || screen == "collections-mine" || screen == "collections-review" || screen == "collections-bad" || screen == "collections-installing" || screen == "collections-installed") {
                 app.dispatch("ccopy");   // the real way a friend gets it: copy here, paste there
-                if (fixture) {            // the friend does not have two of the mods
+                if (fixture && screen != "collections-mine") {   // the friend does not have two of the mods
                     fixture->remove_mod("Névoa e luz mais limpas (exemplo)");
+                    fixture->forget_my_collections();
                 }
                 if (screen == "collections-bad") hooks.clip = hooks.clip.substr(0, hooks.clip.size() * 3 / 5);
                 app.dispatch("ctab|install");
@@ -1895,13 +1896,21 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     settle();
                 }
             }
-            if (screen == "modal-variants") {
+            if (screen == "modal-variants" || screen == "modal-giveup") {
                 Modal m;
                 m.kind = ModalKind::InstallVariants;
                 m.install_name = "Névoa e luz mais limpas (exemplo)";
                 m.variants = {{0, "Suave", 4, 3u << 20, true}, {1, "Forte", 4, 3u << 20, true}, {2, "Noite escura", 5, 4u << 20, true}};
                 m.pick = 0;
+                m.arg = "choice|";
+                m.giving_up = screen == "modal-giveup";
                 st.modal = m;
+            }
+            if (screen == "modal-wronggame") {
+                app.dispatch("testnxm|nxm://demonssouls/mods/1398/files/13981?key=a&expires=9999999999");
+                settle();
+                app.dispatch("nxmok");
+                settle();
             }
             settle();
             app.rebuild();

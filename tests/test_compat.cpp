@@ -393,15 +393,12 @@ TEST(nexus_text_gives_hints_before_any_download) {
     CompatMeta ps5;
     ps5.name = "Demon's Souls PS5 Remake textures";
     auto p = analyze_compat_meta(ps5);
-    CHECK(p.ps5);
-    CHECK(!p.ps5_maybe);
+    CHECK(!p.ps5 && p.ps5_maybe);   // the name alone proves nothing on a page of the PS3 game
     CompatMeta mention;
     mention.name = "HD Menu";
     mention.description = "Looks a bit like the PS5 remake menu.";
     auto q = analyze_compat_meta(mention);
-    CHECK(!q.ps5);
-    CHECK(q.ps5_maybe);
-    CHECK(!q.blocks_install());
+    CHECK(!q.ps5 && !q.ps5_maybe && !q.blocks_install());   // it only looks like it
 
     CompatMeta exe;
     exe.name = "Fixes";
@@ -572,10 +569,10 @@ TEST(a_ps3_mod_that_only_compares_itself_to_the_remake_is_not_flagged_but_a_real
     auto b = analyze_compat_meta(inspired);
     CHECK(!b.ps5);
     CHECK(!b.ps5_maybe);
-    // real PS5 mods: the title says so, or the description says the mod is made for the remake / the PS5
+    // the remake in the title: most of these bring something from it to the PS3 game
     CompatMeta title;
     title.name = "Demon's Souls Remake - HD Weapons";
-    CHECK(analyze_compat_meta(title).ps5);
+    CHECK(!analyze_compat_meta(title).ps5 && !analyze_compat_meta(title).ps5_maybe);
     CompatMeta desc;
     desc.name = "Better Armor";
     desc.description = "These textures are made for the Demon's Souls remake.";
@@ -587,14 +584,53 @@ TEST(a_ps3_mod_that_only_compares_itself_to_the_remake_is_not_flagged_but_a_real
     CHECK(!analyze_compat_meta(mixed).ps5);
     CHECK(!analyze_compat_meta(mixed).blocks_install());
     mixed.file_names = {"soul-values-remake.7z"};   // that file on its own
-    CHECK(analyze_compat_meta(mixed).ps5);
+    CHECK(!analyze_compat_meta(mixed).ps5_maybe);
+    mixed.other_files = {"soul-values.7z"};         // and beside a file without the word
+    CHECK(!analyze_compat_meta(mixed).ps5 && analyze_compat_meta(mixed).ps5_maybe);
     CompatMeta desc5;
     desc5.name = "Better Shields";
     desc5.description = "Works on the PS5 version of the game.";
     CHECK(analyze_compat_meta(desc5).ps5_maybe);
 }
 
+TEST(the_ps5_filter_hides_only_what_says_it_is_for_the_ps5_and_never_stops_an_install) {
+    struct Case {
+        const char *name, *text;
+        int mark;   // 0 nothing, 1 maybe, 2 hidden by the filter
+    };
+    // the first group works on the PS3 game: the owner found two of them hidden
+    for (const Case& c : {Case{"Demon's Souls Remake Opening", "Replaces the intro with the one from the remake. Tested on RPCS3.", 0}, {"Demon's Souls Remake OST", "The remake's music for the PS3 version.", 0},
+                          {"Demon's Sounds (Remake OST Mod)", "Replaces the old soundtrack with the remake soundtrack.", 0}, {"Demons Souls Remake icons port", "", 0},
+                          {"Remake Loading Screens", "Replaces the loading screens with remake artwork.", 0}, {"Small Tweaks", "Uses the drop rates from the PS5 remake.", 0},
+                          {"Drop Tweaks", "Additional options to include the PS5 drop rates.", 0},
+                          {"Remake HUD", "Only for the remake look. Works on PS3 and PS5 pads.", 0}, {"Voices", "Made for PlayStation 3, not for PS5.", 0},
+                          {"Shields", "Works on the PS5 version of the game.", 1},
+                          {"Remake Cheat Table for KytyPS5", "PPSA01341", 2}, {"Easy Mode", "Cheats for Demon Souls Remake", 2}, {"Trainer", "Trainer for the Demon's Souls remake in Regaliant.", 2},
+                          {"Glow", "Only works on the PS5.", 2}, {"HUD novo", "S\xC3\xB3 para o remake de PS5.", 2}}) {
+        CompatMeta m;
+        m.name = c.name;
+        m.description = c.text;
+        const auto r = analyze_compat_meta(m);
+        const int mark = r.ps5 ? 2 : r.ps5_maybe ? 1 : 0;
+        if (mark != c.mark) std::printf("  %s: %d\n", c.name, mark);
+        CHECK_EQ(mark, c.mark);
+        CHECK(!r.blocks_install());   // the words of a page can mislead: a notice, never a wall
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ gaps seen on real downloads
+
+TEST(the_files_of_a_package_say_whether_it_is_the_ps5_game) {
+    for (const auto& list : {std::vector<std::string>{"PPSA01341-app0/data/a.bin"}, {"x/sce_sys/param.json", "x/eboot.bin"}, {"HUD (PS5)/hud.dat"}}) {
+        CompatInput in;
+        for (const auto& r : list) in.files.push_back({r, 10});
+        const auto r = analyze_compat(in);
+        CHECK(r.ps5 && r.blocks_install());
+    }
+    CompatInput ours;   // PS3 folders decide, whatever the names around them say
+    ours.files = {{"Icons from PS5/menu/menu.drb.dcx", 10}};
+    CHECK(!analyze_compat(ours).ps5 && !analyze_compat(ours).blocks_install());
+}
 
 TEST(compat_renamed_mod_files_beside_a_script_are_not_game_files) {
     auto r = run({"filelist.txt", "install.bat", "param/gameparam/gameparam.parambnd.dcx.mod", "msg/na_english/item.msgbnd.dcx.mod"});

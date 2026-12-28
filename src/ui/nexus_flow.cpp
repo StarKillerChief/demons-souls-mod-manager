@@ -18,7 +18,7 @@ bool NexusView::operator==(const NexusView& o) const {
     for (size_t i = 0; i < rows.size(); ++i)
         if (rows[i].name != o.rows[i].name || rows[i].state != o.rows[i].state || rows[i].tone != o.rows[i].tone) return false;
     return title == o.title && heading == o.heading && sub == o.sub && warning == o.warning && progress == o.progress && back == o.back && reload == o.reload &&
-           open_browser == o.open_browser && later == o.later && premium == o.premium && pad == o.pad && pad_options == o.pad_options &&
+           open_browser == o.open_browser && close == o.close && premium == o.premium && pad == o.pad && pad_options == o.pad_options &&
            hint_move == o.hint_move && hint_click == o.hint_click && hint_scroll == o.hint_scroll;
 }
 
@@ -145,6 +145,7 @@ void NexusFlow::resume() {
     page_.clear();
     warning_.clear();
     if (busy_) return;
+    clean_downloads();
     RequirementQueue* q = d_.queue;
     const bool failed = q->state().failed;
     run([q, failed](const OpContext& ctx) {
@@ -223,16 +224,54 @@ void NexusFlow::end(NexusFlowEnd why) {
     if (d_.ended) d_.ended(why, s);
 }
 
+/// The received file that waits for a version choice; "" when it is not in the manager's own folder.
+fs::path NexusFlow::kept_file(const QueueState& s) const {
+    const QueueItem* c = s.current();
+    if (!c || c->variant_path.empty()) return {};
+    const fs::path p = path_from_utf8(c->variant_path);
+    return p.parent_path() == d_.download_dir ? p : fs::path();
+}
+
+/// Received files that no item of the queue waits with (the program was closed in the middle of something).
+void NexusFlow::clean_downloads() const {
+    const QueueState s = d_.queue->state();
+    std::error_code ec;
+    std::vector<fs::path> old;
+    for (fs::directory_iterator it(d_.download_dir, ec), last; !ec && it != last; it.increment(ec)) {
+        std::error_code e;
+        const bool used = std::any_of(s.items.begin(), s.items.end(), [&](const QueueItem& i) { return path_from_utf8(i.variant_path) == it->path(); });
+        if (!used && it->is_regular_file(e)) old.push_back(it->path());
+    }
+    for (const fs::path& p : old) fs::remove(p, ec);
+}
+
+void NexusFlow::give_up_current() {
+    if (busy_) return;
+    RequirementQueue* q = d_.queue;
+    const QueueState s = q->state();
+    const fs::path kept = kept_file(s);
+    const auto forget = [kept] {
+        std::error_code ec;
+        if (!kept.empty()) fs::remove(kept, ec);
+    };
+    const bool any_in = std::any_of(s.items.begin(), s.items.end(), [](const QueueItem& i) { return i.state == QueueItemState::Done; });
+    if (s.total - s.done <= 1 && !any_in) {
+        q->cancel();
+        forget();
+        return end(NexusFlowEnd::Cancelled);
+    }
+    active_ = true;
+    run([q, forget](const OpContext& ctx) {
+        forget();
+        (void)q->skip_current(ctx);
+    });
+}
+
 void NexusFlow::choose_variant(int variant) {
     if (busy_) return;
     active_ = true;
     RequirementQueue* q = d_.queue;
-    fs::path kept;   // a received file that waited for this choice
-    const QueueState s = q->state();
-    if (const QueueItem* c = s.current(); c && !c->variant_path.empty()) {
-        const fs::path p = path_from_utf8(c->variant_path);
-        if (p.parent_path() == d_.download_dir) kept = p;
-    }
+    const fs::path kept = kept_file(q->state());
     run([q, variant, kept](const OpContext& ctx) {
         const QueueState after = q->choose_variant(variant, ctx);
         const bool still_needed = std::any_of(after.items.begin(), after.items.end(),
@@ -375,7 +414,14 @@ void NexusFlow::on_open_in_browser() {
     if (const QueueItem* w = waiting(s); w && d_.open_browser) d_.open_browser(w->page_url);
 }
 
-void NexusFlow::on_later() {
+void NexusFlow::on_close() {
+    const QueueState s = d_.queue->state();
+    // one mod, and the player closed its window: it must not come back by itself with the next one
+    if (s.total - s.done <= 1 && !s.collection) {
+        end(NexusFlowEnd::Closed);
+        d_.queue->cancel();
+        return;
+    }
     d_.queue->pause();
     log("closed, the queue is kept");
     end(NexusFlowEnd::Later);
@@ -427,7 +473,7 @@ NexusView NexusFlow::view(const QueueState& s) const {
     v.back = loc.tr("nxw.back");
     v.reload = loc.tr("nxw.reload");
     v.open_browser = loc.tr("nxw.open_browser");
-    v.later = loc.tr("nxw.later");
+    v.close = loc.tr("nxw.close");
     v.premium = loc.tr("nxw.premium");
     if (d_.pad) v.pad = d_.pad(v.pad_options);
     v.hint_move = loc.tr("nxw.pad.move");

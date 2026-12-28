@@ -737,6 +737,20 @@ TEST(collections_copy_takes_the_whole_code_and_paste_reads_it_back) {
     CHECK_EQ(app.state().coll.paste, code);                                              // the pasted field keeps the full text
     CHECK(app.state().coll.review);
     CHECK(app.state().coll.error.empty());
+    // his own code: the title and an orange notice say so; a friend's (one mod less) does not
+    CHECK(app.state().coll.plan.mine);
+    std::string page = view_screen(app.state(), l);
+    CHECK(page.find("A sua própria coleção") != std::string::npos && page.find("Coleção de um amigo:") == std::string::npos);
+    CHECK(page.find("notice warn") != std::string::npos && page.find("este é o seu próprio código") != std::string::npos);
+    auto theirs = desmm::collection_from_any(code);
+    CHECK(theirs.ok());
+    theirs->items.pop_back();
+    clip = desmm::collection_to_code(theirs.value());
+    app.dispatch("cpaste");
+    app.update(0.05);
+    CHECK(app.state().coll.review && !app.state().coll.plan.mine);
+    page = view_screen(app.state(), l);
+    CHECK(page.find("Coleção de um amigo:") != std::string::npos && page.find("seu próprio código") == std::string::npos);
     // a cut code is refused in plain words and nothing is on the review
     clip = code.substr(0, code.size() / 2);
     app.dispatch("cpaste");
@@ -747,6 +761,29 @@ TEST(collections_copy_takes_the_whole_code_and_paste_reads_it_back) {
     clip.clear();
     app.dispatch("cpaste");
     CHECK(app.state().coll.error.find("Não há nada copiado") != std::string::npos);
+}
+
+TEST(ui_a_mod_with_nothing_for_the_ps3_game_is_said_after_the_install) {
+    Localizer l = load_loc();
+    FixtureBackend fb(Fixture::Library);
+    AppSettings set;
+    set.setup_done = true;
+    App app(fb, l, set, Platform{}, true);
+    const auto settle = [&] { for (int i = 0; i < 6; ++i) app.update(0.05); };
+    app.start();
+    settle();
+    CHECK(app.state().modal.kind == ModalKind::None);   // the ones that were there already are not asked about
+    app.dispatch("testnxm|nxm://demonssouls/mods/1398/files/13981?key=a&expires=9999999999");
+    settle();
+    app.dispatch("nxmok");
+    settle();
+    CHECK(app.state().modal.kind == ModalKind::WrongGame);
+    const std::string h = view_modal(app.state(), l);
+    CHECK(h.find("não serve no jogo de PS3") != std::string::npos && h.find("rmok|HUD do remake (exemplo)") != std::string::npos);
+    app.dispatch("close");
+    app.dispatch("tog|HUD do remake (exemplo)");
+    settle();
+    CHECK(app.state().modal.kind == ModalKind::None);   // said once
 }
 
 TEST(the_footer_shows_the_header_art_progress_and_the_library_the_update_tags) {

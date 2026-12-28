@@ -603,6 +603,34 @@ void App::pump_nxm() {
     });
 }
 
+void App::ask_give_up() {
+    Modal& m = state_.modal;
+    if (m.arg.empty()) return close_modal();   // the player's own file: nothing was downloaded
+    m.giving_up = !m.giving_up;
+    rebuild_regions();
+}
+
+void App::give_up_install() {
+    const std::string arg = state_.modal.arg, name = state_.modal.install_name;
+    close_modal();
+    version_chosen_ = nullptr;
+    if (arg == "queue|") {
+        gave_up_ = name;
+        if (NexusFlow* f = nexus_flow()) f->give_up_current();
+        return;
+    }
+    state_.ex.rec_queue.clear();
+    ++busy_;
+    worker_.submit([this, name] {
+        const bool gone = be_.discard_download();
+        main_.push([this, name, gone] {
+            --busy_;
+            set_toast(loc_.tr(gone ? "vx.done" : "vx.done_only", {name}));
+            refresh_library();
+        });
+    });
+}
+
 void App::ask_version(const OpResult& res, const std::string& name, const std::string& key, std::function<void(const OpResult&)> done) {
     Modal m;
     m.kind = ModalKind::InstallVariants;

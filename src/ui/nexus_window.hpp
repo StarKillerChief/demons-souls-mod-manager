@@ -28,8 +28,9 @@ struct NexusView {
     bool warning = false;          // `sub` tells the player something went wrong
     float progress = -1;           // 0..1; below 0 = no bar
     std::vector<NexusRow> rows;
-    std::string back, reload, open_browser, later, premium;
+    std::string back, reload, open_browser, close, premium;
     std::string pad;               // "ps" | "xbox": the buttons show the controller's; "" = keyboard and mouse
+    bool can_back = false;         // the page has one before it (known by the window itself)
     bool pad_options = false;      // a PS4 / PS5 pad: its Start is called Options
     std::string hint_move, hint_click, hint_scroll;   // what the sticks and the confirm button do (only with a controller)
     bool operator==(const NexusView& o) const;
@@ -48,7 +49,7 @@ public:
     virtual void on_nxm(const std::string& link) = 0;
     virtual void on_open_external(const std::string& url) = 0;
     virtual void on_open_in_browser() = 0;                 // the footer button
-    virtual void on_later() = 0;                           // the footer button, the close button, Esc
+    virtual void on_close() = 0;                           // the footer button, the close button, Esc
     virtual void on_failed(const std::string& why) = 0;    // no runtime, it did not start, or the page did not load
 };
 

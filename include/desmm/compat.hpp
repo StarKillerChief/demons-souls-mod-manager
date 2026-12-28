@@ -78,6 +78,7 @@ struct CompatFile {
 struct CompatMeta {
     std::string name, summary, description, category;
     std::vector<std::string> file_names;   // archive names on the page (or the one file being looked at)
+    std::vector<std::string> other_files;  // when it is one file: the others beside it on the page
     bool empty() const { return name.empty() && summary.empty() && description.empty() && category.empty() && file_names.empty(); }
 };
 

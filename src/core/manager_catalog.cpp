@@ -575,6 +575,7 @@ Result<CatalogInstallOutcome> Manager::install_catalog_unlocked(const CatalogIns
         if (r->status == InstallOutcome::Status::NeedsVariant) {
             out.status = CatalogInstallOutcome::Status::NeedsVariant;
             out.needs_variant = r->analysis;
+            if (n == 1) out.resume = r->resume;
             return out;
         }
         out.names.push_back(r->name);

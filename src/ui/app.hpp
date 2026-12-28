@@ -242,6 +242,10 @@ private:
     void run_nxm_install(const std::string& link);
     /// The download holds several versions: asks which one, then goes on with the file that is here and calls `done` with the result.
     void ask_version(const OpResult& res, const std::string& name, const std::string& key, std::function<void(const OpResult&)> done);
+    void ask_give_up();       // "Cancel" in the version question: says what is deleted before doing it
+    void give_up_install();
+    std::string wrong_game_;  // just installed, and the game reads nothing of it: said as soon as no dialog is open
+    std::string gave_up_;     // the queued mod left out that way
     std::function<void(int)> version_chosen_;
     void changed_order();          // the player changed the order or an on / off: the slow part waits until they are done
     void tick_settle(double dt);

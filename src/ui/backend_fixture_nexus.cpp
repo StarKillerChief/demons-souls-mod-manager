@@ -34,7 +34,7 @@ const Fx kMods[] = {
     {2764, "Menu em alta resolução (exemplo)", "Faísca", "User Interface", "Ícones do menu redesenhados em alta resolução.", 8412, "2026-10-28T10:00:00Z", false},
     {640, "Trilha sonora alternativa (exemplo)", "Gelo", "Audio", "Troca algumas músicas dos chefes.", 4210, "2026-03-14T10:00:00Z", false},
     {1999, "Tradução de itens raros (exemplo)", "Hera", "Translation", "Nomes de itens raros revisados.", 3100, "2026-07-19T10:00:00Z", false},
-    {5100, "HUD do remake para PS5 (exemplo)", "Ícaro", "User Interface", "Um HUD novo para o remake de PS5 (2020).", 2800, "2026-06-02T10:00:00Z", false},
+    {5100, "HUD do remake para PS5 (exemplo)", "Ícaro", "User Interface", "Um HUD novo, só para o remake de PS5 (2020).", 2800, "2026-06-02T10:00:00Z", false},
     {5200, "Archstones melhores (exemplo)", "Jade", "Gameplay", "Teleporte livre entre archstones. Vem como patch para o DeSPatcher.", 2500, "2026-04-18T10:00:00Z", false},
 };
 
@@ -167,6 +167,7 @@ bool FixtureBackend::nexus_detail(int64_t mod_id, NexusDetail& out, ErrorInfo& e
     out.row.detail_loaded = true;
     if (!(covered_sample && mod_id == 192)) out.row.description = kMods[at].summary;
     out.row.details = "Este é um texto de exemplo para o painel lateral: ele vem da página do mod no Nexus, sem as imagens e sem a formatação.\n\n- Funciona com a versão atual do Soulbrandt.\n- Pode ser desligado a qualquer momento.";
+    if (mod_id == 5100) out.row.details = "Um HUD novo, só para o remake de PS5.";
     if (!nx_.signed_in) {
         out.row.files_note = "signin";
         return true;
@@ -295,11 +296,27 @@ OpResult FixtureBackend::install_nexus_link(const std::string& link, const Progr
         r.variants = {{0, "warpmod_a", 5, 1600000, false}, {1, "warpmod_b_nocheat", 5, 1600000, false}};
         return r;
     }
+    if (link.find("/mods/1398/") != std::string::npos) {   // nothing in it is for the PS3 game
+        ModRow m;
+        m.name = "HUD do remake (exemplo)";
+        m.on = true;
+        m.source = "Nexus";
+        m.catalog = "nexus-5100";
+        m.problem = "no_game_files";
+        lib_.mods.push_back(m);
+        r.name = m.name;
+        r.names = {r.name};
+        r.problem = m.problem;
+        r.enabled = true;
+        return r;
+    }
     r.name = "Fonte maior para legendas (exemplo)";
     r.names = {r.name};
     r.enabled = true;
     return r;
 }
+
+bool FixtureBackend::discard_download() { return true; }
 
 OpResult FixtureBackend::install_choice(int variant, const ProgressFn&, const std::atomic<bool>*) {
     ModRow m;

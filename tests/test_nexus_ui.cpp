@@ -16,6 +16,7 @@
 #include "ui/image_decode.hpp"
 #include "ui/loc.hpp"
 #include "ui/views.hpp"
+#include "ui/views_updates.hpp"
 #include "ui/views_catalog.hpp"
 
 using namespace desmm::ui;
@@ -587,7 +588,7 @@ TEST(ui_explore_filters_read_the_analysis_not_keywords) {
     Localizer l = loc_of();
     AppState s = nx_state();
     CatalogRow ps5 = nx_row(92, "HUD para PS5 (exemplo)");
-    ps5.description = "Um HUD para o remake de PS5.\tA HUD for the PS5 remake.";
+    ps5.description = "Um HUD só para o remake de PS5.\tA HUD only for the PS5 remake.";
     CatalogRow desp = nx_row(93, "Archstones (exemplo)");
     desp.detail_loaded = true;
     desp.variants = {file(931, "Pacote", false, true)};
@@ -600,10 +601,18 @@ TEST(ui_explore_filters_read_the_analysis_not_keywords) {
     s.ex.hide_programs = false;
     CHECK(visible_catalog_rows(s).size() == 4);
     s.ex.ps3_only = true;
-    CHECK(visible_catalog_rows(s).size() == 3);     // the PS5 title is gone; the page that only compares itself to the remake stays (a Low hint)
+    CHECK(visible_catalog_rows(s).size() == 3);     // the one that says it is only for the PS5 is gone; the page that only compares itself to the remake stays
     for (const CatalogRow* r : visible_catalog_rows(s)) CHECK(r->nexus_mod_id != 92);
     s.ex.hide_programs = true;
     CHECK(visible_catalog_rows(s).size() == 2);     // the DeSPatcher file is gone
+    // the page can be wrong: with the filter off it installs like any other, and there is a way to tell us
+    s.ex.sel = "nexus-92";
+    s.ex.ps3_only = s.ex.hide_programs = false;
+    const std::string five = explore_html(s, l);
+    CHECK(has(five, "não cita o PS3") && has(five, "ps3wrong|nexus-92") && !has(five, "Não instala aqui"));
+    CHECK(has(wrong_ps5_url(s, l, ps5), "issues/new?title=") && has(wrong_ps5_url(s, l, ps5), "mods%2F92"));
+    s.ex.sel = "nexus-94";
+    CHECK(!has(explore_html(s, l), "ps3wrong"));
     // the panel says it in the analysis's words and does not offer the install
     s.ex.sel = "nexus-93";
     s.ex.hide_programs = false;

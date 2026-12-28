@@ -1056,6 +1056,19 @@ QueueState RequirementQueue::install_main_anyway(const OpContext& ctx) {
     return run(ctx);
 }
 
+QueueState RequirementQueue::skip_current(const OpContext& ctx) {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        const int c = current_index();
+        if (running_ || !active_ || c < 0) return snapshot_unlocked();
+        items_[size_t(c)].state = QueueItemState::Skipped;
+        items_[size_t(c)].variant_path.clear();
+        paused_ = false;
+        save_unlocked();
+    }
+    return run(ctx);
+}
+
 void RequirementQueue::pause() {
     std::lock_guard<std::mutex> lock(mu_);
     if (!active_) return;

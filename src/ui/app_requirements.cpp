@@ -164,7 +164,7 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
     }
     if (k == "reqlater") {
         close_modal();
-        if (flow_ && flow_->active()) flow_->on_later();
+        if (flow_ && flow_->active()) flow_->on_close();
         return true;
     }
     if (k == "reqcancel") {

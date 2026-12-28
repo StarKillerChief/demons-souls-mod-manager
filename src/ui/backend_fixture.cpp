@@ -651,6 +651,7 @@ OpResult FixtureBackend::collection_export(const std::string& name, const std::s
     out.code = collection_to_code(c);
     out.file_text = collection_to_file_text(c);
     out.mods = int(c.items.size());
+    for (const std::string& k : collection_keys(out)) my_collections_.insert(k);
     return {};
 }
 
@@ -669,6 +670,7 @@ bool FixtureBackend::collection_plan(const std::string& text, PlanView& out, Err
     out.name = c->name;
     out.author = c->author;
     out.text = collection_to_file_text(c.value());
+    out.mine = my_collections_.count(collection_key(c.value())) > 0;
     for (const auto& it : c->items) {
         PlanRow p;
         p.id = it.id;

@@ -818,6 +818,11 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
         main_.push([this, lib, err, ok, select_after, then] {
             --busy_;
             if (*ok) {
+                if (state_.lib_loaded)
+                    for (const ModRow& m : lib->mods)
+                        if (m.problem == "no_game_files" && !m.made_by_manager && m.source != "Pasta" && !m.compat.blocks &&
+                            std::none_of(state_.lib.mods.begin(), state_.lib.mods.end(), [&](const ModRow& o) { return o.name == m.name; }))
+                            wrong_game_ = m.name;
                 state_.lib = std::move(*lib);
                 state_.lib_loaded = true;
                 apply_updates_to_library();
@@ -834,6 +839,15 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
                 show_error(*err);
             }
             if (then) then();
+            if (!wrong_game_.empty() && state_.modal.kind == ModalKind::None) {
+                Modal m;
+                m.kind = ModalKind::WrongGame;
+                m.arg = std::exchange(wrong_game_, {});
+                for (const ModRow& r : state_.lib.mods)
+                    if (r.name == m.arg)
+                        if (const CatalogRow* c = r.catalog.empty() ? nullptr : find_catalog_row(state_.ex, r.catalog)) m.pick = compat_of_row(*c).ps5 || compat_of_row(*c).ps5_maybe;
+                open_modal(std::move(m));
+            }
         });
         // In sync mode main_ must be drained by the caller; the snapshot driver does that.
     });
@@ -1563,7 +1577,12 @@ void App::do_action(const std::string& act) {
         if (!name.empty()) set_group(state_.sel, name);
         return;
     }
-    if (k == "close") return close_modal();
+    if (k == "close") return state_.modal.kind == ModalKind::InstallVariants ? ask_give_up() : close_modal();
+    if (k == "vdrop") return give_up_install();
+    if (k == "ps3wrong") {   // "it is for the PS3": a message to us, ready in the browser; the player sends it
+        if (const CatalogRow* r = find_catalog_row(state_.ex, a1)) be_.open_url(wrong_ps5_url(state_, loc_, *r));
+        return;
+    }
     if (k == "dtog") {   // the drop review: tick or untick a file
         const size_t i = size_t(std::atoi(a1.c_str()));
         if (i < state_.modal.drops.size() && state_.modal.drops[i].status != "invalid") state_.modal.drops[i].checked = !state_.modal.drops[i].checked;
@@ -2866,6 +2885,7 @@ void App::handle_ui_action(UiAction a) {
             }
             if (in_modal && state_.modal.kind == ModalKind::SelfUpdating) do_action("selfcancel");
             else if (in_modal && state_.modal.kind == ModalKind::QueueManual) do_action("reqlater");
+            else if (in_modal && state_.modal.kind == ModalKind::InstallVariants) ask_give_up();
             else if (in_modal) close_modal();
             else if (state_.screen == Screen::Explore || state_.screen == Screen::Collections || state_.screen == Screen::Restore) go("lib");
             break;

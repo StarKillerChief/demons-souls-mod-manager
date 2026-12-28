@@ -24,6 +24,7 @@ enum class ModalKind {
     Play,             // "Play now?": how many mods are on
     Reinstall,        // arg = mod
     Clash,            // two mods that cannot be on together (arg, install_name; input = the reason): which one stays?
+    WrongGame,        // arg = mod just installed with nothing in it for the PS3 game; pick = 1 when its page speaks of the PS5
     InstallVariants,  // the archive holds several versions: pick one (install_path, variants, pick)
     RestoreNew,       // name the point
     RestoreDelete,    // arg = the row's point: gone for good
@@ -90,6 +91,7 @@ struct Modal {
     ModalKind kind = ModalKind::None;
     std::string arg;
     int pick = 0;                       // InstallVariants: the chosen variant
+    bool giving_up = false;             // InstallVariants: the player asked to cancel and is told what is deleted
     std::string install_path;           // InstallVariants: the archive
     std::string install_name;
     std::vector<VariantChoice> variants;

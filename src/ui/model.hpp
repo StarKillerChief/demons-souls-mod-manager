@@ -408,6 +408,7 @@ struct PlanView {
     std::string name, author;
     std::vector<PlanRow> rows;
     int to_install = 0;
+    bool mine = false;                // the player made this very code here (or has made it before)
     std::string text;                 // what to hand back to collection_install (the file's text)
 };
 
@@ -619,6 +620,8 @@ public:
     virtual OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
     /// Goes on with the last install that answered needs_variant and can_resume, with the version chosen.
     virtual OpResult install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) = 0;
+    /// The player gave up that install: its downloaded file is deleted (only ever one in the manager's own cache).
+    virtual bool discard_download() = 0;
     /// What that link would install, to ask the player first. Changes nothing.
     virtual OpResult nexus_link_preview(const std::string& link, NxmPreview& out) = 0;
     /// Links a mod installed from a file to its Nexus page (`page` is the address or the number).

@@ -293,6 +293,19 @@ CompatReport analyze_compat(const CompatInput& in) {
         if (tool_defs && has_program) rep.has_game_files = false;
     }
 
+    // --- a package of the PS5 game: its own folders and ids, and nothing laid out like the PS3 game's files ---
+    if (!rep.has_game_files) {
+        static const std::regex ps5_file(R"((^|/)sce_sys/|ppsa\d{5}|\.ffpkg$|kytyps5|(^|[^a-z0-9])ps5([^a-z0-9]|$))");
+        for (size_t i = 0; i < L.low.size(); ++i) {
+            if (!std::regex_search(L.low[i], ps5_file)) continue;
+            CompatFinding f = make(CompatKind::Ps5Remake, CompatAction::Block, Confidence::High, "The files are the PS5 game's (" + L.rel[i] + "), and none of them is laid out like the PS3 game's.",
+                                   "Os arquivos deste mod são do jogo de PS5: nenhum deles serve no jogo de PS3, que é o que o Soulbrandt roda.", "Abrir página do mod", false);
+            add_evidence(f, L.rel[i]);
+            rep.findings.push_back(std::move(f));
+            break;
+        }
+    }
+
     // --- DeSPatcher: data.json with "hashes" + mNN.patch beside it (+ DeSPatcher.exe) ---
     bool despatcher = false;
     {
@@ -808,36 +821,32 @@ CompatReport analyze_compat_meta(const CompatMeta& m) {
             }
             return out;
         };
-        auto hint = [&](const std::string& s, bool* strong) {
-            *strong = contains(s, "ps5") || contains(s, "playstation 5") || contains(s, "bluepoint") || contains(s, "ps 5");
-            static const std::regex remake(R"(\bremake\b)");
-            return *strong || std::regex_search(s, remake);
-        };
-        // A description that only compares ("a mix of styles between the remake and the original", "inspired by Bluepoint's remake") does not
-        // make the mod a PS5 mod: the long text counts only when it names the PS5, or says the mod is made FOR the remake.
-        auto hint_text = [&](const std::string& s, bool* strong) {
-            *strong = contains(s, "ps5") || contains(s, "playstation 5") || contains(s, "ps 5");
-            static const std::regex for_remake(R"(\b(for|on|only works (on|with)|requires|made for)\s+(the\s+)?(demon'?s\s+souls\s+)?remake\b|\bremake\s+(version|only|mod|edition)\b)");
-            return *strong || std::regex_search(s, for_remake);
-        };
-        bool strong_h = false, strong_t = false;
-        // A page can offer the PS3 files and, beside them, one file for the remake ("soul-values.7z" and "soul-values-remake.7z"): then only
-        // that file is for the PS5 (it is judged on its own), not the mod.
-        bool other = false;
-        for (const std::string& f : m.file_names) {
-            bool st = false;
-            other = other || !hint(ascii_lower(f), &st);
-        }
-        const bool in_head = hint(squeezed(other ? name + "\n" + cat : head), &strong_h);
-        const bool in_text = hint_text(squeezed(text), &strong_t);
-        if (in_head || in_text) {
-            const Confidence c = (in_head && strong_h) ? Confidence::High : in_head ? Confidence::Medium : Confidence::Low;
-            CompatFinding f = make(CompatKind::Ps5Remake, c >= Confidence::Medium ? CompatAction::Block : CompatAction::Warn, c,
-                                   in_head ? "This mod is for the PS5 remake, not for the PS3 game Soulbrandt runs." : "The page mentions the PS5 remake. Check that the mod is for the PS3 game.",
-                                   c >= Confidence::Medium ? "Este mod é para o remake de PS5, não para o jogo de PS3 que o Soulbrandt roda."
-                                                           : "A página fala do remake de PS5. Confira se o mod é para o jogo de PS3.",
+        // This Nexus section is the PS3 game's, and most mods that name the remake bring something FROM it (icons, music, screens): the word
+        // alone says nothing. A page that names the PS3, RPCS3 or Soulbrandt is for this game, whatever else it says.
+        const std::string all = squeezed(name + "\n" + cat + "\n" + text);
+        static const std::regex ps3_word(R"(\bps ?3\b|\bplaystation ?3\b|rpcs3|soulbrandt|soul brand|\bbl[ue]s ?\d{5}\b)");
+        // tools for the remake itself (a PS5 emulator, a trainer, cheats for it), or a page that says "only"
+        static const std::regex for_ps5(R"(kytyps5|shadps5|regaliant|\bppsa\d{5}|\b(cheats?|cheat table|trainer|save ?games?)\b[^.\n]{0,40}\bfor\b[^.\n]{0,40}\b(remake|ps ?5)\b|\b(only|exclusively) (for|on|works on|works with) (the )?(demon'?s? souls )?(remake|ps ?5)\b|\b(ps ?5|remake) (version )?only\b|(\bs\xC3\xB3|\bsomente|\bapenas) para o (remake|ps ?5)\b)");
+        // "the drop rates from the PS5 remake": where a thing comes from, not what the mod is for
+        static const std::regex comes_from(R"(\b(from|like|in|of|as|by|than) (the |a bit like the )?(bluepoint'?s |demon'?s? souls )?(ps ?5|playstation 5)( remake| version)?\b)");
+        static const std::regex says_for(R"(\b(for|on|requires|needs) (the )?(demon'?s? souls )?(ps ?5|playstation 5)\b|\b(made|only|works?|working|compatible) (for|on|with) (the )?(demon'?s? souls )?remake\b)");
+        static const std::regex in_title(R"(\bps ?5\b|\bplaystation 5\b)");
+        const auto names_remake = [](const std::string& f) { return contains(f, "remake") || contains(f, "ps5"); };
+        const bool ps3 = std::regex_search(all, ps3_word);
+        const bool only_ps5 = !ps3 && std::regex_search(all, for_ps5);
+        // "soul-values.7z" and, beside it, "soul-values-remake.7z": this one may be the remake's
+        const bool odd_file = m.file_names.size() == 1 && names_remake(ascii_lower(m.file_names[0])) && !names_remake(name) &&
+                              std::any_of(m.other_files.begin(), m.other_files.end(), [&](const std::string& f) { return !names_remake(ascii_lower(f)); });
+        if (only_ps5 || odd_file || (!ps3 && (std::regex_search(all, says_for) || std::regex_search(std::regex_replace(squeezed(name), comes_from, " "), in_title)))) {
+            CompatFinding f = make(CompatKind::Ps5Remake, CompatAction::Warn, only_ps5 ? Confidence::High : Confidence::Low,
+                                   only_ps5   ? "The page says this mod is for the PS5 remake and never names the PS3. Soulbrandt runs the PS3 game."
+                                   : odd_file ? "By its name, this file may be for the PS5 remake. Check the page before installing."
+                                              : "The page mentions the PS5 remake. Check that the mod is for the PS3 game.",
+                                   only_ps5   ? "A página diz que este mod é para o remake de PS5 e não cita o PS3. O Soulbrandt roda o jogo de PS3."
+                                   : odd_file ? "Pelo nome, este arquivo pode ser para o remake de PS5. Confira na página antes de instalar."
+                                              : "A página fala do remake de PS5. Confira se o mod é para o jogo de PS3.",
                                    "Abrir página do mod", false);
-            add_evidence(f, in_head ? "title, file names or category" : "description");
+            add_evidence(f, only_ps5 ? "the page is about the PS5 game" : odd_file ? "file name" : "names the PS5");
             rep.findings.push_back(std::move(f));
         }
     }

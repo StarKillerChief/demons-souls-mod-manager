@@ -28,6 +28,6 @@ std::string html_names(const std::string& text);
 std::string html_names(const std::string& text, const std::vector<ModRow>& mods);
 /// The analysis's notes (what Soulbrandt cannot load, and why) as notices; "" when there is nothing to say.
 /// Convert/Block first; a Low or Info finding is a quiet info notice. `limit` caps how many are shown.
-std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit = 2);
+std::string compat_notices_html(const Localizer& loc, const std::string& lang, const CompatInfo& c, size_t limit = 2, const std::string& ps5_button = {});
 
 }  // namespace desmm::ui::detail

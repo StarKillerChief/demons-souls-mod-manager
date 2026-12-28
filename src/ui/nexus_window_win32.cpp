@@ -64,7 +64,7 @@ namespace {
 constexpr UINT kDie = WM_APP + 1;
 constexpr const wchar_t* kClass = kNexusWindowClass;
 constexpr UINT_PTR kPointer = 1;   // the timer that moves the pointer while a stick is pushed
-enum { kBack = 101, kReload = 102, kOpen = 103, kLater = 104 };
+enum { kBack = 101, kReload = 102, kOpen = 103, kClose = 104 };
 
 std::string take(LPWSTR s) {
     std::string out = narrow(s);
@@ -92,6 +92,7 @@ struct Page : std::enable_shared_from_this<Page> {
     UINT64 download_nav = 0, main_nav = 0;
     // the controller
     std::string pad;
+    bool can_back = false;
     bool pad_options = false, mouse_held = false, ticking = false;
     float stick_x = 0, stick_y = 0, scroll_y = 0, dpad_y = 0, left_x = 0, left_y = 0, left_wheel = 0;
     ULONGLONG last_tick = 0;
@@ -132,7 +133,7 @@ struct Page : std::enable_shared_from_this<Page> {
     void arrange() {
         if (!hwnd) return;
         const Chrome::Layout l = current_layout();
-        const RECT* rects[4] = {&l.back, &l.reload, &l.open, &l.later};
+        const RECT* rects[4] = {&l.back, &l.reload, &l.open, &l.close};
         for (int i = 0; i < 4; ++i)
             if (buttons[i]) MoveWindow(buttons[i], rects[i]->left, rects[i]->top, rects[i]->right - rects[i]->left, rects[i]->bottom - rects[i]->top, TRUE);
         if (controller) controller->put_Bounds(l.page);
@@ -143,9 +144,10 @@ struct Page : std::enable_shared_from_this<Page> {
         view = v;
         view.pad = pad;
         view.pad_options = pad_options;
+        view.can_back = can_back;
         if (!hwnd) return;
         SetWindowTextW(hwnd, widen(v.title).c_str());
-        const std::string* labels[4] = {&v.back, &v.reload, &v.open_browser, &v.later};
+        const std::string* labels[4] = {&v.back, &v.reload, &v.open_browser, &v.close};
         for (int i = 0; i < 4; ++i) SetWindowTextW(buttons[i], widen(*labels[i]).c_str());   // the accessible names too
         arrange();
     }
@@ -220,7 +222,7 @@ struct Page : std::enable_shared_from_this<Page> {
             return run_pointer();
         }
         if (!down) return;
-        const int id = b == PadButton::East ? kBack : b == PadButton::West ? kReload : b == PadButton::North ? kOpen : b == PadButton::Start ? kLater : 0;
+        const int id = b == PadButton::East ? kClose : b == PadButton::West ? kReload : b == PadButton::North ? kOpen : 0;
         if (id) PostMessageW(hwnd, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);   // from the message loop, as a click on it
     }
 
@@ -284,7 +286,7 @@ struct Page : std::enable_shared_from_this<Page> {
         }
     }
 
-    // Tab order: Back, Reload, the page, Open in my browser, Continue later.
+    // Tab order: Back, Reload, the page, Open in my browser, Close.
     void focus_step(int from, bool back) {
         const int order[5] = {0, 1, -1, 2, 3};
         int at = 0;
@@ -306,8 +308,8 @@ struct Page : std::enable_shared_from_this<Page> {
             web->Reload();
         } else if (id == kOpen) {
             ev.on_open_in_browser();
-        } else if (id == kLater) {
-            ev.on_later();
+        } else if (id == kClose) {
+            ev.on_close();
         }
     }
 
@@ -481,6 +483,16 @@ struct Page : std::enable_shared_from_this<Page> {
                 return S_OK;
             }).Get(),
             &t);
+        web->add_HistoryChanged(Callback<ICoreWebView2HistoryChangedEventHandler>([weak](ICoreWebView2* w, IUnknown*) -> HRESULT {
+                                    BOOL can = FALSE;
+                                    w->get_CanGoBack(&can);
+                                    if (auto p = weak.lock(); p && !p->dead && p->can_back != (can != FALSE)) {
+                                        p->can_back = p->view.can_back = can != FALSE;
+                                        InvalidateRect(p->buttons[0], nullptr, FALSE);
+                                    }
+                                    return S_OK;
+                                }).Get(),
+                                &t);
         web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>([](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* a) -> HRESULT {
                                          a->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
                                          return S_OK;
@@ -585,7 +597,7 @@ struct Page : std::enable_shared_from_this<Page> {
             return 0;
         }
         if (m == WM_KEYDOWN && w == VK_ESCAPE) {
-            p->command(kLater);
+            p->command(kClose);
             return 0;
         }
         return CallWindowProcW(p->button_proc, h, m, w, l);
@@ -659,7 +671,7 @@ struct Page : std::enable_shared_from_this<Page> {
                 p->destroy();
                 return DefWindowProcW(h, m, w, l);
             case WM_CLOSE:
-                if (!p->dead) p->ev.on_later();
+                if (!p->dead) p->ev.on_close();
                 return 0;
             case kDie:
                 p->destroy();

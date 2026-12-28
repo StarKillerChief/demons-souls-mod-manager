@@ -57,6 +57,8 @@ std::string github_owner(const std::string& page);
 std::string author_message(const AppState& s, const Localizer& loc, const ModRow& m);
 /// A prefilled GitHub issue that asks for something: a mod's update, or that a mod works here.
 std::string build_request_url(const AppState& s, const Localizer& loc);
+/// "This mod is for the PS3 game": the same place, with the mod's page already written.
+std::string wrong_ps5_url(const AppState& s, const Localizer& loc, const CatalogRow& row);
 /// Where the player is inside "Report and request": the path, and the step of the report.
 std::string report_crumbs_html(const AppState& s, const Localizer& loc);
 /// The two windows of "Problems and requests" (ModalKind::Help and HelpMods).

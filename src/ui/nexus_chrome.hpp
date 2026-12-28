@@ -25,7 +25,7 @@ class Chrome {
 public:
     struct Layout {
         RECT header{}, nav{}, page{}, footer{};
-        RECT back{}, reload{}, address{}, open{}, later{}, premium{};
+        RECT back{}, reload{}, address{}, open{}, close{}, premium{};
         RECT heading{}, sub{}, bar{}, rows{};
         bool fits = true;
     };
@@ -39,7 +39,7 @@ public:
     Layout layout(HDC dc, const NexusView& v, int width, int height) const;
     /// Everything but the four buttons and the page.
     void paint(HDC dc, const Layout& l, const NexusView& v, const std::string& address) const;
-    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Continue later: the controller's button (when one is in use), the icon, the text.
+    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Close: the controller's button (when one is in use; Back has none), the icon, the text.
     void button(HDC dc, const RECT& r, const NexusView& v, int which, bool focused, bool pressed) const;
 
 private:
@@ -47,11 +47,11 @@ private:
         int size = 0;
         std::vector<uint8_t> alpha;
     };
-    enum class Pad { South, East, West, North, Start, LeftStick, RightStick };
+    enum class Pad { South, East, West, North, None, LeftStick, RightStick };
+    static constexpr Pad kPads[4] = {Pad::None, Pad::West, Pad::North, Pad::East};
     void release_fonts();
     const Mask& mask(const std::string& name) const;
     void stamp(HDC dc, const std::string& name, int x, int y, int size, COLORREF color) const;
-    int pad_width(HDC dc, const NexusView& v, Pad p) const;
     void pad_glyph(HDC dc, const NexusView& v, Pad p, int x, int middle) const;
     int button_width(HDC dc, const NexusView& v, int which) const;
     int hints_width(HDC dc, const NexusView& v) const;

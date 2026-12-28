@@ -136,7 +136,8 @@ Approved mockup: `mockup-navegador.png` (owner's folder `desmm-ux/navegador`).
 **When it opens.** A single mod's install (the Install button, or one file of a page) or update that gets
 `NexusNeedsWebsite`, and the refused files of a collection (`CatalogInstallOutcome::needs_website`), go into the queue
 above: requirements first, the chosen mods last. An unfinished queue is merged into the new one
-(`queue_manual_downloads`), so clicking Install again is how "Continue later" is resumed.
+(`queue_manual_downloads`), so clicking Install again resumes a queue whose window was closed. That happens only when several mods
+were left (or a collection): with a single one left, closing the window forgets it.
 
 **Updates.** `Manager::nexus_update_request` names the newest file and the installed folder it replaces
 (`QueueItem::target`). The update keeps the folder, its place and on/off, is not moved above its requirements, and takes
@@ -152,7 +153,7 @@ meanwhile do not count as changes. A newer collection replaces a pending one. A 
 is being installed is not detected.
 
 **What it does.** Header (what to do, the items and their states), Back / Reload, the address line with the real host,
-Nexus's page, "Open in my browser" and "Continue later". It goes to each waiting file's page, receives the file into
+Nexus's page, "Open in my browser" and "Close" (Circle / B, Esc). It goes to each waiting file's page, receives the file into
 `<manager>/nexus-downloads` under the server's name (Content-Disposition, else the address; folders and forbidden
 characters removed), checks name and size against `files.json`, hands it to the queue's normal install, deletes its
 copy and opens the next. It closes itself after the last file. Closing it keeps the queue and what is installed. A file
@@ -262,7 +263,7 @@ the question before installing a collection (step 7).
 | queue.reopen | Abrir a página de novo | Open the page again |
 | queue.copy | Copiar o endereço | Copy the address |
 | queue.choose | Escolher o arquivo | Choose the file |
-| queue.later | Continuar depois | Continue later |
+| queue.later | Fechar | Close |
 | queue.waiting | Esperando o arquivo aparecer em Downloads. | Waiting for the file to show up in Downloads. |
 | queue.offered | Este arquivo já está em Downloads. Usar ele? | This file is already in Downloads. Use it? |
 | queue.use_it | Usar este arquivo | Use this file |

@@ -112,7 +112,7 @@ struct ButtonSpec {
     std::string NexusView::*text;
     const char* icon;
 };
-const ButtonSpec kButtons[4] = {{&NexusView::back, "back"}, {&NexusView::reload, "refresh"}, {&NexusView::open_browser, "globe"}, {&NexusView::later, "clock"}};
+const ButtonSpec kButtons[4] = {{&NexusView::back, "back"}, {&NexusView::reload, "refresh"}, {&NexusView::open_browser, "globe"}, {&NexusView::close, "x"}};
 constexpr int kGlyph = 20, kIcon = 15, kChip = 11;
 }  // namespace
 
@@ -172,22 +172,8 @@ void Chrome::stamp(HDC dc, const std::string& name, int x, int y, int size, COLO
     DeleteDC(mem);
 }
 
-namespace {
-std::string start_name(const NexusView& v) { return v.pad == "ps" ? (v.pad_options ? "Options" : "Start") : "Menu"; }
-}  // namespace
-
-int Chrome::pad_width(HDC dc, const NexusView& v, Pad p) const {
-    return p == Pad::Start ? int(measure(dc, small_, start_name(v)).cx) + px(2 * 8) : px(kGlyph);
-}
-
 void Chrome::pad_glyph(HDC dc, const NexusView& v, Pad p, int x, int middle) const {
     const int size = px(kGlyph), top = middle - size / 2;
-    if (p == Pad::Start) {
-        const RECT r{x, top, x + pad_width(dc, v, p), top + size};
-        fill(dc, r, kAddress);
-        frame(dc, r, kMuted, std::max(1, px(1)));
-        return text(dc, small_, kText, start_name(v), r, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
-    }
     const bool stick = p == Pad::LeftStick || p == Pad::RightStick;
     stamp(dc, "pad_disc", x, top, size, stick ? kMuted : rgb(0x0b0a09));
     if (stick) stamp(dc, "pad_disc", x + std::max(1, px(1)), top + std::max(1, px(1)), size - 2 * std::max(1, px(1)), rgb(0x1d1b17));
@@ -201,14 +187,13 @@ void Chrome::pad_glyph(HDC dc, const NexusView& v, Pad p, int x, int middle) con
 }
 
 int Chrome::button_width(HDC dc, const NexusView& v, int which) const {
-    static constexpr Pad pads[4] = {Pad::East, Pad::West, Pad::North, Pad::Start};
     const int w = px(kIcon) + px(8) + int(measure(dc, which < 2 ? row_ : button_, v.*kButtons[which].text).cx);
-    return w + 2 * px(which < 2 ? kChip : 14) + (v.pad.empty() ? 0 : pad_width(dc, v, pads[which]) + px(8));
+    return w + 2 * px(which < 2 ? kChip : 14) + (v.pad.empty() || kPads[which] == Pad::None ? 0 : px(kGlyph + 8));
 }
 
 int Chrome::hints_width(HDC dc, const NexusView& v) const {
-    int w = 2 * px(16);
-    for (const std::string* t : {&v.hint_move, &v.hint_click, &v.hint_scroll}) w += px(kGlyph) + px(6) + int(measure(dc, small_, *t).cx);
+    int w = 2 * px(22);
+    for (const std::string* t : {&v.hint_move, &v.hint_click, &v.hint_scroll}) w += px(kGlyph) + px(7) + int(measure(dc, button_, *t).cx);
     return w;
 }
 
@@ -248,17 +233,17 @@ Chrome::Layout Chrome::layout(HDC dc, const NexusView& v, int width, int height)
     const int button_h = px(33), foot_h = button_h + px(24);
     l.footer = {0, height - foot_h, width, height};
     const int by = l.footer.top + px(12);
-    const int open_w = button_width(dc, v, 2), later_w = button_width(dc, v, 3);
-    l.open = {pad, by, pad + open_w, by + button_h};
-    l.later = {l.open.right + px(12), by, l.open.right + px(12) + later_w, by + button_h};
-    l.premium = {l.later.right + px(16), by, width - pad, by + button_h};
+    const int open_w = button_width(dc, v, 2), close_w = button_width(dc, v, 3);
+    l.close = {width - pad - close_w, by, width - pad, by + button_h};
+    l.open = {l.close.left - px(12) - open_w, by, l.close.left - px(12), by + button_h};
+    l.premium = {pad, by, l.open.left - px(16), by + button_h};   // the left: how the controller points and clicks, or the note
     l.page = {0, l.nav.bottom, width, std::max(l.nav.bottom, l.footer.top)};
 
     // for the tests: nothing cut off
     const int note_w = std::max(0L, l.premium.right - l.premium.left);
     for (const NexusRow& r : v.rows)
         if (measure(dc, row_, r.name).cx + measure(dc, row_, r.state).cx + px(18) > rows_w - px(20)) l.fits = false;
-    if ((v.pad.empty() ? wrapped_height(dc, small_, v.premium, std::max(1, note_w)) > button_h : hints_width(dc, v) > note_w) || l.later.right > width - pad || l.page.bottom - l.page.top < px(240)) l.fits = false;
+    if ((v.pad.empty() ? wrapped_height(dc, small_, v.premium, std::max(1, note_w)) > button_h : hints_width(dc, v) > note_w) || l.page.bottom - l.page.top < px(240)) l.fits = false;
     return l;
 }
 
@@ -309,36 +294,36 @@ void Chrome::paint(HDC dc, const Layout& l, const NexusView& v, const std::strin
     if (!v.pad.empty()) {   // how the controller points and clicks, in place of the note about Premium
         static constexpr Pad pads[3] = {Pad::LeftStick, Pad::South, Pad::RightStick};
         const std::string* texts[3] = {&v.hint_move, &v.hint_click, &v.hint_scroll};
-        int x = l.premium.right - hints_width(dc, v);
-        for (int i = 0; i < 3 && x >= l.premium.left; ++i) {
+        int x = l.premium.left;
+        for (int i = 0; i < 3; ++i) {
             pad_glyph(dc, v, pads[i], x, (l.premium.top + l.premium.bottom) / 2);
-            x += px(kGlyph) + px(6);
-            const int w = int(measure(dc, small_, *texts[i]).cx);
-            text(dc, small_, kText, *texts[i], {x, l.premium.top, x + w + px(2), l.premium.bottom}, DT_SINGLELINE | DT_VCENTER);
-            x += w + px(16);
+            x += px(kGlyph) + px(7);
+            const int w = int(measure(dc, button_, *texts[i]).cx);
+            text(dc, button_, kBright, *texts[i], {x, l.premium.top, x + w + px(2), l.premium.bottom}, DT_SINGLELINE | DT_VCENTER);
+            x += w + px(22);
         }
     } else if (l.premium.right > l.premium.left) {
         RECT r = l.premium;
         const int h = wrapped_height(dc, small_, v.premium, r.right - r.left);
         r.top += std::max(0, (int(r.bottom - r.top) - h) / 2);
         r.bottom = r.top + h;
-        text(dc, small_, kMuted, v.premium, r, DT_WORDBREAK | DT_RIGHT);
+        text(dc, small_, kMuted, v.premium, r, DT_WORDBREAK);
     }
 }
 
 void Chrome::button(HDC dc, const RECT& r, const NexusView& v, int which, bool focused, bool pressed) const {
-    static constexpr Pad pads[4] = {Pad::East, Pad::West, Pad::North, Pad::Start};
+    const bool idle = which == 0 && !v.can_back;   // no page before this one
     fill(dc, r, pressed ? kButtonDown : kButton);
     frame(dc, r, focused ? kWaiting : kButtonLine, focused ? std::max(2, px(2)) : std::max(1, px(1)));
     int x = int(r.left) + px(which < 2 ? kChip : 14);
     const int middle = int(r.top + r.bottom) / 2, icon = px(kIcon);
-    if (!v.pad.empty()) {
-        pad_glyph(dc, v, pads[which], x, middle);
-        x += pad_width(dc, v, pads[which]) + px(8);
+    if (!v.pad.empty() && kPads[which] != Pad::None) {
+        pad_glyph(dc, v, kPads[which], x, middle);
+        x += px(kGlyph + 8);
     }
-    stamp(dc, kButtons[which].icon, x, middle - icon / 2, icon, kText);
+    stamp(dc, kButtons[which].icon, x, middle - icon / 2, icon, idle ? kMuted : kText);
     x += icon + px(8);
-    text(dc, which < 2 ? row_ : button_, kBright, v.*kButtons[which].text, {x, r.top, r.right, r.bottom}, DT_SINGLELINE | DT_VCENTER);
+    text(dc, which < 2 ? row_ : button_, idle ? kMuted : kBright, v.*kButtons[which].text, {x, r.top, r.right, r.bottom}, DT_SINGLELINE | DT_VCENTER);
 }
 
 ChromeImage render_nexus_chrome(const NexusView& view, const std::string& address, int width, int height, float scale,
@@ -360,7 +345,7 @@ ChromeImage render_nexus_chrome(const NexusView& view, const std::string& addres
         HGDIOBJ old = SelectObject(dc, bmp);
         const Chrome::Layout l = chrome.layout(dc, view, width, height);
         chrome.paint(dc, l, view, address);
-        const RECT* rects[4] = {&l.back, &l.reload, &l.open, &l.later};
+        const RECT* rects[4] = {&l.back, &l.reload, &l.open, &l.close};
         for (int i = 0; i < 4; ++i) chrome.button(dc, *rects[i], view, i, false, false);
         fill(dc, l.page, rgb(0xe9e9ec));
         HFONT note = CreateFontW(-chrome.px(16), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");

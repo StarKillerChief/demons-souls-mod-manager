@@ -22,6 +22,8 @@ desmm::CompatMeta meta_of(const CatalogRow& r, const CatalogVariantRow* only) {
     if (only) {
         if (!only->file_name.empty()) m.file_names.push_back(only->file_name);
         else if (!only->label.empty()) m.file_names.push_back(en_of(only->label));
+        for (const auto& v : r.variants)
+            if (v.id != only->id && !v.file_name.empty()) m.other_files.push_back(v.file_name);
     } else {
         for (const auto& v : r.variants) {
             if (!v.file_name.empty()) m.file_names.push_back(v.file_name);

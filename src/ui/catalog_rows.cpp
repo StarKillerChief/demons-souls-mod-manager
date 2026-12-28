@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "ui/catalog_rows.hpp"
 
+#include "desmm/collection.hpp"
 #include "desmm/nexus.hpp"
+#include "desmm/sha256.hpp"
 
 namespace desmm::ui {
 
@@ -106,6 +108,15 @@ CatalogView catalog_view_of(const CatalogData& d) {
     for (const auto& s : d.sources) v.sources.push_back({s.url, s.ok, s.stale, s.entries, s.error});
     v.warnings = d.warnings;
     return v;
+}
+
+std::string collection_key(const Collection& c) { return sha256_hex(collection_to_file_text(c)); }
+
+std::vector<std::string> collection_keys(const ShareResult& made) {
+    std::vector<std::string> keys;
+    for (const std::string& text : {made.code, made.file_text})
+        if (const auto c = collection_from_any(text); !text.empty() && c.ok()) keys.push_back(collection_key(c.value()));
+    return keys;
 }
 
 }  // namespace desmm::ui

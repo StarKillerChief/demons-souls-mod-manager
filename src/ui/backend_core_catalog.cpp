@@ -63,6 +63,7 @@ OpResult CoreBackend::install_catalog(const CatalogRequest& rq, const ProgressFn
         out.needs_variant = true;
         for (const auto& v : res->needs_variant.variants) out.variants.push_back({v.index, v.label, v.files, v.bytes, v.kind == Kind::Look});
         out.name = res->needs_variant.suggested_name;
+        waiting_archive_ = res->resume ? res->resume->archive : std::filesystem::path();
         return out;
     }
     out.names = res->names;
@@ -148,6 +149,13 @@ OpResult CoreBackend::collection_export(const std::string& name, const std::stri
     out.code = collection_to_code(c.value());
     out.file_text = collection_to_file_text(c.value());
     out.mods = int(c->items.size());
+    const std::filesystem::path list = m->where().manager_dir / "my-collections.txt";   // to know them when they are pasted back
+    const auto known = desmm::read_text_file(list, 1u << 16);
+    std::string keys = known.ok() ? known.value() : std::string();
+    for (const std::string& k : collection_keys(out))
+        if (keys.find(k) == std::string::npos) keys += k + "\n";
+    if (keys.size() > 65 * 200) keys.erase(0, keys.size() - 65 * 200);
+    (void)write_file_atomic(list, keys);
     return {};
 }
 
@@ -169,6 +177,15 @@ bool CoreBackend::collection_plan(const std::string& text, PlanView& out, ErrorI
     out.author = p->collection.author;
     out.to_install = int(p->to_install);
     out.text = collection_to_file_text(p->collection);
+    const std::string key = collection_key(c.value());
+    if (const auto made = desmm::read_text_file(m->where().manager_dir / "my-collections.txt", 1u << 16); made.ok()) out.mine = made->find(key) != std::string::npos;
+    if (!out.mine)   // a code made before the list existed: the same as the one these mods give now
+        if (const auto now = m->export_collection(c->name, c->author); now.ok()) {
+            ShareResult s;
+            s.code = collection_to_code(now.value());
+            s.file_text = collection_to_file_text(now.value());
+            for (const std::string& k : collection_keys(s)) out.mine = out.mine || k == key;
+        }
     for (const auto& i : p->items) out.rows.push_back({i.item.id, i.name, i.state, i.item.version, i.installed_version, i.note, i.homepage});
     return true;
 }

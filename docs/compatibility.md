@@ -11,7 +11,7 @@ patch file, a changed program and native plugins; see `docs/soulbrandt-contract.
 holds is meant for something else: another program that edits files for you, another emulator, another game version, another
 game. Compatibility is therefore decided from **what is in the package**, never from what the page says; the page text
 (Nexus name, summary, description, file names) only gives hints before the download and never blocks by itself unless the file
-name itself shows the problem (an `.exe` download, a name with "PS5").
+name itself shows the problem (an `.exe` download).
 
 Three actions, in this order of strength (`CompatAction`):
 
@@ -45,7 +45,7 @@ confidence is capped at Medium and the doc says what would confirm it.
 | `rpcs3_config` | `config.yml`, `config_*.yml`, `games.yml`, `gui_settings.ini`, `custom_configs/`, `input_configs/`, `rpcs3.exe` | by name; from the page: the description names RPCS3 and never Soulbrandt (Low, Info) | Medium | Warn | no |
 | `rpcs3_patch` | `patch.yml`, `*_patch.yml` | by name (the same rule the classifier uses) | High | **Info**: Soulbrandt 0.2.2 reads it at start and applies it (docs/143 4c); **Warn** when the file shows a code cave, which Soulbrandt leaves out (section 16) | no |
 | `other_region` | `PARAM.SFO` with another `TITLE_ID`; a `patch.yml` naming only other serials; a folder named with another title id; a `msg/<xx>_<lang>/` folder whose prefix is not `na` | title ids matched as `B[LC]xx#####` and compared with the player's (`BLUS30443`) | High (SFO) / Medium (patch, `msg` folder) / Low (folder name, page text) | Warn | no |
-| `ps5_remake` | page text only: "PS5", "PlayStation 5", "Bluepoint" (High in the title, file names or category; Low in the description), "remake" as a word (Medium in the title) | no file in a package can show it (section 4) | High/Medium: Block; Low: Warn | see left | no |
+| `ps5_remake` | page text: hidden by the filter (High) only when the page says so (a cheat table, trainer or cheats for the remake, a PS5 emulator, "only for the PS5") and never names the PS3, RPCS3 or Soulbrandt. A name with "PS5", "for the PS5", or a file with "remake" in its name beside one without it, is a Low hint. "Remake" by itself says nothing: most of those mods bring something from it to the PS3 game. The page only warns, it never stops an install. The files decide: `sce_sys/`, a `PPSA` id, `.ffpkg` or "PS5" in a path, with no PS3 game folder beside them, is a Block | a package id or a phrase of the page |
 | (handled by the classifier) | loose files, extra wrapper folder, two versions, `Locked` `.sdat/.edat` with an NPD header, `EBOOT`/xdelta that the game must read, empty | `classify_mod` (`Problem`) | n/a | Fix it / choose / etc. | no |
 | (handled by the archive reader) | encrypted archive, split archive (`.part1.rar`, `.7z.001`), unsupported compression, a download that is a self-extracting `.exe` | `ArchiveEncrypted`, `ArchiveMultiVolume`, ... ; an `.exe` download is `external_program` from the page | n/a | error with plain message | no |
 
@@ -74,10 +74,10 @@ Rules that keep the list honest:
 | `rpcs3_config` | Há arquivos de configuração do emulador RPCS3. Eles não fazem nada no Soulbrandt. | |
 | `rpcs3_patch` | Traz um patch de programa (patch.yml). O Soulbrandt aplica sozinho ao abrir o jogo; o mod fica só para jogo offline. | |
 | `other_region` | Este mod parece ser para outra versão do jogo (BLES00932). Pode não funcionar na sua (BLUS30443). | |
-| `ps5_remake` | Este mod é para o remake de PS5, não para o jogo de PS3 que o Soulbrandt roda. (Low: A página fala do remake de PS5. Confira se o mod é para o jogo de PS3.) | Abrir página do mod |
+| `ps5_remake` | A página diz que este mod é para o remake de PS5 e não cita o PS3. O Soulbrandt roda o jogo de PS3. (Low: A página fala do remake de PS5. Confira se o mod é para o jogo de PS3. Files: Os arquivos deste mod são do jogo de PS5: nenhum deles serve no jogo de PS3, que é o que o Soulbrandt roda.) |
 
 Before the download (`analyze_compat_meta`) the same kinds appear with softer words ("parece ser...") and Warn instead of Block,
-except an `.exe`/`.msi` file name and a High PS5 name.
+except an `.exe`/`.msi` file name.
 
 ## 3. DeSPatcher mods (Better Archstones): the evidence
 
@@ -164,10 +164,8 @@ the files start with `DCX\0`, and the RPCS3 folder and the player's mods folder 
 
 ## 4. Other classes: what was and was not found
 
-* **PS5 remake mods.** No file evidence exists: the remake is not on PC and nothing in this repo or on this PC shows what such a
-  mod's files would be. Detection is page text only (table above) and is written so that a PS3 mod that merely compares itself to
-  the remake is a Low hint (`ps5_maybe`, a warning), not hidden. If real PS5-tagged Nexus pages appear, the sample text should
-  replace the guesses.
+* **PS5 remake mods.** No mod for the remake's own files was found to look at, so its file formats are not known here. What is used is
+  the PS5's package layout (table above) and the plain fact that a package has nothing for the PS3 game.
 * **Other regions (BLES vs BLUS).** The US disc has `msg/na_english`; the EU tree is not on this PC. Hence the `msg/<xx>_*` rule is
   Medium and capped at Warn. Paths are not region-specific for most folders (nothing here shows otherwise), so a mod for EU
   usually shows up as `Needs attention: No game files` (unused files) or silently does nothing; the title id in an SFO or `patch.yml` is
@@ -230,7 +228,7 @@ CLI: `desmm compat <archive|folder>` (exit 1 when a plain install is refused), `
    remove the other if the player changes their mind (they overwrite the same files, so two on at once is a conflict).
 4. Other DeSPatcher mods may exist; the target name was confirmed only from this program. The strict apply makes a wrong guess harmless
    (it refuses), but the page text hint cannot say which mods are DeSPatcher until they are seen.
-5. Real Nexus pages for PS5 and EU mods are needed to replace the text guesses.
+5. The PS5 rule was checked against the 115 pages of the section read so far (2026-12-28): it hides 3, all for the remake. Real EU pages are still needed. After an install, a mod with no PS3 game file in it is said in a dialog, whatever its page says.
 6. When Soulbrandt's game files change (an update of the disc files), the author's checksums stop matching and the player sees "your
    file is not the version this mod was made for": correct, but then only the author can fix it.
 

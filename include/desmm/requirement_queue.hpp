@@ -155,6 +155,8 @@ public:
     QueueState retry(const OpContext& ctx = {});
     /// Leaves the missing requirements out and installs the chosen mod.
     QueueState install_main_anyway(const OpContext& ctx = {});
+    /// Leaves out the item that waits for the player and goes on with the rest.
+    QueueState skip_current(const OpContext& ctx = {});
     void pause();                          // "continue later": the current install finishes, nothing new starts
     QueueState resume(const OpContext& ctx = {});
     void cancel();                         // stops and forgets the queue; what is installed stays

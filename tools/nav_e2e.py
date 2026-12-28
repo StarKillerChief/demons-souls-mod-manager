@@ -1108,6 +1108,11 @@ def t20(size):
     v = run(T, size, "versions", "modal-nxm-versions", ["click-id modal|nxmok", "wait 50", "navdump", "click-id modal|vok", "wait 50", "navdump"])
     check(T, size, "versions-ask", "pacote com várias versões: pergunta qual, sem dizer que instalou", v[3]["modal"] != 0 and any(n["nav"] == "modal|vok" for n in v[3]["navdump"]) and not v[3]["toast"] and mod_names(v[3]) == mod_names(v[0]),
           "modal %s, aviso '%s'" % (v[3]["modal"], v[3]["toast"]), shot=shot_of(v[3]))
+    g = run(T, size, "giveup", "modal-nxm-versions", ["pad down", "click-id modal|nxmok", "wait 50", "pad b", "navdump", "pad b", "navdump", "pad b", "click-id modal|vdrop", "wait 1"], pad="ps5")
+    ids = lambda st: [n["nav"] for n in st["navdump"]]
+    check(T, size, "giveup-ask", "círculo na escolha pergunta antes de cancelar", "modal|vdrop" in ids(g[5]) and "modal|vok" not in ids(g[5]), str(ids(g[5])), shot=shot_of(g[5]))
+    check(T, size, "giveup-back", "círculo na pergunta volta para as variações", "modal|vok" in ids(g[7]) and "modal|vdrop" not in ids(g[7]), str(ids(g[7])), shot=shot_of(g[7]))
+    check(T, size, "giveup-done", "cancelar fecha e avisa", g[10]["modal"] == 0 and g[-1]["toast"] != "", "aviso %s" % g[-1]["toast"], shot=shot_of(g[10]))
     check(T, size, "versions-done", "depois da escolha o mod aparece na Biblioteca com o nome dele", v[-1]["modal"] == 0 and "Archstones de exemplo" in mod_names(v[-1]) and "Archstones de exemplo" in (v[4]["toast"] or ""),
           "aviso '%s'" % v[4]["toast"], shot=shot_of(v[-1]))
 

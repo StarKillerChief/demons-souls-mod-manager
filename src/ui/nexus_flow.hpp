@@ -26,7 +26,9 @@ Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::ve
 
 enum class NexusFlowEnd {
     Finished,       // everything is installed
-    Later,          // the player closed the window: the queue is kept
+    Later,          // the player closed the window with several mods left: the queue is kept
+    Closed,         // the player closed the window and nothing else was left: the queue is forgotten
+    Cancelled,      // the player gave up the only mod there was
     Fallback,       // no window: the file has to be downloaded in the browser (the queue watches Downloads)
     NeedsVariant,   // the archive holds several versions: ask, then choose_variant()
     Failed,         // an install failed; the queue is kept
@@ -56,6 +58,8 @@ public:
     void resume();                        // starts or goes on with the saved queue
     void tick();                          // about once a second while active()
     void choose_variant(int variant);
+    /// The player does not want the mod that waits for that choice: its file is deleted and the rest goes on.
+    void give_up_current();
     /// A "Mod Manager Download" link; true when it is for the item being waited for.
     bool offer_link(const std::string& link);
     bool active() const { return active_; }
@@ -74,7 +78,7 @@ public:
     void on_nxm(const std::string& link) override;
     void on_open_external(const std::string& url) override;
     void on_open_in_browser() override;
-    void on_later() override;
+    void on_close() override;
     void on_failed(const std::string& why) override;
 
     /// The window's texts for this state (also used for the snapshots).
@@ -86,6 +90,8 @@ public:
 private:
     void run(std::function<void(const OpContext&)> op);
     void settle();
+    std::filesystem::path kept_file(const QueueState& s) const;
+    void clean_downloads() const;
     void end(NexusFlowEnd why);
     void show(const QueueState& s);
     void log(const std::string& line) const;

@@ -154,6 +154,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic { display: inline-block; width: 16dp; height: 16dp; image-color: #d6c9ab; vertical-align: middle; }
 .ic-plus { decorator: image(../icons/plus.png); }
 .ic-refresh { decorator: image(../icons/refresh.png); }
+.ic-back { decorator: image(../icons/back.png); }
 .ic-search { decorator: image(../icons/search.png); }
 .ic-down { decorator: image(../icons/down.png); }
 .ic-play { decorator: image(../icons/play.png); image-color: #efe3c4; }

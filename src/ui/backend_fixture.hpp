@@ -3,6 +3,8 @@
 // are examples (their names say so), modelled on the approved mockup's list.
 #pragma once
 
+#include <set>
+
 #include <string>
 
 #include "desmm/catalog.hpp"
@@ -116,6 +118,7 @@ public:
     bool mod_media(int64_t nexus_id, const std::string& github_repo, std::vector<MediaRow>& out) override;
     OpResult install_nexus(const NexusInstallUi& request, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult install_nexus_link(const std::string& link, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
+    bool discard_download() override;
     OpResult install_choice(int variant, const ProgressFn& progress, const std::atomic<bool>* cancel) override;
     OpResult nexus_link_preview(const std::string& link, NxmPreview& out) override;
     OpResult nexus_link_mod(const std::string& name, const std::string& page) override;
@@ -152,6 +155,7 @@ public:
     /// Links an installed made-up mod to a catalog entry (the Library's "Mod page" tab shows that entry).
     void set_mod_catalog(const std::string& name, const std::string& catalog_id);
     void remove_mod(const std::string& name);
+    void forget_my_collections() { my_collections_.clear(); }   // the code comes from somebody else
     void set_art_needed(bool v) { art_needed_ = v; }
     /// Nexus, for the snapshots: signed in or not, Premium or free; where the made-up pictures are written.
     void set_nexus_account(bool signed_in, bool premium);
@@ -168,6 +172,7 @@ private:
     void recompute_conflicts();
     const CatalogData& catalog_data();
     LibraryView lib_;
+    std::set<std::string> my_collections_;
     CatalogData catalog_;
     bool catalog_loaded_ = false;
     std::string index_path_;
