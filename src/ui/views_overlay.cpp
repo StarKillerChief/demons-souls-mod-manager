@@ -120,10 +120,11 @@ std::string view_viewer(const AppState& s, const Localizer& loc) {
     const MediaRow& m = g->items[size_t(at)];
     std::string h = "<div class=\"vw\"><div class=\"vtop\"><span class=\"vt\">" + html_escape(s.viewer.title) + "</span><span class=\"vn\">" + html_escape(loc.tr(m.video ? "gal.video" : "gal.photo")) + " · " + std::to_string(at + 1) + " / " + std::to_string(n) + "</span><span class=\"vx\" data-act=\"vclose\">" + ico("x") + "</span></div>";
     h += std::string("<div class=\"vmid\"><span class=\"varr") + (at == 0 ? " off" : "") + "\" data-act=\"gstep|" + html_escape(s.viewer.id) + "|-1\">" + ico("tleft") + "</span>";
-    h += "<div class=\"vpic\" id=\"vpic\"" + picture(m.full.empty() ? m.thumb : m.full, "contain") + (m.video ? " data-act=\"vplay\"" : "") + ">";
+    h += "<div class=\"vpic\" id=\"vpic\"" + picture(m.full.empty() ? m.thumb : m.full, "contain") + (m.video && !s.viewer.failed ? " data-act=\"vplay\"" : "") + ">";
     if (m.video && !s.viewer.playing) {
         if (!s.viewer.failed) h += "<span class=\"gplay huge\">" + ico("play") + "</span>";
-        h += "<div class=\"vcap" + std::string(s.viewer.failed ? " warn" : "") + "\">" + html_escape(loc.tr(s.viewer.failed ? "gal.video.failed" : "gal.video.cap", {accept_name(s, loc)})) + "</div>";
+        else h += "<div class=\"vask\">" + btn("primary", "vopen", "viewer", ico("globe") + html_escape(loc.tr("gal.video.open"))) + "</div>";
+        h += "<div class=\"vcap" + std::string(s.viewer.failed ? " warn" : "") + "\">" + html_escape(loc.tr(!s.viewer.failed ? "gal.video.cap" : s.viewer.refused ? "gal.video.refused" : "gal.video.failed", {accept_name(s, loc)})) + "</div>";
     }
     h += std::string("</div><span class=\"varr") + (at == n - 1 ? " off" : "") + "\" data-act=\"gstep|" + html_escape(s.viewer.id) + "|1\">" + ico("tright") + "</span></div>";
     return h + strip(s, s.viewer.id, *g, 9) + "</div>";

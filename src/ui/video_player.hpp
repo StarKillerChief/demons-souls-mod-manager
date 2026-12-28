@@ -33,6 +33,9 @@ bool video_link_allowed(const std::string& url);
 /// Our page around YouTube's official embedded player ("" when the id is not one).
 std::string video_page_html(const std::string& youtube_id, bool muted = false);
 
+/// YouTube's player says 101 or 150 when the owner of a video does not allow it outside YouTube.
+bool video_refused_by_owner(const std::string& why);
+
 /// `parent` = the program's HWND. Null when this build or this PC cannot (no WebView2).
 std::unique_ptr<IVideoPlayer> make_video_player(void* parent, const std::filesystem::path& dir, const std::string& youtube_id, VideoEvents events, std::function<void(const std::string&)> log, bool muted = false);
 

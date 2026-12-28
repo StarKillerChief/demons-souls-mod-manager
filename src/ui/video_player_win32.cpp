@@ -51,6 +51,8 @@ bool video_link_allowed(const std::string& url) {
     return is_or_under(h, "youtube.com") || h == "youtu.be";
 }
 
+bool video_refused_by_owner(const std::string& why) { return why == "youtube: error 101" || why == "youtube: error 150"; }
+
 std::string video_page_html(const std::string& id, bool muted) {
     if (!valid_youtube_id(id)) return {};
     // the player answers through messages; the window reads what matters from this page's title

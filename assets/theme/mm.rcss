@@ -985,6 +985,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .vpic { position: relative; flex: 1; min-width: 0; background-color: #000000; border: 1dp #57513f; }
 .vcap { position: absolute; left: 0; right: 0; bottom: 0; background-color: #000000b0; color: #efe3c4; font-size: 15dp; padding: 8dp 16dp; }
 .vcap.warn { color: #d8a653; }
+.vask { position: absolute; left: 0; right: 0; top: 50%; margin-top: -20dp; text-align: center; }
 #viewer .gstrip { flex: none; margin: 10dp 64dp 0 64dp; }
 #viewer .gth { height: 60dp; max-width: 12%; }
 #viewer .gmore { line-height: 55dp; }

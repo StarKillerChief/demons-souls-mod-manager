@@ -1141,6 +1141,8 @@ def t21(size):
     check(T, size, "photo", "direita e esquerda trocam a foto sem sair dela; A abre o visor", n == [1] and all(s["focus"] == "side|photo" for s in st[3:8]), "%s %s" % (n, [s["focus"] for s in st[3:8]]), shot=shot_of(st[7]))
     st, n = boxes(size, "viewer-b", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "focus-id side|photo", "pad a", "pad right", "pad b"], ["#viewer .vpic"])
     check(T, size, "viewer-close", "B fecha o visor e o foco volta à foto", n == [0] and st[6]["focus"] == "side|photo" and st[6]["screen"] == "explore", "%s %s" % (n, st[6]["focus"]))
+    st, n = boxes(size, "refused", "viewer-refused", ["pad right", "pad left", "pad a"], ["#viewer .vask .btn"])
+    check(T, size, "refused", "vídeo que o dono só deixa no YouTube: outra foto limpa o aviso, X em cima dele traz o botão", n == [1] and st[0]["screen"] == "explore", str(n), shot=shot_of(st[3]))
     st = run(T, size, "photo-left", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "focus-id side|photo", "pad left"], pad="ps5")
     check(T, size, "photo-left", "esquerda na primeira foto volta para a lista", st[-1]["focus"].startswith("card|"), st[-1]["focus"])
 

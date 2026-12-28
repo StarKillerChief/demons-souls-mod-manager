@@ -301,7 +301,7 @@ bool App::step_media(const std::string& id, int to) {
     if (it == state_.media.end() || to < 0 || to >= int(it->second.items.size()) || to == it->second.at) return false;
     stop_video();
     it->second.at = to;
-    state_.viewer.failed = false;
+    state_.viewer.failed = state_.viewer.refused = false;
     fetch_shown_media();
     refresh_media();
     return true;
@@ -337,7 +337,8 @@ void App::viewer_action(UiAction a) {
         case UiAction::Right:
         case UiAction::TabNext: step_media(state_.viewer.id, g->at + 1); break;
         case UiAction::Accept:
-            if (m.video) play_video();
+            if (m.video && state_.viewer.failed) open_media_page();   // "Open on YouTube" is where Play was
+            else if (m.video) play_video();
             break;
         case UiAction::Context: open_media_page(); break;
         case UiAction::Back:
@@ -376,11 +377,12 @@ void App::play_video() {
     if (!m.video) return;
     VideoEvents ev;   // they arrive from inside the player: what they ask for is done on the next turn
     const int turn = ++video_turn_;
-    ev.failed = [this, turn](const std::string&) {
-        main_.push([this, turn] {
+    ev.failed = [this, turn](const std::string& why) {
+        main_.push([this, turn, refused = video_refused_by_owner(why)] {
             if (turn != video_turn_) return;
             stop_video();
             state_.viewer.failed = state_.viewer.open;
+            state_.viewer.refused = refused;
             render_overlays();
         });
     };
@@ -426,6 +428,7 @@ bool App::do_overlay_action(const std::vector<std::string>& p) {
     else if (k == "gstep" && p.size() > 2) step_media(p[1], (media_of(state_, p[1]) ? media_of(state_, p[1])->at : 0) + std::atoi(p[2].c_str()));
     else if (k == "gpick" && p.size() > 2) step_media(p[1], std::atoi(p[2].c_str()));
     else if (k == "vplay") play_video();
+    else if (k == "vopen") open_media_page();
     else if (k == "vclose") close_viewer();
     else return false;
     return true;

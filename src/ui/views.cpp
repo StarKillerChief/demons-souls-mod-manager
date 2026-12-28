@@ -586,8 +586,8 @@ std::string view_prompts(const AppState& s, const Localizer& loc) {
         const bool video = g && g->items[size_t(std::clamp(g->at, 0, int(g->items.size()) - 1))].video;
         if (g && g->items.size() > 1) h += prompt_item(s.prompt == "ps" ? glyph(s, Pr::Move) : kc_icon("tleft") + kc_icon("tright"), loc.tr(s.viewer.open ? "gal.p.step" : "gal.p.photo"));
         if (!s.viewer.open) h += prompt_item(glyph(s, Pr::Accept), loc.tr("gal.p.zoom"));
-        else if (video) h += prompt_item(glyph(s, Pr::Accept), loc.tr(s.viewer.playing ? "gal.p.pause" : "gal.p.play"));
-        h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
+        else if (video) h += prompt_item(glyph(s, Pr::Accept), loc.tr(s.viewer.failed ? "gal.video.open" : s.viewer.playing ? "gal.p.pause" : "gal.p.play"));
+        if (!(s.viewer.open && video && s.viewer.failed)) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));   // the same action, already named
         return h + (s.viewer.open || s.screen == Screen::Explore ? prompt_item(glyph(s, Pr::Back), loc.tr(s.viewer.playing ? "gal.p.stop" : s.viewer.open ? "prompt.close" : "prompt.back")) : std::string());
     }
     if (s.modal.kind != ModalKind::None) {

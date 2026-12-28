@@ -763,6 +763,59 @@ TEST(collections_copy_takes_the_whole_code_and_paste_reads_it_back) {
     CHECK(app.state().coll.error.find("Não há nada copiado") != std::string::npos);
 }
 
+TEST(ui_a_video_its_owner_keeps_on_youtube_says_so_and_opens_there) {
+    using namespace desmm::ui;
+    CHECK(video_refused_by_owner("youtube: error 150") && video_refused_by_owner("youtube: error 101"));
+    CHECK(!video_refused_by_owner("youtube: error 5") && !video_refused_by_owner("no WebView2"));
+    struct Refuser : IVideoPlayer {
+        void set_bounds(int, int, int, int) override {}
+        void toggle_pause() override {}
+    };
+    for (const bool owner : {true, false}) {
+        Localizer l = load_loc();
+        FixtureBackend fb(Fixture::Library);
+        AppSettings set;
+        set.setup_done = true;
+        VideoEvents ev;
+        int played = 0;
+        Platform plat;
+        plat.video_player = [&](const std::string&, VideoEvents e) -> std::unique_ptr<IVideoPlayer> {
+            ev = std::move(e);
+            ++played;
+            return std::make_unique<Refuser>();
+        };
+        App app(fb, l, set, plat, true);
+        const auto settle = [&] { for (int i = 0; i < 6; ++i) app.update(0.05); };
+        app.start();
+        settle();
+        app.dispatch("go|explore");
+        settle();
+        app.dispatch("bsel|nexus-4821");
+        settle();
+        MediaRow video, photo;
+        video.video = true;
+        video.video_id = "exemplo0001";
+        MediaSet ms;
+        ms.loaded = true;
+        ms.items = {video, photo};
+        app.mutable_state().media["nexus-4821"] = ms;
+        app.dispatch("gopen|nexus-4821");
+        settle();
+        app.dispatch("vplay");
+        CHECK_EQ(played, 1);
+        if (!played) return;
+        ev.failed(owner ? "youtube: error 150" : "youtube: error 5");
+        settle();
+        const std::string h = view_viewer(app.state(), l);
+        CHECK((h.find("O dono deste vídeo") != std::string::npos) == owner);
+        CHECK(h.find("data-act=\"vopen\"") != std::string::npos && h.find("vplay") == std::string::npos);
+        app.dispatch("vopen");
+        CHECK(fb.last_url.rfind("https://www.youtube.com/watch?v=", 0) == 0);
+        app.dispatch("gstep|nexus-4821|1");   // the next picture has nothing to do with it
+        CHECK(!app.state().viewer.failed && !app.state().viewer.refused);
+    }
+}
+
 TEST(ui_a_mod_with_nothing_for_the_ps3_game_is_said_after_the_install) {
     Localizer l = load_loc();
     FixtureBackend fb(Fixture::Library);

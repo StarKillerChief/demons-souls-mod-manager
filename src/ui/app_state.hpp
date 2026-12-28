@@ -211,7 +211,8 @@ struct ViewerState {
     bool open = false;
     std::string id, title;    // the media set shown, the mod's name
     bool playing = false;     // a video plays over the picture
-    bool failed = false;      // the video cannot play here: the browser is offered
+    bool failed = false;      // the video cannot play here: YouTube is offered in its place
+    bool refused = false;     // ... because its owner allows it only on YouTube
 };
 
 struct AppState {

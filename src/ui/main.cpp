@@ -1494,6 +1494,10 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         settings.setup_done = setup_done;
         settings.fog_paused = a.get("--fog", "on") == "off";   // --bench: the About switch turned off
         Platform plat;
+        plat.video_player = [](const std::string&, VideoEvents ev) -> std::unique_ptr<IVideoPlayer> {   // nothing plays in a picture: YouTube says no
+            ev.failed("youtube: error 150");
+            return nullptr;
+        };
         // --input-script: the dialogs, the clipboard and window requests are only written down (and answered by the script)
         const bool scripted = a.has("--input-script");
         ScriptHooks hooks;
@@ -1597,13 +1601,21 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "restore") app.dispatch("go|restore");
             // --- Nexus (made-up mods; see backend_fixture_nexus.cpp) ---
             if (screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "explore-nexus-signedout" || screen == "explore-github-soon" || screen == "nexus-free-download" ||
-                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5") {
+                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "viewer-refused") {
                 app.dispatch("go|explore");
                 settle();
                 if (screen == "explore-despatcher" || screen == "explore-ps5") app.dispatch("nxmore"), settle();   // the made-up mods past the first page
                 if (screen == "explore-despatcher") app.dispatch("bsel|nexus-5200");
                 if (screen == "explore-ps5") app.dispatch("bsel|nexus-5100");
                 if (screen == "explore-nexus") app.dispatch("bsel|nexus-4821");
+                if (screen == "viewer-refused") {   // a video whose owner allows it only on YouTube
+                    app.dispatch("bsel|nexus-4821");
+                    settle();
+                    app.dispatch("gopen|nexus-4821");
+                    for (int i = 0; i < 4; ++i) app.dispatch("gstep|nexus-4821|1");
+                    app.dispatch("vplay");
+                    settle();
+                }
                 if (screen == "explore-nexus-signedout") app.dispatch("bsel|nexus-4821");
                 if (screen == "explore-nexus-files") {
                     app.dispatch("bsel|nexus-4821");
