@@ -36,12 +36,14 @@ struct NexusFlowDeps {
     RequirementQueue* queue = nullptr;
     const Localizer* loc = nullptr;
     std::filesystem::path download_dir;   // the manager's own folder for received files
+    std::filesystem::path profile_dir;    // the window's own browser data: a mark in it says the player has signed in there before ("" = not asked)
     NexusWindowFactory make_window;       // null = never a window
     /// Runs `op` away from the UI thread, then `after` on it. In tests both run at once.
     std::function<void(std::function<void(const OpContext&)> op, std::function<void()> after)> run;
     std::function<void(const std::string& url)> open_browser;
     std::function<void(NexusFlowEnd end, const QueueState& state)> ended;
     std::function<void()> installed;      // one more item is installed (refresh the library)
+    std::function<std::string(bool& options)> pad;   // the button pictures the program shows now: "ps", "xbox" or ""
     std::function<void(const std::string& line)> log;   // only redacted addresses are ever passed
 };
 
@@ -59,6 +61,10 @@ public:
     bool active() const { return active_; }
     bool window_open() const { return window_ && window_->is_open(); }
     bool fallback() const { return fallback_; }
+    /// The controller answers the window while it is open.
+    void pad_button(PadButton b, bool down, PadFamily f) { if (window_open()) window_->pad_button(b, down, f); }
+    void pad_axis(PadAxis a, float v, PadFamily f) { if (window_open()) window_->pad_axis(a, v, f); }
+    void activate() { if (window_open()) window_->activate(); }
 
     void on_address(const std::string& url) override;
     bool on_download_start(const std::string& url, const std::string& content_disposition, int64_t total, std::filesystem::path* target) override;
@@ -91,6 +97,11 @@ private:
     bool active_ = false, fallback_ = false, window_failed_ = false;
     bool busy_ = false;                   // an operation is on the worker
     bool signing_in_ = false, downloading_ = false;
+    bool first_time_ = false;             // nobody has signed in inside this window yet
+    bool session_checked_ = false;        // this window has already begun with the sign-in, or did not need to
+    void signed_in_there();
+    void open_page(const std::string& url);
+    void ask_account(const std::string& then);
     uint64_t received_ = 0;
     int64_t total_ = -1;
     std::string page_;                    // the page asked for

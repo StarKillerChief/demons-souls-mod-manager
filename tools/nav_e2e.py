@@ -575,12 +575,18 @@ def t06(size):
     ev = sv[-2]["events"]
     check(T, size, "save-dialog", "Salvar relatório não abre diálogo do Windows", not ev, "pedido: " + ", ".join(ev), shot=shot_of(sv[-2]))
     saved_nav = navdump_of(sv)
-    check(T, size, "saved", "depois de salvar o modal mostra 'Mostrar na pasta', 'Copiar o caminho' e 'Abrir issue no GitHub'",
+    check(T, size, "saved", "depois de salvar o modal mostra 'Mostrar na pasta', 'Copiar caminho' e 'Abrir issue no GitHub'",
           all(n in saved_nav for n in ("modal|repshow", "modal|repcopy", "modal|repissue")), "botões: " + ", ".join(sorted(n for n in saved_nav if n.startswith("modal|"))), shot=shot_of(sv[-1]))
     se = edges_of(run(T, size, "saved-edges", "library", ["pad down"] + as_pad(p) + ["pad a"] + as_pad(ps or []) + ["pad a", "edges"]))
     pot = path_to(se, sv[-1]["focus"], "modal|repother")
     ot = run(T, size, "toast", "library", ["probe #foot [data-act]", "pad down"] + as_pad(p) + ["pad a"] + as_pad(ps or []) + ["pad a"] + as_pad(pot or []) +
-             ["dialog " + LONG_REPORT, "pad a", "probe .toastc", "probe #foot [data-act]"])
+             ["dialog " + LONG_REPORT, "pad a", "wait 200", "probe #modal .fp, #modal .crumbs", "click-id modal|repcopy", "pad b", "probe .toastc", "probe #foot [data-act]"])
+    kept = ot[-5].get("probe", [])
+    check(T, size, "save-elsewhere", "salvar em outro lugar mantém a janela aberta, com o novo lugar e o caminho", ot[-5]["modal"] != 0 and any(LONG_REPORT[:20] in x["label"] for x in kept) and len(kept) == 2,
+          "modal %s: %s" % (ot[-5]["modal"], "; ".join(short(x["label"], 60) for x in kept)), shot=shot_of(ot[-5]))
+    cx = run(T, size, "behind", "explore-nexus", ["pad down", "probe #ctxtext"] + as_pad(p) + ["probe #ctxtext", "pad down", "probe #ctxtext", "pad down", "probe #ctxtext", "pad b", "probe #ctxtext"], pad="ps5")
+    seen = [x["label"] for st in cx for x in st.get("probe", [])]
+    check(T, size, "behind", "a frase da página de trás não muda enquanto se escolhe dentro de 'Reportar e solicitar'", len(seen) == 5 and len(set(seen)) == 1, " | ".join(seen), shot=shot_of(cx[-3]))
     width_before = {l["act"]: l["rect"][2] for l in ot[1].get("probe", [])}
     toast = ot[-2].get("probe", [])
     links = ot[-1].get("probe", [])
@@ -1013,6 +1019,17 @@ def t16(size):
     check(T, size, "foot-fit", "nada do rodapé fica por cima de outra coisa", len(bar) >= 6 and not hit, "%d %s" % (len(bar), hit), shot=shot_of(st2[1]))
     check(T, size, "lang", "o atalho de idioma fica à vista no rodapé com o controle e abre a lista", st[6]["modal"] != 0 and probed(st[4])[0]["rect"][2] > 10 and inside(probed(st[4])[0]["rect"], size), "", shot=shot_of(st[6]))
     st = run(T, size, "noupdate", "library", ["key U", "pad back"], extra=["--updates", "installed=0.2.2"])
+    st = run(T, size, "hold-game", "library", ["pad down", "hold back 900", "pad b", "hold back 120", "pad b", "hold back 450", "wait 100"], extra=["--updates", BOTH], pad="ps5")
+    check(T, size, "hold-game", "segurar Select abre a atualização do Soulbrandt; tocar abre a do Mod Manager; desistir no meio não abre nada", st[2]["modal"] not in (0, opened) and st[4]["modal"] == opened and st[7]["modal"] == 0, str([s["modal"] for s in st]), shot=shot_of(st[2]))
+    st = run(T, size, "shift-u", "library", ["key Shift+U"], extra=["--updates", BOTH])
+    check(T, size, "shift-u", "Shift+U abre a atualização do Soulbrandt", st[1]["modal"] not in (0, opened), str(st[1]["modal"]), shot=shot_of(st[1]))
+    for key, kind in (("lt", "Soulbrandt"), ("back", "Mod Manager")):
+        st = run(T, size, "quick-upd-" + key, "library", ["pad down", "pad start", "pad " + key, "wait 200"], extra=["--updates", BOTH], pad="ps5")
+        check(T, size, "quick-upd-" + key, "Menu rápido: atualizar o " + kind, st[3]["modal"] not in (0, st[2]["modal"]) and (st[3]["modal"] == opened) == (key == "back"), str([s["modal"] for s in st]), shot=shot_of(st[3]))
+        st = run(T, size, "quick-chk-" + key, "library", ["pad down", "pad start", "pad " + key, "probe .toastc"], extra=["--updates", "installed=0.2.2"], pad="ps5")
+        check(T, size, "quick-chk-" + key, "Menu rápido: sem versão nova, verificar responde no rodapé (" + kind + ")", st[4]["modal"] == 0 and len(probed(st[4])) == 1, str(st[4]["modal"]), shot=shot_of(st[4]))
+    st = run(T, size, "first-explore", "library", ["pad down", "pad rb", "wait 300", "pad b", "pad lb", "pad rb", "wait 300"], extra=["--offer-nexus"], pad="ps5")
+    check(T, size, "first-explore", "a primeira visita a Explorar abre os passos da chave do Nexus; cancelada, não volta ao entrar de novo", st[3]["modal"] != 0 and st[4]["modal"] == 0 and st[7]["modal"] == 0 and st[7]["screen"] == "explore", str([s["modal"] for s in st]), shot=shot_of(st[3]))
     check(T, size, "u-off", "sem atualização, U não faz nada", st[1]["modal"] == 0, str(st[1]["modal"]), shot=shot_of(st[1]))
     st = run(T, size, "typing", "explore", ["click-id filters|input", "type u", "key U"], extra=["--updates", BOTH])
     check(T, size, "u-typing", "U digitado num campo de texto não abre nada", st[-1]["modal"] == 0, "%s %s %s" % (st[1]["focus"], st[1]["rml_focus"], st[-1]["modal"]), shot=shot_of(st[-1]))
@@ -1132,7 +1149,7 @@ def t22(size):
     check(T, size, "bar", "Biblioteca: Atualizar todos, Item Randomizer e Compartilhar existem e têm a mesma altura", len(y) == 3 and max(y) - min(y) <= 1, str(y), shot=shot_of(st[2]))
     check(T, size, "bar-up", "cima no primeiro mod chega a um dos três botões", st[2]["focus"] in ("main|updall", "main|rnd", "main|coopshare"), st[2]["focus"])
     st, n = boxes(size, "quick", "library", ["pad down", "pad start"], [".btn.qline", ".qk"], pad="ps5")
-    check(T, size, "quick", "Options abre o menu rápido com sete linhas, cada uma com o seu botão", n == [7, 7], str(n), shot=shot_of(st[2]))
+    check(T, size, "quick", "Options abre o menu rápido com nove linhas, cada uma com o seu botão", n == [9, 9], str(n), shot=shot_of(st[2]))
     st = run(T, size, "fog", "library", ["pad down", "probe .fogsw", "pad r3", "probe .fogsw", "pad rb", "pad r3", "probe .fogsw", "probe .fmore"], pad="ps5")
     fog = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .fogsw" and s.get("probe")]
     check(T, size, "fog-r3", "R3 pausa e religa a névoa em qualquer aba, e o rodapé mostra o estado", len(fog) == 3 and fog[0] != fog[1] and fog[0] == fog[2] and st[3]["focus"] == st[1]["focus"], str(fog), shot=shot_of(st[3]))

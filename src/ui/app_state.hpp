@@ -148,6 +148,7 @@ struct CollectionsState {
     std::string share_code;
     std::string share_text;
     int share_mods = 0;
+    int again = 0;                      // "Generate again" answered: 1 = the same code (the same mods), 2 = a new one
     double copied_left = 0;             // "Copied" is shown on the Copy button while this runs (seconds)
     PlanView plan;
     std::string plan_source;            // "code" | "file" | "catalog"
@@ -262,6 +263,10 @@ struct AppState {
     std::map<std::string, UpdateRow> updates;   // by mod folder name: what the last check found (only mods with a source)
     bool updates_checked = false;
     bool updates_checking = false;
+    bool updates_failed = false;        // the last check the player asked for got no answer
+    std::string updates_at;             // "22:41": when the last one they asked for ended
+    std::string done_btn;               // the action whose button says "done" for a moment ("updcheck", "cshare")
+    double done_left = 0;               // (seconds)
     std::set<std::string> upd_notes_open;   // the update centre: mods whose changelog is unfolded
 
     // first run: the header pictures are being made from the player's own game

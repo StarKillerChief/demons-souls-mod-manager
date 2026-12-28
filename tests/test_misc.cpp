@@ -377,7 +377,7 @@ std::string abi_options(Env& env) {
 
 TEST(abi_open_where_list_enable_move_and_errors_as_json) {
     CHECK_EQ(desmm_abi_version(), DESMM_ABI_VERSION);
-    CHECK(std::string(desmm_version()).size() > 0);
+    CHECK_EQ(std::string(desmm_version()), std::string(DESMM_VERSION));   // the number is written once, in CMakeLists.txt
     Env env;
     put(env.mods(), "A/menu/a.tpf");
     put(env.mods(), "B/param/gameparam/b.bin");

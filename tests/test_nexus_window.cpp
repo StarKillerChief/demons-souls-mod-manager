@@ -50,6 +50,8 @@ struct FakeWindow final : INexusWindow {
         int opened = 0;
         std::vector<std::string> pages;
         NexusView view;
+        std::vector<PadButton> pads;
+        std::vector<float> sticks;
     };
     explicit FakeWindow(Seen& s) : seen(s) {}
     Seen& seen;
@@ -64,6 +66,10 @@ struct FakeWindow final : INexusWindow {
     void set_view(const NexusView& v) override { seen.view = v; }
     void close() override { seen.open = false; }
     bool is_open() const override { return seen.open; }
+    void pad_button(PadButton b, bool down, PadFamily) override {
+        if (down) seen.pads.push_back(b);
+    }
+    void pad_axis(PadAxis, float v, PadFamily) override { seen.sticks.push_back(v); }
 };
 
 NexusFilePick pick(int64_t file_id) {
@@ -86,6 +92,7 @@ struct FlowRig {
     std::vector<std::string> browser, log;
     std::vector<NexusFlowEnd> ends;
     bool no_factory = false;
+    fs::path profile;   // the window's own browser data; empty = the flow is not told
     fs::path received() const { return r.m->where().manager_dir / "nexus-downloads"; }
 
     FlowRig() {
@@ -101,6 +108,7 @@ struct FlowRig {
         d.queue = q.get();
         d.loc = &loc;
         d.download_dir = received();
+        d.profile_dir = profile;
         if (!no_factory)
             d.make_window = [this](INexusWindowEvents& e) {
                 win.events = &e;
@@ -310,6 +318,54 @@ TEST(nexus_window_falls_back_to_the_browser_and_still_installs) {
     }
 }
 
+TEST(nexus_window_asks_for_the_account_before_the_first_mod) {
+    FlowRig t;
+    t.profile = t.r.m->where().manager_dir / "nexus-browser";
+    fs::create_directories(t.profile);
+    t.want(103);
+    CHECK_EQ(t.win.pages, std::vector<std::string>({sign_in_address(page_of(103))}));   // the sign-in first, never the mod's page
+    CHECK(t.win.view.heading == "Sign in to your Nexus account" && t.win.view.sub.find("Mod 103") != std::string::npos);
+    t.flow->on_address("https://users.nexusmods.com/auth/sign_in?redirect_url=x");
+    CHECK(t.win.view.heading == "Sign in to your Nexus account");
+    t.flow->on_address(page_of(103));   // Nexus went on to the mod by itself: not loaded twice
+    CHECK_EQ(t.win.pages.size(), size_t(1));
+    CHECK(t.win.view.heading == "Click Slow download");
+    CHECK(t.deliver(103));
+    CHECK_EQ(th::read_file(t.profile / "signed-in"), std::string("1"));
+    t.want(102);   // another day, still in: straight to the mod
+    CHECK_EQ(t.win.pages.back(), page_of(102));
+    t.flow->on_address("https://users.nexusmods.com/auth/sign_in");   // the sign-in was gone and the site says so: the window follows at once
+    CHECK(t.win.view.heading == "Sign in to your Nexus account");
+    t.flow->on_address(page_of(102));
+    CHECK(t.deliver(102));
+    fs::remove_all(t.profile);   // signing out forgets it
+    fs::create_directories(t.profile);
+    t.want(101);
+    CHECK_EQ(t.win.pages.back(), sign_in_address(page_of(101)));
+    t.flow->on_address("https://users.nexusmods.com/account/security");   // already in: Nexus shows the account's page instead
+    CHECK_EQ(t.win.pages.back(), page_of(101));
+}
+
+TEST(nexus_window_takes_the_controller_while_it_is_open) {
+    CHECK_EQ(sign_in_address("https://www.nexusmods.com/a?b=1&c=2"), std::string("https://users.nexusmods.com/auth/sign_in?redirect_url=https%3A%2F%2Fwww.nexusmods.com%2Fa%3Fb%3D1%26c%3D2"));
+    CHECK(!is_sign_in_address("https://users.nexusmods.com/account/security") && is_sign_in_address("https://users.nexusmods.com/register"));
+    FlowRig t;
+    t.want(103);
+    t.flow->pad_button(PadButton::South, true, PadFamily::PS5);
+    t.flow->pad_axis(PadAxis::LeftX, 0.5f, PadFamily::PS5);
+    CHECK(t.win.pads == std::vector<PadButton>({PadButton::South}) && t.win.sticks.size() == 1);
+    t.flow->on_later();
+    t.flow->pad_button(PadButton::East, true, PadFamily::PS5);
+    CHECK_EQ(t.win.pads.size(), size_t(1));
+    float x = 1, y = 1;
+    pointer_speed(0.1f, 0.1f, x, y);
+    CHECK(x == 0 && y == 0);   // a stick at rest
+    pointer_speed(0.4f, 0, x, y);
+    const float slow = x;
+    pointer_speed(-1, 0, x, y);
+    CHECK(slow > 0 && slow < 200 && x < -1200 && y == 0);
+}
+
 TEST(nexus_window_sign_in_links_and_the_footer) {
     FlowRig t;
     t.want(103);
@@ -380,6 +436,7 @@ TEST(nexus_window_chrome_fits_at_every_scale) {
         FlowRig t;
         t.loc = strings(lang);
         t.make();
+        for (const char* pad : {"", "xbox", "ps"}) {
         QueueState s;
         s.active = true;
         s.items.resize(2);
@@ -395,12 +452,16 @@ TEST(nexus_window_chrome_fits_at_every_scale) {
                 if (state == 2) t.flow->set_download(5u << 20, 19 << 20);
                 else t.flow->clear_download();
                 for (const auto& [w, h] : {std::pair<int, int>{880, 560}, {1180, 820}}) {
-                    const ChromeImage img = render_nexus_chrome(t.flow->view(s), "https://www.nexusmods.com/x", int(w * scale), int(h * scale), scale,
+                    NexusView v = t.flow->view(s);
+                    v.pad = pad;
+                    v.pad_options = v.pad == "ps";
+                    const ChromeImage img = render_nexus_chrome(v, "https://www.nexusmods.com/x", int(w * scale), int(h * scale), scale,
                                                                 source_dir() / "assets" / "fonts", "page");
                     CHECK(!img.rgba.empty());
                     CHECK(img.fits);
                 }
             }
+        }
         }
     }
 }
@@ -655,6 +716,8 @@ TEST(secreview_webview_a_hostile_page_gets_nothing) {
 // ------------------------------------------------------------------------------- the program: a collection end to end
 
 #if defined(_WIN32) && defined(DESMM_TEST_HAS_UI)
+void signed_in_before(Rig& r) { th::write_file(r.m->where().manager_dir / "nexus-browser" / "signed-in", "1"); }
+
 TEST(nexus_window_app_takes_a_collection_through_the_window) {
     const ScopedProcessProbe no_game([](const std::string&) { return false; });   // whatever runs on this PC
     Rig author;
@@ -687,6 +750,7 @@ TEST(nexus_window_app_takes_a_collection_through_the_window) {
     bo.downloads = p.downloads();
     bo.nxm_root = "Software\\DesmmTestNoSuchKey";
     CoreBackend be(bo);
+    th::write_file(path_from_utf8(be.manual_dir()) / "nexus-browser" / "signed-in", "1");   // not the first time
     Localizer loc = strings();
     FakeWindow::Seen win;
     Platform plat;
@@ -776,6 +840,8 @@ struct AppRig {
     std::vector<std::string> browser;
     std::unique_ptr<App> app;
 
+    /// A player who has signed in inside the window before (the first time has its own test).
+    AppRig() { signed_in_before(p); }
     CoreBackendOptions options() {
         CoreBackendOptions bo;
         bo.locate = p.env.options().locate;   // the same records as p.m

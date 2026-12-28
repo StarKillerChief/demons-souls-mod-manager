@@ -91,6 +91,17 @@ Adult mods are always excluded from the search (`filters.adult = "exclude"`): th
 Answers are cached on disk for 30 minutes (search, page, files); pictures for 30 days. When Nexus cannot be reached the saved
 copy is shown and marked as such.
 
+### The Nexus window: account first, then the mod
+
+The API key opens no session on the website, so a free player also signs in there once. The first time (no `signed-in` mark in the
+window's own browser folder) the window opens `https://users.nexusmods.com/auth/sign_in?redirect_url=<the mod's page>` and goes to the
+mod's page when the player leaves the sign-in. Whether Nexus honours `redirect_url` is **not verified**; the window goes there by itself
+either way. If the session ends later, the site asks for it on the click and the window's text follows. The program never reads the
+window's cookies or runs anything in its page (`safety_no_source_reads_cookies`).
+
+With a controller, the left stick moves the real pointer over the window, the confirm button is one mouse click and the right stick the
+wheel, only while the window is in front. The player aims and clicks: the program never presses "Slow download" by itself.
+
 `GET` for the files list and the download links uses **v1**, not v3, on purpose: the file id in an `nxm://` link is the v1 file
 id, v1 documents the `key`/`expires` pair for it, and v3's `mod-file-versions/{game_scoped_id}` uses an id space that the
 documentation does not tie to the link's file id. Browsing uses v3 because only v3 has a search and does not need a key.

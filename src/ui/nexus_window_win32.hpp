@@ -23,6 +23,7 @@ bool webview_process_signed(ICoreWebView2* web);
 struct NexusWindowOptions {
     std::filesystem::path profile_dir;   // the browser profile of this window only (never Edge's)
     std::filesystem::path fonts_dir;     // Old Standard TT
+    void* owner = nullptr;               // the program's window (HWND): this one stays above it
     // Test seams; the defaults are the product's rules.
     bool off_screen = false;             // placed far off the desktop, never activated
     std::function<NavVerdict(const std::string& url, bool user_gesture)> policy;   // null = nexus_navigation_verdict
@@ -30,6 +31,9 @@ struct NexusWindowOptions {
     std::function<void(const std::string& line)> log;                              // redacted addresses only
     std::wstring runtime_folder;         // "" = the installed WebView2 runtime
 };
+
+/// The class name of the window, to know it when it is the one in front.
+inline constexpr wchar_t kNexusWindowClass[] = L"DesmmNexusWindow";
 
 /// Null when the program was built without the WebView2 SDK.
 std::unique_ptr<INexusWindow> make_webview_window(INexusWindowEvents& events, NexusWindowOptions options);

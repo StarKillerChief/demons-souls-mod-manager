@@ -114,7 +114,7 @@ int install_result(char** out, const desmm::Result<desmm::InstallOutcome>& r) {
 extern "C" {
 
 DESMM_API int desmm_abi_version(void) { return DESMM_ABI_VERSION; }
-DESMM_API const char* desmm_version(void) { return "0.1.0"; }
+DESMM_API const char* desmm_version(void) { return DESMM_VERSION; }
 DESMM_API void desmm_free(char* s) { std::free(s); }
 
 DESMM_API desmm_cancel* desmm_cancel_create(void) { return new (std::nothrow) desmm_cancel(); }

@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstring>
+#include <cwchar>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -58,7 +59,7 @@ using namespace desmm::ui;
 
 namespace {
 
-constexpr const char* kAppVersion = "0.1.0";
+constexpr const char* kAppVersion = DESMM_VERSION;
 constexpr int kDefaultW = 1180, kDefaultH = 780;
 constexpr int kMinW = 1060, kMinH = 680;
 
@@ -102,6 +103,7 @@ AppSettings load_settings(const fs::path& file) {
         else if (k == "setup_done") s.setup_done = v == "1";
         else if (k == "fog_paused") s.fog_paused = v == "1";
         else if (k == "play_ask") s.play_ask = v != "0";
+        else if (k == "nexus_offered") s.nexus_offered = v == "1";
         else if (k == "clash_ok" && v.find('|') != std::string::npos) s.clash_ok.insert(v);
     }
     return s;
@@ -112,7 +114,7 @@ void save_settings(const fs::path& file, const AppSettings& s) {
     fs::create_directories(file.parent_path(), ec);
     std::string clash;
     for (const auto& c : s.clash_ok) clash += "clash_ok=" + c + "\n";
-    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\nfog_paused=" + (s.fog_paused ? "1" : "0") + "\nplay_ask=" + (s.play_ask ? "1" : "0") + "\n" + clash);
+    write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\nfog_paused=" + (s.fog_paused ? "1" : "0") + "\nplay_ask=" + (s.play_ask ? "1" : "0") + "\nnexus_offered=" + (s.nexus_offered ? "1" : "0") + "\n" + clash);
 }
 
 // --- assets -----------------------------------------------------------------------------------------------------------
@@ -149,6 +151,7 @@ struct FakeUpdates {
     void parse(const std::string& spec, FixtureUpdates& out) {
         std::stringstream ss(spec);
         std::string item;
+        out.answer.game_ok = out.answer.manager_ok = true;
         while (std::getline(ss, item, ',')) {
             const size_t eq = item.find('=');
             const std::string key = item.substr(0, eq), value = eq == std::string::npos ? std::string() : item.substr(eq + 1);
@@ -253,6 +256,10 @@ PadFamily pad_family(SDL_Gamepad* g) {
 /// reaches a test run.
 bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* renderer, std::vector<SDL_Gamepad*>& pads, SDL_Event& ev,
                  const std::function<bool(SDL_JoystickID)>& only_pad = {}) {
+    if (app.nexus_window_open()) {   // the download window is above this one: a click here only shows it again (what was held may be let go)
+        if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN) return app.raise_nexus_window(), true;
+        if (ev.type == SDL_EVENT_TEXT_INPUT || ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_WHEEL) return true;
+    }
     switch (ev.type) {
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {
@@ -338,10 +345,40 @@ private:
     std::unique_ptr<IVideoPlayer> v_;
 };
 
+#ifdef _WIN32
+/// The same for the Nexus window: while it is open the controller answers there.
+class PadAwareNexus final : public INexusWindow {
+public:
+    explicit PadAwareNexus(std::unique_ptr<INexusWindow> w) : w_(std::move(w)) {}
+    ~PadAwareNexus() override { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0"); }
+    bool open(const NexusView& view) override {
+        const bool ok = w_->open(view);
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, ok ? "1" : "0");
+        return ok;
+    }
+    void navigate(const std::string& url) override { w_->navigate(url); }
+    void set_view(const NexusView& view) override { w_->set_view(view); }
+    void close() override {
+        w_->close();
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+    }
+    bool is_open() const override { return w_->is_open(); }
+    void pad_button(PadButton b, bool down, PadFamily f) override { w_->pad_button(b, down, f); }
+    void pad_axis(PadAxis a, float v, PadFamily f) override { w_->pad_axis(a, v, f); }
+    void activate() override { w_->activate(); }
+
+private:
+    std::unique_ptr<INexusWindow> w_;
+};
+#endif
+
 /// The program (its window or the video inside it) is the one in front: a controller used in another program is not ours.
 bool program_in_front(SDL_Window* window) {
 #ifdef _WIN32
-    return GetForegroundWindow() == SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+    const HWND front = GetForegroundWindow(), ours = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    if (front == ours) return true;
+    wchar_t name[64] = {};
+    return front && GetWindow(front, GW_OWNER) == ours && GetClassNameW(front, name, 64) && std::wcscmp(name, kNexusWindowClass) == 0;
 #else
     (void)window;
     return true;
@@ -935,14 +972,16 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             else if (arg == "lt") pad_axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, 32767);
             else if (arg == "rt") pad_axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
             else ok = false;
-        } else if (verb == "hold") {   // hold start <ms>: the button kept down that long, then let go
+        } else if (verb == "hold") {   // hold start|back <ms>: the button kept down that long, then let go
             int ms = 0;
-            ok = cur_pad && std::sscanf(arg.c_str(), "start %d", &ms) == 1 && ms > 0 && ms <= 5000;
+            const bool back = arg.rfind("back ", 0) == 0;
+            const int button = int(back ? SDL_GAMEPAD_BUTTON_BACK : SDL_GAMEPAD_BUTTON_START);
+            ok = cur_pad && std::sscanf(arg.c_str(), back ? "back %d" : "start %d", &ms) == 1 && ms > 0 && ms <= 5000;
             if (ok) {
-                SDL_SetJoystickVirtualButton(cur_pad->joy, int(SDL_GAMEPAD_BUTTON_START), true);
+                SDL_SetJoystickVirtualButton(cur_pad->joy, button, true);
                 pump();
                 for (int t = 0; t < ms; t += 16) app.update(0.016);
-                SDL_SetJoystickVirtualButton(cur_pad->joy, int(SDL_GAMEPAD_BUTTON_START), false);
+                SDL_SetJoystickVirtualButton(cur_pad->joy, button, false);
                 pump();
             }
         } else if (verb == "stick") {
@@ -1288,6 +1327,7 @@ int snapshot_nexus_window(const Args& a, const fs::path& assets, const std::stri
     s.step = s.done + 1;
     NexusFlowDeps d;
     d.loc = &loc;
+    d.pad = [&a](bool& options) { return options = a.get("--pad") == "ps5", a.get("--pad") == "xbox" ? "xbox" : a.has("--pad") ? "ps" : ""; };
     NexusFlow flow(std::move(d));
     flow.set_signing_in(state == "signin");
     if (state == "downloading") flow.set_download(12u * 1048576u, 19 * 1048576);
@@ -1520,6 +1560,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
         }
         if (upd) app.set_updates(upd.get());
         app.set_offer_update(a.has("--offer-update"));
+        app.set_offer_nexus(a.has("--offer-nexus"));
         if (!app.attach(ctx, (assets / "ui").generic_string())) {
             std::fprintf(stderr, "cannot load assets/ui/main.rml from %s\n", assets.string().c_str());
             rc = 4;
@@ -2145,12 +2186,18 @@ int main(int argc, char** argv) {
         SDL_RaiseWindow(window);
     };
     // the window for the files Nexus only gives from its own page; its sign-in lives in the manager's folder, apart from Edge
-    plat.nexus_window = [&backend, assets](INexusWindowEvents& events) {
+    plat.nexus_window = [&backend, assets, window](INexusWindowEvents& events) -> std::unique_ptr<INexusWindow> {
         NexusWindowOptions o;
         o.profile_dir = path_from_utf8(backend.manual_dir()) / "nexus-browser";
         o.fonts_dir = assets / "fonts";
         o.log = [&backend](const std::string& line) { backend.log_line("nexus window: " + line); };
+#ifdef _WIN32
+        o.owner = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+        auto made = make_webview_window(events, std::move(o));
+        return made ? std::make_unique<PadAwareNexus>(std::move(made)) : nullptr;
+#else
         return make_webview_window(events, std::move(o));
+#endif
     };
     plat.text_input = [window](bool on) { on ? SDL_StartTextInput(window) : SDL_StopTextInput(window); };
     plat.video_player = [&backend, window](const std::string& id, VideoEvents events) {
@@ -2193,6 +2240,7 @@ int main(int argc, char** argv) {
     CoreUpdates self_update(std::move(uo));
     app.set_updates(&self_update);
     app.set_offer_update(true);
+    app.set_offer_nexus(true);
     app.start();
     if (updated || undone) app.show_update_result(updated);
     bool confirm_start = args.has("--after-update");
@@ -2250,6 +2298,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_WINDOW_SHOWN:
                     app.set_reduce_motion(!system_animations_enabled());   // the player may have changed the Windows setting meanwhile
                     app.set_window_active(true);
+                    if (ev.type != SDL_EVENT_WINDOW_SHOWN) app.raise_nexus_window();   // the download window is never left behind
                     break;
                 case SDL_EVENT_DROP_BEGIN: app.on_drop_begin(); break;
                 case SDL_EVENT_DROP_COMPLETE: app.on_drop_end(); break;

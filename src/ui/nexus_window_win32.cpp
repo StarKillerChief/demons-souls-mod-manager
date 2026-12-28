@@ -2,6 +2,8 @@
 // See nexus_window_win32.hpp. Only native WebView2 events are used: navigation, source, new window, download, process.
 #include "ui/nexus_window_win32.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <system_error>
 
 #include "desmm/browser_profile.hpp"
@@ -60,7 +62,8 @@ bool webview_process_signed(ICoreWebView2* web) {
 namespace {
 
 constexpr UINT kDie = WM_APP + 1;
-constexpr wchar_t kClass[] = L"DesmmNexusWindow";
+constexpr const wchar_t* kClass = kNexusWindowClass;
+constexpr UINT_PTR kPointer = 1;   // the timer that moves the pointer while a stick is pushed
 enum { kBack = 101, kReload = 102, kOpen = 103, kLater = 104 };
 
 std::string take(LPWSTR s) {
@@ -87,6 +90,11 @@ struct Page : std::enable_shared_from_this<Page> {
     std::string pending, current, address;   // asked for before the page existed; the last page asked for; what is shown
     bool dead = false;
     UINT64 download_nav = 0, main_nav = 0;
+    // the controller
+    std::string pad;
+    bool pad_options = false, mouse_held = false, ticking = false;
+    float stick_x = 0, stick_y = 0, scroll_y = 0, dpad_y = 0, left_x = 0, left_y = 0, left_wheel = 0;
+    ULONGLONG last_tick = 0;
 
     void log(const std::string& line) const {
         if (opt.log) opt.log(line);
@@ -99,6 +107,7 @@ struct Page : std::enable_shared_from_this<Page> {
 
     void destroy() {
         dead = true;
+        release_mouse();
         if (download) download->Cancel();
         download.Reset();
         web.Reset();
@@ -132,6 +141,8 @@ struct Page : std::enable_shared_from_this<Page> {
 
     void apply(const NexusView& v) {
         view = v;
+        view.pad = pad;
+        view.pad_options = pad_options;
         if (!hwnd) return;
         SetWindowTextW(hwnd, widen(v.title).c_str());
         const std::string* labels[4] = {&v.back, &v.reload, &v.open_browser, &v.later};
@@ -146,6 +157,131 @@ struct Page : std::enable_shared_from_this<Page> {
             return;
         }
         if (FAILED(web->Navigate(widen(url).c_str()))) fail("the page could not be asked for");
+    }
+
+    // --- the controller: the player's own pointer, mouse button and wheel. Nothing here knows what the page shows. ---
+
+    bool in_front() const { return hwnd && !opt.off_screen && GetForegroundWindow() == hwnd; }
+
+    static void send_mouse(DWORD flags, DWORD data = 0) {
+        INPUT in{};
+        in.type = INPUT_MOUSE;
+        in.mi.dwFlags = flags;
+        in.mi.mouseData = data;
+        SendInput(1, &in, sizeof in);
+    }
+
+    static DWORD main_button(bool down) {   // the button Windows takes for the main one, for a left-handed mouse too
+        if (GetSystemMetrics(SM_SWAPBUTTON)) return down ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_RIGHTUP;
+        return down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
+    }
+
+    void release_mouse() {
+        if (!mouse_held) return;
+        mouse_held = false;
+        send_mouse(main_button(false));
+    }
+
+    /// The pointer is over this window; when it was elsewhere it is brought to the middle of the page first.
+    bool pointer_here() {
+        POINT at{};
+        GetCursorPos(&at);
+        const HWND under = WindowFromPoint(at);
+        if (under && GetAncestor(under, GA_ROOT) == hwnd) return true;
+        const Chrome::Layout l = current_layout();
+        POINT mid{(l.page.left + l.page.right) / 2, (l.page.top + l.page.bottom) / 2};
+        ClientToScreen(hwnd, &mid);
+        SetCursorPos(mid.x, mid.y);
+        return false;
+    }
+
+    void note_pad(PadFamily f) {
+        const std::string now = f == PadFamily::Xbox || f == PadFamily::Nintendo ? "xbox" : "ps";
+        const bool options = f == PadFamily::PS4 || f == PadFamily::PS5;
+        if (now == pad && options == pad_options) return;
+        pad = now;
+        pad_options = options;
+        apply(NexusView(view));
+    }
+
+    void pad_button(PadButton b, bool down, PadFamily f) {
+        if (dead) return;
+        if (down) note_pad(f);
+        if (b == PadButton::South) {
+            if (!down) return release_mouse();
+            if (in_front() && pointer_here() && !mouse_held) {
+                mouse_held = true;
+                send_mouse(main_button(true));
+            }
+            return;
+        }
+        if (b == PadButton::DpadUp || b == PadButton::DpadDown) {
+            dpad_y = !down ? 0.f : b == PadButton::DpadUp ? -0.7f : 0.7f;
+            return run_pointer();
+        }
+        if (!down) return;
+        const int id = b == PadButton::East ? kBack : b == PadButton::West ? kReload : b == PadButton::North ? kOpen : b == PadButton::Start ? kLater : 0;
+        if (id) PostMessageW(hwnd, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);   // from the message loop, as a click on it
+    }
+
+    void pad_axis(PadAxis a, float v, PadFamily f) {
+        if (dead) return;
+        if (std::abs(v) > 0.5f) note_pad(f);
+        if (a == PadAxis::LeftX) stick_x = v;
+        else if (a == PadAxis::LeftY) stick_y = v;
+        else if (a == PadAxis::RightY) scroll_y = v;
+        else return;
+        run_pointer();
+    }
+
+    bool pushed() const { return std::hypot(stick_x, stick_y) > 0.16f || std::abs(scroll_y) > 0.16f || dpad_y != 0; }
+
+    void run_pointer() {
+        if (ticking || !hwnd || !pushed()) return;
+        ticking = true;
+        last_tick = GetTickCount64();
+        left_x = left_y = left_wheel = 0;
+        SetTimer(hwnd, kPointer, USER_TIMER_MINIMUM, nullptr);
+    }
+
+    void pointer_tick() {
+        if (!pushed()) {
+            KillTimer(hwnd, kPointer);
+            ticking = false;
+            return;
+        }
+        const ULONGLONG now = GetTickCount64();
+        const float dt = std::min(0.05f, float(now - last_tick) / 1000.f);
+        last_tick = now;
+        if (!in_front()) return;
+        float vx = 0, vy = 0;
+        pointer_speed(stick_x, stick_y, vx, vy);
+        if (vx != 0 || vy != 0) {
+            const float unit = float(chrome.px(100)) / 100.f;
+            left_x += vx * unit * dt;
+            left_y += vy * unit * dt;
+            const int mx = int(left_x), my = int(left_y);
+            left_x -= float(mx);
+            left_y -= float(my);
+            if (mx || my) {
+                POINT at{};
+                GetCursorPos(&at);
+                RECT r{};
+                GetClientRect(hwnd, &r);
+                POINT o{0, 0};
+                ClientToScreen(hwnd, &o);
+                const long left = o.x, top = o.y;
+                SetCursorPos(std::clamp(long(at.x) + mx, left, std::max(left, left + r.right - 1)), std::clamp(long(at.y) + my, top, std::max(top, top + r.bottom - 1)));
+            }
+        }
+        float none = 0, wheel = 0;
+        pointer_speed(0, dpad_y != 0 ? dpad_y : scroll_y, none, wheel);
+        if (wheel != 0 && pointer_here()) {
+            left_wheel -= wheel * dt * 1.2f;   // a notch of the wheel is 120
+            const int step = int(left_wheel);
+            left_wheel -= float(step);
+            if (step) send_mouse(MOUSEEVENTF_WHEEL, DWORD(step));
+        }
     }
 
     // Tab order: Back, Reload, the page, Open in my browser, Continue later.
@@ -482,10 +618,9 @@ struct Page : std::enable_shared_from_this<Page> {
             }
             case WM_DRAWITEM: {
                 const auto* d = reinterpret_cast<const DRAWITEMSTRUCT*>(l);
-                const std::string* labels[4] = {&p->view.back, &p->view.reload, &p->view.open_browser, &p->view.later};
                 const int i = int(d->CtlID) - kBack;
                 if (i >= 0 && i < 4)
-                    p->chrome.button(d->hDC, d->rcItem, *labels[i], (d->itemState & ODS_FOCUS) != 0, (d->itemState & ODS_SELECTED) != 0, i < 2);
+                    p->chrome.button(d->hDC, d->rcItem, p->view, i, (d->itemState & ODS_FOCUS) != 0, (d->itemState & ODS_SELECTED) != 0);
                 return TRUE;
             }
             case WM_COMMAND:
@@ -507,6 +642,22 @@ struct Page : std::enable_shared_from_this<Page> {
                 mm->ptMinTrackSize = {p->chrome.px(880), p->chrome.px(560)};
                 return 0;
             }
+            case WM_TIMER:
+                if (w == kPointer) p->pointer_tick();
+                return 0;
+            case WM_ACTIVATE:
+                if (LOWORD(w) == WA_INACTIVE) p->release_mouse();
+                return DefWindowProcW(h, m, w, l);
+            case WM_SYSCOMMAND:   // the program goes down with it: a window above it cannot be minimised alone
+                if ((w & 0xFFF0) == SC_MINIMIZE && p->opt.owner) {
+                    ShowWindow(static_cast<HWND>(p->opt.owner), SW_MINIMIZE);
+                    return 0;
+                }
+                return DefWindowProcW(h, m, w, l);
+            case WM_NCDESTROY:   // the program's window went first and took this one with it
+                p->hwnd = nullptr;
+                p->destroy();
+                return DefWindowProcW(h, m, w, l);
             case WM_CLOSE:
                 if (!p->dead) p->ev.on_later();
                 return 0;
@@ -540,14 +691,17 @@ struct Page : std::enable_shared_from_this<Page> {
             return RegisterClassExW(&c);
         }();
         if (!atom) return false;
+        pad = v.pad;
+        pad_options = v.pad_options;
         POINT at{};
         GetCursorPos(&at);
+        const HWND owner = static_cast<HWND>(opt.owner);
         MONITORINFO mi{};
         mi.cbSize = sizeof mi;
-        GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY), &mi);
+        GetMonitorInfoW(owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTOPRIMARY) : MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY), &mi);
         const int x = opt.off_screen ? -32000 : mi.rcWork.left, y = opt.off_screen ? -32000 : mi.rcWork.top;
         hwnd = CreateWindowExW(opt.off_screen ? WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW : 0, kClass, widen(v.title).c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, 800,
-                               600, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+                               600, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!hwnd) return false;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         const BOOL dark = TRUE;
@@ -599,12 +753,22 @@ public:
     void close() override {
         if (!is_open()) return;
         // torn down from the message loop: this may be running inside one of the page's own events
+        page_->release_mouse();
         page_->dead = true;
         if (page_->download) page_->download->Cancel();
         ShowWindow(page_->hwnd, SW_HIDE);
         PostMessageW(page_->hwnd, kDie, 0, 0);
     }
     bool is_open() const override { return page_ && !page_->dead && page_->hwnd; }
+    void pad_button(PadButton b, bool down, PadFamily f) override {
+        if (is_open()) page_->pad_button(b, down, f);
+    }
+    void pad_axis(PadAxis a, float v, PadFamily f) override {
+        if (is_open()) page_->pad_axis(a, v, f);
+    }
+    void activate() override {
+        if (is_open() && !opt_.off_screen) SetForegroundWindow(page_->hwnd);
+    }
 
 private:
     INexusWindowEvents& ev_;

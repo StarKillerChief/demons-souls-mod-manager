@@ -18,7 +18,8 @@ bool NexusView::operator==(const NexusView& o) const {
     for (size_t i = 0; i < rows.size(); ++i)
         if (rows[i].name != o.rows[i].name || rows[i].state != o.rows[i].state || rows[i].tone != o.rows[i].tone) return false;
     return title == o.title && heading == o.heading && sub == o.sub && warning == o.warning && progress == o.progress && back == o.back && reload == o.reload &&
-           open_browser == o.open_browser && later == o.later && premium == o.premium;
+           open_browser == o.open_browser && later == o.later && premium == o.premium && pad == o.pad && pad_options == o.pad_options &&
+           hint_move == o.hint_move && hint_click == o.hint_click && hint_scroll == o.hint_scroll;
 }
 
 Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection,
@@ -111,8 +112,34 @@ void NexusFlow::run(std::function<void(const OpContext&)> op) {
     });
 }
 
+/// The page asks for the account the first time only; the API key opens no session on the website.
+void NexusFlow::signed_in_there() {
+    first_time_ = false;
+    std::error_code ec;
+    if (!d_.profile_dir.empty() && fs::is_directory(d_.profile_dir, ec)) (void)write_file_atomic(d_.profile_dir / "signed-in", "1");
+}
+
+/// The sign-in comes before the mod's page: the page would only send the player there after the click.
+void NexusFlow::ask_account(const std::string& then) {
+    signing_in_ = true;
+    log("sign-in first, then " + redact_address(then));
+    window_->navigate(sign_in_address(then));
+    show(d_.queue->state());
+}
+
+void NexusFlow::open_page(const std::string& url) {
+    if (!session_checked_) {
+        session_checked_ = true;
+        if (first_time_) return ask_account(url);
+    }
+    log("open " + redact_address(url));
+    window_->navigate(url);
+}
+
 void NexusFlow::resume() {
     active_ = true;
+    std::error_code fec;
+    first_time_ = !d_.profile_dir.empty() && !fs::exists(d_.profile_dir / "signed-in", fec);
     fallback_ = window_failed_ = false;   // a new try
     browser_page_.clear();
     page_.clear();
@@ -149,6 +176,8 @@ void NexusFlow::settle() {
         if (!fallback_) {
             if (!window_ && d_.make_window && !window_failed_) window_ = d_.make_window(*this);
             if (window_ && !window_->is_open()) {
+                session_checked_ = false;
+                signing_in_ = first_time_;   // it opens on the sign-in
                 const NexusView v = view(s);
                 if (window_->open(v)) {
                     shown_ = v;
@@ -162,8 +191,7 @@ void NexusFlow::settle() {
             if (page_ != w->page_url) {
                 page_ = w->page_url;
                 downloading_ = false;
-                log("open " + redact_address(page_));
-                window_->navigate(page_);
+                open_page(page_);
             }
         } else if (browser_page_ != w->page_url) {
             browser_page_ = w->page_url;
@@ -230,7 +258,9 @@ bool NexusFlow::offer_link(const std::string& text) {
 void NexusFlow::on_address(const std::string& url) {
     const bool sign_in = is_sign_in_address(url);
     const bool was = signing_in_;
+    if (sign_in || was) log("at " + redact_address(url));   // where the sign-in goes: site and path only
     signing_in_ = sign_in;
+    if (was && !sign_in) signed_in_there();
     const QueueState s = d_.queue->state();
     const QueueItem* w = waiting(s);
     // signed in, but Nexus left the player somewhere else: back to the file's page, once
@@ -257,6 +287,7 @@ bool NexusFlow::on_download_start(const std::string& url, const std::string& dis
     }
     std::error_code ec;
     fs::create_directories(d_.download_dir, ec);
+    if (first_time_) signed_in_there();   // it gave the file: there is an account
     const fs::path to = d_.download_dir / path_from_utf8(name);
     fs::remove(to, ec);   // our own folder: an older copy of the same file
     if (ec) {
@@ -398,6 +429,10 @@ NexusView NexusFlow::view(const QueueState& s) const {
     v.open_browser = loc.tr("nxw.open_browser");
     v.later = loc.tr("nxw.later");
     v.premium = loc.tr("nxw.premium");
+    if (d_.pad) v.pad = d_.pad(v.pad_options);
+    v.hint_move = loc.tr("nxw.pad.move");
+    v.hint_click = loc.tr("nxw.pad.click");
+    v.hint_scroll = loc.tr("nxw.pad.scroll");
 
     const QueueItem* c = s.current();
     const std::string name = c ? item_label(*c, loc) : std::string();
@@ -453,7 +488,7 @@ NexusView NexusFlow::view(const QueueState& s) const {
         v.progress = float(std::clamp(c->percent / 100.0, 0.0, 1.0));
     } else if (signing_in_) {
         v.heading = loc.tr("nxw.signin");
-        v.sub = loc.tr("nxw.signin.sub");
+        v.sub = name.empty() ? loc.tr("nxw.signin.sub") : loc.tr("nxw.signin.then", {name});
     } else {
         v.heading = loc.tr("nxw.click");
         v.sub = loc.tr(left <= 1 ? "nxw.click.last" : "nxw.click.next");

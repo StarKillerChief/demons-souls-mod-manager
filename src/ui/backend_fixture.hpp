@@ -100,7 +100,7 @@ public:
         return f;
     }
     void reveal_in_folder(const std::string& p) override { last_revealed = p; }
-    void open_mods_folder() override {}
+    void open_mods_folder() override { last_url = "folder:mods"; }
     void open_mod_folder(const std::string&) override {}
     NexusAccount nexus_account() override { return nx_; }
     OpResult nexus_refresh_account(NexusAccount& out) override;

@@ -56,6 +56,13 @@ const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id
 
 InstallRoute install_route(const CatalogRow& r) { return r.from_nexus() ? InstallRoute::NexusPage : InstallRoute::Catalog; }
 
+const CatalogRow* github_twin(const ExploreState& ex, const CatalogRow& r) {
+    if (!r.from_nexus()) return nullptr;
+    for (const auto& c : ex.view.rows)
+        if (c.same_as_nexus == r.nexus_mod_id && c.installable && c.kind != "nexus") return &c;
+    return nullptr;
+}
+
 bool install_needs_sign_in(const CatalogRow& r, bool signed_in) { return !signed_in && (r.from_nexus() || r.kind == "nexus"); }
 
 CatalogRow* find_row(ExploreState& ex, const std::string& id) {
@@ -73,6 +80,7 @@ const ModRow* installed_row_of(const AppState& s, const CatalogRow& row) {
         if (!m.catalog.empty() && m.catalog == row.id && m.extra.empty()) return &m;
     for (const auto& m : s.lib.mods)
         if (m.name == row.folder_name && m.extra.empty()) return &m;
+    if (const CatalogRow* twin = github_twin(s.ex, row)) return installed_row_of(s, *twin);
     return nullptr;
 }
 
@@ -135,6 +143,8 @@ std::string category_label(const Localizer& loc, const std::string& c) {
     if (c.empty()) return c;
     return upper_utf8(c.substr(0, 1)) + c.substr(1);
 }
+
+const char* category_icon(const std::string& c) { return c == "language" ? "lang" : c == "visual" ? "eye" : c == "fixes" ? "wrench" : c == "gameplay" ? "gamepad" : "dots"; }
 
 std::string size_text(uint64_t bytes) { return bytes ? human_size(bytes) : std::string(); }
 
@@ -208,8 +218,11 @@ std::string installed_button(const Localizer& loc, const ModRow& inst, const std
            "</span><span class=\"i2\">" + ico("trash") + "<span class=\"il\">" + html_escape(upper_utf8(loc.tr("uninstall"))) + "</span></span></button>";
 }
 
-std::string install_done_html(const Localizer& loc, const ModRow& inst) {
-    std::string h = "<div class=\"inst\">" + installed_button(loc, inst, "ibtn done");
+/// Right under "Installed": on to the mod in the Library.
+std::string see_in_library(const Localizer& loc, const ModRow& inst, const std::string& cls) { return btn(cls + " seelib", "viewlib|" + inst.name, "side", ico("folder") + html_escape(loc.tr("ex.see_lib"))); }
+
+std::string install_done_html(const Localizer& loc, const ModRow& inst, bool head) {
+    std::string h = "<div class=\"inst\">" + installed_button(loc, inst, "ibtn done") + (head ? see_in_library(loc, inst, "sec") : std::string());
     h += "<div class=\"icap\">" + html_escape(loc.tr(inst.on ? "ex.installed_on" : "ex.installed_off")) + "</div></div>";
     return h;
 }
@@ -493,7 +506,7 @@ std::string file_detail(const AppState& s, const CatalogVariantRow& v) {
 }
 
 // One file of a Nexus page: its own button and its own state (the unit of installing is the file, not the mod).
-std::string nexus_file_row(const AppState& s, const Localizer& loc, const CatalogRow& c, const CatalogVariantRow& v, bool blocked) {
+std::string nexus_file_row(const AppState& s, const Localizer& loc, const CatalogRow& c, const CatalogVariantRow& v, bool blocked, bool head) {
     const ModRow* inst = installed_file_row(s, c, v);
     const Job* job = file_job(s, c.id, v.id);
     const NexusAccount& nx = s.nexus;
@@ -507,7 +520,7 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
         act = "<div class=\"fbar\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + " " + std::to_string(job_percent(*job)) + "%</span><span class=\"jb\" data-act=\"cancel|" + std::to_string(job->id) +
               "\" data-nav=\"side\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span></div><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(*job)) + "%\"></i></div></div>";
     } else if (inst) {
-        act = installed_button(loc, *inst, "btn small");
+        act = installed_button(loc, *inst, "btn small") + (head ? see_in_library(loc, *inst, "small sec") : std::string());
         if (!inst->update.empty()) act += btn("small primary", "upd|" + inst->name, "side", html_escape(loc.tr("upd.to", {inst->update})));
     } else if (v.unsupported) {
         act = btn("small sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.page.open")));
@@ -526,17 +539,17 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
     return h + "</div><div class=\"fact\">" + act + "</div></div>";
 }
 
-std::string nexus_file_rows(const AppState& s, const Localizer& loc, const CatalogRow& c, bool blocked) {
+std::string nexus_file_rows(const AppState& s, const Localizer& loc, const CatalogRow& c, bool blocked, bool head) {
     std::string h;
     if (main_variants(c) > 0) {
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.files.main")) + " <span class=\"muted\">· " + html_escape(loc.tr("nx.files.main_hint")) + "</span></div>";
         for (const auto& v : c.variants)
-            if (!v.optional) h += nexus_file_row(s, loc, c, v, blocked);
+            if (!v.optional) h += nexus_file_row(s, loc, c, v, blocked, head);
     }
     if (extra_variants(c) > 0) {
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.files.extra")) + "</div>";
         for (const auto& v : c.variants)
-            if (v.optional) h += nexus_file_row(s, loc, c, v, blocked);
+            if (v.optional) h += nexus_file_row(s, loc, c, v, blocked, head);
     }
     return h;
 }
@@ -584,6 +597,8 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
                                      : btn("primary", "nxrec|" + c.id, "side", ico("down") + html_escape(loc.tr(rec.size() == 1 ? "nx.rec.one" : "nx.rec.n", {std::to_string(rec.size())})));
             if (nx.user_known && !nx.premium) note = "<div class=\"muted small freenote\">" + html_escape(loc.tr(c.supports_manager ? "nx.free.note" : "nx.free.nomanager")) + "</div>";
         }
+    // no account yet: Install is there all the same; it shows the steps of the key and then goes on by itself
+    if (!nx.signed_in && !waiting && !blocked && !job && installed_files(s, c) == 0) go = btn("primary", "cinst|" + c.id, "side", ico("down") + html_escape(loc.tr("ex.install")));
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
@@ -602,19 +617,20 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     // 4 · the files (a download started for the whole page, e.g. from an nxm link, shows its progress first)
     if (job && job->key == c.id) h += install_progress_html(s, loc, *job, false);
     if (c.files_note == "signin") {
-        h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.files.signin")) + "</span>", btn("small primary", "nxlogin", "side", html_escape(loc.tr("nx.signin.btn"))));
+        h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.files.signin")) + "</span>", btn("small", "nxlogin", "side", html_escape(loc.tr("nx.signin.btn"))));
     } else if (c.files_note.compare(0, 5, "error") == 0) {
         h += notice("warn", "!", "<span class=\"small\">" + html_escape(loc.tr("nx.files.error")) + "</span>", btn("small", "nxdetail|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain"))));
     } else if (!c.detail_loaded) {
         h += "<p class=\"muted small\">" + html_escape(loc.tr("nx.files.loading")) + "</p>";
     } else {
-        if (!nx.signed_in) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.signin.hint")) + "</span>", btn("small primary", "nxlogin", "side", html_escape(loc.tr("nx.signin.to_install"))));
-        h += nexus_file_rows(s, loc, c, blocked);
+        if (!nx.signed_in) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.signin.hint")) + "</span>", btn("small", "nxlogin", "side", html_escape(loc.tr("nx.signin.to_install"))));
+        h += nexus_file_rows(s, loc, c, blocked, head);
     }
     // 5 · the page and the Library
     if (c.detail_loaded) {
         h += "<div class=\"sbtns pact\">" + btn("sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.open_on"))) + "</div>";
-        if (head && installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", html_escape(loc.tr("ex.see_lib"))) + "</div>";
+        const bool in_rows = std::any_of(c.variants.begin(), c.variants.end(), [&](const CatalogVariantRow& v) { return installed_file_row(s, c, v) != nullptr; });   // those rows have the button
+        if (head && !in_rows && installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", ico("folder") + html_escape(loc.tr("ex.see_lib"))) + "</div>";
     }
     // 6 · the facts in a 3-column grid
     h += "<div class=\"kvg\">";
@@ -661,10 +677,8 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     } else if (c.soon) {
         h += "<div class=\"sbtns\">" + btn("disabled", "", "side", html_escape(loc.tr("soon")), true) + "</div>";
     } else if (inst) {
-        h += install_done_html(loc, *inst);
-        h += "<div class=\"sbtns\">" + (!head ? std::string() : btn("small", "viewlib|" + inst->name, "side", html_escape(loc.tr("ex.see_lib"))));
-        if (!inst->update.empty()) h += btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update})));
-        h += "</div>";
+        h += install_done_html(loc, *inst, head);
+        if (!inst->update.empty()) h += "<div class=\"sbtns\">" + btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update}))) + "</div>";
     }
     h += failed;
     // the choices sit right under the button they change
@@ -732,8 +746,8 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
     h += "<div class=\"fbox\" id=\"fbox\"><div class=\"fkey\">" + filters_glyph(s) + "<span class=\"fkl\">" + html_escape(loc.tr("prompt.filters")) + "</span></div><div class=\"frows\">";
     h += "<div class=\"filters\"><div class=\"search" + std::string(ex.q.empty() ? " noq" : "") + "\" id=\"qbox\">" + ico("search") + "<input type=\"text\" id=\"q\" value=\"" + html_escape(ex.q) + "\" placeholder=\"" + html_escape(loc.tr("ex.search")) + "\" data-nav=\"filters\"/><div class=\"qx\" data-act=\"qclear\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("ex.search.clear")) + "\">" + ico("x") + "</div></div>";
     h += "<span class=\"seg\">";
-    for (const char* k : {"popular", "recent", "updated"})
-        h += std::string("<span class=\"segb") + (ex.sort == k ? " cur" : "") + "\" data-act=\"csort|" + k + "\" data-nav=\"filters\">" + html_escape(loc.tr(std::string("ex.sort.") + k)) + "</span>";
+    for (const auto& [k, icon] : {std::pair<const char*, const char*>{"popular", "star"}, {"recent", "clock"}, {"updated", "refresh"}})
+        h += std::string("<span class=\"segb") + (ex.sort == k ? " cur" : "") + "\" data-act=\"csort|" + k + "\" data-nav=\"filters\">" + ico(icon) + html_escape(loc.tr(std::string("ex.sort.") + k)) + "</span>";
     h += "</span>";
     if (ex.source != "github" && fold_text(ex.q).size() >= 2 && ex.q != ex.nexus_q) h += btn("small", "nxsearch", "filters", ico("search") + html_escape(loc.tr("nx.search.go")));
     h += "</div>";
@@ -758,9 +772,9 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
                (on ? ico("check") : std::string()) + "</span>" + html_escape(label) + "</span>";
     };
     h += "<div class=\"chips\">" + toggle("fps3", ex.ps3_only, loc.tr("ex.ps3only"), loc.tr("hint.fps3")) + toggle("fprog", ex.hide_programs, loc.tr("ex.hideprog"), loc.tr("hint.fprog"));
-    h += "<span class=\"chip" + std::string(ex.category.empty() ? " cur" : "") + "\" data-act=\"ccat|\" data-nav=\"filters\">" + html_escape(loc.tr("ex.all")) + "</span>";
+    h += "<span class=\"chip" + std::string(ex.category.empty() ? " cur" : "") + "\" data-act=\"ccat|\" data-nav=\"filters\">" + ico("grid") + html_escape(loc.tr("ex.all")) + "</span>";
     for (const auto& c : cats)
-        h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + html_escape(category_label(loc, c)) + "</span>";
+        h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + ico(category_icon(c)) + html_escape(category_label(loc, c)) + "</span>";
     h += "</div></div></div>";
     // the sources line went from above the list to its end: two rows of filters, and the cards get the height
     h += untested_line_html(s, loc);
@@ -809,12 +823,14 @@ std::string source_label_of(const Localizer& loc, const std::string& src) {
     return src;
 }
 
-std::string coll_row(const Localizer& loc, size_t i, const std::string& name, const std::string& version, const std::string& tag_cls, const std::string& tag, const std::string& link) {
-    return "<div class=\"crow\" data-nav=\"list\" data-key=\"crow|" + std::to_string(i) + "\"><span class=\"n\">" + std::to_string(i + 1) + "</span><span class=\"cn\" title=\"" + html_escape(display_name(loc, name)) + "\">" + html_escape(display_name(loc, name)) +
-           (version.empty() ? "" : " <span class=\"muted small\">" + html_escape(version) + "</span>") + "</span>" + link + "<span class=\"tag " + tag_cls + "\">" + html_escape(tag) + "</span></div>";
+std::string coll_row(const Localizer& loc, size_t i, const std::string& name, const std::string& version, const std::string& tag_cls, const std::string& tag, const std::string& link, const std::string& lib = {}) {
+    // `lib`: the installed mod this line opens in the Library (without one the line only shows)
+    const std::string open = lib.empty() ? std::string() : "<span class=\"golib\">" + ico("folder") + html_escape(loc.tr("ex.see_lib")) + "</span>";
+    return "<div class=\"crow" + std::string(lib.empty() ? "" : " golibrow") + "\"" + (lib.empty() ? std::string() : " data-act=\"" + html_escape("viewlib|" + lib) + "\"") + " data-nav=\"list\" data-key=\"crow|" + std::to_string(i) + "\"><span class=\"n\">" + std::to_string(i + 1) + "</span><span class=\"cn\" title=\"" + html_escape(display_name(loc, name)) + "\">" + html_escape(display_name(loc, name)) +
+           (version.empty() ? "" : " <span class=\"muted small\">" + html_escape(version) + "</span>") + "</span>" + open + link + "<span class=\"tag " + tag_cls + "\">" + html_escape(tag) + "</span></div>";
 }
 
-std::string plan_row_html(const Localizer& loc, const PlanRow& r, size_t i, bool done) {
+std::string plan_row_html(const Localizer& loc, const PlanRow& r, size_t i, bool done, const LibraryView& lib) {
     std::string cls, tag, link;
     if (r.state == "install") {
         cls = done ? "on" : "on";
@@ -837,7 +853,10 @@ std::string plan_row_html(const Localizer& loc, const PlanRow& r, size_t i, bool
     }
     if ((r.state == "unknown" || r.state == "unavailable" || r.state == "page") && !r.homepage.empty())
         link = "<span class=\"link\" data-act=\"curlplan|" + std::to_string(i) + "\" data-nav=\"main\">" + html_escape(loc.tr("coll.page")) + "</span>";
-    return coll_row(loc, i, r.name == kMergedModName ? loc.tr("merged.short") : r.name, r.version, cls, tag, link);
+    std::string have;
+    for (const ModRow& m : lib.mods)
+        if (!m.made_by_manager && m.name == r.name) have = m.name;
+    return coll_row(loc, i, r.name == kMergedModName ? loc.tr("merged.short") : r.name, r.version, cls, tag, link, have);
 }
 
 std::string share_tab(const AppState& s, const Localizer& loc) {
@@ -855,22 +874,25 @@ std::string share_tab(const AppState& s, const Localizer& loc) {
         return h + "<div class=\"cbtns\">" + btn("primary", "go|lib", "main", html_escape(loc.tr("coll.empty.go"))) + "</div>";
     }
     if (cs.share_text.empty()) {
-        h += "<h2 class=\"ch\">" + html_escape(plural(loc, "coll.mine", mine.size())) + "</h2><div class=\"scroll clist\" id=\"listscroll\">";
+        h += "<h2 class=\"ch\">" + html_escape(plural(loc, "coll.mine", mine.size())) + "</h2><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.coop")) + " " + html_escape(loc.tr("coll.generate.note")) + "</p><div class=\"scroll clist\" id=\"listscroll\">";
         for (size_t i = 0; i < mine.size(); ++i)
             h += coll_row(loc, i, mine[i]->name, mine[i]->version, mine[i]->on ? "on" : "off", loc.tr(mine[i]->on ? "coll.row.installed" : "coll.row.off"),
-                          mine[i]->update.empty() ? "" : "<span class=\"tag upd warnt\">" + html_escape(loc.tr("coll.row.update", {mine[i]->update})) + "</span>");
-        h += "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.coop")) + " " + html_escape(loc.tr("coll.generate.note")) + "</p>";
+                          mine[i]->update.empty() ? "" : "<span class=\"tag upd warnt\">" + html_escape(loc.tr("coll.row.update", {mine[i]->update})) + "</span>", mine[i]->name);
+        h += "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div>";
         return h;
     }
+    const bool redone = s.done_btn == "cshare";
+    const std::string again = btn(redone ? "done" : "", "cshare", "main", ico(redone ? "check" : "refresh") + html_escape(loc.tr(redone ? "coll.again.done" : "coll.again")));
     h += "<h2 class=\"ch\">" + html_escape(loc.tr("coll.ready")) + "</h2>";
     h += "<p class=\"cp2\">" + html_escape(loc.tr("coll.coop")) + "</p>";
     if (!cs.share_code.empty()) {
         h += "<div class=\"codebox one\" id=\"sharecode\" data-act=\"ccopy|box\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("hint.ccopy")) + "\">" + html_escape(code_line(cs.share_code)) + "</div>" + char_count_line(loc, cs.share_code);
-        h += "<div class=\"cbtns\">" + btn(cs.copied_left > 0 ? "primary done" : "primary", "ccopy", "main", html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + btn("", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + btn("", "cshare", "main", ico("refresh") + html_escape(loc.tr("coll.again"))) + "</div>";
+        h += "<div class=\"cbtns\">" + btn(cs.copied_left > 0 ? "primary done" : "primary", "ccopy", "main", ico(cs.copied_left > 0 ? "check" : "copy") + html_escape(loc.tr(cs.copied_left > 0 ? "coll.copied_btn" : "coll.copy"))) + btn("", "csave", "main", ico("save") + html_escape(loc.tr("coll.save"))) + again + "</div>";
+        if (cs.again) h += notice(cs.again == 1 ? "info" : "ok", cs.again == 1 ? "i" : ico("check"), html_escape(loc.tr(cs.again == 1 ? "coll.again.same" : "coll.again.new")));
         h += notice("ok", ico("check"), html_escape(loc.tr("coll.sent")));
     } else {
         h += notice("info", "i", html_escape(loc.tr("coll.code.toobig")));
-        h += "<div class=\"cbtns\">" + btn("primary", "csave", "main", ico("down") + html_escape(loc.tr("coll.save"))) + btn("", "cshare", "main", ico("refresh") + html_escape(loc.tr("coll.again"))) + "</div>";
+        h += "<div class=\"cbtns\">" + btn("primary", "csave", "main", ico("save") + html_escape(loc.tr("coll.save"))) + again + "</div>";
     }
     h += "<p class=\"small muted cnote\">" + html_escape(loc.tr("coll.shared", {std::to_string(cs.share_mods)})) + "</p>";
     return h;
@@ -890,7 +912,7 @@ std::string install_tab(const AppState& s, const Localizer& loc) {
         h += "<div class=\"scroll clist\" id=\"listscroll\">";
         size_t unknown = 0;
         for (size_t i = 0; i < p.rows.size(); ++i) {
-            h += plan_row_html(loc, p.rows[i], i, cs.done);
+            h += plan_row_html(loc, p.rows[i], i, cs.done, s.lib);
             if (p.rows[i].state == "unknown") ++unknown;
         }
         h += "</div>";

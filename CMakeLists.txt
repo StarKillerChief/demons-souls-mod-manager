@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 cmake_minimum_required(VERSION 3.25)
-project(desmm VERSION 0.1.3 LANGUAGES C CXX)
+project(desmm VERSION 0.1.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -97,6 +97,7 @@ file(READ "${CMAKE_SOURCE_DIR}/data/requirements_curated.json" DESMM_CURATED_JSO
 file(READ "${CMAKE_SOURCE_DIR}/data/soulbrandt_has.json" DESMM_COVERS_JSON)
 configure_file(src/core/requirements_data.cpp.in "${CMAKE_BINARY_DIR}/generated/requirements_data.cpp" @ONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS data/requirements_curated.json data/soulbrandt_has.json)
+target_compile_definitions(desmm_core PUBLIC DESMM_VERSION="${PROJECT_VERSION}")   # the only place the number is written is project() above
 target_include_directories(desmm_core PUBLIC include)
 target_link_libraries(desmm_core PRIVATE desmm_miniz)
 target_include_directories(desmm_core PRIVATE src/core)
@@ -196,7 +197,7 @@ target_link_libraries(desmm_ui_support PUBLIC desmm_webp)
 target_include_directories(desmm_ui_support PUBLIC src)
 target_link_libraries(desmm_ui_support PUBLIC desmm_core)
 if(WIN32)
-    target_link_libraries(desmm_ui_support PUBLIC gdi32 user32 ole32 dwmapi shell32 advapi32 wintrust crypt32)
+    target_link_libraries(desmm_ui_support PUBLIC gdi32 msimg32 user32 ole32 dwmapi shell32 advapi32 wintrust crypt32)
 endif()
 if(DESMM_WEBVIEW2_OK)
     target_link_libraries(desmm_ui_support PRIVATE desmm_webview2)

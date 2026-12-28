@@ -10,7 +10,9 @@
 #include <windows.h>
 
 #include <filesystem>
+#include <map>
 #include <string>
+#include <vector>
 
 #include "ui/nexus_window.hpp"
 
@@ -37,10 +39,24 @@ public:
     Layout layout(HDC dc, const NexusView& v, int width, int height) const;
     /// Everything but the four buttons and the page.
     void paint(HDC dc, const Layout& l, const NexusView& v, const std::string& address) const;
-    void button(HDC dc, const RECT& r, const std::string& text, bool focused, bool pressed, bool small_text) const;
+    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Continue later: the controller's button (when one is in use), the icon, the text.
+    void button(HDC dc, const RECT& r, const NexusView& v, int which, bool focused, bool pressed) const;
 
 private:
+    struct Mask {
+        int size = 0;
+        std::vector<uint8_t> alpha;
+    };
+    enum class Pad { South, East, West, North, Start, LeftStick, RightStick };
     void release_fonts();
+    const Mask& mask(const std::string& name) const;
+    void stamp(HDC dc, const std::string& name, int x, int y, int size, COLORREF color) const;
+    int pad_width(HDC dc, const NexusView& v, Pad p) const;
+    void pad_glyph(HDC dc, const NexusView& v, Pad p, int x, int middle) const;
+    int button_width(HDC dc, const NexusView& v, int which) const;
+    int hints_width(HDC dc, const NexusView& v) const;
+    std::filesystem::path icons_;
+    mutable std::map<std::string, Mask> masks_;
     float scale_ = 0;
     HFONT title_ = nullptr, body_ = nullptr, row_ = nullptr, small_ = nullptr, bold_ = nullptr, button_ = nullptr;
 };

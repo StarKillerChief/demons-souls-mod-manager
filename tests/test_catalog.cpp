@@ -194,7 +194,7 @@ TEST(catalog_index_skips_bad_entries_and_says_why) {
     CHECK(d->warnings.size() >= 8);
     // a bad file is an error, a newer schema is refused politely
     CHECK_ERR(parse_catalog_index("not json", "x"), ErrorCode::InvalidArgument);
-    CHECK_ERR(parse_catalog_index(R"({"schema":2,"mods":[]})", "x"), ErrorCode::Unsupported);
+    CHECK_ERR(parse_catalog_index(R"({"schema":2,"mods":[]})", "x"), ErrorCode::NeedsNewerManager);
     CHECK_ERR(parse_catalog_index(R"({"schema":1})", "x"), ErrorCode::InvalidArgument);
 }
 
@@ -618,9 +618,9 @@ TEST(catalog_install_from_nexus_needs_a_key_and_listing_only_entries_never_downl
     auto a = m.install_catalog(rq);
     CHECK_ERR(a, ErrorCode::NexusSignInRequired);                  // not signed in: nothing is asked of Nexus
     rq.id = "page";
-    CHECK_ERR(m.install_catalog(rq), ErrorCode::Unsupported);
+    CHECK_ERR(m.install_catalog(rq), ErrorCode::NothingToInstall);
     rq.id = "later";
-    CHECK_ERR(m.install_catalog(rq), ErrorCode::Unsupported);
+    CHECK_ERR(m.install_catalog(rq), ErrorCode::NothingToInstall);
     CHECK(http.requests.empty());                                  // no call of any kind
 }
 

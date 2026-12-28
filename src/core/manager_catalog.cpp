@@ -143,6 +143,20 @@ CatalogData Manager::catalog_loaded() {
 
 // ----------------------------------------------------------------------------------------------- installing an entry
 
+namespace {
+/// The file an author's page offers first: the one marked primary, else the first main file (many pages mark none). 0 = no main file.
+template <class Files>
+int64_t main_nexus_file(const Files& list) {
+    int64_t first = 0;
+    for (const NexusFile& f : list.files) {
+        if (!f.is_main()) continue;
+        if (f.primary) return f.file_id;
+        if (!first) first = f.file_id;
+    }
+    return first;
+}
+}  // namespace
+
 struct Manager::EntryInstall {
     const CatalogEntry* entry = nullptr;
     std::string variant_id;        // the main variant ("" = none)
@@ -158,9 +172,9 @@ struct Manager::EntryInstall {
 Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what, const OpContext& ctx, double lo, double hi, std::vector<std::string>* notes) {
     const CatalogEntry& e = *what.entry;
     if (e.soon || e.source.kind == "none")
-        return make_error(ErrorCode::Unsupported, e.id, "\"" + e.name + "\" can't be installed from here: the author only has a page for it.", "Open the author's page.", {e.homepage});
+        return make_error(ErrorCode::NothingToInstall, e.id, "\"" + e.name + "\" can't be installed from here: the author only has a page for it.", "Open the author's page.", {e.homepage});
     if (e.source.kind == "nexus") {
-        if (e.source.mod_id <= 0) return make_error(ErrorCode::Unsupported, e.id, "\"" + e.name + "\" has no Nexus page number in the catalog.", "Open the author's page.", {e.homepage});
+        if (e.source.mod_id <= 0) return make_error(ErrorCode::NothingToInstall, e.id, "\"" + e.name + "\" has no Nexus page number in the catalog.", "Open the author's page.", {e.homepage});
         if (!nexus_unlocked()->available())
             return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.", {e.homepage});
         NexusInstallRequest nr;
@@ -176,11 +190,12 @@ Result<InstallOutcome> Manager::install_entry_unlocked(const EntryInstall& what,
         for (const auto& v : e.variants)
             if (!vid.empty() && v.id == vid) pick.file_id = v.file_id;
         if (pick.file_id <= 0 && !e.source.file_ids.empty()) pick.file_id = e.source.file_ids.front();
-        if (pick.file_id <= 0)
-            if (auto fl = nexus_unlocked()->files(e.source.mod_id); fl.ok())
-                for (const NexusFile& f : fl->files)
-                    if (pick.file_id <= 0 && f.is_main() && f.primary) pick.file_id = f.file_id;
-        if (pick.file_id <= 0) return make_error(ErrorCode::Unsupported, e.id, "The catalog does not say which Nexus file to install for \"" + e.name + "\".", "Open the mod's page.", {e.homepage});
+        if (pick.file_id <= 0) {
+            auto fl = nexus_unlocked()->files(e.source.mod_id);
+            if (!fl.ok()) return fl.error();   // no internet, a key Nexus refused...: say that, not "no file"
+            pick.file_id = main_nexus_file(fl.value());
+        }
+        if (pick.file_id <= 0) return make_error(ErrorCode::NothingToInstall, e.id, "The Nexus page of \"" + e.name + "\" has no main file to install.", "Open the mod's page.", {e.homepage});
         nr.files.push_back(pick);
         auto r = install_nexus_unlocked(nr, ctx, lo, hi);
         if (!r.ok()) return r.error();
@@ -287,7 +302,7 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
     const CatalogEntry& e = *what.entry;
     const OpContext ctx = slice(ctx_in, lo, hi);
     const GeneratorDef* gen = find_generator(e.source.generator);
-    if (!gen) return make_error(ErrorCode::Unsupported, e.id, "\"" + e.name + "\" needs a way of building its files that this version does not have.", "Update the manager.");
+    if (!gen) return make_error(ErrorCode::NeedsNewerManager, e.id, "\"" + e.name + "\" needs a way of building its files that this version does not have.", "Update the manager.");
     if (ascii_lower(e.source.repo) != ascii_lower(gen->repo)) return make_error(ErrorCode::Unsupported, e.id, "That build may only come from " + gen->repo + ".", "");
     const fs::path usr = loc_.game_usrdir;
     std::error_code ec;
@@ -1082,12 +1097,7 @@ Result<CatalogInstallOutcome> Manager::install_collection(const Collection& coll
             if (!fl.ok()) return fl.error();
             NexusFilePick main_pick;
             main_pick.file_id = p.item.variant.empty() ? 0 : std::atoll(p.item.variant.c_str());
-            if (main_pick.file_id <= 0)
-                for (const NexusFile& f : fl->files)
-                    if (main_pick.file_id <= 0 && f.is_main() && f.primary) main_pick.file_id = f.file_id;
-            if (main_pick.file_id <= 0)
-                for (const NexusFile& f : fl->files)
-                    if (main_pick.file_id <= 0 && f.is_main()) main_pick.file_id = f.file_id;
+            if (main_pick.file_id <= 0) main_pick.file_id = main_nexus_file(fl.value());
             if (main_pick.file_id > 0) nr.files.push_back(main_pick);
             for (const std::string& x : p.item.extras) {
                 NexusFilePick xp;

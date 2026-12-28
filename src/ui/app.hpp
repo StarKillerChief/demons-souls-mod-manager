@@ -40,6 +40,7 @@ struct AppSettings {
     std::string program_dir;      // the Soulbrandt folder the player picked
     bool setup_done = false;
     bool fog_paused = false;      // the player paused the animated fog behind the window
+    bool nexus_offered = false;   // the Nexus key window already opened by itself, on the first visit to Explore
     bool play_ask = true;         // "Play now?" before the game opens (off = the player ticked "do not ask again")
     std::set<std::string> clash_ok;   // "mod a|mod b": the player keeps both on, warned; not asked again
 };
@@ -112,6 +113,8 @@ public:
     bool on_key(Key k, bool down, bool shift = false, bool ctrl = false);
     void on_pad_button(PadButton b, bool down, PadFamily family);
     void on_pad_axis(PadAxis a, float v, PadFamily family);
+    bool nexus_window_open() const;   // the download window is in front: this one does nothing until it closes
+    void raise_nexus_window();
     void on_pad_connected(PadFamily family);
     void on_drop_begin();
     void on_drop_end();
@@ -167,6 +170,7 @@ public:
     void set_hold_self_update(bool hold) { hold_self_update_ = hold; }
     /// The program opened with a newer version waiting: ask once, before anything else.
     void set_offer_update(bool on) { offer_update_ = on; }
+    void set_offer_nexus(bool on) { offer_nexus_ = on; }
     /// Test hook: the header's current squeeze level (0 = everything shown; see fit_header).
     int header_level() const { return header_level_; }
     int footer_level() const { return footer_level_; }
@@ -219,7 +223,8 @@ private:
     void on_search_changed();
     void begin_catalog_install(const std::string& id);
     void start_catalog_install(const std::string& id, bool allow_unverified, std::optional<int> archive_variant = std::nullopt);
-    void check_updates_async(bool include_nexus = false);
+    void check_updates_async(bool include_nexus = false, bool asked = false);   // asked: the player pressed the button and has to see it work
+    static std::string clock_now();   // "22:41"
     // --- Nexus Mods (app_nexus.cpp) ---
     bool do_nexus_action(const std::vector<std::string>& p);
     void ensure_nexus();
@@ -229,7 +234,9 @@ private:
     void ensure_nexus_stub(const ModRow& m);
     void nexus_fetch_detail(const std::string& id);
     void refresh_nexus_account(bool validate);
-    void open_nexus_login(const std::string& note = {});
+    /// `then` is what the player asked for: it goes on by itself once the key is in.
+    void open_nexus_login(const std::string& note = {}, const std::string& then = {});
+    std::string after_key_, install_when_listed_;   // that action; the mod whose files are still being read
     bool take_awaited_link(const std::string& link);   // the player pressed Install and this is the page's answer
     void pump_nxm();                                   // asks about the next link, once no other dialog is open
     void run_nxm_install(const std::string& link);
@@ -320,7 +327,9 @@ private:
     void ask_clash(const std::string& mod, const std::string& other);
     void check_clashes();
     std::set<std::string> clash_asked_;   // pairs already asked about while both were on
-    double play_hold_ = -1;               // seconds Start / Options has been held (-1 = not held): a tap is the quick menu, a hold is Play
+    double play_hold_ = -1;               // seconds the button of hold_btn_ has been held (-1 = not held)
+    PadButton hold_btn_ = PadButton::Start;   // Start: a tap is the quick menu, a hold is Play. Back: a tap is its usual job, a hold updates Soulbrandt
+    bool hold_allowed() const;
     void tick_play_hold(double dt);
     void show_play_hold();
     void refresh_nav_rects();              // where every focusable thing is now (scrolling moves them without a rebuild)
@@ -372,6 +381,10 @@ private:
     bool hold_self_update_ = false;
     bool offer_update_ = false, offer_due_ = false;
     void check_releases_async();
+    void say_checked();                    // the answer to "check for updates" in the quick menu
+    std::string check_asked_;              // "game" | "mm": what the player asked to check; "" = nobody asked
+    bool offer_nexus_ = false, nexus_known_ = false;
+    void offer_nexus_login();
     bool do_update_action(const std::vector<std::string>& p);
     void offer_self_update();
     void open_self_update();
@@ -417,6 +430,7 @@ private:
     std::vector<std::string> drop_batch_;   // files of the drop in progress
     bool drop_review_due_ = false;
     std::string ctx_text_;            // what the context line shows now
+    std::string ctx_lang_;            // and in which language
 
     // timers
     double poll_in_ = 2.5;            // seconds until the next "is the game running" check

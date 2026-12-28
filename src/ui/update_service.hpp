@@ -26,6 +26,7 @@ struct ReleaseCheck {
     // Soulbrandt: the newest stable release published, whatever is installed ("" = unknown)
     std::string game_version;
     std::string game_page;
+    bool game_ok = false, manager_ok = false;   // GitHub answered (false = offline, or something odd)
 };
 
 using UpdateProgress = updates::StageProgress;

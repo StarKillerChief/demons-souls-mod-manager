@@ -61,6 +61,8 @@ enum {
     DESMM_ERR_SOULBRANDT_NOT_FOUND = 12,
     DESMM_ERR_INTERNAL = 13,
     DESMM_ERR_PROFILE_ACTIVE = 14,
+    DESMM_ERR_NOTHING_TO_INSTALL = 15,    /* the mod's page has no file that can be installed from here */
+    DESMM_ERR_NEEDS_NEWER_MANAGER = 16,   /* made for a newer version of this program */
     DESMM_ERR_ARCHIVE_UNREADABLE = 20,
     DESMM_ERR_ARCHIVE_NOT_ZIP = 21,
     DESMM_ERR_ARCHIVE_CORRUPT = 22,

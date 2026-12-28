@@ -239,6 +239,23 @@ TEST(ui_the_nexus_side_panel_groups_the_files_and_installs_the_chosen_one) {
     CHECK(has(explore_html(s, l), "nxdetail|nexus-91"));
 }
 
+TEST(ui_see_in_the_library_is_right_under_installed) {
+    Localizer l = loc_of();
+    AppState s = nx_state();
+    s.ex.nexus_rows[0].variants = {file(921, "Um", false), file(922, "Dois", false)};
+    ModRow m;
+    m.name = "Névoa de teste (exemplo)";
+    m.catalog = "nexus-91";
+    m.nexus_file_id = 921;
+    m.on = true;
+    s.lib.mods = {m};
+    const std::string h = explore_html(s, l), see = "data-act=\"viewlib|Névoa de teste (exemplo)\"";
+    const size_t done = h.find("rm|Névoa de teste (exemplo)"), at = h.find(see), other = h.find("nxf|nexus-91|f922");
+    CHECK(done != std::string::npos && at != std::string::npos && other != std::string::npos);
+    CHECK(done < at && at < other);                       // in the installed file's own row
+    CHECK(h.find(see, at + 1) == std::string::npos);      // and only there
+}
+
 TEST(ui_the_side_panel_follows_the_install_waiting_and_installed_states) {
     Localizer l = loc_of();
     AppState s = nx_state();

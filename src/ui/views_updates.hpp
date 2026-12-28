@@ -26,7 +26,7 @@ std::string adapted_card_html(const AppState& s, const Localizer& loc, const Mod
 /// The line above Explore's list on an untested Soulbrandt ("" otherwise).
 std::string untested_line_html(const AppState& s, const Localizer& loc);
 /// The fixed banner at the foot of the library list. With a gameplay mod on it says what stays online and what does not.
-std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total);
+std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total, const std::string& folder_glyph = {});
 
 /// What a problem report's prefilled issue carries. No paths, user names or keys: only versions, the mod's name and its page.
 struct IssueFacts {
@@ -57,6 +57,8 @@ std::string github_owner(const std::string& page);
 std::string author_message(const AppState& s, const Localizer& loc, const ModRow& m);
 /// A prefilled GitHub issue that asks for something: a mod's update, or that a mod works here.
 std::string build_request_url(const AppState& s, const Localizer& loc);
+/// Where the player is inside "Report and request": the path, and the step of the report.
+std::string report_crumbs_html(const AppState& s, const Localizer& loc);
 /// The two windows of "Problems and requests" (ModalKind::Help and HelpMods).
 std::string help_modal_html(const AppState& s, const Localizer& loc);
 

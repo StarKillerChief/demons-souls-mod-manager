@@ -25,6 +25,8 @@ const char* code_name(ErrorCode c) {
         case ErrorCode::SoulbrandtNotFound: return "soulbrandt_not_found";
         case ErrorCode::Internal: return "internal";
         case ErrorCode::ProfileActive: return "profile_active";
+        case ErrorCode::NothingToInstall: return "nothing_to_install";
+        case ErrorCode::NeedsNewerManager: return "needs_newer_manager";
         case ErrorCode::ArchiveUnreadable: return "archive.unreadable";
         case ErrorCode::ArchiveNotZip: return "archive.not_zip";
         case ErrorCode::ArchiveCorrupt: return "archive.corrupt";

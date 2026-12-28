@@ -960,6 +960,28 @@ TEST(nexus_collection_gives_a_friend_the_same_converted_version) {
     CHECK(a.m->state().value().mods.at("Cool Fog").adapted);
 }
 
+TEST(nexus_an_entry_without_a_file_takes_the_main_file_even_when_the_page_marks_none) {
+    const auto install = [](const std::vector<F>& files) {
+        Nx t;
+        t.http.routes[files_url(91)] = {Route{200, files_json(files)}};
+        th::write_file(t.env.root / "index.json", R"({"schema":1,"mods":[{"id":"fog","name":"Cool Fog","source":{"kind":"nexus","mod_id":91}}]})");
+        ManagerOptions o = t.env.options();
+        o.http = &t.http;
+        o.nexus_keys = &t.keys;
+        o.builtin_catalog = false;
+        o.default_catalog_urls = {path_to_utf8(t.env.root / "index.json")};
+        auto mr = Manager::open(o);
+        auto& m = *mr.value();
+        (void)m.catalog_refresh(false);
+        CatalogInstallRequest rq;
+        rq.id = "fog";
+        auto r = m.install_catalog(rq);
+        return r.ok() ? ErrorCode::Ok : r.error().code;
+    };
+    CHECK(install({{1002, "Sky pack", "sky.zip", "1.0", "OPTIONAL"}}) == ErrorCode::NothingToInstall);
+    CHECK(install({{1002, "Sky pack", "sky.zip", "1.0", "OPTIONAL"}, {1001, "Cool Fog", "Cool Fog-91-1-0-1700000000.zip", "1.0", "MAIN", false, th::build_zip({file("menu/a.tpf", "fog v1")}).size()}}) == ErrorCode::Ok);
+}
+
 TEST(nexus_a_catalog_entry_from_nexus_installs_through_the_client) {
     Nx t;
     th::write_file(t.env.root / "index.json", R"({"schema":1,"mods":[{"id":"fog","name":"Cool Fog","source":{"kind":"nexus","mod_id":91,"file_ids":[1001]},"variants":[{"id":"sky","label":"Sky pack","file_id":1002,"optional":true}]}]})");

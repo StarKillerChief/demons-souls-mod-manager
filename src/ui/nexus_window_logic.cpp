@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 #include "desmm/requirement_queue.hpp"
 #include "desmm/util.hpp"
@@ -115,7 +116,30 @@ bool nexus_download_allowed(const std::string& url) {
 bool is_sign_in_address(const std::string& url) {
     Address a;
     if (!parse_address(url, a) || !host_is(a.host, "nexusmods.com")) return false;
-    return a.host == "users.nexusmods.com" || a.path.rfind("/auth/", 0) == 0;
+    if (a.path.rfind("/auth/", 0) == 0) return true;
+    // the account's own pages are where somebody who is already in ends up
+    return a.host == "users.nexusmods.com" && a.path != "/" && !a.path.empty() && a.path.rfind("/account", 0) != 0;
+}
+
+std::string sign_in_address(const std::string& then) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string out = "https://users.nexusmods.com/auth/sign_in?redirect_url=";
+    for (const char ch : then) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out += ch;
+        else out += '%', out += hex[c >> 4], out += hex[c & 15];
+    }
+    return out;
+}
+
+void pointer_speed(float x, float y, float& vx, float& vy) {
+    constexpr float kDead = 0.16f, kFull = 1300.f;
+    const float push = std::min(1.f, std::sqrt(x * x + y * y));
+    vx = vy = 0;
+    if (push <= kDead) return;
+    const float t = (push - kDead) / (1.f - kDead), speed = kFull * t * t;   // slow near the middle: small buttons are easy to hit
+    vx = x / push * speed;
+    vy = y / push * speed;
 }
 
 bool is_mod_page(const std::string& url, int64_t mod_id) {

@@ -122,6 +122,7 @@ ReleaseCheck CoreUpdates::check() {
         if (auto g = updates::newest_soulbrandt(list.value())) {
             out.game_version = g->version;
             out.game_page = g->page_url;
+            out.game_ok = true;
         }
     } else if (opt_.log) opt_.log("update check (Soulbrandt): " + list.error().message);
     auto m = updates::find_manager_update(http, opt_.server, opt_.current_version);
@@ -129,6 +130,7 @@ ReleaseCheck CoreUpdates::check() {
         if (opt_.log) opt_.log("update check (manager): " + m.error().message);
         return out;
     }
+    out.manager_ok = true;
     const std::optional<updates::ManagerRelease> found = m.value();
     {
         std::lock_guard<std::mutex> l(mu_);

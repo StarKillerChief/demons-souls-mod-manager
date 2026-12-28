@@ -27,6 +27,8 @@ enum class ErrorCode : int {
     StateCorrupt = 11,
     SoulbrandtNotFound = 12,
     Internal = 13,
+    NothingToInstall = 15,   // the mod's page has no file that can be installed from here
+    NeedsNewerManager = 16,  // made for a newer version of this program
     ProfileActive = 14,      // a mod profile (mods\soulbrandt.me3) decides what is on; load_order.txt is not read, so the change would do nothing
     // Archives.
     ArchiveUnreadable = 20,

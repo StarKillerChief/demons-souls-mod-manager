@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "ui/input.hpp"
+
 namespace desmm::ui {
 
 enum class RowTone { Waiting, Done, Queued, Failed };
@@ -27,6 +29,9 @@ struct NexusView {
     float progress = -1;           // 0..1; below 0 = no bar
     std::vector<NexusRow> rows;
     std::string back, reload, open_browser, later, premium;
+    std::string pad;               // "ps" | "xbox": the buttons show the controller's; "" = keyboard and mouse
+    bool pad_options = false;      // a PS4 / PS5 pad: its Start is called Options
+    std::string hint_move, hint_click, hint_scroll;   // what the sticks and the confirm button do (only with a controller)
     bool operator==(const NexusView& o) const;
 };
 
@@ -57,6 +62,12 @@ public:
     /// Hides and destroys the window; safe from inside an event. A download in progress is cancelled.
     virtual void close() = 0;
     virtual bool is_open() const = 0;
+    /// The controller belongs to this window while it is open. The left stick moves the player's own pointer, the confirm
+    /// button is the mouse button and the right stick the wheel: the player points and clicks, never the program.
+    virtual void pad_button(PadButton, bool /*down*/, PadFamily) {}
+    virtual void pad_axis(PadAxis, float, PadFamily) {}
+    /// Back in front (the player clicked the program behind it).
+    virtual void activate() {}
 };
 
 using NexusWindowFactory = std::function<std::unique_ptr<INexusWindow>(INexusWindowEvents&)>;

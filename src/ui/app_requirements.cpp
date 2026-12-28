@@ -141,7 +141,7 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         for (const ModRow& m : state_.lib.mods) {
             if (m.name != a1) continue;
             if (!state_.nexus.signed_in) {
-                open_nexus_login();
+                open_nexus_login({}, "reqfix|" + a1);
                 return true;
             }
             NexusInstallUi rq;

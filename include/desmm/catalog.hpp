@@ -76,6 +76,7 @@ struct CatalogEntry {
     std::vector<std::string> requires_;
     std::vector<std::string> conflicts;   // ids of mods that get in the way of this one (incompatible.hpp)
     std::vector<std::string> contains;    // ids of mods this one already has inside: warned like a conflict, and this one goes higher
+    int64_t same_as_nexus = 0;    // the number of this same mod's Nexus page (0 = none): installing it there uses this entry instead
     CatalogSource source;
     std::vector<CatalogVariant> variants;
     std::string origin;           // the index it came from

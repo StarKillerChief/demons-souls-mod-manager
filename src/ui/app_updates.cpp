@@ -25,13 +25,34 @@ void App::check_releases_async() {
         main_.push([this, found] {
             --busy_;
             state_.upd.checking = false;
-            if (state_.upd.busy) return;
+            if (state_.upd.busy) {
+                check_asked_.clear();
+                return;
+            }
             state_.upd.rel = *found;   // offline: empty, and nothing is said
             offer_due_ = offer_update_ && manager_update_available(state_);
             offer_update_ = false;
             rebuild_regions();
+            say_checked();
         });
     });
+}
+
+/// The player asked in the quick menu: a newer version opens its window, anything else is one line at the foot.
+void App::say_checked() {
+    if (check_asked_.empty()) return;
+    const bool game = check_asked_ == "game";
+    check_asked_.clear();
+    const ReleaseCheck& r = state_.upd.rel;
+    if (game ? game_update_available(state_) : manager_update_available(state_)) {
+        offer_due_ = false;
+        set_toast("");
+        return do_action(game ? "gameupd" : "selfupd");
+    }
+    if (!(game ? r.game_ok : r.manager_ok)) set_toast(loc_.tr("up.chk.fail"));
+    else if (!game) set_toast(loc_.tr("up.chk.mm", {state_.upd.current}));
+    else set_toast(state_.program_version.empty() ? loc_.tr("up.chk.game.unknown", {r.game_version}) : loc_.tr("up.chk.game", {state_.program_version}));
+    set_inner(element("toastbox"), view_toast(state_, loc_));
 }
 
 /// The newer version is the first thing asked, as soon as nothing else is on the screen or running. "Later" leaves the button in the strip.
@@ -147,7 +168,7 @@ void App::open_report_issue() {
     const std::string& path = state_.modal.arg;
     const size_t slash = path.find_last_of("/\\");
     f.report_file = slash == std::string::npos ? path : path.substr(slash + 1);
-    f.manager_version = state_.upd.current.empty() ? std::string("0.1.0") : state_.upd.current;
+    f.manager_version = state_.upd.current.empty() ? std::string(DESMM_VERSION) : state_.upd.current;
     f.game_version = state_.program_version;
     for (const auto& m : state_.lib.mods)
         if (m.name == state_.modal.install_name) {
@@ -205,6 +226,23 @@ bool App::do_update_action(const std::vector<std::string>& p) {
             set_toast(loc_.tr("coll.copied"));
             rebuild_regions();
         }
+        return true;
+    }
+    if (k == "updgame" || k == "updmm") {   // the quick menu: update, or look for one
+        const bool game = k == "updgame";
+        if (game ? game_update_available(state_) : manager_update_available(state_)) {
+            do_action(game ? "gameupd" : "selfupd");
+            return true;
+        }
+        if (!updates_ || state_.upd.busy) {   // never a button that answers nothing
+            set_toast(loc_.tr(state_.upd.busy ? "up.chk.busy" : "up.chk.fail"));
+            set_inner(element("toastbox"), view_toast(state_, loc_));
+            return true;
+        }
+        check_asked_ = game ? "game" : "mm";
+        set_toast(loc_.tr("up.chk.busy"));
+        set_inner(element("toastbox"), view_toast(state_, loc_));
+        check_releases_async();   // one already on its way answers for this too
         return true;
     }
     if (k == "selfupd") {

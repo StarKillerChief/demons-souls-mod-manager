@@ -26,6 +26,8 @@ NavVerdict nexus_navigation_verdict(const std::string& url, bool user_gesture);
 bool nexus_download_allowed(const std::string& url);
 /// The player is on Nexus's sign-in (or other account) pages. Decided from the address only.
 bool is_sign_in_address(const std::string& url);
+/// Nexus's sign-in page, which goes on to `then` (a page of the site) once the player is in.
+std::string sign_in_address(const std::string& then);
 /// The address is the files page of this mod.
 bool is_mod_page(const std::string& url, int64_t mod_id);
 
@@ -37,6 +39,9 @@ std::string safe_file_name(const std::string& name);
 /// The server's name for a download: Content-Disposition, else the last part of the address. Sanitised.
 std::string download_file_name(const std::string& content_disposition, const std::string& url);
 bool download_name_ok(const std::string& expected, const std::string& name);
+/// How fast the pointer goes for a stick pushed this far (-1..1 each way), in device-independent pixels a second.
+void pointer_speed(float x, float y, float& vx, float& vy);
+
 bool download_size_ok(uint64_t expected, uint64_t slack, uint64_t actual);
 
 }  // namespace desmm::ui

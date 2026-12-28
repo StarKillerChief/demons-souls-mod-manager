@@ -35,6 +35,12 @@ std::string update_glyph(const AppState& s) {
     return "<span class=\"kc\">U</span>";
 }
 
+/// Soulbrandt's: the same button, held (Shift+U on the keyboard).
+std::string game_glyph(const AppState& s, const Localizer& loc) {
+    if (s.prompt == "ps" || s.prompt == "xbox") return "<span class=\"uhold\">" + html_escape(loc.tr("play.hold")) + "</span>" + update_glyph(s);
+    return "<span class=\"kc\">Shift+U</span>";
+}
+
 std::string ubox(const std::string& kind, const std::string& title, const std::string& body) {
     return "<div class=\"ubox " + kind + "\"><div class=\"ubt\">" + title + "</div>" + (body.empty() ? std::string() : "<div>" + body + "</div>") + "</div>";
 }
@@ -63,7 +69,7 @@ bool has_translation(const AppState& s) {
 }  // namespace
 
 std::string game_update_button(const AppState& s, const Localizer& loc) {
-    return "<button class=\"btn small upb\" data-act=\"gameupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.game.hint", {s.program_version})) + "\">" + ico("refresh") + html_escape(loc.tr("up.game.btn", {s.upd.rel.game_version})) + "</button>";
+    return game_glyph(s, loc) + "<button class=\"btn small upb ghold\" data-act=\"gameupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.game.hint", {s.program_version})) + "\"><span id=\"gamefill\"></span><span class=\"ul\">" + ico("refresh") + html_escape(loc.tr("up.game.btn", {s.upd.rel.game_version})) + "</span></button>";
 }
 
 std::string manager_update_button(const AppState& s, const Localizer& loc) {
@@ -144,11 +150,11 @@ std::string untested_line_html(const AppState& s, const Localizer& loc) {
     return "<div class=\"untested\"><span>" + html_escape(loc.tr("up.untested.line", {s.program_version})) + "</span> " + link("report", "main", loc.tr("report")) + "</div>";
 }
 
-std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total) {
+std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total, const std::string& folder_glyph) {
     // one card says both things: how many mods are on (large) and where they can be played together
     return "<div class=\"coopb" + std::string(gameplay_on ? " seam" : "") + "\"><div class=\"cbn\"><b>" + html_escape(loc.tr("count.big", {std::to_string(on), std::to_string(total)})) + "</b><span>" + html_escape(loc.tr("count.on")) +
            "</span></div><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div>" +
-           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div>" + btn("small sec", "openmods", "main", ico("folder") + "<span class=\"oml\">" + html_escape(loc.tr("foot.openmods")) + "</span><span class=\"oms\">" + html_escape(loc.tr("openmods.short")) + "</span>") + "</div>";
+           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div>" + btn("small sec", "openmods", "main", folder_glyph + ico("folder") + "<span class=\"oml\">" + html_escape(loc.tr("foot.openmods")) + "</span><span class=\"oms\">" + html_escape(loc.tr("openmods.short")) + "</span>") + "</div>";
 }
 
 namespace {
@@ -167,7 +173,7 @@ std::string enc(const std::string& t) {   // one value of an address
 }
 
 std::string versions_text(const AppState& s, const Localizer& loc) {
-    return "Demon's Souls Mod Manager: " + (s.upd.current.empty() ? std::string("0.1.0") : s.upd.current) + "\nSoulbrandt: " + (s.program_version.empty() ? loc.tr("kv.noversion") : s.program_version) + "\n";
+    return "Demon's Souls Mod Manager: " + (s.upd.current.empty() ? std::string(DESMM_VERSION) : s.upd.current) + "\nSoulbrandt: " + (s.program_version.empty() ? loc.tr("kv.noversion") : s.program_version) + "\n";
 }
 
 }  // namespace
@@ -201,6 +207,19 @@ std::string build_request_url(const AppState& s, const Localizer& loc) {
     return "https://github.com/" + std::string(updates::kManagerRepo) + "/issues/new?title=" + enc(loc.tr("help.ask.title")) + "&body=" + enc(loc.tr("help.ask.msg") + "\n\n" + versions_text(s, loc));
 }
 
+std::string report_crumbs_html(const AppState& s, const Localizer& loc) {
+    const Modal& m = s.modal;
+    std::string h = "<div class=\"crumbs\">";
+    auto back = [&](const char* act, const char* key) {   // a step before this one: it goes back there
+        h += std::string("<span class=\"link crumb\" data-act=\"") + act + "\" data-nav=\"modal\">" + html_escape(loc.tr(key)) + "</span><span class=\"csep\">\xE2\x80\xBA</span>";
+    };
+    back("help", "help.title");
+    if (m.kind == ModalKind::HelpMods) return h + "<span class=\"here\">" + html_escape(loc.tr("crumb.mod")) + "</span></div>";
+    if (m.install_name.empty()) h += "<span>" + html_escape(loc.tr("crumb.mm")) + "</span><span class=\"csep\">\xE2\x80\xBA</span>";
+    else back("helpmods", "crumb.mod");
+    return h + "<span class=\"here\">" + html_escape(loc.tr(m.arg.empty() ? "crumb.step1" : "crumb.step2")) + "</span></div>";
+}
+
 std::string help_modal_html(const AppState& s, const Localizer& loc) {
     if (s.modal.kind == ModalKind::Help) {
         auto option = [&](const char* act, const char* icon, const std::string& key) {
@@ -209,7 +228,7 @@ std::string help_modal_html(const AppState& s, const Localizer& loc) {
         return "<h3>" + html_escape(loc.tr("help.title")) + "</h3>" + option("report", "flag", "help.mm") + option("helpmods", "globe", "help.author") + option("helpask", "plus", "help.ask") +
                foot("", btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
     }
-    std::string h = "<h3>" + html_escape(loc.tr("help.mods.title")) + "</h3><p class=\"small\">" + html_escape(loc.tr("help.mods.body")) + "</p><div class=\"dlist\">";
+    std::string h = report_crumbs_html(s, loc) + "<h3>" + html_escape(loc.tr("help.mods.title")) + "</h3><p class=\"small\">" + html_escape(loc.tr("help.mods.body")) + "</p><div class=\"dlist\">";
     size_t n = 0;
     for (const auto& m : s.lib.mods) {
         if (m.made_by_manager || !m.extra.empty()) continue;
@@ -284,8 +303,8 @@ std::string report_mods_html(const AppState& s, const Localizer& loc, bool full)
     if (!full) return tick;
     std::string h = "<div class=\"rmods\"><div class=\"rmh\">" + html_escape(loc.tr("rep.mods.title")) + "</div>";
     h += "<div class=\"rmn\">" + html_escape(r.collection.empty() ? loc.tr("rep.mods.made") : loc.tr("rep.mods.coll", {r.collection})) + "</div>";
-    if (!r.code.empty()) h += "<div class=\"rmrow\"><div class=\"rmcode\">" + html_escape(r.code) + "</div>" + btn("small sec", "repcopycode", "modal", html_escape(loc.tr("coll.copy"))) + "</div>";
-    else h += "<div class=\"rmrow\"><div class=\"rmcode\">" + html_escape(loc.tr("rep.mods.toobig")) + "</div>" + btn("small sec", "repcopycode", "modal", html_escape(loc.tr("rep.mods.copylist"))) + "</div>";
+    if (!r.code.empty()) h += "<div class=\"rmrow\"><div class=\"rmcode\">" + html_escape(r.code) + "</div>" + btn("small sec", "repcopycode", "modal", ico("copy") + html_escape(loc.tr("coll.copy"))) + "</div>";
+    else h += "<div class=\"rmrow\"><div class=\"rmcode\">" + html_escape(loc.tr("rep.mods.toobig")) + "</div>" + btn("small sec", "repcopycode", "modal", ico("copy") + html_escape(loc.tr("rep.mods.copylist"))) + "</div>";
     h += "<div class=\"rmwhy\">" + html_escape(loc.tr("rep.mods.why")) + "</div></div>";
     return h + tick;
 }

@@ -305,6 +305,8 @@ std::string error_text(const Localizer& loc, const ErrorInfo& e) {
     switch (e.code) {
         case 5: key = "err.game_running"; break;
         case 7: key = "err.unsupported"; break;
+        case 15: key = "err.no_file"; break;
+        case 16: key = "err.newer_manager"; break;
         case 4: key = "err.exists"; break;
         case 3: key = "err.not_found"; break;
         case 8: key = "err.bad_name"; break;
@@ -1128,7 +1130,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         }
         h += row_html(s, loc, m, ++n);
     }
-    h += "</div>" + coop_banner_html(loc, offline > 0, on, player_mods(s)) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
+    h += "</div>" + coop_banner_html(loc, offline > 0, on, player_mods(s), s.prompt == "kbm" ? std::string() : glyph(s, Pr::Filters)) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const ModRow* sel = find_mod(s, s.sel);
     if (!sel) sel = &s.lib.mods.front();
     h += side_html(s, loc, *sel);
@@ -1312,9 +1314,10 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
                     else avail.push_back(&mr);
                 }
             std::string h = "<h3>" + html_escape(loc.tr("uc.title")) + "</h3>";
-            h += "<p class=\"small\">" + html_escape(avail.empty() && stuck.empty() ? loc.tr(s.updates_checked ? "uc.none" : "uc.unchecked") : plural(loc, "uc.count", avail.size() + stuck.size())) + "</p>";
+            h += "<p class=\"small\">" + html_escape(s.updates_checking ? loc.tr("up.chk.busy") : s.updates_failed ? loc.tr("up.chk.fail") : avail.empty() && stuck.empty() ? loc.tr(s.updates_checked ? "uc.none" : "uc.unchecked") : plural(loc, "uc.count", avail.size() + stuck.size())) +
+                 (s.updates_checking || s.updates_failed || s.updates_at.empty() ? std::string() : " <span class=\"okc nw\">" + html_escape(loc.tr("uc.at", {s.updates_at})) + "</span>") + "</p>";
             h += "<div class=\"actions upd\">" + btn(avail.empty() ? "big disabled" : "big primary", "updall", "modal", ico("down") + html_escape(loc.tr("updall")) + " (" + std::to_string(avail.size()) + ")", avail.empty()) +
-                 btn("again", "updcheck", "modal", ico("refresh") + html_escape(loc.tr(s.updates_checking ? "upd.checking" : s.updates_checked ? "upd.again" : "upd.check")), s.updates_checking) + "</div>";
+                 btn(s.done_btn == "updcheck" ? "again done" : "again", "updcheck", "modal", ico(s.done_btn == "updcheck" ? "check" : "refresh") + html_escape(loc.tr(s.done_btn == "updcheck" ? "upd.done" : s.updates_checking ? "upd.checking" : s.updates_checked ? "upd.again" : "upd.check")), s.updates_checking) + "</div>";
             h += "<div class=\"dlist\">";
             for (const ModRow* mr : avail) {
                 auto it = s.updates.find(mr->name);
@@ -1362,7 +1365,9 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             for (const auto& r : s.lib.mods) any_on = any_on || (r.on && !r.made_by_manager);
             return "<h3>" + html_escape(loc.tr("quick.title")) + "</h3><div class=\"qlist\">" + line(Pr::Start, "playok", loc.tr("quick.play"), !can_play(s)) + line(Pr::Context, "help", loc.tr("help.title")) + line(Pr::Toggle, "coopshare", loc.tr("coop.btn"), !any_on) +
                    line(Pr::Fog, "fogtog", loc.tr(s.reduce_motion ? "fog.foot.os" : s.fog_paused ? "quick.fog.on" : "quick.fog.off"), s.reduce_motion) + line(Pr::TabNext, "openmods", loc.tr("foot.openmods")) +
-                   line(Pr::TabPrev, "langs", loc.tr("lang.title")) + line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
+                   line(Pr::TabPrev, "langs", loc.tr("lang.title")) +
+                   line(Pr::PagePrev, "updgame", game_update_available(s) ? loc.tr("up.game.btn", {s.upd.rel.game_version}) : loc.tr("quick.chk.game")) +
+                   line(Pr::Select, "updmm", manager_update_available(s) ? loc.tr("up.mm.btn", {s.upd.rel.manager_version}) : loc.tr("quick.chk.mm")) + line(Pr::PageNext, "about", loc.tr("about")) + "</div>";
         }
         case ModalKind::PcPick: {
             size_t n = 0;
@@ -1380,15 +1385,15 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         }
         case ModalKind::Report:
             if (!m.arg.empty()) {   // saved: the file is already in Downloads
-                return "<h3>" + html_escape(loc.tr("rep.saved.title")) + "</h3><div class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("rep.saved")) + "</span></div><p class=\"small fp\">" + html_escape(m.arg) + "</p><p class=\"small\">" +
-                       html_escape(loc.tr("rep.issue.how")) + "</p><div class=\"sbtns\">" + btn("small sec", "repshow", "modal", ico("folder") + html_escape(loc.tr("rep.show"))) + btn("small sec", "repcopy", "modal", html_escape(loc.tr("rep.copy"))) +
-                       btn("small sec", "repother", "modal", html_escape(loc.tr("rep.other"))) + "</div>" + report_mods_html(s, loc, false) +
+                return report_crumbs_html(s, loc) + "<h3>" + html_escape(loc.tr("rep.saved.title")) + "</h3><div class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr(m.note == "elsewhere" ? "rep.saved.other" : "rep.saved")) + "</span></div><p class=\"small fp\">" + html_escape(m.arg) + "</p><p class=\"small\">" +
+                       html_escape(loc.tr("rep.issue.how")) + "</p><div class=\"sbtns fit3\">" + btn("small sec", "repshow", "modal", ico("folder") + html_escape(loc.tr("rep.show"))) + btn("small sec", "repcopy", "modal", ico("copy") + html_escape(loc.tr("rep.copy"))) +
+                       btn("small sec", "repother", "modal", ico("save") + html_escape(loc.tr("rep.other"))) + "</div>" + report_mods_html(s, loc, false) +
                        foot(btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "repissue", "modal", ico("globe") + html_escape(loc.tr("rep.issue"))));
             }
-            return "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l1")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l2")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
-                   html_escape(loc.tr("rep.note")) + "</p>" + report_mods_html(s, loc, true) + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("down") + html_escape(loc.tr("rep.save"))));
+            return report_crumbs_html(s, loc) + "<h3>" + html_escape(loc.tr("rep.title")) + "</h3>" + (m.install_name.empty() ? std::string() : "<p><b>" + html_escape(loc.tr("rep.about", {display_name(loc, m.install_name)})) + "</b></p>") + "<p>" + html_escape(loc.tr("rep.body")) + "</p><ul><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l1")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l2")) + "</li><li>\xE2\x80\xA2 " + html_escape(loc.tr("rep.l3")) + "</li></ul><p class=\"small muted\">" +
+                   html_escape(loc.tr("rep.note")) + "</p>" + report_mods_html(s, loc, true) + foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("primary", "reportok", "modal", ico("save") + html_escape(loc.tr("rep.save"))));
         case ModalKind::About:
-            return brand_logo(s, " big") + "<p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string("0.1.0") : s.upd.current})) + "</p><p class=\"small\">" + html_escape(loc.tr("about.fan")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
+            return brand_logo(s, " big") + "<p>" + html_escape(loc.tr("about.body", {s.upd.current.empty() ? std::string(DESMM_VERSION) : s.upd.current})) + "</p><p class=\"small\">" + html_escape(loc.tr("about.fan")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.ai")) + "</p><p class=\"small muted\">" + html_escape(loc.tr("about.credits")) + "</p>" +
                    "<div class=\"optrow\"><span class=\"switch" + std::string(!s.fog_paused && !s.reduce_motion ? " on" : "") + (s.reduce_motion ? " locked" : "") + "\"" + (s.reduce_motion ? "" : " data-act=\"fogtog\" data-nav=\"modal\"") +
                    "><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("fog.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr(s.reduce_motion ? "fog.os" : "fog.hint")) + "</div></div></div>" +
                    "<div class=\"optrow\"><span class=\"switch" + std::string(s.play_ask ? " on" : "") + "\" data-act=\"playask\" data-nav=\"modal\"><span class=\"knob\"></span></span><div class=\"grow\"><b>" + html_escape(loc.tr("play.ask.title")) + "</b><div class=\"small muted\">" + html_escape(loc.tr("play.ask.hint")) + "</div></div></div>" +

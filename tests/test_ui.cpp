@@ -23,6 +23,8 @@
 #include "ui/nav.hpp"
 #include "ui/app.hpp"
 #include "ui/views.hpp"
+#include "desmm/catalog.hpp"
+#include "desmm/error.hpp"
 #include "desmm/merge.hpp"
 #include "ui/views_catalog.hpp"
 #include "ui/catalog_rows.hpp"
@@ -1220,6 +1222,140 @@ TEST(ui_requirements_ask_first_and_only_this_mod_leaves_the_others) {
     app.dispatch("reqonly"), settle();
     CHECK(app.state().modal.kind == ModalKind::None);
     CHECK_EQ(be->nexus_installs.size(), size_t(1));
+}
+
+TEST(ui_the_first_visit_to_explore_shows_the_nexus_key_steps_once) {
+    Localizer l = load_loc();
+    const auto visit = [&](AppSettings set, bool signed_in, int* saves) {
+        FixtureBackend be(Fixture::Library);
+        be.set_nexus_account(signed_in, false);
+        App app(be, l, set, Platform{}, true);
+        app.settings_save = [&](const AppSettings& s) {
+            set = s;
+            ++*saves;
+        };
+        app.set_offer_nexus(true);
+        app.start();
+        const auto settle = [&] {
+            for (int i = 0; i < 10; ++i) app.update(0.05);
+        };
+        settle();
+        CHECK(app.state().modal.kind == ModalKind::None);   // not over the Library
+        app.dispatch("go|explore"), settle();
+        const bool opened = app.state().modal.kind == ModalKind::NexusLogin;
+        if (opened) {
+            app.dispatch("close"), settle();
+            CHECK(app.state().modal.kind == ModalKind::None);
+            app.dispatch("go|lib"), settle();
+            app.dispatch("go|explore"), settle();
+            CHECK(app.state().modal.kind == ModalKind::None);   // cancelled: entering again does not ask
+            std::string only_nexus;
+            for (const auto& r : app.state().ex.nexus_rows)
+                if (only_nexus.empty() && r.installable && !installed_row_of(app.state(), r)) only_nexus = r.id;
+            CHECK(!only_nexus.empty());
+            app.dispatch("cinst|" + only_nexus), settle();
+            CHECK(app.state().modal.kind == ModalKind::NexusLogin);   // Install on a mod that is only on Nexus asks again
+        }
+        return opened;
+    };
+    AppSettings set;
+    set.setup_done = true;
+    int saves = 0;
+    CHECK(visit(set, false, &saves));
+    CHECK(saves >= 1);
+    CHECK(!visit(set, true, &saves));   // signed in already
+    set.nexus_offered = true;
+    CHECK(!visit(set, false, &saves));   // seen in another run
+}
+
+TEST(ui_a_nexus_page_with_a_github_version_installs_that_one_without_an_account) {
+    ExploreState ex;
+    CatalogRow page, ours;
+    page.id = "nexus-77", page.kind = "nexus", page.nexus_mod_id = 77, page.installable = true;
+    ours.id = "same-mod", ours.kind = "github", ours.same_as_nexus = 77, ours.installable = true;
+    ex.nexus_rows = {page};
+    CHECK(github_twin(ex, page) == nullptr);   // only on Nexus
+    ex.view.rows = {ours};
+    const CatalogRow* t = github_twin(ex, page);
+    CHECK(t && t->id == "same-mod");
+    CHECK(github_twin(ex, ours) == nullptr);
+    CHECK(!install_needs_sign_in(*t, false));
+    auto d = desmm::parse_catalog_index(R"({"schema":1,"mods":[{"id":"same-mod","name":"Same","same_as_nexus":77,"source":{"kind":"github","repo":"o/r"}}]})", "x");
+    CHECK_OK(d);
+    CHECK_EQ(catalog_row_of(d->entries.front(), d.value()).same_as_nexus, int64_t(77));
+}
+
+TEST(ui_the_quick_menu_always_has_both_update_lines) {
+    Localizer l = load_loc();
+    FixtureBackend be(Fixture::Library);
+    SetupInfo si = be.setup_info();
+    si.version = "0.2.2";
+    be.set_setup_override(si);
+    FixtureUpdates up;
+    up.answer.game_ok = up.answer.manager_ok = true;
+    up.answer.game_version = "0.2.2";
+    AppSettings set;
+    set.setup_done = true;
+    App app(be, l, set, Platform{}, true);
+    app.set_updates(&up);
+    app.start();
+    const auto settle = [&] {
+        for (int i = 0; i < 5; ++i) app.update(0.05);
+    };
+    settle();
+    const auto quick = [&] {
+        app.on_pad_button(PadButton::Start, true, PadFamily::PS5), app.on_pad_button(PadButton::Start, false, PadFamily::PS5), settle();
+        CHECK(app.state().modal.kind == ModalKind::Quick);
+        return view_modal(app.state(), l);
+    };
+    std::string html = quick();
+    CHECK(html.find("Verificar atualização do Soulbrandt") != std::string::npos);
+    CHECK(html.find("Verificar atualização do DS Mod Manager") != std::string::npos);
+    app.dispatch("quick|updgame"), settle();
+    CHECK(app.state().modal.kind == ModalKind::None);
+    CHECK(app.state().toast.find("0.2.2") != std::string::npos);
+    app.dispatch("quick|updmm"), settle();
+    CHECK(app.state().toast.find("Mod Manager já está") != std::string::npos);
+    up.answer.game_ok = false, up.answer.game_version.clear();   // offline: never "you are up to date"
+    app.dispatch("updgame"), settle();
+    CHECK(app.state().toast.find("internet") != std::string::npos);
+    up.answer.game_ok = true, up.answer.game_version = "0.2.3";   // found by asking: its window opens
+    app.dispatch("updgame"), settle();
+    CHECK(app.state().modal.kind == ModalKind::SoulbrandtUpdate);
+    app.dispatch("close"), settle();
+    html = quick();
+    CHECK(html.find("Atualizar Soulbrandt para 0.2.3") != std::string::npos);
+    CHECK(html.find("Verificar atualização do DS Mod Manager") != std::string::npos);
+    app.dispatch("close"), settle();
+    // the strip: held Back is Soulbrandt's update, a tap stays what it was
+    const auto hold = [&](int frames) {
+        app.on_pad_button(PadButton::Back, true, PadFamily::PS5);
+        for (int i = 0; i < frames; ++i) app.update(0.05);
+        app.on_pad_button(PadButton::Back, false, PadFamily::PS5);
+        settle();
+        const ModalKind k = app.state().modal.kind;
+        app.dispatch("close"), settle();
+        return k;
+    };
+    CHECK(hold(16) == ModalKind::SoulbrandtUpdate);
+    CHECK(hold(9) == ModalKind::None);       // given up half way
+    CHECK(hold(2) == ModalKind::PcPick);
+    up.answer.manager_version = "0.9";
+    app.dispatch("updmm"), settle();
+    CHECK(app.state().modal.kind == ModalKind::SelfUpdate);
+    app.dispatch("close"), settle();
+    CHECK(hold(2) == ModalKind::SelfUpdate);
+    CHECK(hold(16) == ModalKind::SoulbrandtUpdate);
+}
+
+TEST(ui_a_page_without_a_file_is_not_called_a_wrong_kind_of_file) {
+    Localizer l = load_loc();
+    ErrorInfo e;
+    e.code = int(desmm::ErrorCode::NothingToInstall);
+    CHECK(error_text(l, e).find("tipo de arquivo") == std::string::npos);
+    CHECK(error_text(l, e).find("página") != std::string::npos);
+    e.code = int(desmm::ErrorCode::NeedsNewerManager);
+    CHECK(error_text(l, e).find("mais nova") != std::string::npos);
 }
 
 TEST(ui_a_program_from_outside_nexus_leads_to_the_page_of_the_mod_that_asks_for_it) {

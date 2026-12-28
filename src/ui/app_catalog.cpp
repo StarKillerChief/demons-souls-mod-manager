@@ -4,6 +4,8 @@
 #include <RmlUi/Core/Elements/ElementFormControl.h>
 
 #include <algorithm>
+#include <thread>
+#include <chrono>
 #include <ctime>
 
 #include "desmm/media.hpp"
@@ -185,19 +187,40 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
 
 // --- updates --------------------------------------------------------------------------------------------------------
 
-void App::check_updates_async(bool include_nexus) {
+std::string App::clock_now() {
+    const std::time_t now = std::time(nullptr);
+    std::tm tmv{};
+#ifdef _WIN32
+    localtime_s(&tmv, &now);
+#else
+    localtime_r(&now, &tmv);
+#endif
+    char b[8];
+    std::strftime(b, sizeof b, "%H:%M", &tmv);
+    return b;
+}
+
+void App::check_updates_async(bool include_nexus, bool asked) {
     if (state_.updates_checking) return;
     state_.updates_checking = true;
+    // an answer that is already known comes in no time: "checking" still has to be seen
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(asked && !snapshot_mode_ ? 700 : 0);
     ++busy_;
     auto rows = std::make_shared<std::vector<UpdateRow>>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    net_.submit([this, rows, err, ok, include_nexus] {
+    net_.submit([this, rows, err, ok, include_nexus, asked, until] {
         *ok = be_.check_updates(*rows, *err, include_nexus);
-        main_.push([this, rows, ok, include_nexus] {
+        std::this_thread::sleep_until(until);
+        main_.push([this, rows, ok, include_nexus, asked] {
             --busy_;
             state_.updates_checking = false;
             state_.updates_checked = true;
+            state_.updates_failed = !*ok;
+            if (asked) {
+                state_.updates_at = clock_now();
+                if (*ok) state_.done_btn = "updcheck", state_.done_left = 2.5;
+            }
             if (*ok) {
                 // the check at startup never asks Nexus, so what the last "Check for updates" found about Nexus mods stays
                 for (auto it = state_.updates.begin(); it != state_.updates.end();)
@@ -540,6 +563,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     if (k == "cinst") {
         const CatalogRow* r = find_catalog_row(ex, a1);
         if (!r) return true;
+        if (const CatalogRow* twin = github_twin(ex, *r); twin && !installed_row_of(state_, *r)) return do_catalog_action({"cinst", twin->id});   // the same mod without an account
         ex.sel = a1;
         bool running = false;
         for (const auto& j : state_.jobs) running = running || (j.kind == "catalog" && j.key == a1);
@@ -548,11 +572,12 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
             return true;
         }
             if (install_needs_sign_in(*r, state_.nexus.signed_in)) {
-                open_nexus_login();
+                open_nexus_login({}, "cinst|" + a1);
                 return true;
             }
         if (r->kind == "nexus") {
             if (r->from_nexus() && !r->detail_loaded) {
+                install_when_listed_ = a1;
                 rebuild_regions();
                 nexus_fetch_detail(a1);
                 return true;
@@ -628,7 +653,8 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
     if (k == "updcheck") {
         state_.updates_checked = false;
-        check_updates_async(true);   // the player asked: Nexus is asked too
+        check_updates_async(true, true);   // the player asked: Nexus is asked too
+        rebuild_regions();
         return true;
     }
     if (k == "genopt") {   // the library's side panel: rebuild a generated mod with another choice (a1 = mod, a2 = option, a3 = choice)
@@ -709,19 +735,22 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
 
     // collections
     if (k == "cshare") {
+        const std::string before = state_.coll.share_text;   // "Generate again": the same mods give the same code, and the page has to say so
         ++busy_;
         auto share = std::make_shared<ShareResult>();
         auto res = std::make_shared<OpResult>();
         const std::string name = loc_.tr("coll.mygame");
-        worker_.submit([this, share, res, name] {
+        worker_.submit([this, share, res, name, before] {
             *res = be_.collection_export(name, std::string(), *share);
-            main_.push([this, share, res] {
+            main_.push([this, share, res, before] {
                 --busy_;
                 if (!res->ok) {
                     if (res->error.code == 1) set_toast(loc_.tr("coll.nomods"));
                     else show_error(res->error);
                     return;
                 }
+                state_.coll.again = before.empty() ? 0 : share->code == state_.coll.share_code && share->mods == state_.coll.share_mods ? 1 : 2;
+                if (!before.empty()) state_.done_btn = "cshare", state_.done_left = 2.5;
                 state_.coll.share_code = share->code;
                 state_.coll.share_text = share->file_text;
                 state_.coll.share_mods = share->mods;

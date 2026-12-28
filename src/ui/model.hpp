@@ -333,6 +333,7 @@ struct CatalogRow {
     uint32_t swatch = 0;
     // Nexus rows (id "nexus-<mod id>"):
     int64_t nexus_mod_id = 0;
+    int64_t same_as_nexus = 0;        // a catalog row: the Nexus page of the same mod (0 = none)
     std::string thumb_url;            // the picture on Nexus's servers
     std::string thumb;                // the cached file's name (the window loads it by that name); "" = none yet
     bool supports_manager = false;    // the author allows "Mod Manager Download" on the page

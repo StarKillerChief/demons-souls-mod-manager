@@ -702,7 +702,10 @@ void App::refresh_ctx(Rml::Element* hover) {
         auto it = nav_elements_.find(kb_focus_);
         if (it != nav_elements_.end()) e = it->second;
     }
-    std::string text = state_.modal.kind != ModalKind::None && !hover && !e ? loc_.tr("ctx.modal") : hint_for(e);
+    // a window on top: the line belongs to the page behind it, which is not changing (the owner, 27/12)
+    const bool covered = state_.modal.kind != ModalKind::None;
+    if (covered && !ctx_text_.empty() && ctx_lang_ == state_.lang) return fit_ctx();
+    std::string text = covered ? std::string() : hint_for(e);
     if (text.empty()) {
         const char* key = "ctx.lib";
         switch (state_.screen) {
@@ -712,8 +715,9 @@ void App::refresh_ctx(Rml::Element* hover) {
             case Screen::Collections: key = state_.coll.tab == "install" ? "ctx.coll.install" : "ctx.coll.share"; break;
             case Screen::Restore: key = "ctx.restore"; break;
         }
-        text = loc_.tr(state_.modal.kind != ModalKind::None ? "ctx.modal" : key);
+        text = loc_.tr(key);
     }
+    ctx_lang_ = state_.lang;
     if (text == ctx_text_) {
         fit_ctx();
         return;
@@ -730,6 +734,7 @@ void App::fit_height() {
     const float ratio = ctx_->GetDensityIndependentPixelRatio();
     win->SetClass("mid", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 860.f);   // the first page is set tighter, so it fits without a scroll bar
     win->SetClass("short", ratio > 0 && float(ctx_->GetDimensions().y) / ratio < 760.f);
+    win->SetClass("snug", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1400.f);   // Explore's filters stay on one line
     win->SetClass("narrow", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1300.f);
     win->SetClass("tiny", ratio > 0 && float(ctx_->GetDimensions().x) / ratio < 1160.f);
 }
@@ -1143,8 +1148,13 @@ void App::open_modal(Modal m) {
     if (kb_mode_) {
         nav_.focus_first("modal");
         // a question that opens on its answer: the thing the person came for
-        const std::string main_button = state_.modal.kind == ModalKind::Play ? "modal|playok" : state_.modal.kind == ModalKind::Reinstall ? "modal|reinstallok|" + state_.modal.arg
-                                      : state_.modal.kind == ModalKind::Report && !state_.modal.arg.empty() ? "modal|repissue"
+        std::string first_mod;   // the list of mods opens on its first line, not on the path above it
+        if (state_.modal.kind == ModalKind::HelpMods)
+            for (const auto& m : state_.lib.mods)
+                for (const char* act : {"modal|report|", "modal|helpmod|"})
+                    if (first_mod.empty() && nav_elements_.count(act + m.name)) first_mod = act + m.name;
+        const std::string main_button = !first_mod.empty() ? first_mod : state_.modal.kind == ModalKind::Play ? "modal|playok" : state_.modal.kind == ModalKind::Reinstall ? "modal|reinstallok|" + state_.modal.arg
+                                      : state_.modal.kind == ModalKind::Report ? (state_.modal.arg.empty() ? "modal|reportok" : "modal|repissue")
                                       : state_.modal.kind == ModalKind::Language ? "modal|langset|" + state_.lang
                                       : state_.modal.kind == ModalKind::Needs ? "modal|reqall"   // the links to the web are before it
                                       : state_.modal.kind == ModalKind::CollectionNeeds ? (nav_elements_.count("modal|collall") ? "modal|collall" : "modal|collonly") : std::string();
@@ -2039,19 +2049,25 @@ void App::do_action(const std::string& act) {
         return;
     }
     if (k == "repissue") return open_report_issue();
-    if (k == "repother") {   // the old way, when the folder cannot be written or the person wants it elsewhere
-        close_modal();
-        if (plat_.pick_save_zip) plat_.pick_save_zip("desmm-report.zip", [this](const std::string& path) {
-            if (path.empty()) return;
-            main_.push([this, path] {
+    if (k == "repother") {   // when the folder cannot be written or the person wants it elsewhere; the window stays: opening the issue comes next
+        const std::string about = state_.modal.install_name;
+        const std::string code = report_code_text();
+        if (plat_.pick_save_zip) plat_.pick_save_zip("desmm-report.zip", [this, about, code](const std::string& path) {
+            if (path.empty()) return;   // cancelled: the window is still there, as it was
+            main_.push([this, path, about, code] {
                 ++busy_;
                 auto res = std::make_shared<OpResult>();
-                worker_.submit([this, path, res] {
-                    *res = be_.make_report(path);
-                    main_.push([this, res, path] {
+                worker_.submit([this, path, res, about, code] {
+                    *res = be_.make_report(path, code);
+                    main_.push([this, res, path, about] {
                         --busy_;
-                        if (!res->ok) show_error(res->error);
-                        else set_toast(loc_.tr("toast.report", {path}));
+                        if (!res->ok) return show_error(res->error);
+                        Modal m;
+                        m.kind = ModalKind::Report;
+                        m.install_name = about;
+                        m.arg = path;
+                        m.note = "elsewhere";
+                        open_modal(std::move(m));
                     });
                 });
             });
@@ -2117,12 +2133,18 @@ bool App::update(double dt) {
     if (ran) dirty_ = true;
     pump_nxm();   // a link that waited for a dialog to close
     offer_self_update();
+    offer_nexus_login();
     tick_nexus_flow(dt);
     tick_queue_dialog(dt);
     poll_in_ -= dt;
     if (poll_in_ <= 0 && state_.screen != Screen::Setup) {
         poll_in_ = 2.5;
         poll_game();
+    }
+    if (state_.done_left > 0 && (state_.done_left -= dt) <= 0) {
+        state_.done_left = 0;
+        state_.done_btn.clear();
+        rebuild_regions();
     }
     if (state_.coll.copied_left > 0) {
         state_.coll.copied_left -= dt;
@@ -2170,6 +2192,7 @@ int App::next_wake_ms() const {
     for (double due : {settle_in_, follow_in_})
         if (due > 0) ms = ms < 0 ? int(due * 1000) + 1 : std::min(ms, int(due * 1000) + 1);
     if (toast_left_ > 0) ms = ms < 0 ? int(toast_left_ * 1000) + 1 : std::min(ms, int(toast_left_ * 1000) + 1);
+    if (state_.done_left > 0) ms = ms < 0 ? int(state_.done_left * 1000) + 1 : std::min(ms, int(state_.done_left * 1000) + 1);
     if (state_.coll.copied_left > 0) ms = ms < 0 ? int(state_.coll.copied_left * 1000) + 1 : std::min(ms, int(state_.coll.copied_left * 1000) + 1);
     // the fog drifts a few pixels a second: ten frames a second look smooth and keep an idle window cheap on a weak PC
     // (five on the software renderer; see docs/performance.md)
@@ -2416,6 +2439,10 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
         else if (down && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // the same shortcut inside the dialog: look in another folder
         return true;
     }
+    if (shift && k == Key::U && !text_field_focused()) {   // U is the Mod Manager's update, Shift+U is Soulbrandt's
+        if (down && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup) do_action("gameupd");
+        return true;
+    }
     if (ctrl && k == Key::V && state_.screen == Screen::Collections && state_.coll.tab == "install" && state_.modal.kind == ModalKind::None && !text_field_focused()) {
         if (down) do_action("cpaste");   // Ctrl+V on the install tab pastes the code from the clipboard
         return true;
@@ -2458,8 +2485,14 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
 
 constexpr double kPlayTap = 0.25, kPlayHold = 0.7;   // up to the first it is a tap; from there the button fills, and letting go early does nothing
 
+/// What holding hold_btn_ does can be done now.
+bool App::hold_allowed() const {
+    if (state_.modal.kind != ModalKind::None || state_.osk.open || state_.viewer.open || state_.screen == Screen::Setup) return false;
+    return hold_btn_ == PadButton::Start ? can_play(state_) : game_update_available(state_);
+}
+
 void App::show_play_hold() {
-    Rml::Element* fill = element("playfill");
+    Rml::Element* fill = element(hold_btn_ == PadButton::Start ? "playfill" : "gamefill");
     if (!fill) return;
     const int pct = play_hold_ < kPlayTap ? 0 : int(std::min(1.0, (play_hold_ - kPlayTap) / (kPlayHold - kPlayTap)) * 100);   // a tap shows nothing
     fill->SetProperty("width", std::to_string(pct) + "%");
@@ -2468,7 +2501,7 @@ void App::show_play_hold() {
 
 void App::tick_play_hold(double dt) {
     if (play_hold_ < 0) return;
-    if (state_.modal.kind != ModalKind::None || state_.osk.open || !can_play(state_)) {   // something else came up meanwhile
+    if (!hold_allowed()) {   // something else came up meanwhile
         play_hold_ = -1;
         return show_play_hold();
     }
@@ -2478,23 +2511,31 @@ void App::tick_play_hold(double dt) {
     play_hold_ = -1;
     show_play_hold();
     kb_mode_ = true;
-    do_action("play");
+    do_action(hold_btn_ == PadButton::Start ? "play" : "gameupd");
 }
 
 void App::on_pad_button(PadButton b, bool down, PadFamily f) {
-    if (b == PadButton::Start) {
-        if (down && play_hold_ < 0 && state_.modal.kind == ModalKind::None && !state_.osk.open && !state_.viewer.open && state_.screen != Screen::Setup && can_play(state_)) {
+    if (nexus_window_open()) {   // the controller is that window's; letting go still ends what began here
+        flow_->pad_button(b, down, f);
+        if (down) return;
+    }
+    if (b == PadButton::Start || b == PadButton::Back) {
+        const PadButton before = hold_btn_;
+        if (play_hold_ < 0) hold_btn_ = b;
+        if (down && play_hold_ < 0 && hold_allowed()) {
             router_.tracker().note(InputEvent::pad_down(b, f));
             sync_prompt_style();
             play_hold_ = 0;
             return;
         }
-        if (!down && play_hold_ >= 0) {   // a tap is the quick menu; a hold given up half way is a change of mind: nothing
+        if (down && play_hold_ >= 0 && b != hold_btn_) return;   // both at once: the first one goes on
+        if (play_hold_ < 0) hold_btn_ = before;
+        if (!down && play_hold_ >= 0 && b == hold_btn_) {   // a tap is the button's usual job; a hold given up half way is a change of mind: nothing
             const bool tap = play_hold_ < kPlayTap;
             play_hold_ = -1;
             show_play_hold();
             if (!tap) return;
-            return handle_ui_action(UiAction::Primary);
+            return handle_ui_action(b == PadButton::Start ? UiAction::Primary : UiAction::Select);
         }
     }
     std::vector<UiAction> acts;
@@ -2507,6 +2548,7 @@ void App::on_pad_button(PadButton b, bool down, PadFamily f) {
 
 void App::on_pad_axis(PadAxis a, float v, PadFamily f) {
     std::vector<UiAction> acts;
+    if (nexus_window_open()) flow_->pad_axis(a, v, f), v = 0;
     if (a == PadAxis::RightY) {
         const float before = scroll_v_;
         scroll_v_ = state_.osk.open || state_.viewer.open ? 0.f : stick_scroll_speed(v);
@@ -2789,7 +2831,7 @@ void App::handle_ui_action(UiAction a) {
     }
     const bool in_modal = state_.modal.kind != ModalKind::None;
     if (state_.modal.kind == ModalKind::Quick) {   // each line's own button
-        const char* act = a == UiAction::Context ? "help" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::TabPrev ? "langs" : a == UiAction::PageDown ? "about" : nullptr;
+        const char* act = a == UiAction::Context ? "help" : a == UiAction::Search ? "coopshare" : a == UiAction::Fog ? "fogtog" : a == UiAction::TabNext ? "openmods" : a == UiAction::TabPrev ? "langs" : a == UiAction::PageDown ? "about" : a == UiAction::PageUp ? "updgame" : a == UiAction::Select ? "updmm" : nullptr;
         if (act) {
             if (nav_elements_.count(std::string("modal|quick|") + act)) do_action(std::string("quick|") + act);
             return;
@@ -2851,7 +2893,10 @@ void App::handle_ui_action(UiAction a) {
                 if (const CatalogRow* r = find_catalog_row(state_.ex, id)) do_action((r->from_nexus() ? "nxpage|" : "curl|") + id);
             }
             break;
-        case UiAction::Filters: toggle_filters(); break;   // L3
+        case UiAction::Filters:   // L3
+            if (state_.screen == Screen::Library && !in_modal) do_action("openmods");   // the button on the card that counts the mods
+            else toggle_filters();
+            break;
         case UiAction::Fog: if (!state_.reduce_motion) do_action("fogtog"); break;   // R3, on every screen
         case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open in the browser")
             if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // in "install from the computer": look in another folder

@@ -195,7 +195,7 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
         return make_error(ErrorCode::InvalidArgument, origin, "The catalog \"" + origin + "\" could not be read: it is not a valid index file.", "Check the address, or remove it from the catalog list.");
     const int64_t schema = root->int_or("schema", 1);
     if (schema > 1)
-        return make_error(ErrorCode::Unsupported, origin, "The catalog \"" + origin + "\" is newer than this version of the manager understands.", "Update the manager to use it.");
+        return make_error(ErrorCode::NeedsNewerManager, origin, "The catalog \"" + origin + "\" is newer than this version of the manager understands.", "Update the manager to use it.");
     CatalogData out;
     const Json* mods = root->get("mods");
     if (!mods || !mods->is_array())
@@ -264,6 +264,7 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
             warn("\"" + c.id + "\" was left out: " + bad);
             continue;
         }
+        c.same_as_nexus = std::max<int64_t>(0, e.int_or("same_as_nexus"));
         if (c.source.kind == "nexus" && c.homepage.empty()) c.homepage = "https://www.nexusmods.com/" + c.source.game + "/mods/" + std::to_string(c.source.mod_id);
         if (const Json* vs = e.get("variants"); vs && vs->is_array()) {
             std::set<std::string> vids;

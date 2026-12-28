@@ -14,6 +14,8 @@
 #include "desmm/catalog.hpp"   // fold_text
 #include "desmm/nexus.hpp"     // parse_nxm_link
 #include "ui/app.hpp"
+
+#include <utility>
 #include "ui/compat_ui.hpp"
 #include "ui/views_catalog.hpp"
 
@@ -47,6 +49,7 @@ void App::refresh_nexus_account(bool validate) {
         main_.push([this, acc, did_check] {
             --busy_;
             state_.nexus = *acc;
+            nexus_known_ = true;
             if (did_check) state_.nexus_checked = true;
             rebuild_regions();
             library_fetch_thumbs();
@@ -54,7 +57,17 @@ void App::refresh_nexus_account(bool validate) {
     });
 }
 
-void App::open_nexus_login(const std::string& note) {
+/// The first visit to Explore opens the window with the key's steps by itself, once: finding out at the first Install is late (the owner, 27/12).
+void App::offer_nexus_login() {
+    if (!offer_nexus_ || settings_.nexus_offered || !nexus_known_ || state_.nexus.signed_in) return;
+    if (state_.screen != Screen::Explore || state_.modal.kind != ModalKind::None || state_.osk.open || state_.viewer.open || offer_due_) return;
+    settings_.nexus_offered = true;
+    if (settings_save) settings_save(settings_);
+    open_nexus_login();
+}
+
+void App::open_nexus_login(const std::string& note, const std::string& then) {
+    after_key_ = then;
     Modal m;
     m.kind = ModalKind::NexusLogin;
     m.note = note;
@@ -338,6 +351,10 @@ void App::nexus_fetch_detail(const std::string& id) {
             }
             rebuild_regions();
             nexus_fetch_thumbs();
+            if (install_when_listed_ == id) {   // Install was pressed before the files were known
+                install_when_listed_.clear();
+                if (*ok && state_.screen == Screen::Explore && state_.ex.sel == id && state_.modal.kind == ModalKind::None) do_action("cinst|" + id);
+            }
         });
     });
 }
@@ -349,7 +366,7 @@ void App::start_nexus_install(const std::string& id, std::optional<int> archive_
     if (!r) return;
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == id) return;   // already running
-    if (!state_.nexus.signed_in) return open_nexus_login();
+    if (!state_.nexus.signed_in) return open_nexus_login({}, "cinst|" + id);
     const CatalogVariantRow* main = selected_variant(state_.ex, *r);
     if (!main || main->unsupported) {
         set_toast(loc_.tr("nx.pick_file"));
@@ -411,7 +428,7 @@ void App::start_nexus_file(const std::string& id, const std::string& vid) {
     const std::string key = id + "|" + vid;
     for (const auto& j : state_.jobs)
         if (j.kind == "catalog" && j.key == key) return;   // already running
-    if (!state_.nexus.signed_in) return open_nexus_login();
+    if (!state_.nexus.signed_in) return open_nexus_login({}, "nxf|" + key);
     if (compat_of_row(*r).pre_block || compat_of_file(*r, *v).pre_block) {   // never hand the game a mod that cannot load (spec 08)
         set_toast(loc_.tr("compat.blocked", {compat_headline(compat_of_row(*r).pre_block ? compat_of_row(*r) : compat_of_file(*r, *v), state_.lang)}));
         return;
@@ -506,7 +523,7 @@ void App::nexus_failed(const OpResult& res, const std::string& row_id, const std
     switch (res.error.code) {
         case 49:
             state_.nexus.signed_in = false;
-            return open_nexus_login();
+            return open_nexus_login({}, !retry.empty() ? retry : row_id.empty() ? std::string() : "cinst|" + row_id);
         case 50: {
             Modal m;
             m.kind = ModalKind::NexusSite;
@@ -709,6 +726,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
     if (k == "nxrec") {   // "Install the recommended": the author's recommended main files, one after the other
         const CatalogRow* r = find_catalog_row(ex, a1);
         if (!r) return true;
+        if (const CatalogRow* twin = github_twin(ex, *r); twin && !installed_row_of(state_, *r)) return do_catalog_action({"cinst", twin->id});   // the same mod without an account
         std::vector<std::string> todo;
         bool any_rec = false;
         for (const auto& v : r->variants)
@@ -819,10 +837,13 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
                     else on_nxm_link(link);
                 }
                 for (auto& r : state_.ex.nexus_rows) {   // the files of the selected mod can be listed now
+                    if (!r.variants.empty()) continue;   // known already: the Install that goes on below needs them
                     r.detail_loaded = false;
                     r.variants.clear();
                     r.files_note.clear();
                 }
+                const std::string then = std::exchange(after_key_, std::string());
+                if (!then.empty()) return do_action(then);   // the Install that asked for the key
                 if (const CatalogRow* sel = find_catalog_row(state_.ex, state_.ex.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
             });
         });
@@ -847,6 +868,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
                 state_.nexus_checked = true;
                 close_modal();
                 set_toast(loc_.tr("nxa.done", {acc->name}));
+                if (const std::string then = std::exchange(after_key_, std::string()); !then.empty()) do_action(then);
             });
         });
         return true;

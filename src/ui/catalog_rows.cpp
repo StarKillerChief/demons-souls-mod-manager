@@ -61,6 +61,7 @@ CatalogRow catalog_row_of(const CatalogEntry& e, const CatalogData& d) {
     r.soon = e.soon;
     r.installable = e.installable();
     r.generated = e.source.kind == "generated";
+    r.same_as_nexus = e.same_as_nexus;
     r.requires_ids = e.requires_;
     for (const auto& id : e.requires_) {
         const CatalogEntry* x = d.find(id);

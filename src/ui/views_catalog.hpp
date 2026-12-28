@@ -23,6 +23,8 @@ CatalogRow* find_row(ExploreState& ex, const std::string& id);
 enum class InstallRoute { Catalog, NexusPage };
 InstallRoute install_route(const CatalogRow& r);
 /// "Install" has to ask for the Nexus sign-in first: only for a mod whose files are on Nexus.
+/// The entry of our list (GitHub, no account needed) that is the same mod as this Nexus page; null = the mod is only on Nexus.
+const CatalogRow* github_twin(const ExploreState& ex, const CatalogRow& r);
 bool install_needs_sign_in(const CatalogRow& r, bool signed_in);
 /// The file the player has picked for a Nexus mod (else the author's main file; never one that cannot be opened when another can).
 const CatalogVariantRow* selected_variant(const ExploreState& ex, const CatalogRow& r);

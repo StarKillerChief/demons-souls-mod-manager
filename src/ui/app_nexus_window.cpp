@@ -24,6 +24,7 @@ NexusFlow* App::nexus_flow() {
     d.queue = queue;
     d.loc = &loc_;
     d.download_dir = path_from_utf8(be_.manual_dir()) / "nexus-downloads";
+    d.profile_dir = path_from_utf8(be_.manual_dir()) / "nexus-browser";
     d.make_window = plat_.nexus_window;
     d.run = [this](std::function<void(const OpContext&)> op, std::function<void()> after) {
         worker_.submit([this, op = std::move(op), after = std::move(after), abort = abort_] {
@@ -36,6 +37,7 @@ NexusFlow* App::nexus_flow() {
     d.open_browser = [this](const std::string& url) { open_url_for(url); };
     d.ended = [this](NexusFlowEnd end, const QueueState& s) { nexus_flow_ended(end, s); };
     d.installed = [this] { refresh_library(); };
+    d.pad = [this](bool& options) { return options = state_.pad_options, state_.prompt == "kbm" ? std::string() : state_.prompt; };
     d.log = [this](const std::string& line) { be_.log_line(line); };
     flow_ = std::make_unique<NexusFlow>(std::move(d));
     return flow_.get();
@@ -109,6 +111,12 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
             return show_error(e, c->mod_name);
         }
     }
+}
+
+bool App::nexus_window_open() const { return flow_ && flow_->window_open(); }
+
+void App::raise_nexus_window() {
+    if (flow_) flow_->activate();
 }
 
 void App::tick_nexus_flow(double dt) {
