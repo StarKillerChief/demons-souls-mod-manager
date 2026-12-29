@@ -167,6 +167,17 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         if (flow_ && flow_->active()) flow_->on_close();
         return true;
     }
+    if (k == "reqdel") {   // the file of the failed one goes, and the rest of the queue with it
+        be_.discard_failed_file();
+        do_action("reqcancel");
+        set_toast(loc_.tr("fail.file.deleted"));
+        return true;
+    }
+    if (k == "reqrnd") {
+        do_action("reqcancel");
+        do_action("rnd");
+        return true;
+    }
     if (k == "reqcancel") {
         close_modal();
         if (RequirementQueue* q = be_.manual_queue()) q->cancel();
@@ -180,7 +191,7 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         if (!state_.req.queue.page_url.empty()) open_url_for(state_.req.queue.page_url);
         return true;
     }
-    if (k == "reqchoose" || k == "requse" || k == "reqretry" || k == "reqanyway") {
+    if (k == "reqchoose" || k == "requse" || k == "reqretry" || k == "reqanyway" || k == "reqskip") {
         RequirementQueue* q = be_.manual_queue();
         if (!q) return true;
         const auto run = [this, q](std::function<void(const OpContext&)> op) {
@@ -197,6 +208,7 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         };
         if (k == "requse") run([q](const OpContext& c) { (void)q->accept_offered(c); });
         else if (k == "reqretry") run([q](const OpContext& c) { (void)q->retry(c); });
+        else if (k == "reqskip") run([q](const OpContext& c) { (void)q->skip_current(c); });
         else if (k == "reqanyway") run([q](const OpContext& c) { (void)q->install_main_anyway(c); });
         else if (plat_.pick_zip)
             plat_.pick_zip([this, q](const std::string& path) {

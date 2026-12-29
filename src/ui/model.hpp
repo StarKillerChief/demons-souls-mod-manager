@@ -106,6 +106,8 @@ struct QueueUi {
     std::string failed_name;
     bool failed_main = false;         // the failed one is the mod the player chose
     ErrorInfo failed_error;           // why, for error_text
+    bool failed_final = false;        // the same file would always fail: trying again is not offered
+    std::string failed_file;          // its download: "kept" (another try uses it) | "deleted" | "refetch" (deleted, came damaged) | "theirs" (in the player's Downloads) | "" = none
 };
 
 struct FileRow {
@@ -529,6 +531,11 @@ public:
     virtual std::string library_stamp() { return {}; }
     /// Takes the mods of LibraryView::gone out of the order for good.
     virtual void forget_missing() {}
+    /// The download of the installation that failed: still here for another try, and deleting it.
+    virtual bool failed_file_kept() { return false; }
+    virtual void discard_failed_file() {}
+    /// The translation's movie subtitles, when they are missing (docs: Manager::complete_movie_subtitles). True = put in now.
+    virtual bool complete_movie_subtitles() { return false; }
 
     virtual OpResult set_enabled(const std::string& name, bool on) = 0;
     /// how: 0 up, 1 down, 2 top, 3 bottom, 4 to index `amount`

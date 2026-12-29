@@ -18,6 +18,7 @@
 #include "ui/views.hpp"
 #include "ui/views_updates.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_detail.hpp"
 
 using namespace desmm::ui;
 
@@ -902,6 +903,59 @@ TEST(ui_failed_requirement_offers_retry_in_the_window_language) {
     s.modal.kind = desmm::ui::ModalKind::Queue;
     q.failed_main = true;   // the chosen mod itself failed: "install it anyway" would mean nothing
     CHECK(desmm::ui::requirement_modal_html(s, loc).find("reqanyway") == std::string::npos);
+}
+
+TEST(ui_a_failed_download_is_deleted_or_offers_it_and_a_randomizer_has_our_own) {
+    using namespace desmm::ui;
+    Localizer loc;
+    loc.set_fallback("en");
+    loc.load_dir(std::filesystem::path(DESMM_SOURCE_DIR) / "assets" / "lang");
+    loc.set_language("pt-BR");
+    AppState s;
+    s.modal.kind = ModalKind::Queue;
+    QueueUi& q = s.req.queue;
+    q.active = q.failed = q.failed_main = true;
+    q.total = q.mods = 1;
+    q.lines = {{"A save", true, "failed", 0, false}};
+    q.failed_name = "A save";
+    q.failed_error.code = 80;
+    const auto has = [&](const char* what) { return requirement_modal_html(s, loc).find(what) != std::string::npos; };
+    q.failed_final = true, q.failed_file = "deleted";   // it can never work: no other try, and the file is gone
+    CHECK(!has("reqretry") && !has("reqdel") && has("reqcancel") && has(loc.tr("fail.file.gone").c_str()));
+    CHECK(!has("reqrnd"));
+    q.failed_final = false, q.failed_file = "kept";
+    CHECK(has("reqretry") && has("reqdel") && has("reqcancel") && has(loc.tr("fail.file.kept").c_str()));
+    q.failed_file = "theirs";   // the player's own file is never offered for deletion
+    CHECK(!has("reqdel"));
+    q.failed_name = "DemonsSouls Item Randomiser";
+    CHECK(has("reqrnd") && has(loc.tr("fail.rnd").c_str()));
+    CHECK(detail::item_randomizer("Item Randomizer") && detail::item_randomizer("Demon's Souls Randomizer") && !detail::item_randomizer("Enemy Randomizer") && !detail::item_randomizer("Storm Ruler"));
+    q.failed_final = true, q.total = 3, q.done = 1;   // the others of a collection still can go on
+    CHECK(has("reqskip"));
+}
+
+TEST(ui_favorites_are_kept_whole_and_have_their_own_filter) {
+    using namespace desmm::ui;
+    AppState s;
+    s.ex.loaded = true;
+    CatalogRow a;
+    a.id = "nexus-11", a.kind = "nexus", a.name = "Mod\tEleven", a.author = "Someone", a.nexus_mod_id = 11, a.category = "visual", a.downloads = 5, a.swatch = 0x123456, a.description = "Uma descrição";
+    CatalogRow b = a;
+    b.id = "nexus-12", b.nexus_mod_id = 12, b.name = "Mod Twelve";
+    const CatalogRow back = favorite_from_line(favorite_line(a));
+    CHECK_EQ(back.id, a.id);
+    CHECK_EQ(back.name, std::string("Mod Eleven"));   // no control character gets into the settings file
+    CHECK(back.from_nexus() && back.nexus_mod_id == 11 && back.swatch == a.swatch && back.downloads == 5 && back.description == "Uma descrição");
+    CHECK(favorite_from_line("broken").id.empty());
+    s.ex.nexus_rows = {b};
+    s.ex.fav_rows = {back};
+    CHECK(is_favorite(s.ex, "nexus-11") && !is_favorite(s.ex, "nexus-12") && !is_favorite(s.ex, ""));
+    CHECK_EQ(visible_catalog_rows(s).size(), size_t(1));   // without the filter only what the search brought
+    s.ex.category = "fav";
+    const auto rows = visible_catalog_rows(s);
+    CHECK(rows.size() == 1 && rows[0]->id == "nexus-11");   // shown though no search listed it
+    s.ex.nexus_rows = {a, b};
+    CHECK_EQ(visible_catalog_rows(s).size(), size_t(1));   // and once when one did
 }
 
 TEST(ui_nxm_link_refusals_are_in_the_window_language) {

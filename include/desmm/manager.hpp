@@ -407,6 +407,13 @@ public:
     /// Takes the names that have no folder any more out of load_order.txt (the player deleted the folder). What the manager knows
     /// about the mod stays, so a folder that comes back is still recognised.
     Status forget_missing();
+    /// The translation's movie subtitles live beside Soulbrandt's program, where they cannot be put while the game is
+    /// open and where an update of Soulbrandt removes them. True when they were missing and are in now; the same
+    /// state is tried only once, and nothing happens without the translation, its pack or a closed game.
+    bool complete_movie_subtitles(const OpContext& ctx = {});
+    /// The last installation failed for a reason that may go away, and its download is still here for another try.
+    bool failed_download_kept() const;
+    void discard_failed_download();
     /// Applies a queued order change when the game is not running. Called automatically by every other call.
     Result<PendingReport> apply_pending();
     Result<ConflictIndex> conflicts(bool only_enabled = true);
@@ -563,6 +570,7 @@ private:
     WriteScope write_scope() const;   // where a mod may be written, and what it may never replace (write_plan.hpp)
     Result<ArchiveAnalysis> analyze_unlocked(const std::filesystem::path& archive, ZipArchive* open_zip = nullptr);
     Result<InstallOutcome> install_unlocked(const InstallRequest& request, const OpContext& ctx, double lo, double hi);
+    Result<InstallOutcome> install_files_unlocked(const InstallRequest& request, const OpContext& ctx, double lo, double hi);
     Result<InstallOutcome> install_github_unlocked(const GithubInstallRequest& request, const OpContext& ctx, double lo, double hi);
     IReleaseResolver* resolver_unlocked();
     DownloadOptions download_options_unlocked();
@@ -600,6 +608,9 @@ private:
     Locations loc_;
     mutable std::mutex mu_;
     ManagerState state_;
+    std::filesystem::path cached_now_;          // the kept copy of the archive being installed
+    mutable std::mutex failed_mu_;
+    std::filesystem::path failed_download_;     // the copy a failed installation left for another try
     std::unique_ptr<HashCache> hashes_;
     std::shared_ptr<struct MergeCache> merge_cache_ = make_merge_cache();   // what each shared file came to (merge.cpp)
     std::unique_ptr<RestoreStore> restore_;

@@ -304,6 +304,7 @@ std::string restore_label(const Localizer& loc, const RestoreRow& r) {
 std::string error_text(const Localizer& loc, const ErrorInfo& e) {
     const char* key = nullptr;
     switch (e.code) {
+        case 2: key = "err.disk"; break;
         case 5: key = "err.game_running"; break;
         case 7: key = "err.unsupported"; break;
         case 15: key = "err.no_file"; break;
@@ -622,7 +623,8 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
     // report button; with keyboard and mouse everything is a link
     const bool pad = s.prompt == "ps" || s.prompt == "xbox";
     if (s.reduce_motion) h += "<span class=\"link fogsw locked\" data-hint=\"" + html_escape(loc.tr("fog.os")) + "\">" + html_escape(loc.tr("fog.foot.os")) + "</span>";
-    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
+    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" +
+              (pad && s.screen != Screen::Setup && s.modal.kind == ModalKind::None ? "<span id=\"fogfill\"></span><span class=\"fhold\">" + html_escape(loc.tr("play.hold")) + "</span>" + glyph(s, Pr::Fog) : std::string()) + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
         if (pad && s.modal.kind == ModalKind::None) h += "<span class=\"fmore\">" + glyph(s, Pr::Start) + html_escape(loc.tr("quick.title")) + "</span>";
         h += btn("small report", "help", "foot", ico("flag") + html_escape(loc.tr("help.title")));   // the highlighted way to ask for help
@@ -823,7 +825,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     // a file or a folder of the player's: its tag says so
     const std::string site = m.source == "Arquivo" || m.source == "Pasta" ? std::string() : source_label(loc, m.source);
     const std::string origin = version_text(m.version) + (m.version.empty() || site.empty() ? "" : " \xC2\xB7 ") + site;
-    h += "<div class=\"rinfo\"><div class=\"rname split\"><span class=\"nm\">" + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
+    h += "<div class=\"rinfo\"><div class=\"rname split\"><span class=\"nm\">" + (is_favorite(s.ex, m.catalog) ? "<span class=\"rfav\">" + ico("heart_on") + "</span>" : std::string()) + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
     auto net = [&](const char* cls, const char* key) { return "<span class=\"net " + std::string(cls) + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(key)) + "</span></span>"; };
     if (!m.problem.empty()) h += net("attn", "tag.attention");
     else h += m.online ? net("on", "tag.online") : net("off", "tag.offline");
@@ -901,7 +903,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const ModRow& m) 
     const bool busy_now = job_for(s, m.name) != nullptr;
     h += "<div class=\"sbtns tight topact\">";
     if (!m.reinstall_how.empty()) h += btn(busy_now ? "small sec disabled" : "small sec", "reinstall|" + m.name, "side", ico("refresh") + html_escape(loc.tr("reinstall")), busy_now);
-    h += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder"))) + btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall"))) + "</div>";
+    h += btn("small sec", "openfolder|" + m.name, "side", ico("folder") + html_escape(loc.tr("openfolder"))) + btn("small danger", "rm|" + m.name, "side", ico("trash") + html_escape(loc.tr("uninstall"))) + (m.catalog.empty() ? std::string() : favorite_button(s, loc, m.catalog)) + "</div>";
     if (m.reinstall_how.empty() && !m.reinstall_why.empty() && loc.has("reinstall.why." + m.reinstall_why))
         h += "<div class=\"muted small whynote\">" + html_escape(loc.tr("reinstall.why." + m.reinstall_why)) + "</div>";
     h += missing_block_html(loc, m);
@@ -1263,6 +1265,7 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         }
         case ModalKind::WrongGame:
             return "<h3>" + html_escape(loc.tr("wg.title")) + "</h3><p>" + loc.tr(m.pick ? "wg.body.ps5" : "wg.body", {html_escape(m.arg)}) + "</p>" + notice("warn", "!", html_escape(loc.tr("wg.note"))) +
+                   (detail::item_randomizer(m.arg) ? notice("info", ico("shuffle"), html_escape(loc.tr("fail.rnd")), btn("small", "errrnd", "modal", html_escape(loc.tr("fail.rnd.go")))) : std::string()) +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("wg.keep"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("wg.remove"))));
         case ModalKind::InstallVariants: {
             if (m.giving_up)
@@ -1430,11 +1433,15 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             std::string title = m.error_title_key.empty() ? loc.tr("err.title") : loc.tr(m.error_title_key);
             if (!m.error_mod.empty()) title = loc.tr("err.title.mod", {m.error_mod});   // which mod it is about
             std::string body;
-            body = "<p>" + html_escape(error_text(loc, m.error)) + "</p>";
+            body = "<p>" + html_escape(error_text(loc, m.error)) + file_fate(loc, m.error_file) + "</p>";
             body += "<p class=\"small muted\">" + html_escape(loc.tr("err.next")) + "</p>";
             if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83 && m.error.code != 84 && s.lang.compare(0, 2, "en") != 0) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.code", {std::to_string(m.error.code)})) + "</p>";   // the core's sentence is English
             else if (!m.error.message.empty() && m.error.code != 80 && m.error.code != 83 && m.error.code != 84) body += "<p class=\"small muted\">" + html_escape(loc.tr("err.details", {std::to_string(m.error.code), m.error.message})) + "</p>";
+            const bool rnd = detail::item_randomizer(m.error_mod.empty() ? m.error.subject : m.error_mod);
+            if (rnd) body += notice("info", ico("shuffle"), html_escape(loc.tr("fail.rnd")));
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
+            if (rnd) buttons += btn("sec", "errrnd", "modal", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
+            if (m.error_file == "kept") buttons += btn("sec", "errdel", "modal", ico("trash") + html_escape(loc.tr("fail.file.delete")));
             // the next step, as a button, from the cause (BUG-005): wait, try again, or go to the page
             int status = 0;
             if (m.error.code == 42) {

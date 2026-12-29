@@ -63,6 +63,9 @@ namespace {
 
 constexpr UINT kDie = WM_APP + 1;
 constexpr const wchar_t* kClass = kNexusWindowClass;
+constexpr const wchar_t* kCardClass = L"DesmmNexusCard";
+constexpr UINT_PTR kCard = 2;      // the timer of the card over the page
+constexpr ULONGLONG kCardShown = 3000, kCardFade = 350;
 constexpr UINT_PTR kPointer = 1;   // the timer that moves the pointer while a stick is pushed
 enum { kBack = 101, kReload = 102, kOpen = 103, kClose = 104, kKeep = 105, kStop = 106 };
 
@@ -96,6 +99,9 @@ struct Page : std::enable_shared_from_this<Page> {
     bool pad_options = false, mouse_held = false, ticking = false;
     float stick_x = 0, stick_y = 0, scroll_y = 0, dpad_y = 0, left_x = 0, left_y = 0, left_wheel = 0;
     ULONGLONG last_tick = 0;
+    HWND card = nullptr;       // how the controller points and clicks: over the page for a moment each time the window opens
+    bool card_seen = false;
+    ULONGLONG card_since = 0;
     int ask_at = 0;            // in the question: 0 go on, 1 stop
     bool ask_moved = false;    // the stick has to come back before it moves the choice again
 
@@ -117,8 +123,66 @@ struct Page : std::enable_shared_from_this<Page> {
         SetFocus(owner);
     }
 
+    // The card never takes the keyboard, a click or the pointer: Windows looks through it.
+    void show_card() {
+        if (card_seen || pad.empty() || !hwnd || opt.off_screen || view.asking() || view.card_move.empty()) return;
+        static const ATOM atom = [] {
+            WNDCLASSEXW c{};
+            c.cbSize = sizeof c;
+            c.lpfnWndProc = [](HWND h, UINT m, WPARAM w, LPARAM l) -> LRESULT {
+                if (m != WM_PAINT) return DefWindowProcW(h, m, w, l);
+                PAINTSTRUCT ps{};
+                const HDC dc = BeginPaint(h, &ps);
+                RECT r{};
+                GetClientRect(h, &r);
+                if (const auto* p = reinterpret_cast<Page*>(GetWindowLongPtrW(h, GWLP_USERDATA))) p->chrome.paint_card(dc, r, p->view);
+                EndPaint(h, &ps);
+                return 0;
+            };
+            c.hInstance = GetModuleHandleW(nullptr);
+            c.lpszClassName = kCardClass;
+            return RegisterClassExW(&c);
+        }();
+        if (!atom) return;
+        card_seen = true;
+        card = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, kCardClass, L"", WS_POPUP, 0, 0, 0, 0, hwnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!card) return;
+        SetWindowLongPtrW(card, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+        SetLayeredWindowAttributes(card, 0, kCardAlpha, LWA_ALPHA);
+        card_since = GetTickCount64();
+        place_card();
+        SetTimer(hwnd, kCard, 30, nullptr);
+    }
+
+    void place_card() {
+        if (!card) return;
+        const Chrome::Layout l = current_layout();
+        const HDC dc = GetDC(card);
+        const SIZE sz = chrome.card_size(dc, view);
+        ReleaseDC(card, dc);
+        POINT at{(l.page.left + l.page.right - sz.cx) / 2, (l.page.top + l.page.bottom - sz.cy) / 2};
+        ClientToScreen(hwnd, &at);
+        SetWindowPos(card, nullptr, at.x, at.y, sz.cx, sz.cy, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        InvalidateRect(card, nullptr, FALSE);
+    }
+
+    void card_tick() {
+        const ULONGLONG t = GetTickCount64() - card_since;
+        if (!card || view.asking() || t >= kCardShown + kCardFade) return drop_card();
+        if (t > kCardShown) SetLayeredWindowAttributes(card, 0, BYTE(kCardAlpha - ULONGLONG(kCardAlpha) * (t - kCardShown) / kCardFade), LWA_ALPHA);
+    }
+
+    void drop_card() {
+        if (hwnd) KillTimer(hwnd, kCard);
+        if (!card) return;
+        SetWindowLongPtrW(card, GWLP_USERDATA, 0);
+        DestroyWindow(card);
+        card = nullptr;
+    }
+
     void destroy() {
         dead = true;
+        drop_card();
         release_mouse();
         if (download) download->Cancel();
         download.Reset();
@@ -184,6 +248,7 @@ struct Page : std::enable_shared_from_this<Page> {
         const std::string* labels[Chrome::kCount] = {&v.back, &v.reload, &v.open_browser, &v.close, &v.ask_keep, &v.ask_stop};
         for (int i = 0; i < Chrome::kCount; ++i) SetWindowTextW(buttons[i], widen(*labels[i]).c_str());   // the accessible names too
         arrange();
+        if (view.asking()) drop_card();
         if (asked != view.asking()) ask_changed();
     }
 
@@ -239,6 +304,8 @@ struct Page : std::enable_shared_from_this<Page> {
         pad = now;
         pad_options = options;
         apply(NexusView(view));
+        if (card) place_card();
+        else show_card();   // the window was opened with the mouse
     }
 
     void pad_button(PadButton b, bool down, PadFamily f) {
@@ -692,8 +759,12 @@ struct Page : std::enable_shared_from_this<Page> {
             case WM_COMMAND:
                 if (HIWORD(w) == BN_CLICKED) p->command(LOWORD(w));
                 return 0;
-            case WM_SIZE: p->arrange(); return 0;
+            case WM_SIZE:
+                p->arrange();
+                if (w != SIZE_MINIMIZED) p->place_card();
+                return 0;
             case WM_MOVE:
+                if (!IsIconic(h)) p->place_card();
                 if (p->controller) p->controller->NotifyParentWindowPositionChanged();
                 return 0;
             case WM_DPICHANGED: {
@@ -710,6 +781,7 @@ struct Page : std::enable_shared_from_this<Page> {
             }
             case WM_TIMER:
                 if (w == kPointer) p->pointer_tick();
+                else if (w == kCard) p->card_tick();
                 return 0;
             case WM_ACTIVATE:
                 if (LOWORD(w) == WA_INACTIVE) p->release_mouse();
@@ -721,7 +793,8 @@ struct Page : std::enable_shared_from_this<Page> {
                     return 0;
                 }
                 return DefWindowProcW(h, m, w, l);
-            case WM_NCDESTROY:   // the program's window went first and took this one with it
+            case WM_NCDESTROY:   // the program's window went first and took this one (and its card) with it
+                p->card = nullptr;
                 p->hwnd = nullptr;
                 p->destroy();
                 return DefWindowProcW(h, m, w, l);
@@ -791,6 +864,7 @@ struct Page : std::enable_shared_from_this<Page> {
         apply(v);
         ShowWindow(hwnd, opt.off_screen ? SW_SHOWNOACTIVATE : SW_SHOW);
         if (!opt.off_screen) SetForegroundWindow(hwnd);
+        show_card();
         return start();
     }
 };
@@ -822,6 +896,7 @@ public:
         // torn down from the message loop: this may be running inside one of the page's own events
         page_->release_mouse();
         page_->dead = true;
+        page_->drop_card();
         page_->give_back();
         if (page_->download) page_->download->Cancel();
         ShowWindow(page_->hwnd, SW_HIDE);

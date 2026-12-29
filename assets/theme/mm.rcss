@@ -172,6 +172,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic-dots { decorator: image(../icons/dots.png); }
 .ic-trash { decorator: image(../icons/trash.png); }
 .ic-x { decorator: image(../icons/x.png); }
+.ic-heart { decorator: image(../icons/heart.png); }
+.ic-heart_on { decorator: image(../icons/heart_on.png); }
 .ic-folder { decorator: image(../icons/folder.png); }
 .ic-globe { decorator: image(../icons/globe.png); }
 .ic-flag { decorator: image(../icons/flag.png); }
@@ -1233,3 +1235,48 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .nxsafe { display: flex; flex-direction: row; align-items: flex-start; border-top: 1dp #2a2721; padding: 14dp 0 8dp 0; font-size: 14dp; line-height: 1.45; color: #b0a58c; }
 .nxsafe .ic { flex: none; width: 32dp; height: 32dp; margin: 4dp 14dp 0 -2dp; image-color: #e6d7b0; }
 .nxsafet { flex: 1; }
+
+/* ---- the search over the player's own mods (Collections) and the held button of the fog ---- */
+.csearch { display: flex; flex-direction: row; margin: 2dp 8dp 10dp 0; }
+.cnone { padding: 18dp 8dp; color: #a39b83; }
+.fogsw { position: relative; }
+#fogfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background-color: #e6503a90; }
+.fogsw .fhold { margin-right: 5dp; color: #a39b83; }
+.fogsw .stk.press { width: 22dp; height: 22dp; line-height: 20dp; border-radius: 11dp; font-size: 10dp; margin-right: 6dp; }
+#win.fl2 .fogsw .fhold, #win.fl3 .fogsw .fhold { display: none; }
+
+.whyl { margin-top: 6dp; }
+.card .img .feat.vb { right: auto; left: 8dp; }
+
+/* ---- favorites: the heart ---- */
+.card { position: relative; }
+.cfav { position: absolute; right: 8dp; top: 32dp; width: 26dp; height: 26dp; text-align: center; background-color: #0a0908d0; border: 1dp #4a463c; cursor: pointer; }
+.cfav .ic { width: 16dp; height: 16dp; margin-top: 4dp; image-color: #b0a58c; }
+.cfav:hover { border-color: #c9bf94; }
+.cfav.on .ic, .favb.on .ic, .rfav .ic, .chip.favc.cur .ic { image-color: #e0584c; }
+.btn.favb { flex: none; min-width: 0; padding-left: 10dp; padding-right: 10dp; }
+.btn.favb .ic { margin: 0; }
+.rmore .btn.favb { flex: none; margin-right: 8dp; }
+.btn.favb.wide .ic { margin-right: 8dp; }
+#win.narrow .chips.many .favc .fl { display: none; } #win.narrow .chips.many .favc .ic { margin-right: 0; }
+.rfav { margin-right: 6dp; }
+.rfav .ic { width: 15dp; height: 15dp; }
+
+/* ---- gold = what is selected, everywhere (red = something to do, green = done). The controller's focus stays the pale outline. ---- */
+.card.sel { border-color: #d6a850; background-color: #4a3817f0; }
+.card.sel .cn { color: #fff3d6; } .card.sel .ca, .card.sel .cf .muted { color: #d9c79c; }
+.row.sel { decorator: none; background-color: #4a3817c0; border-left: 3dp #d6a850; }
+.row.sel .rname { color: #fff3d6; } .row.sel .colorbar { display: none; }
+.rp.sel { decorator: none; background-color: #4a3817c0; }
+.chip.cur, .segb.cur, .ctab.cur, .opt.cur { border-color: #d6a850; background-color: #4a3817e0; color: #fff3d6; }
+.tab.cur { border-color: #d6a850; background-color: #4a3817d0; color: #fff3d6; }
+.stab.cur { border-bottom-color: #d6a850; }
+.rpre.cur { border-color: #d6a850; background-color: #4a3817e0; }
+.opt.cur .rad, .opt.chk.cur .box { border-color: #d6a850; background-color: #d6a850; }
+.gth.cur { border-color: #d6a850; }
+.row.sel.kb, .rp.sel.kb { border-left-color: #f4ead0; }
+.card.kb, .card.sel.kb, .chip.kb, .chip.cur.kb, .segb.kb, .segb.cur.kb, .ctab.kb, .ctab.cur.kb, .opt.kb, .opt.cur.kb, .tab.kb, .tab.cur.kb, .stab.kb, .rpre.kb, .rpre.cur.kb { border-color: #f4ead0; }
+/* the source label over a picture has to cover what is printed there */
+.card .img .src { background-color: #0a0908f4; }
+/* the steps of an installation: the tick stands beside its word */
+.steps span { white-space: nowrap; } .steps .d .ic { display: inline-block; vertical-align: middle; }

@@ -32,6 +32,7 @@ struct NexusView {
     std::string pad;               // "ps" | "xbox": the buttons show the controller's; "" = keyboard and mouse
     bool can_back = false;         // the page has one before it (known by the window itself)
     bool pad_options = false;      // a PS4 / PS5 pad: its Start is called Options
+    std::string card_move, card_click;   // the card over the page for a moment each time the window opens (only with a controller)
     std::string hint_move, hint_click, hint_scroll;   // what the sticks and the confirm button do (only with a controller)
     // closing in the middle of something asks first; shown over the page while `ask_title` is not empty
     std::string ask_title, ask_name, ask_body, ask_keep, ask_stop;

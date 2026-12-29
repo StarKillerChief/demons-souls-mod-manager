@@ -42,6 +42,7 @@ struct AppSettings {
     bool fog_paused = false;      // the player paused the animated fog behind the window
     bool nexus_offered = false;   // the Nexus key window already opened by itself, on the first visit to Explore
     bool play_ask = true;         // "Play now?" before the game opens (off = the player ticked "do not ask again")
+    std::vector<std::string> favs;    // the favorites, one line each (see favorite_line)
     std::set<std::string> clash_ok;   // "mod a|mod b": the player keeps both on, warned; not asked again
 };
 
@@ -222,6 +223,8 @@ private:
     void ensure_catalog();
     void catalog_load(bool network);
     void on_search_changed();
+    void on_coll_search_changed();
+    void toggle_favorite(const std::string& id);
     void begin_catalog_install(const std::string& id);
     void start_catalog_install(const std::string& id, bool allow_unverified, std::optional<int> archive_variant = std::nullopt);
     void check_updates_async(bool include_nexus = false, bool asked = false);   // asked: the player pressed the button and has to see it work
@@ -335,6 +338,7 @@ private:
     void ask_clash(const std::string& mod, const std::string& other);
     void check_clashes();
     std::set<std::string> clash_asked_;   // pairs already asked about while both were on
+    bool subs_check_ = false;             // the movie subtitles are being looked at
     double play_hold_ = -1;               // seconds the button of hold_btn_ has been held (-1 = not held)
     PadButton hold_btn_ = PadButton::Start;   // Start: a tap is the quick menu, a hold is Play. Back: a tap is its usual job, a hold updates Soulbrandt
     bool hold_allowed() const;

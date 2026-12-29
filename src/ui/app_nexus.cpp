@@ -168,7 +168,7 @@ void App::note_thumb(const std::string& id, const std::string& file) {
 
 void App::nexus_fetch_thumbs() {
     auto todo = std::make_shared<std::vector<std::pair<std::string, std::string>>>();
-    for (const auto* rows : {&state_.ex.nexus_rows, &state_.ex.page_rows, &state_.ex.view.rows})
+    for (const auto* rows : {&state_.ex.nexus_rows, &state_.ex.page_rows, &state_.ex.view.rows, &state_.ex.fav_rows})
         for (const auto& r : *rows)
             if (r.thumb.empty() && !r.thumb_url.empty() && !thumbs_tried_.count(r.id)) {
                 todo->emplace_back(r.id, r.thumb_url);
@@ -705,6 +705,24 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         ex.q.clear();
         nexus_search(true);
         focus_node("filters|input");
+        return true;
+    }
+    if (k == "cqclear") {   // the same X over the player's own mods in Collections
+        if (Rml::Element* t = element("cq")) t->SetAttribute("value", std::string());
+        state_.coll.q.clear();
+        rebuild_regions();
+        focus_node("main|input");
+        return true;
+    }
+    if (k == "errdel") {   // the failed download goes
+        be_.discard_failed_file();
+        close_modal();
+        set_toast(loc_.tr("fail.file.deleted"));
+        return true;
+    }
+    if (k == "errrnd") {
+        close_modal();
+        do_action("rnd");
         return true;
     }
     if (k == "nxmore") {

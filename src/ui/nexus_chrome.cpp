@@ -188,8 +188,9 @@ void Chrome::pad_glyph(HDC dc, const NexusView& v, Pad p, int x, int middle) con
 }
 
 int Chrome::button_width(HDC dc, const NexusView& v, int which) const {
-    const int w = (kButtons[which].icon ? px(kIcon) + px(8) : 0) + int(measure(dc, which < 2 ? row_ : button_, v.*kButtons[which].text).cx);
-    return w + 2 * px(which < 2 ? kChip : 14) + (v.pad.empty() || kPads[which] == Pad::None ? 0 : px(kGlyph + 8));
+    // with a controller its button says which one it is, and the icon would only say it again
+    const bool glyph = !v.pad.empty() && kPads[which] != Pad::None;
+    return int(measure(dc, which < 2 ? row_ : button_, v.*kButtons[which].text).cx) + 2 * px(which < 2 ? kChip : 14) + (glyph ? px(kGlyph + 8) : kButtons[which].icon ? px(kIcon + 8) : 0);
 }
 
 int Chrome::hints_width(HDC dc, const NexusView& v) const {
@@ -346,6 +347,22 @@ void Chrome::paint(HDC dc, const Layout& l, const NexusView& v, const std::strin
     }
 }
 
+SIZE Chrome::card_size(HDC dc, const NexusView& v) const {
+    const int text_w = std::max(int(measure(dc, title_, v.card_move).cx), int(measure(dc, title_, v.card_click).cx));
+    return {px(28) * 2 + px(kGlyph) + px(14) + text_w, px(20) * 2 + px(34) * 2};
+}
+
+void Chrome::paint_card(HDC dc, const RECT& r, const NexusView& v) const {
+    fill(dc, r, kHeader);
+    frame(dc, r, kButtonLine, std::max(1, px(2)));
+    int y = int(r.top) + px(20);
+    for (const auto& [pad, line] : {std::pair<Pad, const std::string*>{Pad::LeftStick, &v.card_move}, {Pad::South, &v.card_click}}) {
+        pad_glyph(dc, v, pad, int(r.left) + px(28), y + px(17));
+        text(dc, title_, kBright, *line, {r.left + px(28) + px(kGlyph) + px(14), y, r.right, y + px(34)}, DT_SINGLELINE | DT_VCENTER);
+        y += px(34);
+    }
+}
+
 void Chrome::button(HDC dc, const RECT& r, const NexusView& v, int which, bool focused, bool pressed) const {
     const bool idle = which == 0 && !v.can_back;   // no page before this one
     fill(dc, r, which == 5 ? rgb(pressed ? 0x6a201c : 0x4a1512) : pressed ? kButtonDown : kButton);
@@ -355,8 +372,7 @@ void Chrome::button(HDC dc, const RECT& r, const NexusView& v, int which, bool f
     if (!v.pad.empty() && kPads[which] != Pad::None) {
         pad_glyph(dc, v, kPads[which], x, middle);
         x += px(kGlyph + 8);
-    }
-    if (kButtons[which].icon) {
+    } else if (kButtons[which].icon) {
         stamp(dc, kButtons[which].icon, x, middle - icon / 2, icon, idle ? kMuted : kText);
         x += icon + px(8);
     }
@@ -364,7 +380,7 @@ void Chrome::button(HDC dc, const RECT& r, const NexusView& v, int which, bool f
 }
 
 ChromeImage render_nexus_chrome(const NexusView& view, const std::string& address, int width, int height, float scale,
-                                const std::filesystem::path& fonts_dir, const std::string& page_note) {
+                                const std::filesystem::path& fonts_dir, const std::string& page_note, bool card) {
     ChromeImage out;
     Chrome chrome(fonts_dir);
     chrome.set_scale(scale);
@@ -389,10 +405,22 @@ ChromeImage render_nexus_chrome(const NexusView& view, const std::string& addres
         const int h = wrapped_height(dc, note, page_note, width - chrome.px(40));
         const int top = int(l.page.top + (l.page.bottom - l.page.top - h) / 2);
         if (!view.asking()) text(dc, note, rgb(0x55555c), page_note, {chrome.px(20), top, width - chrome.px(20), top + h}, DT_WORDBREAK | DT_CENTER);
+        if (card) {   // see-through, as in the window: drawn apart and laid over the page
+            const SIZE sz = chrome.card_size(dc, view);
+            HDC mem = CreateCompatibleDC(dc);
+            HBITMAP cb = CreateCompatibleBitmap(screen, sz.cx, sz.cy);
+            HGDIOBJ was = SelectObject(mem, cb);
+            chrome.paint_card(mem, {0, 0, sz.cx, sz.cy}, view);
+            const int x = (width - sz.cx) / 2, y = int(l.page.top + l.page.bottom - sz.cy) / 2;
+            AlphaBlend(dc, x, y, sz.cx, sz.cy, mem, 0, 0, sz.cx, sz.cy, BLENDFUNCTION{AC_SRC_OVER, 0, kCardAlpha, 0});
+            SelectObject(mem, was);
+            DeleteObject(cb);
+            DeleteDC(mem);
+        }
         GdiFlush();
         out.width = width;
         out.height = height;
-        out.fits = l.fits;
+        out.fits = l.fits && (!card || chrome.card_size(dc, view).cx < width);
         out.rgba.resize(size_t(width) * size_t(height) * 4);
         const uint8_t* p = static_cast<const uint8_t*>(bits);
         for (size_t i = 0; i < out.rgba.size(); i += 4) {

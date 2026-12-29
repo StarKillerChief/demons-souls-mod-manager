@@ -3,6 +3,7 @@
 #include "ui/compat_ui.hpp"
 #include "desmm/version.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_detail.hpp"
 #include "ui/views_updates.hpp"
 #include "ui/views_random.hpp"
 
@@ -118,6 +119,7 @@ public:
         } else if (ev.GetId() == Rml::EventId::Change) {
             Rml::Element* t = ev.GetTargetElement();
             if (t && t->GetId() == "q") app_->on_search_changed();
+            else if (t && t->GetId() == "cq") app_->on_coll_search_changed();
         }
     }
 
@@ -132,6 +134,8 @@ App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platfo
     state_.lang = settings_.lang;
     state_.play_ask = settings_.play_ask;
     state_.fog_paused = settings_.fog_paused;
+    for (const std::string& line : settings_.favs)
+        if (CatalogRow r = favorite_from_line(line); !r.id.empty()) state_.ex.fav_rows.push_back(std::move(r));
     snapshot_mode_ = sync_worker;   // the snapshot driver uses the synchronous worker: its pictures hold the fog still
     main_.on_push = [this] {
         if (plat_.wake) plat_.wake();
@@ -454,6 +458,13 @@ void App::rebuild_nav() {
     if (state_.screen == Screen::Explore && state_.modal.kind == ModalKind::None && nav_elements_.count("filters|input"))
         for (const auto& [id, e] : nav_elements_)
             if (id.rfind("tabs|", 0) == 0) nav_.link(id, Dir::Down, "filters|input");
+    // Collections: the same field over the player's own mods, under the two tabs
+    if (state_.screen == Screen::Collections && state_.modal.kind == ModalKind::None && nav_elements_.count("main|input")) {
+        const auto cx = nav_elements_.find("main|cqclear");
+        const bool x = cx != nav_elements_.end() && cx->second->GetBox().GetSize().x > 0;
+        nav_.link("main|input", Dir::Right, x ? "main|cqclear" : "");
+        if (x) nav_.link("main|cqclear", Dir::Left, "main|input");
+    }
     // the X that empties the search sits inside the field: Right of the field is the X, Left of it the field, whatever is near
     if (auto x = nav_elements_.find("filters|qclear"); x != nav_elements_.end() && x->second->GetBox().GetSize().x > 0 && nav_elements_.count("filters|input")) {
         nav_.link("filters|input", Dir::Right, "filters|qclear");
@@ -834,6 +845,18 @@ void App::look_at_folder() {
 
 void App::refresh_library(const std::string& select_after, std::function<void()> then) {
     ++busy_;
+    if (!snapshot_mode_ && !subs_check_) {   // behind everything else; most of the time only a look at a few files
+        subs_check_ = true;
+        ++busy_;
+        worker_.submit([this] {
+            const bool put_in = be_.complete_movie_subtitles();
+            main_.push([this, put_in] {
+                --busy_;
+                subs_check_ = false;
+                if (put_in) set_toast(loc_.tr("ptbr.subs.in"));
+            });
+        });
+    }
     auto lib = std::make_shared<LibraryView>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
@@ -939,7 +962,10 @@ std::string App::with_warnings(std::string base, const std::vector<std::string>&
     size_t shown = 0;
     for (const auto& line : w) {
         if (line.empty() || shown == 2) continue;
-        base += "\n" + line;
+        // the translation's build tool speaks of the movie subtitles: the same in this window's words and language
+        const bool subs = line.find("legendas") != std::string::npos && line.find("filmes") != std::string::npos;
+        const bool never = line.find("0.2 ou mais novo") != std::string::npos || line.find("esta versao") != std::string::npos || line.find("esta vers\xC3\xA3o") != std::string::npos;
+        base += "\n" + (subs ? loc_.tr(never ? "ptbr.subs.never" : "ptbr.subs.later") : line);
         ++shown;
     }
     size_t rest = 0;
@@ -1526,6 +1552,7 @@ void App::do_action(const std::string& act) {
     if (k == "refreshlib") {
         refresh_library({}, [this] {
             state_.done_btn = "refreshlib", state_.done_left = 2.5;
+            if (state_.modal.kind == ModalKind::None) set_toast(detail::plural(loc_, "lib.reloaded", size_t(std::count_if(state_.lib.mods.begin(), state_.lib.mods.end(), [](const ModRow& m) { return !m.made_by_manager; }))));
             rebuild_regions();
         });
         return;
@@ -2579,11 +2606,12 @@ constexpr double kPlayTap = 0.25, kPlayHold = 0.7;   // up to the first it is a 
 /// What holding hold_btn_ does can be done now.
 bool App::hold_allowed() const {
     if (state_.modal.kind != ModalKind::None || state_.osk.open || state_.viewer.open || state_.screen == Screen::Setup) return false;
+    if (hold_btn_ == PadButton::RightStick) return !state_.reduce_motion;
     return hold_btn_ == PadButton::Start ? can_play(state_) : game_update_available(state_);
 }
 
 void App::show_play_hold() {
-    Rml::Element* fill = element(hold_btn_ == PadButton::Start ? "playfill" : "gamefill");
+    Rml::Element* fill = element(hold_btn_ == PadButton::Start ? "playfill" : hold_btn_ == PadButton::RightStick ? "fogfill" : "gamefill");
     if (!fill) return;
     const int pct = play_hold_ < kPlayTap ? 0 : int(std::min(1.0, (play_hold_ - kPlayTap) / (kPlayHold - kPlayTap)) * 100);   // a tap shows nothing
     fill->SetProperty("width", std::to_string(pct) + "%");
@@ -2602,7 +2630,7 @@ void App::tick_play_hold(double dt) {
     play_hold_ = -1;
     show_play_hold();
     kb_mode_ = true;
-    do_action(hold_btn_ == PadButton::Start ? "play" : "gameupd");
+    do_action(hold_btn_ == PadButton::Start ? "play" : hold_btn_ == PadButton::RightStick ? "fogtog" : "gameupd");
 }
 
 void App::on_pad_button(PadButton b, bool down, PadFamily f) {
@@ -2610,7 +2638,7 @@ void App::on_pad_button(PadButton b, bool down, PadFamily f) {
         flow_->pad_button(b, down, f);
         if (down) return;
     }
-    if (b == PadButton::Start || b == PadButton::Back) {
+    if (b == PadButton::Start || b == PadButton::Back || b == PadButton::RightStick) {
         const PadButton before = hold_btn_;
         if (play_hold_ < 0) hold_btn_ = b;
         if (down && play_hold_ < 0 && hold_allowed()) {
@@ -2626,7 +2654,7 @@ void App::on_pad_button(PadButton b, bool down, PadFamily f) {
             play_hold_ = -1;
             show_play_hold();
             if (!tap) return;
-            return handle_ui_action(b == PadButton::Start ? UiAction::Primary : UiAction::Select);
+            return handle_ui_action(b == PadButton::Start ? UiAction::Primary : b == PadButton::RightStick ? UiAction::Fog : UiAction::Select);
         }
     }
     std::vector<UiAction> acts;
@@ -2989,7 +3017,7 @@ void App::handle_ui_action(UiAction a) {
             if (state_.screen == Screen::Library && !in_modal) do_action("openmods");   // the button on the card that counts the mods
             else toggle_filters();
             break;
-        case UiAction::Fog:   // R3: the button beside "Mods folder" (L3). The fog is on Options, then R3
+        case UiAction::Fog:   // a tap of R3: the button beside "Mods folder" (L3). Holding R3 is the fog, on every tab
             if (state_.screen == Screen::Library && !in_modal) do_action("refreshlib");
             break;
         case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open in the browser")

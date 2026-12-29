@@ -14,6 +14,9 @@ std::string hex6(uint32_t color);
 /// A button. `nav` is the focus group; a disabled button has no action and is not focusable.
 std::string btn(const std::string& cls, const std::string& act, const std::string& nav, const std::string& inner, bool disabled = false);
 std::string ico(const std::string& name);
+/// A mod that shuffles the game's items, by its name: what this program does by itself (see views_random).
+bool item_randomizer(const std::string& name);
+std::string file_fate(const Localizer& loc, const std::string& fate);
 std::string notice(const std::string& kind, const std::string& bang, const std::string& body, const std::string& extra = {});
 std::string plural(const Localizer& loc, const std::string& key, size_t n, std::vector<std::string> args = {});
 std::string job_bar(const Localizer& loc, const Job& j);

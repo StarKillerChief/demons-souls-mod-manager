@@ -8,6 +8,8 @@
 #include "desmm/util.hpp"
 #include "ui/backend_core.hpp"
 
+namespace fs = std::filesystem;
+
 namespace desmm::ui {
 
 namespace {
@@ -75,6 +77,35 @@ bool CoreBackend::collection_requirements(const std::string& text, ReqPlanUi& ou
     return true;
 }
 
+namespace {
+/// A file this program received itself (the Nexus window's folder), never one of the player's own.
+bool own_download(const QueueItem& it, const fs::path& manager_dir) {
+    return !it.received_path.empty() && path_from_utf8(it.received_path).parent_path() == manager_dir / "nexus-downloads";
+}
+}  // namespace
+
+bool CoreBackend::failed_file_kept() {
+    std::error_code ec;
+    if (RequirementQueue* q = manual_queue())
+        for (const QueueItem& it : q->state().items)
+            if (it.state == QueueItemState::Failed && own_download(it, path_from_utf8(manual_dir())) && fs::exists(path_from_utf8(it.received_path), ec)) return true;
+    Manager* m = mgr(nullptr);
+    return m && m->failed_download_kept();
+}
+
+void CoreBackend::discard_failed_file() {
+    std::error_code ec;
+    if (RequirementQueue* q = manual_queue())
+        for (const QueueItem& it : q->state().items)
+            if (it.state == QueueItemState::Failed && own_download(it, path_from_utf8(manual_dir()))) fs::remove(path_from_utf8(it.received_path), ec);
+    if (Manager* m = mgr(nullptr)) m->discard_failed_download();
+}
+
+bool CoreBackend::complete_movie_subtitles() {
+    Manager* m = mgr(nullptr);
+    return m && m->complete_movie_subtitles();
+}
+
 bool CoreBackend::queue_ui(QueueUi& out) {
     RequirementQueue* q = manual_queue();
     if (!q) return false;
@@ -113,6 +144,11 @@ bool CoreBackend::queue_ui(QueueUi& out) {
             out.failed_error.hint = it.hint;
             out.failed_error.subject = it.mod_name;
             out.failed_error.detail_pt = it.message_pt;
+            const AfterFailure fate = after_failure(it.error);
+            out.failed_final = fate == AfterFailure::Useless;
+            if (!it.received_path.empty() && !own_download(it, path_from_utf8(manual_dir()))) out.failed_file = "theirs";
+            else if (fate != AfterFailure::Keep) out.failed_file = fate == AfterFailure::Refetch ? "refetch" : "deleted";
+            else if (failed_file_kept()) out.failed_file = "kept";
         }
     }
     if (const QueueItem* c = s.current(); c && c->state == QueueItemState::NeedsManualDownload) {

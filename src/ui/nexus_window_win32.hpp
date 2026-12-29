@@ -49,7 +49,9 @@ struct ChromeImage {
     std::vector<uint8_t> rgba;
     bool fits = true;   // every text had its full room
 };
+constexpr unsigned char kCardAlpha = 230;   // how much of the card over the page is seen
+/// `card`: with the card that says how the controller points and clicks over the page.
 ChromeImage render_nexus_chrome(const NexusView& view, const std::string& address, int width, int height, float scale,
-                                const std::filesystem::path& fonts_dir, const std::string& page_note);
+                                const std::filesystem::path& fonts_dir, const std::string& page_note, bool card = false);
 
 }  // namespace desmm::ui

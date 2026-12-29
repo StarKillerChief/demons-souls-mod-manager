@@ -1337,3 +1337,44 @@ TEST(an_endless_page_is_read_in_a_moment) {
     CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(5));
     CHECK_EQ(readme_text("<table><tr><td>a</td><td>b</td></tr></table>"), std::string("a \xC2\xB7 b"));
 }
+
+TEST(the_movie_subtitles_go_in_by_themselves_once_the_game_is_closed) {
+    Env env;
+    MockHttp http;
+    FakeTool tool;
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/font/x.bin");
+    th::put(env.root.path(), "disc/PS3_GAME/USRDIR/msg/x.bin");
+    th::put(env.root.path(), "prog/Soulbrandt.exe", "MZ");
+    const fs::path dll = env.root.path() / "prog" / "avcodec-62.dll";
+    th::write_file(dll, "the game's own");
+    add_release(http, kPtbrRepo, "v0.1.8", {{"PT-BR-Soulbrandt.zip", zip_of({file("PT-BR/pack/tools/install_ptbr.py", "x"), file("PT-BR/pack/tools/ptbr_soulbrandt.py", "x"),
+                                                                             file("PT-BR/pack/tools/movie_subs/avcodec-62.dll", "ours"), file("PT-BR/python/python.exe", "MZ stand-in")})}});
+    bool open = true;
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.runner = &tool;
+    o.game_running = [&] { return open; };
+    o.locate.game_dir = path_to_utf8(env.root / "disc");
+    o.locate.program_dir = path_to_utf8(env.root / "prog");
+    auto mr = Manager::open(o);
+    CHECK_OK(mr);
+    auto& m = *mr.value();
+    CHECK(!m.complete_movie_subtitles());   // no translation: nothing to do
+    open = false;
+    CHECK_OK(m.catalog_refresh(false));
+    CatalogInstallRequest rq;
+    rq.id = "ptbr";
+    CHECK_OK(m.install_catalog(rq));
+    open = true;
+    const size_t before = tool.runs.size();
+    CHECK(!m.complete_movie_subtitles() && tool.runs.size() == before);   // the game is open: later
+    open = false;
+    CHECK(m.complete_movie_subtitles() && tool.runs.size() == before + 1);
+    CHECK(std::find(tool.runs.back().args.begin(), tool.runs.back().args.end(), "legendas") != tool.runs.back().args.end());
+    CHECK(!m.complete_movie_subtitles() && tool.runs.size() == before + 1);   // the same state is not tried again and again
+    th::write_file(dll, "ours");
+    th::put(env.root.path(), "prog/movie_subs/ptbr-mod.txt", "x");
+    CHECK(!m.complete_movie_subtitles() && tool.runs.size() == before + 1);   // in place
+    th::write_file(dll, "a newer one of the game's");   // an update of Soulbrandt put its own back
+    CHECK(m.complete_movie_subtitles() && tool.runs.size() == before + 2);
+}

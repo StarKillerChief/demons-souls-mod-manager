@@ -34,6 +34,10 @@ bool App::open_osk(Rml::Element* field) {
         k.field = OskField::Search;
         k.title = loc_.tr("osk.t.search");
         k.go = loc_.tr("osk.search");
+    } else if (k.element == "cq") {
+        k.field = OskField::Search;
+        k.title = loc_.tr("coll.search");
+        k.go = loc_.tr("osk.search");
     } else if (k.element == "note-input") {
         k.field = OskField::Note;
         k.title = loc_.tr("osk.t.note");
@@ -65,6 +69,12 @@ void App::close_osk(bool commit) {
     if (plat_.text_input) plat_.text_input(false);
     render_overlays();
     if (!commit) return;
+    if (k.element == "cq") {   // the list is already here: it narrows at once
+        if (auto* fc = rmlui_dynamic_cast<Rml::ElementFormControl*>(element("cq"))) fc->SetValue(k.text);
+        state_.coll.q = k.text;
+        rebuild_regions();
+        return focus_node("main|input");
+    }
     if (k.field == OskField::Search) state_.ex.q = k.text;
     if (k.element == "modal-input" && !k.hidden()) state_.modal.input = k.text;
     if (auto* fc = rmlui_dynamic_cast<Rml::ElementFormControl*>(element(k.element.c_str()))) fc->SetValue(k.text);

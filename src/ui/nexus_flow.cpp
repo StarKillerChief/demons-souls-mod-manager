@@ -19,7 +19,7 @@ bool NexusView::operator==(const NexusView& o) const {
         if (rows[i].name != o.rows[i].name || rows[i].state != o.rows[i].state || rows[i].tone != o.rows[i].tone) return false;
     return title == o.title && heading == o.heading && sub == o.sub && warning == o.warning && progress == o.progress && back == o.back && reload == o.reload &&
            open_browser == o.open_browser && close == o.close && premium == o.premium && pad == o.pad && pad_options == o.pad_options &&
-           ask_title == o.ask_title && ask_name == o.ask_name && ask_body == o.ask_body && ask_keep == o.ask_keep && ask_stop == o.ask_stop && hint_move == o.hint_move && hint_click == o.hint_click && hint_scroll == o.hint_scroll;
+           ask_title == o.ask_title && ask_name == o.ask_name && ask_body == o.ask_body && ask_keep == o.ask_keep && ask_stop == o.ask_stop && card_move == o.card_move && card_click == o.card_click && hint_move == o.hint_move && hint_click == o.hint_click && hint_scroll == o.hint_scroll;
 }
 
 Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection,
@@ -283,7 +283,10 @@ void NexusFlow::choose_variant(int variant) {
     run([q, variant, kept](const OpContext& ctx) {
         const QueueState after = q->choose_variant(variant, ctx);
         const bool still_needed = std::any_of(after.items.begin(), after.items.end(),
-                                              [&](const QueueItem& i) { return path_from_utf8(i.variant_path) == kept && i.state != QueueItemState::Done; });
+                                              [&](const QueueItem& i) {
+                                                  return path_from_utf8(i.variant_path) == kept && i.state != QueueItemState::Done &&
+                                                         !(i.state == QueueItemState::Failed && after_failure(i.error) != AfterFailure::Keep);
+                                              });
         std::error_code ec;
         if (!kept.empty() && !still_needed) fs::remove(kept, ec);
     });
@@ -393,7 +396,8 @@ void NexusFlow::on_download_done(const fs::path& file) {
         if (!r.ok()) return;
         // installed: the copy is not needed any more (kept while a version still has to be chosen, or after a failure)
         for (const QueueItem& i : r->items)
-            if (i.mod_id == mod && i.file_id == file_id && i.state != QueueItemState::Done && !(i.state == QueueItemState::Pending && ctx.cancelled())) return;
+            if (i.mod_id == mod && i.file_id == file_id && i.state != QueueItemState::Done && !(i.state == QueueItemState::Pending && ctx.cancelled()) &&
+                !(i.state == QueueItemState::Failed && after_failure(i.error) != AfterFailure::Keep)) return;
         std::error_code e;
         std::filesystem::remove(f, e);
     });
@@ -521,6 +525,8 @@ NexusView NexusFlow::view(const QueueState& s) const {
     v.close = loc.tr("nxw.close");
     v.premium = loc.tr("nxw.premium");
     if (d_.pad) v.pad = d_.pad(v.pad_options);
+    v.card_move = loc.tr("nxw.card.move");
+    v.card_click = loc.tr("nxw.card.click");
     v.hint_move = loc.tr("nxw.pad.move");
     v.hint_click = loc.tr("nxw.pad.click");
     v.hint_scroll = loc.tr("nxw.pad.scroll");

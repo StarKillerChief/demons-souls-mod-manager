@@ -802,6 +802,7 @@ void RequirementQueue::install_downloaded(size_t i, const fs::path& file, const 
         std::lock_guard<std::mutex> lock(mu_);
         items_[i].state = QueueItemState::Installing;
         items_[i].percent = 0;
+        items_[i].received_path = path_to_utf8(file);
         item = items_[i];
         save_unlocked();
     }
@@ -1032,12 +1033,32 @@ QueueState RequirementQueue::choose_variant(int variant, const OpContext& ctx) {
 }
 
 QueueState RequirementQueue::retry(const OpContext& ctx) {
+    std::string received;   // the file of the failed item, when it is here and may work now: no second download
+    size_t at = 0;
     {
         std::lock_guard<std::mutex> lock(mu_);
-        for (QueueItem& it : items_)
-            if (it.state == QueueItemState::Failed) it.state = QueueItemState::Pending;
+        for (size_t i = 0; i < items_.size(); ++i) {
+            if (items_[i].state != QueueItemState::Failed) continue;
+            std::error_code ec;
+            if (received.empty() && int(i) == current_index() && !items_[i].received_path.empty() && after_failure(items_[i].error) == AfterFailure::Keep &&
+                fs::exists(path_from_utf8(items_[i].received_path), ec))
+                received = items_[i].received_path, at = i;
+            items_[i].state = QueueItemState::Pending;
+        }
         paused_ = false;
         save_unlocked();
+    }
+    if (!received.empty()) {
+        std::unique_lock<Busy> run(run_mu_, std::try_to_lock);
+        if (!run.owns_lock()) return state();
+        const Tidy tidy(*this);
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            stop_ = false;
+        }
+        install_downloaded(at, path_from_utf8(received), ctx);
+        drive(ctx);
+        return state();
     }
     return run(ctx);
 }

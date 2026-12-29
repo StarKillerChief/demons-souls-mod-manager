@@ -763,6 +763,83 @@ TEST(collections_copy_takes_the_whole_code_and_paste_reads_it_back) {
     CHECK(app.state().coll.error.find("Não há nada copiado") != std::string::npos);
 }
 
+TEST(ui_the_players_own_mods_can_be_searched_in_collections) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    AppState s;
+    for (const char* n : {"Primeiro mod", "Névoa leve", "Terceiro"}) {
+        ModRow m;
+        m.name = n, m.on = true;
+        s.lib.mods.push_back(m);
+    }
+    CHECK(collections_html(s, l).find("id=\"cq\"") != std::string::npos);
+    s.coll.q = "nevoa";   // accents do not matter
+    const std::string h = share_rows_html(s, l);
+    CHECK(h.find("Névoa leve") != std::string::npos && h.find("Terceiro") == std::string::npos);
+    CHECK(h.find("<span class=\"n\">2") != std::string::npos);   // it keeps its place in the order
+    s.coll.q = "zzz";
+    CHECK(share_rows_html(s, l).find("zzz") != std::string::npos);
+    s.lib.mods.clear();
+    CHECK(collections_html(s, l).find("id=\"cq\"") == std::string::npos);
+}
+
+TEST(ui_a_tap_of_r3_reloads_and_a_hold_is_the_fog_on_every_tab) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    FixtureBackend fb(Fixture::Library);
+    AppSettings set;
+    set.setup_done = true;
+    App app(fb, l, set, Platform{}, true);
+    app.start();
+    const auto run = [&](int n) { for (int i = 0; i < n; ++i) app.update(0.05); };
+    run(6);
+    const auto press = [&](int frames) {
+        app.on_pad_button(PadButton::RightStick, true, PadFamily::PS5);
+        run(frames);
+        app.on_pad_button(PadButton::RightStick, false, PadFamily::PS5);
+        run(4);
+    };
+    const bool fog = app.state().fog_paused;
+    press(1);
+    CHECK(app.state().done_btn == "refreshlib" && app.state().fog_paused == fog);
+    CHECK(app.state().toast.find("Lista recarregada") != std::string::npos);
+    press(20);
+    CHECK(app.state().fog_paused != fog);
+    app.dispatch("go|explore");
+    run(4);
+    press(20);
+    CHECK(app.state().fog_paused == fog);
+}
+
+TEST(ui_the_heart_adds_and_removes_a_favorite_and_saves_it) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    FixtureBackend fb(Fixture::Library);
+    AppSettings set;
+    set.setup_done = true;
+    App app(fb, l, set, Platform{}, true);
+    std::vector<std::string> saved;
+    app.settings_save = [&](const AppSettings& s) { saved = s.favs; };
+    app.start();
+    const auto settle = [&] { for (int i = 0; i < 6; ++i) app.update(0.05); };
+    settle();
+    app.dispatch("go|explore");
+    settle();
+    const auto rows = visible_catalog_rows(app.state());
+    CHECK(!rows.empty());
+    const std::string id = rows.front()->id;
+    app.dispatch("fav|" + id);
+    settle();
+    CHECK(saved.size() == 1 && is_favorite(app.state().ex, id));
+    app.dispatch("ccat|fav");
+    settle();
+    CHECK_EQ(visible_catalog_rows(app.state()).size(), size_t(1));
+    app.dispatch("fav|" + id);
+    settle();
+    CHECK(saved.empty() && visible_catalog_rows(app.state()).empty());
+    CHECK(explore_grid_html(app.state(), l).find("ccat|") != std::string::npos);   // the way back to every mod
+}
+
 TEST(ui_a_message_about_something_not_done_is_red) {
     using namespace desmm::ui;
     Localizer l = load_loc();
@@ -1029,7 +1106,7 @@ TEST(ui_the_footer_carries_the_fog_switch_and_the_windows_setting_locks_it) {
             s.prompt = pad;
             s.screen = sc;
             const std::string b = view_foot(s, l);
-            CHECK(b.find(std::string(pad) == "ps" ? ">R3<" : ">RS<") == std::string::npos);   // R3 reads the list again; the fog is on the quick menu
+            CHECK(b.find(std::string(pad) == "ps" ? ">R3<" : ">RS<") != std::string::npos && b.find("Segure") != std::string::npos);   // held: the fog; a tap reads the list again
             CHECK(b.find("data-act=\"fogtog\"") != std::string::npos && b.find("data-act=\"help\"") != std::string::npos);
             CHECK(b.find("data-act=\"openmods\"") == std::string::npos && b.find("data-act=\"about\"") == std::string::npos);
         }

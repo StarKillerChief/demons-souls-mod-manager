@@ -945,6 +945,7 @@ TEST(nexus_window_reports_an_install_that_failed_and_keeps_the_queue) {
     CHECK(s.failed && s.items[0].state == QueueItemState::Failed && !s.items[0].message.empty());
     CHECK(t.r.order().empty());
     CHECK(fs::exists(t.r.m->where().manager_dir / "requirements" / "queue.json"));
+    CHECK(!fs::exists(t.received() / path_from_utf8(t.r.net.file_name(300))));   // damaged: of no use for another try
     // the file is right the next time: another try opens the page again and installs
     t.r.net.bad.clear();
     t.win.pages.clear();
@@ -953,6 +954,38 @@ TEST(nexus_window_reports_an_install_that_failed_and_keeps_the_queue) {
     CHECK(t.deliver(300));
     CHECK(t.ends.back() == NexusFlowEnd::Finished);
     CHECK_EQ(t.r.order().size(), size_t(1));
+}
+
+TEST(nexus_window_a_file_that_may_work_later_is_kept_and_used_by_another_try) {
+    FlowRig t;
+    t.r.mod(300);
+    t.r.net.refuse.insert(300);
+    t.want(300);
+    const fs::path staging = t.r.m->where().manager_dir / "staging";
+    std::error_code ec;
+    fs::remove_all(staging, ec);
+    th::write_file(staging, "in the way");   // nothing can be unpacked for now
+    CHECK(t.deliver(300));
+    CHECK(t.ends.back() == NexusFlowEnd::Failed);
+    const fs::path file = t.received() / path_from_utf8(t.r.net.file_name(300));
+    CHECK(after_failure(t.q->state().items[0].error) == AfterFailure::Keep);
+    CHECK(fs::exists(file));
+    CHECK(!fs::exists(t.r.m->where().manager_dir / "cache" / "archives") || fs::is_empty(t.r.m->where().manager_dir / "cache" / "archives"));   // no second copy stays
+    fs::remove(staging, ec);
+    t.win.pages.clear();
+    const QueueState s = t.q->retry();
+    CHECK(s.items.empty() || s.items[0].state == QueueItemState::Done);
+    CHECK(t.win.pages.empty());   // no second download
+    CHECK_EQ(t.r.order().size(), size_t(1));
+}
+
+TEST(what_a_download_is_good_for_after_a_failure) {
+    CHECK(after_failure(ErrorCode::ModIncompatible) == AfterFailure::Useless);   // a save, a program, the remake's mod
+    CHECK(after_failure(ErrorCode::ModUnsafe) == AfterFailure::Useless);
+    CHECK(after_failure(ErrorCode::ArchiveNotZip) == AfterFailure::Refetch);
+    CHECK(after_failure(ErrorCode::GameRunning) == AfterFailure::Keep);
+    CHECK(after_failure(ErrorCode::IoError) == AfterFailure::Keep);
+    CHECK(after_failure(ErrorCode::NetworkError) == AfterFailure::Keep);
 }
 
 #ifdef DESMM_TEST_HAS_UI

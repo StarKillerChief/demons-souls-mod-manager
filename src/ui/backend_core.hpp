@@ -52,6 +52,9 @@ public:
     bool load_library(LibraryView& out, ErrorInfo& err) override;
     std::string library_stamp() override;
     void forget_missing() override;
+    bool failed_file_kept() override;
+    void discard_failed_file() override;
+    bool complete_movie_subtitles() override;
     OpResult set_enabled(const std::string& name, bool on) override;
     OpResult move(const std::string& name, int how, unsigned amount) override;
     OpResult set_meta(const std::string& name, const MetaChange& change) override;

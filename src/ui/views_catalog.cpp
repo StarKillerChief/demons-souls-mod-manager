@@ -51,7 +51,54 @@ const CatalogRow* find_catalog_row(const ExploreState& ex, const std::string& id
         if (r.id == id) return &r;
     for (const auto& r : ex.page_rows)   // pages opened from the Library: not part of the Explore grid
         if (r.id == id) return &r;
+    for (const auto& r : ex.fav_rows)
+        if (r.id == id && r.from_nexus()) return &r;
     return nullptr;
+}
+
+// --- favorites ------------------------------------------------------------------------------------------------------
+
+bool is_favorite(const ExploreState& ex, const std::string& id) {
+    return !id.empty() && std::any_of(ex.fav_rows.begin(), ex.fav_rows.end(), [&](const CatalogRow& r) { return r.id == id; });
+}
+
+std::string favorite_button(const AppState& s, const Localizer& loc, const std::string& id, bool alone) {
+    const bool on = is_favorite(s.ex, id);
+    return btn(std::string("small sec favb") + (on ? " on" : "") + (alone ? " wide" : ""), "fav|" + id, "side", ico(on ? "heart_on" : "heart") + (alone ? html_escape(loc.tr(on ? "fav.is" : "fav.do")) : std::string()));
+}
+
+std::string favorite_line(const CatalogRow& r) {
+    std::string text = pick_text(r.description, "pt-BR");
+    if (text.size() > 600) {
+        size_t cut = 600;
+        while (cut > 0 && (uint8_t(text[cut]) & 0xC0) == 0x80) --cut;   // never in the middle of a letter
+        text.resize(cut);
+    }
+    std::string line;
+    for (std::string f : {r.id, r.name, r.author, r.category, r.online, r.thumb_url, r.created, r.updated, std::to_string(r.downloads), std::to_string(r.size), std::to_string(r.swatch), text}) {
+        for (char& c : f)
+            if (uint8_t(c) < 0x20) c = ' ';
+        line += (line.empty() ? "" : "\t") + f;
+    }
+    return line;
+}
+
+CatalogRow favorite_from_line(const std::string& line) {
+    std::vector<std::string> f(1);
+    for (char c : line)
+        if (c == '\t') f.emplace_back();
+        else f.back() += c;
+    CatalogRow r;
+    if (f.size() < 12 || f[0].empty() || f[1].empty()) return r;
+    r.id = f[0], r.name = f[1], r.author = f[2], r.category = f[3], r.online = f[4], r.thumb_url = f[5], r.created = f[6], r.updated = f[7];
+    r.downloads = std::strtoull(f[8].c_str(), nullptr, 10), r.size = std::strtoull(f[9].c_str(), nullptr, 10), r.swatch = uint32_t(std::strtoul(f[10].c_str(), nullptr, 10));
+    r.description = f[11];
+    if (r.id.compare(0, 6, "nexus-") == 0) {
+        r.nexus_mod_id = std::atoll(r.id.c_str() + 6);
+        r.kind = "nexus", r.source = "Nexus", r.installable = true;
+        r.page_url = "https://www.nexusmods.com/demonssouls/mods/" + std::to_string(r.nexus_mod_id);
+    }
+    return r;
 }
 
 InstallRoute install_route(const CatalogRow& r) { return r.from_nexus() ? InstallRoute::NexusPage : InstallRoute::Catalog; }
@@ -72,6 +119,8 @@ CatalogRow* find_row(ExploreState& ex, const std::string& id) {
         if (r.id == id) return &r;
     for (auto& r : ex.view.rows)   // a catalog entry with a picture of its own
         if (r.id == id) return &r;
+    for (auto& r : ex.fav_rows)
+        if (r.id == id && r.from_nexus()) return &r;
     return nullptr;
 }
 
@@ -264,12 +313,17 @@ std::vector<const CatalogRow*> visible_catalog_rows(const AppState& s) {
         if (int64_t n = nexus_id_of(r)) listed.insert(n);
     for (const auto& r : ex.nexus_rows)
         if (!listed.count(nexus_id_of(r))) pool.push_back(&r);
+    const bool favs = ex.category == "fav";
+    if (favs)   // the favorites that no search brought: a Nexus mod is kept whole, a mod of the catalogue comes from the catalogue
+        for (const auto& r : ex.fav_rows)
+            if (r.from_nexus() && !listed.count(r.nexus_mod_id) && std::none_of(ex.nexus_rows.begin(), ex.nexus_rows.end(), [&](const CatalogRow& x) { return x.id == r.id; })) pool.push_back(&r);
     for (const CatalogRow* rp : pool) {
         const CatalogRow& r = *rp;
         if (r.hidden) continue;
-        if (ex.ps3_only && compat_of_row(r).ps5) continue;
-        if (ex.hide_programs && compat_of_row(r).needs_program) continue;
-        if (!ex.category.empty() && r.category != ex.category) continue;
+        if (favs && !is_favorite(ex, r.id)) continue;
+        if (!favs && ex.ps3_only && compat_of_row(r).ps5) continue;   // a favorite was chosen by the player: nothing hides it
+        if (!favs && ex.hide_programs && compat_of_row(r).needs_program) continue;
+        if (!favs && !ex.category.empty() && r.category != ex.category) continue;
         if (!ex.source.empty()) {
             const std::string kind = r.kind == "generated" ? "github" : r.kind;
             if (kind != ex.source) continue;
@@ -365,7 +419,8 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
         net = std::string("<div class=\"cstat\"><span class=\"net ") + (look ? "on" : "off") + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(look ? "ex.online.short" : "ex.offline.short")) + "</span></span></div>";
     }
     return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
-           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div>" + net + "<div class=\"cd\">" +
+           "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><span class=\"cfav" + std::string(is_favorite(s.ex, c.id) ? " on" : "") + "\" data-act=\"fav|" + html_escape(c.id) + "\" data-hint=\"" + html_escape(loc.tr(is_favorite(s.ex, c.id) ? "fav.remove" : "fav.add")) + "\">" +
+           ico(is_favorite(s.ex, c.id) ? "heart_on" : "heart") + "</span><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div>" + net + "<div class=\"cd\">" +
            html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
 }
 
@@ -374,7 +429,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
 std::string explore_grid_html(const AppState& s, const Localizer& loc) {
     const ExploreState& ex = s.ex;
     const bool nexus_wanted = ex.source != "github";
-    if (!ex.loaded && !(nexus_wanted && !ex.nexus_rows.empty())) {
+    if (!ex.loaded && ex.category != "fav" && !(nexus_wanted && !ex.nexus_rows.empty())) {
         if (ex.loading || ex.nexus_loading) return "<p class=\"muted exmsg\">" + html_escape(loc.tr("ex.loading")) + "</p>";
         return "<div class=\"exmsg\"><p>" + html_escape(loc.tr("ex.failed")) + "</p><div class=\"sbtns\">" + btn("primary", "cretry", "cards", ico("refresh") + html_escape(loc.tr("tryagain"))) + "</div></div>";
     }
@@ -384,6 +439,11 @@ std::string explore_grid_html(const AppState& s, const Localizer& loc) {
     // Empty spacers behave like cards in the wrapping row (same flex basis, no height), so the cards of a short last row keep the width of the others.
     if (!rows.empty())
         for (int i = 0; i < 8; ++i) h += "<div class=\"cardfill\"></div>";
+    if (ex.category == "fav") {   // the player's own list: nothing more to load from the website
+        if (!rows.empty()) return h;
+        const bool none = ex.fav_rows.empty();
+        return "<div class=\"exmsg\"><p class=\"muted\">" + html_escape(loc.tr(none ? "fav.none" : "ex.nothing")) + "</p><div class=\"sbtns\">" + btn("sec", none ? "ccat|" : "cclear", "cards", html_escape(loc.tr(none ? "fav.none.go" : "ex.clear"))) + "</div></div>";
+    }
     const bool filtered_empty = rows.empty() && !ex.nexus_loading;
     if (filtered_empty) {
         h += "<div class=\"exmsg\"><p class=\"muted\">" + html_escape(loc.tr("ex.nothing")) + "</p>";
@@ -599,6 +659,7 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         }
     // no account yet: Install is there all the same; it shows the steps of the key and then goes on by itself
     if (!nx.signed_in && !waiting && !blocked && !job && installed_files(s, c) == 0) go = btn("primary", "cinst|" + c.id, "side", ico("down") + html_escape(loc.tr("ex.install")));
+    if (head) go = favorite_button(s, loc, c.id, go.empty()) + go;
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
@@ -670,6 +731,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
     std::string go;
     if (can && failed.empty()) go = fully_covered(s, c) ? btn("sec", "cinstgo|" + c.id, "side", html_escape(loc.tr("sb.anyway"))) : btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c)));
+    if (head) go = favorite_button(s, loc, c.id, go.empty()) + go;
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>";
     if (job) {
@@ -771,10 +833,11 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
         return std::string("<span class=\"chip tgl") + (on ? " cur" : "") + "\" data-act=\"" + act + "\" data-nav=\"filters\" data-hint=\"" + html_escape(hint) + "\"><span class=\"cbx\">" +
                (on ? ico("check") : std::string()) + "</span>" + html_escape(label) + "</span>";
     };
-    h += "<div class=\"chips\">" + toggle("fps3", ex.ps3_only, loc.tr("ex.ps3only"), loc.tr("hint.fps3")) + toggle("fprog", ex.hide_programs, loc.tr("ex.hideprog"), loc.tr("hint.fprog"));
+    h += std::string("<div class=\"chips") + (cats.size() > 3 ? " many" : "") + "\">" + toggle("fps3", ex.ps3_only, loc.tr("ex.ps3only"), loc.tr("hint.fps3")) + toggle("fprog", ex.hide_programs, loc.tr("ex.hideprog"), loc.tr("hint.fprog"));
     h += "<span class=\"chip" + std::string(ex.category.empty() ? " cur" : "") + "\" data-act=\"ccat|\" data-nav=\"filters\">" + ico("grid") + html_escape(loc.tr("ex.all")) + "</span>";
     for (const auto& c : cats)
         h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + ico(category_icon(c)) + html_escape(category_label(loc, c)) + "</span>";
+    h += std::string("<span class=\"chip favc") + (ex.category == "fav" ? " cur" : "") + "\" data-act=\"ccat|fav\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("fav.filter.hint")) + "\">" + ico(ex.category == "fav" ? "heart_on" : "heart") + "<span class=\"fl\">" + html_escape(loc.tr("fav.filter")) + "</span></span>";
     h += "</div></div></div>";
     // the sources line went from above the list to its end: two rows of filters, and the cards get the height
     h += untested_line_html(s, loc);
@@ -859,6 +922,25 @@ std::string plan_row_html(const Localizer& loc, const PlanRow& r, size_t i, bool
     return coll_row(loc, i, r.name == kMergedModName ? loc.tr("merged.short") : r.name, r.version, cls, tag, link, have);
 }
 
+}  // namespace
+
+/// The player's own mods in Collections, with the place each has in the order; the search narrows them.
+std::string share_rows_html(const AppState& s, const Localizer& loc) {
+    const std::string want = fold_text(s.coll.q);
+    std::string h;
+    size_t at = 0;
+    for (const auto& m : s.lib.mods) {
+        if (m.made_by_manager || !m.extra.empty()) continue;
+        const size_t i = at++;
+        if (!want.empty() && fold_text(display_name(loc, m.name)).find(want) == std::string::npos && fold_text(m.name).find(want) == std::string::npos) continue;
+        h += coll_row(loc, i, m.name, m.version, m.on ? "on" : "off", loc.tr(m.on ? "coll.row.installed" : "coll.row.off"),
+                      m.update.empty() ? "" : "<span class=\"tag upd warnt\">" + html_escape(loc.tr("coll.row.update", {m.update})) + "</span>", m.name);
+    }
+    return h.empty() ? "<div class=\"cnone\">" + html_escape(loc.tr("coll.search.none", {s.coll.q})) + "</div>" : h;
+}
+
+namespace {
+
 std::string share_tab(const AppState& s, const Localizer& loc) {
     const CollectionsState& cs = s.coll;
     std::vector<const ModRow*> mine;
@@ -874,11 +956,10 @@ std::string share_tab(const AppState& s, const Localizer& loc) {
         return h + "<div class=\"cbtns\">" + btn("primary", "go|lib", "main", html_escape(loc.tr("coll.empty.go"))) + "</div>";
     }
     if (cs.share_text.empty()) {
-        h += "<h2 class=\"ch\">" + html_escape(plural(loc, "coll.mine", mine.size())) + "</h2><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.coop")) + " " + html_escape(loc.tr("coll.generate.note")) + "</p><div class=\"scroll clist\" id=\"listscroll\">";
-        for (size_t i = 0; i < mine.size(); ++i)
-            h += coll_row(loc, i, mine[i]->name, mine[i]->version, mine[i]->on ? "on" : "off", loc.tr(mine[i]->on ? "coll.row.installed" : "coll.row.off"),
-                          mine[i]->update.empty() ? "" : "<span class=\"tag upd warnt\">" + html_escape(loc.tr("coll.row.update", {mine[i]->update})) + "</span>", mine[i]->name);
-        h += "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div>";
+        h += "<h2 class=\"ch\">" + html_escape(plural(loc, "coll.mine", mine.size())) + "</h2><p class=\"small muted cnote\">" + html_escape(loc.tr("coll.coop")) + " " + html_escape(loc.tr("coll.generate.note")) + "</p>";
+        h += "<div class=\"csearch\"><div class=\"search" + std::string(cs.q.empty() ? " noq" : "") + "\" id=\"cqbox\">" + ico("search") + "<input type=\"text\" id=\"cq\" value=\"" + html_escape(cs.q) + "\" placeholder=\"" +
+             html_escape(loc.tr("coll.search")) + "\" data-nav=\"main\"/><div class=\"qx\" data-act=\"cqclear\" data-nav=\"main\" data-hint=\"" + html_escape(loc.tr("ex.search.clear")) + "\">" + ico("x") + "</div></div></div>";
+        h += "<div class=\"scroll clist\" id=\"listscroll\">" + share_rows_html(s, loc) + "</div><div class=\"cbtns\">" + btn("primary", "cshare", "main", html_escape(loc.tr("coll.generate"))) + "</div>";
         return h;
     }
     const bool redone = s.done_btn == "cshare";

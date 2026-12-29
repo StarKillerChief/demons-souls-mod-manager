@@ -386,7 +386,7 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
             spec.args.push_back("--program");
             spec.args.push_back(path_to_utf8(loc_.program_dir));
         }
-        spec.env = {{"PTBR_PROGRESS", "1"}, {"PYTHONIOENCODING", "utf-8"}};
+        spec.env = {{"PTBR_PROGRESS", "1"}, {"PYTHONIOENCODING", "utf-8"}, {"DES_MODS_DIR", path_to_utf8(loc_.mods_dir)}};
         double frac = 0;
         warnings.clear();
         ctx.report_step("generate", 45, 45, 0, 1, e.name);
@@ -441,6 +441,46 @@ Result<InstallOutcome> Manager::install_generated_unlocked(const EntryInstall& w
     if (!r.ok()) cleanup();
     else r->warnings = warnings;
     return r;
+}
+
+bool Manager::complete_movie_subtitles(const OpContext& ctx) {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::error_code ec;
+    const fs::path dll = loc_.program_dir / "avcodec-62.dll";
+    if (!loc_.program_found || !fs::is_regular_file(loc_.program_dir / "Soulbrandt.exe", ec) || !fs::is_regular_file(dll, ec)) return false;
+    const auto mod = std::find_if(state_.mods.begin(), state_.mods.end(), [](const auto& m) { return m.second.source.kind == "generated" && m.second.source.catalog == "ptbr"; });
+    if (mod == state_.mods.end() || !fs::is_directory(loc_.mods_dir / path_from_utf8(mod->first), ec)) return false;
+    // the newest pack that built the translation here
+    const fs::path root = loc_.manager_dir / "generated" / "ptbr";
+    fs::path script;
+    fs::file_time_type best{};
+    for (auto it = fs::directory_iterator(root, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        std::error_code e;
+        const auto t = fs::last_write_time(it->path(), e);
+        if (e || !it->is_directory(e)) continue;
+        if (const fs::path s = find_file_below(it->path(), "ptbr_soulbrandt.py", 4); !s.empty() && (script.empty() || t > best)) script = s, best = t;
+    }
+    if (script.empty()) return false;
+    const auto ours = read_text_file(script.parent_path() / "movie_subs" / "avcodec-62.dll");
+    const fs::path python = script.parent_path().parent_path().parent_path() / "python" / "python.exe";
+    if (!ours.ok() || !fs::is_regular_file(python, ec)) return false;
+    const uint64_t size = fs::file_size(dll, ec);
+    if (size == ours->size() && fs::exists(loc_.program_dir / "movie_subs" / "ptbr-mod.txt", ec))
+        if (const auto there = read_text_file(dll); there.ok() && there.value() == ours.value()) return false;   // in place
+    const std::string state = path_to_utf8(script.parent_path().parent_path().parent_path().filename()) + "|" + path_to_utf8(loc_.program_dir) + "|" + std::to_string(size) + "|" +
+                              std::to_string(fs::last_write_time(dll, ec).time_since_epoch().count());
+    const fs::path note = root / "subtitles-tried.txt";
+    if (const auto tried = read_text_file(note, 1u << 16); tried.ok() && tried.value() == state) return false;
+    IProcessRunner* runner = runner_unlocked();
+    if (!runner || running_unlocked()) return false;
+    write_file_atomic(note, state);
+    ProcessSpec spec;
+    spec.exe = python;
+    spec.cwd = script.parent_path();
+    spec.args = {"-I", "-X", "utf8", path_to_utf8(script), "legendas", "--program", path_to_utf8(loc_.program_dir)};
+    spec.env = {{"PYTHONIOENCODING", "utf-8"}, {"DES_MODS_DIR", path_to_utf8(loc_.mods_dir)}};
+    const auto run = runner->run(spec, [](const std::string&) {}, ctx.cancel);
+    return run.ok() && run->exit_code == 0;
 }
 
 // ------------------------------------------------------------------------------------------- installing from the catalog

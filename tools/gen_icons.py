@@ -107,6 +107,9 @@ def main():
     # the sort tabs and the categories in Explore
     star = [(8 + (6.6 if i % 2 == 0 else 2.8) * math.sin(math.radians(36 * i)), 8.5 - (6.6 if i % 2 == 0 else 2.8) * math.cos(math.radians(36 * i))) for i in range(11)]
     draw("star", [star], width=1.2)
+    heart = [(8 + 0.4 * 16 * math.sin(math.radians(t)) ** 3 * 1.0, 7.6 - 0.4 * (13 * math.cos(math.radians(t)) - 5 * math.cos(math.radians(2 * t)) - 2 * math.cos(math.radians(3 * t)) - math.cos(math.radians(4 * t)))) for t in range(0, 361, 6)]
+    draw("heart", [heart], width=1.3)
+    draw("heart_on", [heart], [heart], width=1.3)
     draw("grid", [[(x, y), (x + 4.6, y), (x + 4.6, y + 4.6), (x, y + 4.6), (x, y)] for x in (2.2, 9.2) for y in (2.2, 9.2)], width=1.2)
     draw("eye", [[(1.4 + 13.2 * i / 24, 8 - 4.6 * math.sin(math.pi * i / 24)) for i in range(25)], [(1.4 + 13.2 * i / 24, 8 + 4.6 * math.sin(math.pi * i / 24)) for i in range(25)], arc(8, 8, 2.1, 0, 360)], width=1.2)
     draw("gamepad", [arc(4.6, 8, 3.6, 90, 270) + arc(11.4, 8, 3.6, -90, 90) + [(4.6, 11.6)], [(3, 8), (6.2, 8)], [(4.6, 6.4), (4.6, 9.6)]], [arc(10.2, 9, 0.9, 0, 360), arc(12.3, 7.1, 0.9, 0, 360)], width=1.2)

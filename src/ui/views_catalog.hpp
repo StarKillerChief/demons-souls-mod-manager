@@ -50,6 +50,13 @@ std::string catalog_page_html(const AppState& s, const Localizer& loc, const std
 /// Everything below the tabs on the Explore tab.
 std::string explore_html(const AppState& s, const Localizer& loc);
 /// Only the cards (the part that changes while typing in the search box).
+bool is_favorite(const ExploreState& ex, const std::string& id);
+/// The heart that makes a mod a favorite, filled when it is one. The same button in Explore's panel and in the Library's.
+std::string favorite_button(const AppState& s, const Localizer& loc, const std::string& id, bool alone = false);   // alone = no other button beside it: with its word
+/// A favorite as one line of the settings file, and back (an empty id when the line cannot be read).
+std::string favorite_line(const CatalogRow& r);
+CatalogRow favorite_from_line(const std::string& line);
+std::string share_rows_html(const AppState& s, const Localizer& loc);
 std::string explore_grid_html(const AppState& s, const Localizer& loc);
 /// The entry whose panel is open (the first of the list before one is chosen), and only that panel.
 const CatalogRow* explore_selected(const AppState& s);

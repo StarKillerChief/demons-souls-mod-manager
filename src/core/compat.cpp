@@ -581,7 +581,7 @@ CompatReport analyze_compat(const CompatInput& in) {
         f.needs_external_program = true;
         f.reason = block ? "The package is a program or installer and has no files laid out like the game's. The manager never runs a mod's programs."
                          : "The package has game files and also a program; the manager installs the files and never runs the program.";
-        f.message_pt = block ? "Este mod vem como programa (instalador ou ferramenta) que roda fora do jogo. O Mod Manager não executa programas de mods."
+        f.message_pt = block ? "O arquivo é um programa para rodar no PC, fora do jogo, e não arquivos prontos do jogo. Por segurança, o Mod Manager não executa programas que vêm em mods."
                              : "Este mod traz um programa junto dos arquivos. O Mod Manager instala só os arquivos e nunca executa o programa.";
         f.button_pt = block ? "Abrir página do mod" : "";
         rep.findings.push_back(std::move(f));

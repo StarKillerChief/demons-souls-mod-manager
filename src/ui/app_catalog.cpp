@@ -82,6 +82,49 @@ void App::on_search_changed() {
     dirty_ = true;
 }
 
+void App::toggle_favorite(const std::string& id) {
+    if (id.empty()) return;
+    ExploreState& ex = state_.ex;
+    const auto at = std::find_if(ex.fav_rows.begin(), ex.fav_rows.end(), [&](const CatalogRow& r) { return r.id == id; });
+    const bool add = at == ex.fav_rows.end();
+    std::string name;
+    if (!add) {
+        name = at->name;
+        ex.page_rows.push_back(*at);   // the panel may be showing it: it stays findable for this run
+        ex.fav_rows.erase(std::find_if(ex.fav_rows.begin(), ex.fav_rows.end(), [&](const CatalogRow& r) { return r.id == id; }));
+    } else {
+        CatalogRow r;
+        if (const CatalogRow* known = find_catalog_row(ex, id)) r = *known;
+        else
+            for (const ModRow& m : state_.lib.mods)
+                if (m.catalog == id && r.id.empty()) {
+                    r.id = id, r.name = m.name, r.swatch = m.swatch, r.online = m.online ? "look" : "gameplay";
+                    r = favorite_from_line(favorite_line(r));
+                }
+        if (r.id.empty()) return;
+        name = r.name;
+        ex.fav_rows.insert(ex.fav_rows.begin(), std::move(r));
+    }
+    settings_.favs.clear();
+    for (const CatalogRow& r : ex.fav_rows) settings_.favs.push_back(favorite_line(r));
+    if (settings_save) settings_save(settings_);
+    const std::string focus = kb_focus_;
+    set_toast(loc_.tr(add ? "fav.added" : "fav.removed", {display_name(loc_, name)}));
+    rebuild_regions();
+    if (kb_mode_ && nav_.has_node(focus)) focus_node(focus);
+}
+
+void App::on_coll_search_changed() {
+    const std::string v = typed_text("cq");
+    if (v == state_.coll.q) return;
+    state_.coll.q = v;
+    if (Rml::Element* b = element("cqbox")) b->SetClass("noq", v.empty());
+    set_inner(element("listscroll"), share_rows_html(state_, loc_));
+    if (ctx_) ctx_->Update();
+    rebuild_nav();
+    dirty_ = true;
+}
+
 // --- installing from the catalog ------------------------------------------------------------------------------------
 
 void App::begin_catalog_install(const std::string& id) {
@@ -169,6 +212,9 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
                     show_error(res.error, {}, {}, {}, res.related);
                     state_.modal.error_retry = "cinstgo|" + id;
                     state_.modal.error_row = id;
+                    if (state_.modal.error.subject.empty() || res.name.empty()) state_.modal.error.subject = name;
+                    const AfterFailure fate = after_failure(ErrorCode(res.error.code));
+                    state_.modal.error_file = fate == AfterFailure::Useless ? "deleted" : fate == AfterFailure::Refetch ? "refetch" : be_.failed_file_kept() ? "kept" : "";
                     rebuild_regions();
                 }
                 refresh_library();
@@ -179,7 +225,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
             if (was_empty && res.problem.empty()) state_.first_done = true;
             refresh_library(res.name);
             std::string msg = loc_.tr("toast.installed", {res.name.empty() ? name : res.name});
-            if (!res.notes.empty()) msg += " " + res.notes.front();
+            if (!res.notes.empty() && res.warnings.empty()) msg += " " + res.notes.front();   // (with warnings the notes say the same again)
             set_toast(with_warnings(msg, res.warnings));
         },
         id, generated);
@@ -486,6 +532,10 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
         }
         rebuild_regions();
         if (const CatalogRow* r = find_catalog_row(ex, a1); r && r->kind == "nexus") nexus_fetch_detail(a1);
+        return true;
+    }
+    if (k == "fav") {
+        toggle_favorite(a1);
         return true;
     }
     if (k == "ccat") {

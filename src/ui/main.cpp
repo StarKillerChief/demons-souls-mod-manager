@@ -89,7 +89,7 @@ std::vector<std::string> utf8_args(int argc, char** argv) {
 
 AppSettings load_settings(const fs::path& file) {
     AppSettings s;
-    auto text = read_text_file(file, 1u << 16);
+    auto text = read_text_file(file, 1u << 20);
     if (!text.ok()) return s;
     std::istringstream in(text.value());
     std::string line;
@@ -104,6 +104,7 @@ AppSettings load_settings(const fs::path& file) {
         else if (k == "fog_paused") s.fog_paused = v == "1";
         else if (k == "play_ask") s.play_ask = v != "0";
         else if (k == "nexus_offered") s.nexus_offered = v == "1";
+        else if (k == "fav") s.favs.push_back(v);
         else if (k == "clash_ok" && v.find('|') != std::string::npos) s.clash_ok.insert(v);
     }
     return s;
@@ -114,6 +115,7 @@ void save_settings(const fs::path& file, const AppSettings& s) {
     fs::create_directories(file.parent_path(), ec);
     std::string clash;
     for (const auto& c : s.clash_ok) clash += "clash_ok=" + c + "\n";
+    for (const auto& f : s.favs) clash += "fav=" + f + "\n";
     write_file_atomic(file, "lang=" + s.lang + "\nprogram_dir=" + s.program_dir + "\nsetup_done=" + (s.setup_done ? "1" : "0") + "\nfog_paused=" + (s.fog_paused ? "1" : "0") + "\nplay_ask=" + (s.play_ask ? "1" : "0") + "\nnexus_offered=" + (s.nexus_offered ? "1" : "0") + "\n" + clash);
 }
 
@@ -1346,7 +1348,7 @@ int snapshot_nexus_window(const Args& a, const fs::path& assets, const std::stri
     const std::string note = pt ? "(página do Nexus)\nAparece aqui como o Nexus envia. O Mod Manager não muda nem clica em nada."
                                 : "(the Nexus page)\nShown here as Nexus sends it. The Mod Manager changes and clicks nothing.";
     const ChromeImage img = render_nexus_chrome(flow.view(s), state == "signin" ? "https://users.nexusmods.com" : "https://www.nexusmods.com", W, H, scale,
-                                                assets / "fonts", note);
+                                                assets / "fonts", note, state == "card");
     SDL_Surface* surf = img.rgba.empty() ? nullptr : SDL_CreateSurfaceFrom(img.width, img.height, SDL_PIXELFORMAT_RGBA32, const_cast<uint8_t*>(img.rgba.data()), img.width * 4);
     const bool saved = surf && save_surface(surf, out);
     if (surf) SDL_DestroySurface(surf);

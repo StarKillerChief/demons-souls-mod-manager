@@ -40,8 +40,11 @@ public:
     Layout layout(HDC dc, const NexusView& v, int width, int height) const;
     /// Everything but the buttons and the page (the question is drawn in the page's place).
     void paint(HDC dc, const Layout& l, const NexusView& v, const std::string& address) const;
+    /// The card that says how the controller points and clicks, shown over the page for a moment.
+    SIZE card_size(HDC dc, const NexusView& v) const;
+    void paint_card(HDC dc, const RECT& r, const NexusView& v) const;
     static constexpr int kCount = 6;
-    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Close, and in the question 4 Go on, 5 Stop: the controller's button (when one is in use; Back has none), the icon, the text.
+    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Close, and in the question 4 Go on, 5 Stop: the controller's button (when one is in use; Back has none) or the icon, then the text.
     void button(HDC dc, const RECT& r, const NexusView& v, int which, bool focused, bool pressed) const;
 
 private:

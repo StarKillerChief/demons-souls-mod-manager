@@ -102,6 +102,7 @@ struct Modal {
     std::string error_problem;          // Error: the problem code of an installed-but-unusable mod ("program", ...)
     std::vector<std::string> error_related;   // Error: links / names the core attached
     std::string error_row;              // Error: the catalog entry it is about ("" = none): "open the page" buttons point at it
+    std::string error_file;             // Error: the download that failed: "kept" (a button deletes it) | "deleted" | "" = none to speak of
     std::string error_retry;            // Error: the action that tries the same thing again ("" = nothing to retry)
     std::string input;                  // RestoreNew / NewGroup / CatalogSources: the typed text
     std::string note;                   // what went wrong with the last attempt (a one-line dialog)
@@ -133,6 +134,7 @@ struct ExploreState {
     bool offline_copy = false;          // the network failed and a saved copy is shown
     // Nexus Mods: what the last search returned (one page at a time; "Load more" asks for the next)
     std::vector<CatalogRow> nexus_rows;
+    std::vector<CatalogRow> fav_rows;   // the player's favorites, newest first: what the card needs is kept, so they show without a search
     std::vector<CatalogRow> page_rows;  // Nexus pages opened from the Library's "Mod page" tab (kept out of the Explore grid)
     bool nexus_loaded = false;
     bool nexus_loading = false;
@@ -152,6 +154,7 @@ struct CollectionsState {
     std::string share_text;
     int share_mods = 0;
     int again = 0;                      // "Generate again" answered: 1 = the same code (the same mods), 2 = a new one
+    std::string q;                      // the search over the player's own mods
     double copied_left = 0;             // "Copied" is shown on the Copy button while this runs (seconds)
     PlanView plan;
     std::string plan_source;            // "code" | "file" | "catalog"

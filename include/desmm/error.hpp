@@ -75,6 +75,14 @@ enum class ErrorCode : int {
     ConvertDamaged = 82,     // the package's own patch, data.json or list cannot be used: nothing is built
 };
 
+/// What a downloaded file is good for after its installation failed with this error.
+enum class AfterFailure {
+    Keep,      // the cause may go away: trying again uses the same file
+    Refetch,   // the file came damaged: it goes, and trying again downloads it afresh
+    Useless,   // the same file would always fail: it goes
+};
+AfterFailure after_failure(ErrorCode code);
+
 /// Stable identifier such as "archive.unsafe_path"; never changes once published.
 const char* code_name(ErrorCode code);
 

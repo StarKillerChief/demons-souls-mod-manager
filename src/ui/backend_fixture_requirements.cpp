@@ -84,6 +84,21 @@ void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
         if (screen == "req-collection-hand") p.steps.erase(p.steps.begin(), p.steps.begin() + 2), p.others = {item(0, "Ferramenta de exemplo", "external")};
     }
     if (screen == "req-library") set_missing_requirement("Armas rebalanceadas (exemplo)");
+    if (screen.rfind("req-failed", 0) == 0) {   // req-failed (never works), -kept (may work later), -random (our own randomizer is offered)
+        QueueUi q;
+        q.active = q.failed = q.failed_main = true;
+        q.total = q.mods = 1;
+        q.failed_name = screen == "req-failed-random" ? "Item Randomizer (exemplo)" : "Mod de exemplo";
+        q.lines = {{q.failed_name, true, "failed", 0, false}};
+        q.failed_error.code = screen == "req-failed-kept" ? 21 : 80;
+        q.failed_error.subject = q.failed_name;
+        q.failed_error.message = "Sample.";
+        q.failed_error.detail_pt = screen == "req-failed-random" ? "O arquivo é um programa para rodar no PC, fora do jogo, e não arquivos prontos do jogo. Por segurança, o Mod Manager não executa programas que vêm em mods."
+                                                                 : "Isto é um save de PS3, não um mod. O Mod Manager não instala saves.";
+        q.failed_final = screen != "req-failed-kept";
+        q.failed_file = q.failed_final ? "deleted" : "kept";
+        sample_queue = q;
+    }
     if (screen == "req-manual") {
         QueueUi q;
         q.active = true;
@@ -98,6 +113,10 @@ void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
 
 std::vector<std::string> FixtureBackend::requirement_steps(const std::string& screen) const {
     if (screen == "req-library") return {"sel|Armas rebalanceadas (exemplo)"};
+    if (screen.rfind("req-failed", 0) == 0) return {"queueshow"};
+    if (screen == "req-fav") return {"go|explore", "fav|nexus-3096", "fav|nexus-2210", "bsel|nexus-3096"};
+    if (screen == "req-fav-only") return {"go|explore", "fav|nexus-3096", "fav|nexus-2210", "ccat|fav"};
+    if (screen == "req-fav-none") return {"go|explore", "ccat|fav"};
     if (screen == "req-queue") return {"queueshow"};
     if (screen == "req-manual") return {"queueshow|manual"};
     if (screen == "req-soulbrandt") return {"go|explore", "bsel|nexus-192"};
