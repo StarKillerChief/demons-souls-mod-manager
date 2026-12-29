@@ -24,6 +24,7 @@ enum class ModalKind {
     Play,             // "Play now?": how many mods are on
     Reinstall,        // arg = mod
     Clash,            // two mods that cannot be on together (arg, install_name; input = the reason): which one stays?
+    Gone,             // mods whose folder was deleted outside the manager (LibraryView::gone); pick = 1 when they are being put back
     WrongGame,        // arg = mod just installed with nothing in it for the PS3 game; pick = 1 when its page speaks of the PS5
     InstallVariants,  // the archive holds several versions: pick one (install_path, variants, pick)
     RestoreNew,       // name the point
@@ -224,6 +225,7 @@ struct AppState {
     ReqState req;
     ReportState rep;
     UpdatesState upd;
+    bool toast_bad = false;             // something was not done: in red
     bool toast_check = false;           // the footer message carries a check mark
     Screen screen = Screen::Library;
     bool show_stepper = false;          // first run: "1 Find the game / 2 Your mods"

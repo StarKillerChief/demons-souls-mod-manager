@@ -17,7 +17,7 @@ enum class PadFamily { Generic, Xbox, PS3, PS4, PS5, Nintendo };
 /// The "Button icons" setting. Auto follows the last used device and the connected controller family.
 enum class GlyphStyle { Auto, Xbox, PlayStation, Nintendo, KeyboardMouse };
 
-enum class Key { Other, Up, Down, Left, Right, Enter, Space, Escape, Backspace, Tab, PageUp, PageDown, Home, End, R, F, O, V, U };
+enum class Key { Other, Up, Down, Left, Right, Enter, Space, Escape, Backspace, Tab, PageUp, PageDown, Home, End, R, F, O, V, U, F5 };
 enum class PadButton { South, East, West, North, Back, Start, LeftShoulder, RightShoulder, DpadUp, DpadDown, DpadLeft, DpadRight, LeftStick, RightStick };
 enum class PadAxis { LeftX, LeftY, TriggerLeft, TriggerRight, RightY };
 

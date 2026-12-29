@@ -64,7 +64,7 @@ namespace {
 constexpr UINT kDie = WM_APP + 1;
 constexpr const wchar_t* kClass = kNexusWindowClass;
 constexpr UINT_PTR kPointer = 1;   // the timer that moves the pointer while a stick is pushed
-enum { kBack = 101, kReload = 102, kOpen = 103, kClose = 104 };
+enum { kBack = 101, kReload = 102, kOpen = 103, kClose = 104, kKeep = 105, kStop = 106 };
 
 std::string take(LPWSTR s) {
     std::string out = narrow(s);
@@ -82,7 +82,7 @@ struct Page : std::enable_shared_from_this<Page> {
     Chrome chrome;
     NexusView view;
     HWND hwnd = nullptr;
-    HWND buttons[4] = {};
+    HWND buttons[Chrome::kCount] = {};
     WNDPROC button_proc = nullptr;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> web;
@@ -96,6 +96,8 @@ struct Page : std::enable_shared_from_this<Page> {
     bool pad_options = false, mouse_held = false, ticking = false;
     float stick_x = 0, stick_y = 0, scroll_y = 0, dpad_y = 0, left_x = 0, left_y = 0, left_wheel = 0;
     ULONGLONG last_tick = 0;
+    int ask_at = 0;            // in the question: 0 go on, 1 stop
+    bool ask_moved = false;    // the stick has to come back before it moves the choice again
 
     void log(const std::string& line) const {
         if (opt.log) opt.log(line);
@@ -104,6 +106,15 @@ struct Page : std::enable_shared_from_this<Page> {
     bool may_download(const std::string& url) const { return opt.download_allowed ? opt.download_allowed(url) : nexus_download_allowed(url); }
     void fail(const std::string& why) {
         if (!dead) ev.on_failed(why);
+    }
+
+    /// The program is in front again, with the keyboard: hiding a window alone leaves it to Windows who comes next, and a
+    /// controller is only listened to in the window in front. Nothing is taken from another program.
+    void give_back() {
+        const HWND owner = static_cast<HWND>(opt.owner);
+        if (!owner || opt.off_screen || !hwnd || GetForegroundWindow() != hwnd) return;
+        SetForegroundWindow(owner);
+        SetFocus(owner);
     }
 
     void destroy() {
@@ -133,23 +144,47 @@ struct Page : std::enable_shared_from_this<Page> {
     void arrange() {
         if (!hwnd) return;
         const Chrome::Layout l = current_layout();
-        const RECT* rects[4] = {&l.back, &l.reload, &l.open, &l.close};
-        for (int i = 0; i < 4; ++i)
-            if (buttons[i]) MoveWindow(buttons[i], rects[i]->left, rects[i]->top, rects[i]->right - rects[i]->left, rects[i]->bottom - rects[i]->top, TRUE);
+        const RECT* rects[Chrome::kCount] = {&l.back, &l.reload, &l.open, &l.close, &l.keep, &l.stop};
+        for (int i = 0; i < Chrome::kCount; ++i) {
+            if (!buttons[i]) continue;
+            MoveWindow(buttons[i], rects[i]->left, rects[i]->top, rects[i]->right - rects[i]->left, rects[i]->bottom - rects[i]->top, TRUE);
+            ShowWindow(buttons[i], (i >= 4) == view.asking() ? SW_SHOWNA : SW_HIDE);
+        }
         if (controller) controller->put_Bounds(l.page);
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 
+    /// The question takes the page's place; the page goes on behind it (and so does the download).
+    void ask_changed() {
+        const bool on = view.asking();
+        if (controller) controller->put_IsVisible(on ? FALSE : TRUE);
+        release_mouse();
+        stick_x = stick_y = scroll_y = dpad_y = 0;
+        if (on) ask_moved = true, choose(0);
+        else if (!opt.off_screen) {
+            SetFocus(hwnd);
+            if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+    }
+
+    void choose(int at) {
+        ask_at = at;
+        if (!opt.off_screen) SetFocus(buttons[4 + at]);
+        for (int i = 4; i < 6; ++i) InvalidateRect(buttons[i], nullptr, FALSE);
+    }
+
     void apply(const NexusView& v) {
+        const bool asked = view.asking();
         view = v;
         view.pad = pad;
         view.pad_options = pad_options;
         view.can_back = can_back;
         if (!hwnd) return;
         SetWindowTextW(hwnd, widen(v.title).c_str());
-        const std::string* labels[4] = {&v.back, &v.reload, &v.open_browser, &v.close};
-        for (int i = 0; i < 4; ++i) SetWindowTextW(buttons[i], widen(*labels[i]).c_str());   // the accessible names too
+        const std::string* labels[Chrome::kCount] = {&v.back, &v.reload, &v.open_browser, &v.close, &v.ask_keep, &v.ask_stop};
+        for (int i = 0; i < Chrome::kCount; ++i) SetWindowTextW(buttons[i], widen(*labels[i]).c_str());   // the accessible names too
         arrange();
+        if (asked != view.asking()) ask_changed();
     }
 
     void navigate(const std::string& url) {
@@ -209,6 +244,13 @@ struct Page : std::enable_shared_from_this<Page> {
     void pad_button(PadButton b, bool down, PadFamily f) {
         if (dead) return;
         if (down) note_pad(f);
+        if (view.asking()) {
+            if (!down) return;
+            if (b == PadButton::DpadLeft || b == PadButton::DpadRight || b == PadButton::DpadUp || b == PadButton::DpadDown) return choose(b == PadButton::DpadRight || b == PadButton::DpadDown);
+            const int id = b == PadButton::East ? kKeep : b == PadButton::South ? kKeep + ask_at : 0;
+            if (id) PostMessageW(hwnd, WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), 0);
+            return;
+        }
         if (b == PadButton::South) {
             if (!down) return release_mouse();
             if (in_front() && pointer_here() && !mouse_held) {
@@ -229,6 +271,12 @@ struct Page : std::enable_shared_from_this<Page> {
     void pad_axis(PadAxis a, float v, PadFamily f) {
         if (dead) return;
         if (std::abs(v) > 0.5f) note_pad(f);
+        if (view.asking()) {
+            if (a != PadAxis::LeftX) return;
+            if (std::abs(v) < 0.3f) ask_moved = false;
+            else if (std::abs(v) > 0.6f && !ask_moved) ask_moved = true, choose(v > 0);
+            return;
+        }
         if (a == PadAxis::LeftX) stick_x = v;
         else if (a == PadAxis::LeftY) stick_y = v;
         else if (a == PadAxis::RightY) scroll_y = v;
@@ -310,6 +358,8 @@ struct Page : std::enable_shared_from_this<Page> {
             ev.on_open_in_browser();
         } else if (id == kClose) {
             ev.on_close();
+        } else if (id == kKeep || id == kStop) {
+            ev.on_ask(id == kStop);
         }
     }
 
@@ -587,6 +637,10 @@ struct Page : std::enable_shared_from_this<Page> {
         auto* p = reinterpret_cast<Page*>(GetWindowLongPtrW(GetParent(h), GWLP_USERDATA));
         if (!p) return DefWindowProcW(h, m, w, l);
         if (m == WM_GETDLGCODE) return DLGC_WANTALLKEYS;
+        if (p->view.asking() && m == WM_KEYDOWN) {
+            if (w == VK_TAB || w == VK_LEFT || w == VK_RIGHT) return p->choose(1 - p->ask_at), 0;
+            if (w == VK_ESCAPE) return p->command(kKeep), 0;
+        }
         if (m == WM_KEYDOWN && w == VK_TAB) {
             for (int i = 0; i < 4; ++i)
                 if (p->buttons[i] == h) p->focus_step(i, GetKeyState(VK_SHIFT) < 0);
@@ -631,8 +685,8 @@ struct Page : std::enable_shared_from_this<Page> {
             case WM_DRAWITEM: {
                 const auto* d = reinterpret_cast<const DRAWITEMSTRUCT*>(l);
                 const int i = int(d->CtlID) - kBack;
-                if (i >= 0 && i < 4)
-                    p->chrome.button(d->hDC, d->rcItem, p->view, i, (d->itemState & ODS_FOCUS) != 0, (d->itemState & ODS_SELECTED) != 0);
+                if (i >= 0 && i < Chrome::kCount)
+                    p->chrome.button(d->hDC, d->rcItem, p->view, i, i >= 4 ? i - 4 == p->ask_at : (d->itemState & ODS_FOCUS) != 0, (d->itemState & ODS_SELECTED) != 0);
                 return TRUE;
             }
             case WM_COMMAND:
@@ -659,6 +713,7 @@ struct Page : std::enable_shared_from_this<Page> {
                 return 0;
             case WM_ACTIVATE:
                 if (LOWORD(w) == WA_INACTIVE) p->release_mouse();
+                else if (p->view.asking() && !p->dead) return p->choose(p->ask_at), 0;   // the keyboard goes back to the question
                 return DefWindowProcW(h, m, w, l);
             case WM_SYSCOMMAND:   // the program goes down with it: a window above it cannot be minimised alone
                 if ((w & 0xFFF0) == SC_MINIMIZE && p->opt.owner) {
@@ -723,7 +778,7 @@ struct Page : std::enable_shared_from_this<Page> {
         const auto dpi_for = reinterpret_cast<DpiFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow")));
         chrome.set_scale(float(dpi_for ? dpi_for(hwnd) : UINT(GetDeviceCaps(dc, LOGPIXELSX))) / 96.f);
         ReleaseDC(hwnd, dc);
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < Chrome::kCount; ++i) {
             buttons[i] = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, hwnd,
                                          reinterpret_cast<HMENU>(static_cast<INT_PTR>(kBack + i)), GetModuleHandleW(nullptr), nullptr);
             if (!buttons[i]) return false;
@@ -767,6 +822,7 @@ public:
         // torn down from the message loop: this may be running inside one of the page's own events
         page_->release_mouse();
         page_->dead = true;
+        page_->give_back();
         if (page_->download) page_->download->Cancel();
         ShowWindow(page_->hwnd, SW_HIDE);
         PostMessageW(page_->hwnd, kDie, 0, 0);

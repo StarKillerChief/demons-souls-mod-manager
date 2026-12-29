@@ -50,6 +50,8 @@ public:
     SetupInfo choose_program(const std::string& dir) override;
     bool game_running() override;
     bool load_library(LibraryView& out, ErrorInfo& err) override;
+    std::string library_stamp() override;
+    void forget_missing() override;
     OpResult set_enabled(const std::string& name, bool on) override;
     OpResult move(const std::string& name, int how, unsigned amount) override;
     OpResult set_meta(const std::string& name, const MetaChange& change) override;

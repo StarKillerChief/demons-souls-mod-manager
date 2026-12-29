@@ -597,6 +597,10 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     const bool ready = staged || convert;   // the files are in a folder already: nothing to extract
 
     // 4. a restore point of the folder as it is
+    // the player deleted the folder, and it is being put back: the order still has its line, so its place and state are kept
+    bool kept_line = false;
+    if (rq.replace && !exists)
+        if (auto before = order_unlocked(); before.ok()) kept_line = std::find(before->dropped.begin(), before->dropped.end(), name) != before->dropped.end();
     const std::string reason = !rq.reason.empty() ? rq.reason : (exists ? "update" : "install");
     const std::string label = reason == "variant" ? "Before changing the version of " + name
                               : reason == "reinstall" ? "Before reinstalling " + name
@@ -687,7 +691,7 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     bool on = false;
     for (const OrderEntry& e : next)
         if (e.name == name) on = e.on;
-    if (!exists) {
+    if (!exists && !kept_line) {
         auto a1 = order_set_enabled(next, name, rq.enable);
         if (!a1.ok()) return a1.error();
         auto a2 = order_move(a1.value(), name, MoveSpec{rq.new_at_top ? MoveSpec::Kind::Top : MoveSpec::Kind::Bottom, 0});

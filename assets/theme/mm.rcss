@@ -154,6 +154,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic { display: inline-block; width: 16dp; height: 16dp; image-color: #d6c9ab; vertical-align: middle; }
 .ic-plus { decorator: image(../icons/plus.png); }
 .ic-refresh { decorator: image(../icons/refresh.png); }
+.ic-update { decorator: image(../icons/update.png); }
 .ic-back { decorator: image(../icons/back.png); }
 .ic-search { decorator: image(../icons/search.png); }
 .ic-down { decorator: image(../icons/down.png); }
@@ -255,6 +256,13 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .switch .knob { display: none; }
 .switch.on .knob { display: block; position: absolute; left: 3dp; top: 3dp; width: 14dp; height: 14dp; decorator: image(../icons/check.png); image-color: #efe3c4; }
 .switch.locked { cursor: default; opacity: 0.5; }
+.swc { display: flex; flex-direction: column; align-items: center; flex: none; width: 60dp; margin-left: 20dp; }   /* a mod's check box, its button and its state */
+.swc .swb { display: block; position: relative; height: 24dp; width: 24dp; }
+.swc .switch { margin: 0; }
+.swc .okey { display: none; position: absolute; left: -36dp; top: 0; width: 28dp; height: 24dp; }
+#win.pad .row.kb .okey { display: block; }
+.swc .swl { font-size: 12dp; line-height: 14dp; margin-top: 3dp; color: #b9d19c; white-space: nowrap; }
+.row.off .swl { color: #bdb59b; }
 .rowbar { display: flex; flex-direction: row; align-items: center; font-size: 13.5dp; color: #b0a58c; margin-top: 4dp; max-width: 320dp; }
 .rowbar span { margin-left: 8dp; }
 
@@ -635,6 +643,8 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .row.merged { border-left: 3dp #8b8370; }
 .row.merged .num { color: #a8a088; width: 24dp; }
 .toastc .tmsg { flex: 1 1 0; min-width: 120dp; font-size: 15dp; color: #b9d19c; word-break: break-word; white-space: pre-line; line-height: 1.3; padding-top: 2dp; }
+.toastc.bad { border-left-color: #c0392f; }
+.toastc.bad .tmsg { color: #f2a89e; }
 .toastc .jb { flex: none; margin-left: 8dp; }
 .codebox { cursor: pointer; }
 
@@ -1147,8 +1157,19 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .side .ptitle .by .link { margin: 0; padding: 2dp 1dp; }
 .side .ptitle .by .pg2 { display: block; margin-top: 1dp; }
 .coopb .oms { display: none; }
+.coopb .cbtns { flex: none; display: flex; flex-direction: row; align-items: center; }
+#win.narrow .coopb .rll { display: none; }
+#win.narrow .coopb .relist .ic { margin-right: 0; }
+#win.tiny .coopb .rll { display: inline; }
+#win.tiny .coopb .relist .ic { margin-right: 7dp; }
+#win.tiny .coopb .cbtns { flex-direction: column; align-items: stretch; }
+#win.tiny .coopb .cbtns .btn { text-align: left; }
+#win.tiny .coopb .cbtns .relist { margin-bottom: 6dp; }
+#win.tiny.pad .coopb .cbtns .ic { display: none; }
+#win.tiny.pad .coopb .cbtns .btn { padding-top: 3dp; padding-bottom: 3dp; }
+.gonelist { margin: 0 0 14dp 0; }
 .coopb .btn .stk { margin-right: 8dp; vertical-align: middle; }
-#win.narrow .coopb .oml { display: none; } #win.narrow .coopb .oms { display: inline; }
+#win.narrow .coopb .oml, #win.pad .coopb .oml { display: none; } #win.narrow .coopb .oms, #win.pad .coopb .oms { display: inline; }
 #win.narrow .coopb { padding: 6dp 12dp; } #win.narrow .coopb .cbh { font-size: 13dp; } #win.narrow .coopb .cbd { font-size: 13dp; } #win.narrow .coopb .btn { padding: 5dp 7dp; margin-left: 6dp; } #win.narrow .coopb .cbn { margin-right: 9dp; padding-right: 9dp; }
 /* ---- one big button across the list: Restore's "create", with what it does ---- */
 .actions .btn.rndbig.wide { display: flex; flex: 1 1 auto; margin-right: 0; padding: 8dp 18dp 9dp 14dp; white-space: normal; }

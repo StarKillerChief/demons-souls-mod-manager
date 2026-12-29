@@ -446,6 +446,13 @@ OpResult FixtureBackend::fix(const std::string& name, const ProgressFn&, const s
 OpResult FixtureBackend::reinstall(const std::string& name, const ProgressFn& progress, const std::atomic<bool>*) {
     for (const char* step : {"snapshot", "extract", "swap", "finish"})
         if (progress) progress({step, 50, 1, 2, ""});
+    for (size_t i = 0; i < deleted_.size(); ++i)
+        if (deleted_[i].name == name) {
+            lib_.mods.push_back(deleted_[i]);
+            deleted_.erase(deleted_.begin() + long(i));
+            lib_.gone.erase(std::remove_if(lib_.gone.begin(), lib_.gone.end(), [&](const GoneMod& g) { return g.name == name; }), lib_.gone.end());
+            break;
+        }
     OpResult r;
     r.name = name;
     return r;

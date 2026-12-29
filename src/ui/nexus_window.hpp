@@ -33,6 +33,9 @@ struct NexusView {
     bool can_back = false;         // the page has one before it (known by the window itself)
     bool pad_options = false;      // a PS4 / PS5 pad: its Start is called Options
     std::string hint_move, hint_click, hint_scroll;   // what the sticks and the confirm button do (only with a controller)
+    // closing in the middle of something asks first; shown over the page while `ask_title` is not empty
+    std::string ask_title, ask_name, ask_body, ask_keep, ask_stop;
+    bool asking() const { return !ask_title.empty(); }
     bool operator==(const NexusView& o) const;
 };
 
@@ -50,6 +53,7 @@ public:
     virtual void on_open_external(const std::string& url) = 0;
     virtual void on_open_in_browser() = 0;                 // the footer button
     virtual void on_close() = 0;                           // the footer button, the close button, Esc
+    virtual void on_ask(bool /*stop*/) {}                  // the answer to the question in the view: stop, or go on
     virtual void on_failed(const std::string& why) = 0;    // no runtime, it did not start, or the page did not load
 };
 

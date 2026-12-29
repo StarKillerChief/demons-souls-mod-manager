@@ -219,6 +219,16 @@ TEST(reinstall_puts_the_same_version_back_from_the_kept_archive_and_keeps_order_
     CHECK_EQ(env.mgr().state()->mods["Mod"].version, std::string("1.4"));   // same version, same source
     CHECK_EQ(env.mgr().state()->mods["Mod"].source.kind, std::string("file"));
     CHECK_EQ(env.mgr().restore_points()->back().reason, std::string("reinstall"));
+    // the player deleted the folder: the order still names it until it is forgotten, and the kept copy brings it back in its place
+    fs::remove_all(env.mods() / "Mod");
+    CHECK_EQ(env.mgr().order()->dropped.size(), size_t(1));
+    CHECK(env.mgr().reinstall_plan("Mod")->possible);
+    CHECK_OK(env.mgr().reinstall("Mod"));
+    CHECK(env.mgr().order()->dropped.empty() && env.mgr().order()->file[0].on);
+    fs::remove_all(env.mods() / "Mod");
+    CHECK_OK(env.mgr().forget_missing());
+    CHECK(env.mgr().order()->dropped.empty() && env.mgr().order()->file.empty());
+    CHECK_OK(env.mgr().reinstall("Mod"));
     // nothing to put back: the manager did not install this one, or the kept copy is gone with no release to fetch
     CHECK(!env.mgr().reinstall_plan("Nobody")->possible);
     CHECK_ERR(env.mgr().reinstall("Nobody"), ErrorCode::NotFound);

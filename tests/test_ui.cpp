@@ -763,6 +763,52 @@ TEST(collections_copy_takes_the_whole_code_and_paste_reads_it_back) {
     CHECK(app.state().coll.error.find("Não há nada copiado") != std::string::npos);
 }
 
+TEST(ui_a_message_about_something_not_done_is_red) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    AppState s;
+    s.toast = "x";
+    CHECK(view_toast(s, l).find("toastc bad") == std::string::npos);
+    s.toast_bad = true;
+    CHECK(view_toast(s, l).find("toastc bad") != std::string::npos);
+}
+
+TEST(ui_a_mod_deleted_in_explorer_leaves_the_list_and_is_told_once) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    FixtureBackend fb(Fixture::Library);
+    AppSettings set;
+    set.setup_done = true;
+    App app(fb, l, set, Platform{}, true);
+    const auto settle = [&] { for (int i = 0; i < 6; ++i) app.update(0.05); };
+    const auto listed = [&](const std::string& n) { return std::any_of(app.state().lib.mods.begin(), app.state().lib.mods.end(), [&](const ModRow& m) { return m.name == n; }); };
+    app.start();
+    settle();
+    const std::string a = app.state().lib.mods[0].name, b = app.state().lib.mods[1].name;
+    fb.delete_folder(a);   // in Explorer; coming back to the window is enough
+    app.set_window_active(false);
+    app.set_window_active(true);
+    settle();
+    CHECK(!listed(a));
+    CHECK(app.state().modal.kind == ModalKind::Gone);
+    CHECK(view_modal(app.state(), l).find("data-act=\"goneback\"") != std::string::npos);
+    app.dispatch("goneback");
+    settle();
+    CHECK(listed(a) && fb.forgets == 0 && app.state().modal.kind == ModalKind::None);
+    fb.delete_folder(b, "");   // nothing kept: no button to put it back; another tab and back is enough too
+    app.dispatch("go|explore");
+    app.dispatch("go|lib");
+    settle();
+    CHECK(!listed(b) && app.state().modal.kind == ModalKind::Gone);
+    CHECK(view_modal(app.state(), l).find("goneback") == std::string::npos);
+    app.dispatch("close");
+    settle();
+    CHECK_EQ(fb.forgets, 1);
+    app.dispatch("refreshlib");
+    settle();
+    CHECK(app.state().modal.kind == ModalKind::None && app.state().done_btn == "refreshlib");
+}
+
 TEST(ui_a_video_its_owner_keeps_on_youtube_says_so_and_opens_there) {
     using namespace desmm::ui;
     CHECK(video_refused_by_owner("youtube: error 150") && video_refused_by_owner("youtube: error 101"));
@@ -978,12 +1024,12 @@ TEST(ui_the_footer_carries_the_fog_switch_and_the_windows_setting_locks_it) {
     CHECK(view_foot(s, l).find("data-act=\"fogtog\"") != std::string::npos);
     s.fog_paused = true;
     CHECK(view_foot(s, l).find("Névoa: pausada") != std::string::npos);
-    for (const char* pad : {"ps", "xbox"}) {   // with a controller: the same bar on every screen, the fog on its own button, no "Options + ..." list
+    for (const char* pad : {"ps", "xbox"}) {   // with a controller: the same bar on every screen, no "Options + ..." list
         for (Screen sc : {Screen::Library, Screen::Explore, Screen::Collections, Screen::Restore}) {
             s.prompt = pad;
             s.screen = sc;
             const std::string b = view_foot(s, l);
-            CHECK(b.find(std::string(pad) == "ps" ? ">R3<" : ">RS<") != std::string::npos);
+            CHECK(b.find(std::string(pad) == "ps" ? ">R3<" : ">RS<") == std::string::npos);   // R3 reads the list again; the fog is on the quick menu
             CHECK(b.find("data-act=\"fogtog\"") != std::string::npos && b.find("data-act=\"help\"") != std::string::npos);
             CHECK(b.find("data-act=\"openmods\"") == std::string::npos && b.find("data-act=\"about\"") == std::string::npos);
         }

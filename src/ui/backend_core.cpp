@@ -227,6 +227,26 @@ bool holds_textures(const ModInfo& m) {
 
 // --- the library ----------------------------------------------------------------------------------------------------
 
+std::string CoreBackend::library_stamp() {
+    Manager* m = mgr(nullptr);
+    if (!m) return {};
+    const fs::path& dir = m->where().mods_dir;
+    std::string s;
+    auto add = [&s](const std::string& name, const fs::path& p) {
+        std::error_code ec;
+        const auto t = fs::last_write_time(p, ec);
+        s += name + "|" + (ec ? std::string("-") : std::to_string(t.time_since_epoch().count())) + "\n";
+    };
+    for (const std::string& n : subfolder_names(dir)) add(n, dir / path_from_utf8(n));
+    add("", dir / "load_order.txt");
+    return s;
+}
+
+void CoreBackend::forget_missing() {
+    if (Manager* m = mgr(nullptr))
+        if (auto st = m->forget_missing(); !st.ok()) log("forget missing: " + st.error().message);
+}
+
 bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     Manager* m = mgr(&err);
     if (!m) return false;
@@ -282,6 +302,13 @@ bool CoreBackend::load_library(LibraryView& out, ErrorInfo& err) {
     out = LibraryView{};
     out.combine_due = combine_due;
     out.game_running = m->game_running();
+    if (!out.game_running)   // while the game is open load_order.txt waits: a line without a folder may be a removal still to be written
+        if (auto ov = m->order(); ov.ok() && !ov->profile.usable)
+            for (const std::string& n : ov->dropped) {
+                if (n == kMergedModName) continue;
+                auto rp = m->reinstall_plan(n);
+                out.gone.push_back({n, rp.ok() && rp->possible ? rp->how : std::string()});
+            }
     if (auto pr = m->profile(); pr.ok() && pr->present) {
         out.profile.present = true;
         out.profile.usable = pr->usable;

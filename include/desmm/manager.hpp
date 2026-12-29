@@ -404,6 +404,9 @@ public:
     Status move(const std::string& name, const MoveSpec& spec);
     /// Replaces the whole order (names not in `order` follow, off). Same queueing rule.
     Status set_order(const std::vector<OrderEntry>& order);
+    /// Takes the names that have no folder any more out of load_order.txt (the player deleted the folder). What the manager knows
+    /// about the mod stays, so a folder that comes back is still recognised.
+    Status forget_missing();
     /// Applies a queued order change when the game is not running. Called automatically by every other call.
     Result<PendingReport> apply_pending();
     Result<ConflictIndex> conflicts(bool only_enabled = true);

@@ -27,6 +27,7 @@ public:
         RECT header{}, nav{}, page{}, footer{};
         RECT back{}, reload{}, address{}, open{}, close{}, premium{};
         RECT heading{}, sub{}, bar{}, rows{};
+        RECT panel{}, ask_title{}, ask_name{}, ask_body{}, keep{}, stop{};   // the question over the page
         bool fits = true;
     };
     explicit Chrome(const std::filesystem::path& fonts_dir);
@@ -37,9 +38,10 @@ public:
     void set_scale(float scale);
     int px(int dip) const { return int(float(dip) * scale_ + 0.5f); }
     Layout layout(HDC dc, const NexusView& v, int width, int height) const;
-    /// Everything but the four buttons and the page.
+    /// Everything but the buttons and the page (the question is drawn in the page's place).
     void paint(HDC dc, const Layout& l, const NexusView& v, const std::string& address) const;
-    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Close: the controller's button (when one is in use; Back has none), the icon, the text.
+    static constexpr int kCount = 6;
+    /// 0 Back, 1 Reload, 2 Open in my browser, 3 Close, and in the question 4 Go on, 5 Stop: the controller's button (when one is in use; Back has none), the icon, the text.
     void button(HDC dc, const RECT& r, const NexusView& v, int which, bool focused, bool pressed) const;
 
 private:
@@ -48,7 +50,7 @@ private:
         std::vector<uint8_t> alpha;
     };
     enum class Pad { South, East, West, North, None, LeftStick, RightStick };
-    static constexpr Pad kPads[4] = {Pad::None, Pad::West, Pad::North, Pad::East};
+    static constexpr Pad kPads[kCount] = {Pad::None, Pad::West, Pad::North, Pad::East, Pad::East, Pad::None};
     void release_fonts();
     const Mask& mask(const std::string& name) const;
     void stamp(HDC dc, const std::string& name, int x, int y, int size, COLORREF color) const;

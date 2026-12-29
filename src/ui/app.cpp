@@ -140,6 +140,7 @@ App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platfo
 
 App::~App() {
     *abort_ = true;
+    if (flow_) flow_->abort();
     detach();
 }
 
@@ -192,6 +193,7 @@ void App::set_window_active(bool active) {
     if (window_active_ == active) return;
     window_active_ = active;
     apply_fog();
+    if (active) look_at_folder();   // back from Explorer, maybe with a folder deleted or added
 }
 
 void App::set_live_motion(bool live) {
@@ -545,7 +547,14 @@ void App::rebuild_nav() {
                     nav_.link(last, Dir::Down, "main|openmods");
                     nav_.link("main|openmods", Dir::Up, last);
                     nav_.link("main|openmods", Dir::Down, "");
-                    nav_.link("main|openmods", Dir::Left, last);
+                    const bool reload = nav_elements_.count("main|refreshlib") > 0;
+                    nav_.link("main|openmods", Dir::Left, reload ? "main|refreshlib" : last);
+                    if (reload) {
+                        nav_.link("main|refreshlib", Dir::Up, last);
+                        nav_.link("main|refreshlib", Dir::Left, last);
+                        nav_.link("main|refreshlib", Dir::Down, "main|openmods");   // under it in a small window, beside it in a large one
+                        nav_.link("main|refreshlib", Dir::Right, "main|openmods");
+                    }
                 }
             }
             for (size_t i = 0; i < bar.size(); ++i) {
@@ -808,15 +817,33 @@ void App::start() {
 
 // --- library ---------------------------------------------------------------------------------------------------------
 
+void App::look_at_folder() {
+    if (looking_ || !state_.lib_loaded || state_.screen == Screen::Setup || !state_.jobs.empty()) return;
+    looking_ = true;
+    ++busy_;
+    auto now = std::make_shared<std::string>();
+    worker_.submit([this, now] {
+        *now = be_.library_stamp();
+        main_.push([this, now] {
+            --busy_;
+            looking_ = false;
+            if (*now != lib_stamp_ && state_.jobs.empty()) refresh_library();
+        });
+    });
+}
+
 void App::refresh_library(const std::string& select_after, std::function<void()> then) {
     ++busy_;
     auto lib = std::make_shared<LibraryView>();
     auto err = std::make_shared<ErrorInfo>();
     auto ok = std::make_shared<bool>(false);
-    worker_.submit([this, lib, err, ok, select_after, then] {
+    auto stamp = std::make_shared<std::string>();
+    worker_.submit([this, lib, err, ok, stamp, select_after, then] {
         *ok = be_.load_library(*lib, *err);
-        main_.push([this, lib, err, ok, select_after, then] {
+        *stamp = be_.library_stamp();
+        main_.push([this, lib, err, ok, stamp, select_after, then] {
             --busy_;
+            lib_stamp_ = *stamp;
             if (*ok) {
                 if (state_.lib_loaded)
                     for (const ModRow& m : lib->mods)
@@ -839,6 +866,14 @@ void App::refresh_library(const std::string& select_after, std::function<void()>
                 show_error(*err);
             }
             if (then) then();
+            for (const ModRow& r : state_.lib.mods) gone_told_.erase(r.name);
+            if (state_.modal.kind == ModalKind::None && state_.jobs.empty() && !state_.osk.open &&
+                std::any_of(state_.lib.gone.begin(), state_.lib.gone.end(), [&](const GoneMod& g) { return !gone_told_.count(g.name); })) {
+                for (const GoneMod& g : state_.lib.gone) gone_told_.insert(g.name);
+                Modal m;
+                m.kind = ModalKind::Gone;
+                open_modal(std::move(m));
+            }
             if (!wrong_game_.empty() && state_.modal.kind == ModalKind::None) {
                 Modal m;
                 m.kind = ModalKind::WrongGame;
@@ -1178,6 +1213,19 @@ void App::open_modal(Modal m) {
 }
 
 void App::close_modal() {
+    if (state_.modal.kind == ModalKind::Gone && !state_.modal.pick) {   // read, and nothing to put back: the order forgets them
+        state_.lib.gone.clear();
+        ++busy_;
+        auto stamp = std::make_shared<std::string>();
+        worker_.submit([this, stamp] {
+            be_.forget_missing();
+            *stamp = be_.library_stamp();
+            main_.push([this, stamp] {
+                --busy_;
+                lib_stamp_ = *stamp;
+            });
+        });
+    }
     state_.modal = Modal{};
     rebuild_regions();
 }
@@ -1330,8 +1378,9 @@ void App::poll_game() {
     });
 }
 
-void App::set_toast(const std::string& t) {
+void App::set_toast(const std::string& t, bool bad) {
     state_.toast = t;
+    state_.toast_bad = bad;
     state_.toast_check = false;
     toast_left_ = 6.0 + double(t.size() > 60 ? (t.size() - 60) / 40 : 0);   // longer messages stay a little longer
     if (doc_) {
@@ -1370,7 +1419,10 @@ std::vector<std::string> split_bar(const std::string& s) {
 void App::dispatch(const std::string& action) { do_action(action); }
 
 void App::go(const std::string& where) {
-    if (where == "lib") state_.screen = Screen::Library;
+    if (where == "lib") {
+        state_.screen = Screen::Library;
+        look_at_folder();
+    }
     else if (where == "explore") {
         state_.screen = Screen::Explore;
         ensure_catalog();
@@ -1471,8 +1523,24 @@ void App::do_action(const std::string& act) {
                 if (const std::string who = github_owner(library_page_of(state_, m)); !who.empty()) open_url_for("https://github.com/" + who);
         return;
     }
-    if (k == "reinstallok") {
+    if (k == "refreshlib") {
+        refresh_library({}, [this] {
+            state_.done_btn = "refreshlib", state_.done_left = 2.5;
+            rebuild_regions();
+        });
+        return;
+    }
+    if (k == "goneback") {   // put back what was deleted by accident
+        std::vector<std::string> names;
+        for (const GoneMod& g : state_.lib.gone)
+            if (!g.reinstall_how.empty()) names.push_back(g.name);
+        state_.modal.pick = 1;
         close_modal();
+        for (const std::string& n : names) do_action("reinstallok|" + n);
+        return;
+    }
+    if (k == "reinstallok") {
+        if (state_.modal.kind != ModalKind::None) close_modal();
         const std::string name = a1;
         start_job(
             "reinstall", name, [this, name](const ProgressFn& pr, const std::atomic<bool>* c) { return be_.reinstall(name, pr, c); },
@@ -2458,6 +2526,10 @@ bool App::on_key(Key k, bool down, bool shift, bool ctrl) {
         else if (down && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // the same shortcut inside the dialog: look in another folder
         return true;
     }
+    if (k == Key::F5) {   // the list again, as in Explorer
+        if (down && state_.modal.kind == ModalKind::None && state_.screen == Screen::Library) do_action("refreshlib");
+        return true;
+    }
     if (shift && k == Key::U && !text_field_focused()) {   // U is the Mod Manager's update, Shift+U is Soulbrandt's
         if (down && state_.modal.kind == ModalKind::None && state_.screen != Screen::Setup) do_action("gameupd");
         return true;
@@ -2917,11 +2989,12 @@ void App::handle_ui_action(UiAction a) {
             if (state_.screen == Screen::Library && !in_modal) do_action("openmods");   // the button on the card that counts the mods
             else toggle_filters();
             break;
-        case UiAction::Fog: if (!state_.reduce_motion) do_action("fogtog"); break;   // R3, on every screen
+        case UiAction::Fog:   // R3: the button beside "Mods folder" (L3). The fog is on Options, then R3
+            if (state_.screen == Screen::Library && !in_modal) do_action("refreshlib");
+            break;
         case UiAction::Search:    // Square / X: turn the mod on or off (Triangle / Y is always "open in the browser")
             if (in_modal && state_.modal.kind == ModalKind::PcPick) do_action("instfile");   // in "install from the computer": look in another folder
             else if (!in_modal && kb_focus_.rfind("row|", 0) == 0) toggle_mod(kb_focus_.substr(4));
-            else if (router_.tracker().device() == Device::KeyboardMouse) toggle_filters();   // F
             break;
         case UiAction::Primary:   // Start: the screen's main action
             if (in_modal) break;

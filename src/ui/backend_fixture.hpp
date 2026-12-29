@@ -40,6 +40,8 @@ public:
     }
     bool game_running() override { return running_; }
     bool load_library(LibraryView& out, ErrorInfo& err) override;
+    std::string library_stamp() override { return std::to_string(stamp_); }
+    void forget_missing() override { lib_.gone.clear(); ++forgets; }
     OpResult set_enabled(const std::string& name, bool on) override;
     OpResult move(const std::string& name, int how, unsigned amount) override;
     OpResult set_meta(const std::string& name, const MetaChange& change) override;
@@ -155,6 +157,18 @@ public:
     /// Links an installed made-up mod to a catalog entry (the Library's "Mod page" tab shows that entry).
     void set_mod_catalog(const std::string& name, const std::string& catalog_id);
     void remove_mod(const std::string& name);
+    /// As if the player deleted the mod's folder in Explorer.
+    void delete_folder(const std::string& name, const std::string& how = "cache") {
+        for (const ModRow& m : lib_.mods)
+            if (m.name == name) {
+                deleted_.push_back(m);
+                break;
+            }
+        remove_mod(name);
+        lib_.gone.push_back({name, how});
+        ++stamp_;
+    }
+    int forgets = 0;
     void forget_my_collections() { my_collections_.clear(); }   // the code comes from somebody else
     void set_art_needed(bool v) { art_needed_ = v; }
     /// Nexus, for the snapshots: signed in or not, Premium or free; where the made-up pictures are written.
@@ -172,6 +186,8 @@ private:
     void recompute_conflicts();
     const CatalogData& catalog_data();
     LibraryView lib_;
+    std::vector<ModRow> deleted_;
+    int stamp_ = 0;
     std::set<std::string> my_collections_;
     CatalogData catalog_;
     bool catalog_loaded_ = false;

@@ -45,6 +45,9 @@ NexusFlow* App::nexus_flow() {
 
 void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
     const QueueItem* c = s.current();
+    const NexusStop what = flow_ ? flow_->stopped() : NexusStop::None;
+    std::string stopped = what == NexusStop::None ? "" : loc_.tr(what == NexusStop::Download ? "nxw.stopped.download" : "nxw.stopped.install", {c ? c->mod_name : std::string()});
+    if (!stopped.empty() && end == NexusFlowEnd::Later) stopped += " ";
     switch (end) {
         case NexusFlowEnd::Finished: {
             if (state_.modal.kind == ModalKind::NexusSite || state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
@@ -73,14 +76,14 @@ void App::nexus_flow_ended(NexusFlowEnd end, const QueueState& s) {
         }
         case NexusFlowEnd::Later:
             if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
-            set_toast(loc_.tr(s.total - s.done > 1 ? "nxw.kept_many" : "nxw.kept_one", {std::to_string(s.total - s.done)}));
+            set_toast(stopped + loc_.tr(s.total - s.done > 1 ? "nxw.kept_many" : "nxw.kept_one", {std::to_string(s.total - s.done)}), !stopped.empty());
             return refresh_library();
         case NexusFlowEnd::Closed:
             if (state_.modal.kind == ModalKind::Queue || state_.modal.kind == ModalKind::QueueManual) close_modal();
-            set_toast(loc_.tr("nxw.closed", {c ? c->mod_name : std::string()}));
+            set_toast(stopped.empty() ? loc_.tr("nxw.closed", {c ? c->mod_name : std::string()}) : stopped, true);
             return refresh_library();
         case NexusFlowEnd::Cancelled:
-            set_toast(loc_.tr("vx.done", {c ? c->mod_name : std::string()}));
+            set_toast(loc_.tr("vx.done", {c ? c->mod_name : std::string()}), true);
             gave_up_.clear();
             return refresh_library();
         case NexusFlowEnd::Fallback: {   // no window: the file comes from the normal browser and is picked up from Downloads

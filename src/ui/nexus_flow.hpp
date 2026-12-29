@@ -34,6 +34,9 @@ enum class NexusFlowEnd {
     Failed,         // an install failed; the queue is kept
 };
 
+/// What the player interrupted by closing the window (after being asked).
+enum class NexusStop { None, Download, Install };
+
 struct NexusFlowDeps {
     RequirementQueue* queue = nullptr;
     const Localizer* loc = nullptr;
@@ -65,6 +68,10 @@ public:
     bool active() const { return active_; }
     bool window_open() const { return window_ && window_->is_open(); }
     bool fallback() const { return fallback_; }
+    /// While `ended` runs: what the player interrupted.
+    NexusStop stopped() const { return stopped_; }
+    /// The program is closing: what is on the worker stops at its next step.
+    void abort() { *cancel_ = true; }
     /// The controller answers the window while it is open.
     void pad_button(PadButton b, bool down, PadFamily f) { if (window_open()) window_->pad_button(b, down, f); }
     void pad_axis(PadAxis a, float v, PadFamily f) { if (window_open()) window_->pad_axis(a, v, f); }
@@ -79,11 +86,13 @@ public:
     void on_open_external(const std::string& url) override;
     void on_open_in_browser() override;
     void on_close() override;
+    void on_ask(bool stop) override;
     void on_failed(const std::string& why) override;
 
     /// The window's texts for this state (also used for the snapshots).
     NexusView view(const QueueState& s) const;
     void set_signing_in(bool on) { signing_in_ = on; }
+    void set_asking(bool on, bool installing = false) { asking_ = on, installing_ = installing; }
     void set_download(uint64_t received, int64_t total);
     void clear_download() { downloading_ = false; }
 
@@ -93,6 +102,8 @@ private:
     std::filesystem::path kept_file(const QueueState& s) const;
     void clean_downloads() const;
     void end(NexusFlowEnd why);
+    NexusStop working(const QueueState& s) const;   // what closing the window now would interrupt
+    void leave(NexusStop what);
     void show(const QueueState& s);
     void log(const std::string& line) const;
     static const QueueItem* waiting(const QueueState& s);
@@ -103,6 +114,11 @@ private:
     bool active_ = false, fallback_ = false, window_failed_ = false;
     bool busy_ = false;                   // an operation is on the worker
     bool signing_in_ = false, downloading_ = false;
+    bool installing_ = false;             // the received file is being installed
+    bool asking_ = false;                 // the window asks whether to stop
+    bool stopping_ = false;               // the player said so: the installation ends at its next step
+    NexusStop stopped_ = NexusStop::None;
+    std::shared_ptr<std::atomic<bool>> cancel_ = std::make_shared<std::atomic<bool>>(false);
     bool first_time_ = false;             // nobody has signed in inside this window yet
     bool session_checked_ = false;        // this window has already begun with the sign-in, or did not need to
     void signed_in_there();

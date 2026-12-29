@@ -436,6 +436,7 @@ Status RequirementQueue::start(const RequirementPlan& plan, const QueueStart& ho
 
 OpContext RequirementQueue::watch(const OpContext& ctx, size_t i) {
     OpContext c;
+    if (ctx.cancelled()) stop_ = true;
     c.cancel = &stop_;
     c.on_progress = [this, ctx, i](const Progress& p) {
         if (ctx.cancelled()) stop_ = true;

@@ -622,7 +622,7 @@ std::string view_foot(const AppState& s, const Localizer& loc) {
     // report button; with keyboard and mouse everything is a link
     const bool pad = s.prompt == "ps" || s.prompt == "xbox";
     if (s.reduce_motion) h += "<span class=\"link fogsw locked\" data-hint=\"" + html_escape(loc.tr("fog.os")) + "\">" + html_escape(loc.tr("fog.foot.os")) + "</span>";
-    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + (pad ? "<span class=\"fk\">" + glyph(s, Pr::Fog) + "</span>" : std::string()) + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
+    else h += "<span class=\"link fogsw\" data-act=\"fogtog\" data-nav=\"foot\" data-hint=\"" + html_escape(loc.tr("fog.hint")) + "\">" + html_escape(loc.tr(s.fog_paused ? "fog.foot.off" : "fog.foot.on")) + "</span>";
     if (s.screen != Screen::Setup) {
         if (pad && s.modal.kind == ModalKind::None) h += "<span class=\"fmore\">" + glyph(s, Pr::Start) + html_escape(loc.tr("quick.title")) + "</span>";
         h += btn("small report", "help", "foot", ico("flag") + html_escape(loc.tr("help.title")));   // the highlighted way to ask for help
@@ -666,7 +666,7 @@ std::string view_tray(const AppState& s, const Localizer& loc) {
 std::string view_toast(const AppState& s, const Localizer& loc) {
     (void)loc;
     if (s.toast.empty()) return "";
-    return std::string("<div class=\"toastc") + (s.jobs.empty() ? "" : " lift") + "\">" + (s.toast_check ? detail::ico("check") : std::string()) + "<span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
+    return std::string("<div class=\"toastc") + (s.jobs.empty() ? "" : " lift") + (s.toast_bad ? " bad" : "") + "\">" + (s.toast_check ? detail::ico("check") : std::string()) + "<span class=\"tmsg\">" + html_escape(s.toast) + "</span><span class=\"jb\" data-act=\"toastx\" title=\"×\">×</span></div>";
 }
 
 std::string view_drop(const AppState& s, const Localizer& loc) {
@@ -847,8 +847,10 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
         if (j.mod == m.name && (j.kind == "update" || j.kind == "switch" || j.kind == "reinstall" || j.kind == "uninstall" || j.kind == "fix"))
             h += "<div class=\"rowbar\"><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(j)) + "%\"></i></div><span>" + std::to_string(job_percent(j)) + "%</span></div>";
     h += "</div>";
-    if (locked) h += std::string("<div class=\"switch locked") + (m.on ? " on" : "") + "\" data-hint=\"" + html_escape(loc.tr("hint.row.locked")) + "\"><span class=\"knob\"></span></div>" + ico("lock") + "</div>";
-    else h += std::string("<div class=\"switch") + (m.on ? " on" : "") + "\" data-act=\"tog|" + html_escape(m.name) + "\"><span class=\"knob\"></span></div></div>";
+    const std::string state = "<div class=\"swl\">" + html_escape(loc.tr(m.on ? "row.on" : "row.off")) + "</div>";
+    if (locked) h += std::string("<div class=\"swc\"><div class=\"switch locked") + (m.on ? " on" : "") + "\" data-hint=\"" + html_escape(loc.tr("hint.row.locked")) + "\"><span class=\"knob\"></span></div>" + state + "</div>" + ico("lock") + "</div>";
+    else h += "<div class=\"swc\"><div class=\"swb\">" + (s.prompt == "ps" || s.prompt == "xbox" ? "<span class=\"okey\">" + glyph(s, Pr::Toggle) + "</span>" : std::string()) + "<div class=\"switch" + (m.on ? " on" : "") +
+              "\" data-act=\"tog|" + html_escape(m.name) + "\"><span class=\"knob\"></span></div></div>" + state + "</div></div>";
     return h;
 }
 
@@ -1116,8 +1118,8 @@ std::string library_html(const AppState& s, const Localizer& loc) {
             ++(it != s.updates.end() && (it->second.digest_missing || it->second.ignored) ? held : ready);
         }
     if (ready) h += big_button("bred", "updall", "down", loc.tr("lib.updall", {std::to_string(ready)}), loc.tr("lib.updall.sub"));
-    else if (held) h += big_button("bplain", "updcentre", "refresh", loc.tr("lib.updsee", {std::to_string(held)}), loc.tr("lib.updsee.sub"));
-    else h += big_button("bplain", "updcentre", "refresh", loc.tr("lib.updcheck"), loc.tr("lib.updcheck.sub"));
+    else if (held) h += big_button("bplain", "updcentre", "update", loc.tr("lib.updsee", {std::to_string(held)}), loc.tr("lib.updsee.sub"));
+    else h += big_button("bplain", "updcentre", "update", loc.tr("lib.updcheck"), loc.tr("lib.updcheck.sub"));
     h += rnd_button(loc);
     if (on > 0) h += big_button("bgreen", "coopshare", "share", loc.tr("coop.btn"), loc.tr("coop.btn.sub"));
     h += "</div>";
@@ -1131,7 +1133,7 @@ std::string library_html(const AppState& s, const Localizer& loc) {
         }
         h += row_html(s, loc, m, ++n);
     }
-    h += "</div>" + coop_banner_html(loc, offline > 0, on, player_mods(s), s.prompt == "kbm" ? std::string() : glyph(s, Pr::Filters)) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
+    h += "</div>" + coop_banner_html(loc, offline > 0, on, player_mods(s), s.prompt == "kbm" ? std::string() : glyph(s, Pr::Filters), s.done_btn == "refreshlib", s.prompt == "kbm" ? std::string() : glyph(s, Pr::Fog)) + "</div></div><div class=\"side\"><div class=\"sidein\" id=\"sidescroll\">";
     const ModRow* sel = find_mod(s, s.sel);
     if (!sel) sel = &s.lib.mods.front();
     h += side_html(s, loc, *sel);
@@ -1243,6 +1245,22 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
         case ModalKind::Uninstall:
             return "<h3>" + html_escape(loc.tr("rm.title", {m.arg})) + "</h3><p>" + html_escape(loc.tr("rm.body")) + "</p>" + random_remove_warning(s, loc, m.arg) +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("uninstall"))));
+        case ModalKind::Gone: {
+            const auto& g = s.lib.gone;
+            const size_t back = size_t(std::count_if(g.begin(), g.end(), [](const GoneMod& x) { return !x.reinstall_how.empty(); }));
+            std::string h = "<h3>" + html_escape(loc.tr(g.size() == 1 ? "gone.title" : "gone.title.many")) + "</h3>";
+            if (g.size() == 1) h += "<p>" + loc.tr("gone.body", {html_escape(display_name(loc, g[0].name))}) + "</p>";
+            else {
+                h += "<p>" + html_escape(loc.tr("gone.body.many")) + "</p><div class=\"gonelist\">";
+                for (size_t i = 0; i < g.size() && i < 8; ++i) h += "<div><b>" + html_escape(display_name(loc, g[i].name)) + "</b></div>";
+                if (g.size() > 8) h += "<div class=\"muted\">" + html_escape(loc.tr("gone.more", {std::to_string(g.size() - 8)})) + "</div>";
+                h += "</div>";
+            }
+            const bool web = std::any_of(g.begin(), g.end(), [](const GoneMod& x) { return x.reinstall_how == "github"; });
+            h += notice("info", "i", html_escape(loc.tr(!back ? "gone.nocopy" : back < g.size() ? "gone.some" : web ? "gone.web" : "gone.copy")));
+            return h + foot((back ? btn("sec", "goneback", "modal", ico("undo") + html_escape(loc.tr(back > 1 ? "gone.back.many" : "reinstall"))) : std::string()) +
+                            btn("primary", "close", "modal", html_escape(loc.tr("gone.ok"))));
+        }
         case ModalKind::WrongGame:
             return "<h3>" + html_escape(loc.tr("wg.title")) + "</h3><p>" + loc.tr(m.pick ? "wg.body.ps5" : "wg.body", {html_escape(m.arg)}) + "</p>" + notice("warn", "!", html_escape(loc.tr("wg.note"))) +
                    foot(btn("ghost", "close", "modal", html_escape(loc.tr("wg.keep"))) + btn("danger", "rmok|" + m.arg, "modal", ico("trash") + html_escape(loc.tr("wg.remove"))));

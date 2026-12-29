@@ -230,6 +230,7 @@ Key to_key(SDL_Keycode k) {
         case SDLK_O: return Key::O;
         case SDLK_V: return Key::V;
         case SDLK_U: return Key::U;
+        case SDLK_F5: return Key::F5;
         default: return Key::Other;
     }
 }
@@ -330,48 +331,6 @@ bool route_input(App& app, Rml::Context* ctx, SDL_Window* window, SDL_Renderer* 
     }
 }
 
-/// While a video has the keyboard, SDL's window does not: the controller keeps answering only for that time.
-class PadAwareVideo final : public IVideoPlayer {
-public:
-    explicit PadAwareVideo(std::unique_ptr<IVideoPlayer> v) : v_(std::move(v)) { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); }
-    ~PadAwareVideo() override {
-        v_.reset();
-        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-    }
-    void set_bounds(int x, int y, int w, int h) override { v_->set_bounds(x, y, w, h); }
-    void toggle_pause() override { v_->toggle_pause(); }
-
-private:
-    std::unique_ptr<IVideoPlayer> v_;
-};
-
-#ifdef _WIN32
-/// The same for the Nexus window: while it is open the controller answers there.
-class PadAwareNexus final : public INexusWindow {
-public:
-    explicit PadAwareNexus(std::unique_ptr<INexusWindow> w) : w_(std::move(w)) {}
-    ~PadAwareNexus() override { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0"); }
-    bool open(const NexusView& view) override {
-        const bool ok = w_->open(view);
-        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, ok ? "1" : "0");
-        return ok;
-    }
-    void navigate(const std::string& url) override { w_->navigate(url); }
-    void set_view(const NexusView& view) override { w_->set_view(view); }
-    void close() override {
-        w_->close();
-        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-    }
-    bool is_open() const override { return w_->is_open(); }
-    void pad_button(PadButton b, bool down, PadFamily f) override { w_->pad_button(b, down, f); }
-    void pad_axis(PadAxis a, float v, PadFamily f) override { w_->pad_axis(a, v, f); }
-    void activate() override { w_->activate(); }
-
-private:
-    std::unique_ptr<INexusWindow> w_;
-};
-#endif
-
 /// The program (its window or the video inside it) is the one in front: a controller used in another program is not ours.
 bool program_in_front(SDL_Window* window) {
 #ifdef _WIN32
@@ -384,6 +343,57 @@ bool program_in_front(SDL_Window* window) {
     return true;
 #endif
 }
+
+/// A window over the program has closed. SDL may not have noticed that the program is in front again, so the controller stays
+/// allowed until the program really loses the front (SDL_EVENT_WINDOW_FOCUS_LOST); program_in_front() still guards each press.
+void pads_after_child(SDL_Window* window) { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, program_in_front(window) ? "1" : "0"); }
+
+/// While a video has the keyboard, SDL's window does not: the controller keeps answering only for that time.
+class PadAwareVideo final : public IVideoPlayer {
+public:
+    PadAwareVideo(std::unique_ptr<IVideoPlayer> v, SDL_Window* window) : window_(window), v_(std::move(v)) { SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); }
+    ~PadAwareVideo() override {
+        v_.reset();
+        pads_after_child(window_);
+    }
+    void set_bounds(int x, int y, int w, int h) override { v_->set_bounds(x, y, w, h); }
+    void toggle_pause() override { v_->toggle_pause(); }
+
+private:
+    SDL_Window* window_;
+    std::unique_ptr<IVideoPlayer> v_;
+};
+
+#ifdef _WIN32
+/// The same for the Nexus window: while it is open the controller answers there.
+class PadAwareNexus final : public INexusWindow {
+public:
+    PadAwareNexus(std::unique_ptr<INexusWindow> w, SDL_Window* window) : window_(window), w_(std::move(w)) {}
+    ~PadAwareNexus() override {
+        w_.reset();
+        pads_after_child(window_);
+    }
+    bool open(const NexusView& view) override {
+        const bool ok = w_->open(view);
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, ok ? "1" : "0");
+        return ok;
+    }
+    void navigate(const std::string& url) override { w_->navigate(url); }
+    void set_view(const NexusView& view) override { w_->set_view(view); }
+    void close() override {
+        w_->close();
+        pads_after_child(window_);
+    }
+    bool is_open() const override { return w_->is_open(); }
+    void pad_button(PadButton b, bool down, PadFamily f) override { w_->pad_button(b, down, f); }
+    void pad_axis(PadAxis a, float v, PadFamily f) override { w_->pad_axis(a, v, f); }
+    void activate() override { w_->activate(); }
+
+private:
+    SDL_Window* window_;
+    std::unique_ptr<INexusWindow> w_;
+};
+#endif
 
 // --- dialogs ----------------------------------------------------------------------------------------------------------
 
@@ -1007,7 +1017,7 @@ int run_input_script(ScriptEnv& env, const std::string& script_file, const fs::p
             static const std::map<std::string, SDL_Keycode> kc = {
                 {"Up", SDLK_UP}, {"Down", SDLK_DOWN}, {"Left", SDLK_LEFT}, {"Right", SDLK_RIGHT}, {"Enter", SDLK_RETURN}, {"Esc", SDLK_ESCAPE},
                 {"Space", SDLK_SPACE}, {"Backspace", SDLK_BACKSPACE}, {"Tab", SDLK_TAB}, {"PageUp", SDLK_PAGEUP}, {"PageDown", SDLK_PAGEDOWN},
-                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"V", SDLK_V}, {"U", SDLK_U}, {"Delete", SDLK_DELETE}};
+                {"Home", SDLK_HOME}, {"End", SDLK_END}, {"R", SDLK_R}, {"F", SDLK_F}, {"O", SDLK_O}, {"V", SDLK_V}, {"U", SDLK_U}, {"F5", SDLK_F5}, {"Delete", SDLK_DELETE}};
             std::string k = arg;
             SDL_Keymod mod = SDL_KMOD_NONE;
             if (k.rfind("Shift+", 0) == 0) mod = SDL_KMOD_LSHIFT, k = k.substr(6);
@@ -1330,6 +1340,8 @@ int snapshot_nexus_window(const Args& a, const fs::path& assets, const std::stri
     d.pad = [&a](bool& options) { return options = a.get("--pad") == "ps5", a.get("--pad") == "xbox" ? "xbox" : a.has("--pad") ? "ps" : ""; };
     NexusFlow flow(std::move(d));
     flow.set_signing_in(state == "signin");
+    if (state == "asking") flow.set_download(12u * 1048576u, 19 * 1048576), flow.set_asking(true);
+    if (state == "asking-install") flow.set_asking(true, true);
     if (state == "downloading") flow.set_download(12u * 1048576u, 19 * 1048576);
     const std::string note = pt ? "(página do Nexus)\nAparece aqui como o Nexus envia. O Mod Manager não muda nem clica em nada."
                                 : "(the Nexus page)\nShown here as Nexus sends it. The Mod Manager changes and clicks nothing.";
@@ -1472,6 +1484,11 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "library-page") fb->set_mod_catalog("Névoa e luz mais limpas (exemplo)", "nexus-4821");
             fb->set_catalog_index(a.get("--fixture-index", (assets.parent_path() / "fixtures" / "catalog-index.json").string()));
             if (screen == "explore-variants" || screen == "explore-installing" || screen == "modal-options" || screen == "modal-requirements" || screen == "collections-import") fb->remove_mod("Névoa e luz mais limpas (exemplo)");
+            if (screen == "modal-gone") fb->delete_folder("Névoa e luz mais limpas (exemplo)");
+            if (screen == "modal-gone-two") {
+                fb->delete_folder("Névoa e luz mais limpas (exemplo)");
+                fb->delete_folder("Ícones de interface em HD (exemplo)", "");
+            }
             if (screen == "collections-import") fb->remove_mod("Ícones de interface em HD (exemplo)");
             if (screen == "setup-notfound") {
                 SetupInfo si;
@@ -1601,13 +1618,14 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "restore") app.dispatch("go|restore");
             // --- Nexus (made-up mods; see backend_fixture_nexus.cpp) ---
             if (screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "explore-nexus-signedout" || screen == "explore-github-soon" || screen == "nexus-free-download" ||
-                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "viewer-refused") {
+                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "viewer-refused" || screen == "explore-cancelled") {
                 app.dispatch("go|explore");
                 settle();
                 if (screen == "explore-despatcher" || screen == "explore-ps5") app.dispatch("nxmore"), settle();   // the made-up mods past the first page
                 if (screen == "explore-despatcher") app.dispatch("bsel|nexus-5200");
                 if (screen == "explore-ps5") app.dispatch("bsel|nexus-5100");
                 if (screen == "explore-nexus") app.dispatch("bsel|nexus-4821");
+                if (screen == "explore-cancelled") app.dispatch("bsel|nexus-4821"), settle(), app.show_toast(loc.tr("nxw.stopped.download", {"Névoa suave de Boletaria (exemplo)"}), true);
                 if (screen == "viewer-refused") {   // a video whose owner allows it only on YouTube
                     app.dispatch("bsel|nexus-4821");
                     settle();
@@ -2215,7 +2233,7 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
         o.owner = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
         auto made = make_webview_window(events, std::move(o));
-        return made ? std::make_unique<PadAwareNexus>(std::move(made)) : nullptr;
+        return made ? std::make_unique<PadAwareNexus>(std::move(made), window) : nullptr;
 #else
         return make_webview_window(events, std::move(o));
 #endif
@@ -2224,7 +2242,7 @@ int main(int argc, char** argv) {
     plat.video_player = [&backend, window](const std::string& id, VideoEvents events) {
         void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
         auto video = make_video_player(hwnd, path_from_utf8(backend.manual_dir()) / "video", id, std::move(events), [&backend](const std::string& line) { backend.log_line("video: " + line); });
-        return video ? std::make_unique<PadAwareVideo>(std::move(video)) : std::unique_ptr<PadAwareVideo>();
+        return video ? std::make_unique<PadAwareVideo>(std::move(video), window) : std::unique_ptr<PadAwareVideo>();
     };
     std::atomic<bool> reload_hero{false};
     plat.art_ready = [&reload_hero, wake_event] {
@@ -2312,6 +2330,8 @@ int main(int argc, char** argv) {
                     break;
                 }
                 case SDL_EVENT_WINDOW_FOCUS_LOST:
+                    if (!app.nexus_window_open() && !app.state().viewer.playing) SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
+                    [[fallthrough]];
                 case SDL_EVENT_WINDOW_MINIMIZED:
                 case SDL_EVENT_WINDOW_HIDDEN: app.set_window_active(false); break;   // the fog stands still while nobody looks
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:

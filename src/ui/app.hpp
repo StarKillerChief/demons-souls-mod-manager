@@ -143,7 +143,7 @@ public:
     /// How often the moving fog is redrawn (100 ms; the window asks for 200 ms on the software renderer, where a frame
     /// costs CPU time).
     /// Shows the floating message (snapshots and tests; the program itself calls this when something finishes).
-    void show_toast(const std::string& text) { set_toast(text); }
+    void show_toast(const std::string& text, bool bad = false) { set_toast(text, bad); }
     void show_install_toast(const std::string& text, const std::vector<std::string>& warnings) { set_toast(with_warnings(text, warnings)); }
     void set_fog_interval_ms(int ms) { fog_interval_ms_ = ms > 0 ? ms : 100; }
     /// The background fog is moving now (not paused by the player, by Windows' setting, or by an inactive window).
@@ -203,6 +203,7 @@ private:
     void go(const std::string& where);
     void select_mod(const std::string& name);
     void refresh_library(const std::string& select_after = {}, std::function<void()> then = {});
+    void look_at_folder();                    // reads the list again if the mods folder changed behind our back
     void refresh_restore(bool reload_diff = true);
     void load_diff();
     void toggle_mod(const std::string& name);
@@ -244,6 +245,9 @@ private:
     void ask_version(const OpResult& res, const std::string& name, const std::string& key, std::function<void(const OpResult&)> done);
     void ask_give_up();       // "Cancel" in the version question: says what is deleted before doing it
     void give_up_install();
+    std::string lib_stamp_;   // the mods folder as the list on the screen was read from it
+    bool looking_ = false;
+    std::set<std::string> gone_told_;   // deleted folders already told about
     std::string wrong_game_;  // just installed, and the game reads nothing of it: said as soon as no dialog is open
     std::string gave_up_;     // the queued mod left out that way
     std::function<void(int)> version_chosen_;
@@ -281,7 +285,7 @@ private:
     void set_group(const std::string& name, const std::string& group);
     void apply_game_state(bool running);
     void poll_game();
-    void set_toast(const std::string& t);
+    void set_toast(const std::string& t, bool bad = false);   // bad: in red, something was not done
     /// "Installed" plus what the build tool asked the player to know (the first two remarks, then "+N").
     std::string with_warnings(std::string base, const std::vector<std::string>& warnings) const;
     std::string with_notes(std::string base, const std::vector<std::pair<std::string, std::string>>& notes) const;   // InstallNote texts
@@ -341,7 +345,7 @@ private:
     Rml::Element* stick_scroller() const;  // what the right stick scrolls: the dialog, the side panel or the list
     bool refocus_visible();                // the focused thing was scrolled away: the ring goes to one that shows. True if it moved
     void scroll_by_stick(double dt);
-    void toggle_filters();                 // L3 / F on Explore: to the filters, and back to the mods
+    void toggle_filters();                 // L3 on Explore: to the filters, and back to the mods
     void tab_focus(bool forward);   // Tab / Shift+Tab: the next / previous focusable thing in document order
     void click_focused();
     void focus_node(const std::string& id);

@@ -743,10 +743,10 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
         for (const auto& src : ex.view.sources)
             if (!src.ok && src.url != "(built in)") h += notice("warn", "!", html_escape(loc.tr("ex.srcfail", {src.url})));
     // row 1: search + order (+ "search on Nexus" when typing)
-    h += "<div class=\"fbox\" id=\"fbox\"><div class=\"fkey\">" + filters_glyph(s) + "<span class=\"fkl\">" + html_escape(loc.tr("prompt.filters")) + "</span></div><div class=\"frows\">";
+    h += "<div class=\"fbox\" id=\"fbox\"><div class=\"fkey\">" + (s.prompt == "kbm" ? std::string() : filters_glyph(s)) + "<span class=\"fkl\">" + html_escape(loc.tr("prompt.filters")) + "</span></div><div class=\"frows\">";
     h += "<div class=\"filters\"><div class=\"search" + std::string(ex.q.empty() ? " noq" : "") + "\" id=\"qbox\">" + ico("search") + "<input type=\"text\" id=\"q\" value=\"" + html_escape(ex.q) + "\" placeholder=\"" + html_escape(loc.tr("ex.search")) + "\" data-nav=\"filters\"/><div class=\"qx\" data-act=\"qclear\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("ex.search.clear")) + "\">" + ico("x") + "</div></div>";
     h += "<span class=\"seg\">";
-    for (const auto& [k, icon] : {std::pair<const char*, const char*>{"popular", "star"}, {"recent", "clock"}, {"updated", "refresh"}})
+    for (const auto& [k, icon] : {std::pair<const char*, const char*>{"popular", "star"}, {"recent", "clock"}, {"updated", "update"}})
         h += std::string("<span class=\"segb") + (ex.sort == k ? " cur" : "") + "\" data-act=\"csort|" + k + "\" data-nav=\"filters\">" + ico(icon) + html_escape(loc.tr(std::string("ex.sort.") + k)) + "</span>";
     h += "</span>";
     if (ex.source != "github" && fold_text(ex.q).size() >= 2 && ex.q != ex.nexus_q) h += btn("small", "nxsearch", "filters", ico("search") + html_escape(loc.tr("nx.search.go")));

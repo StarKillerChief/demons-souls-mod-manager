@@ -679,8 +679,8 @@ def t08(size):
     else:
         check(T, size, "stick", "analógico direito rola a lista: pouco devagar, tudo rápido", y0[0] > y0[1] > y0[2], str(y0), shot=shot_of(fu[2]))
     check(T, size, "stick-ring", "depois de rolar, a seleção está em algo visível", fu[2]["ring"] and fu[2]["focus_el"]["visible_frac"] >= 0.45, str(fu[2]["focus_el"])[:200], shot=shot_of(fu[2]))
-    # L3 (F on the keyboard): to the filters and back to the same mod
-    for nm, dn, k, pd in (("l3", "pad down", "pad l3", "ps5"), ("key-f", "key Down", "key F", None)):
+    # L3: to the filters and back to the same mod
+    for nm, dn, k, pd in (("l3", "pad down", "pad l3", "ps5"),):
         l3 = run(T, size, "filters-" + nm, "explore-nexus", [dn, dn, k, k], **({"pad": pd} if pd else {}))
         fs = [s["focus"] for s in l3]
         check(T, size, "filters-" + nm, "%s vai aos filtros e volta ao mesmo mod" % k, fs[3].startswith("filters|") and fs[4] == fs[2], " > ".join(fs), shot=shot_of(l3[3]))
@@ -1131,7 +1131,7 @@ def t21(size):
     check(T, size, "osk-open", "A na busca abre o teclado (44 teclas e 6 funções)", n == [50, 1], str(n), shot=shot_of(st[2]))
     st, n = boxes(size, "osk-esc", "explore-nexus", ["pad l3", "pad a", "pad right", "pad a", "pad b"], ["#osk .okk"])
     check(T, size, "osk-close", "B fecha o teclado e o foco fica na busca", n == [0] and st[5]["focus"] == "filters|input", "%s, foco %s" % (n, st[5]["focus"]), shot=shot_of(st[5]))
-    st, n = boxes(size, "osk-kbd", "explore-nexus", ["key F", "key Enter"], ["#osk .okk"])
+    st, n = boxes(size, "osk-kbd", "explore-nexus", ["focus-id filters|input", "key Enter"], ["#osk .okk"])
     check(T, size, "osk-kbd", "pelo teclado do PC a busca não abre o teclado da tela", n == [0], str(n))
     st, n = boxes(size, "act", "explore-nexus", ["pad down"], [".pane.act", ".side.act", ".pane .stkon", ".side .stkon"])
     check(T, size, "act-left", "na lista, só a moldura e a barra da esquerda acendem", n[0] == 1 and n[1] == 0 and n[3] == 0, str(n), shot=shot_of(st[1]))
@@ -1157,9 +1157,11 @@ def t22(size):
     check(T, size, "bar-up", "cima no primeiro mod chega a um dos três botões", st[2]["focus"] in ("main|updall", "main|rnd", "main|coopshare"), st[2]["focus"])
     st, n = boxes(size, "quick", "library", ["pad down", "pad start"], [".btn.qline", ".qk"], pad="ps5")
     check(T, size, "quick", "Options abre o menu rápido com nove linhas, cada uma com o seu botão", n == [9, 9], str(n), shot=shot_of(st[2]))
-    st = run(T, size, "fog", "library", ["pad down", "probe .fogsw", "pad r3", "probe .fogsw", "pad rb", "pad r3", "probe .fogsw", "probe .fmore"], pad="ps5")
+    st = run(T, size, "fog", "library", ["pad down", "probe .relist", "pad r3", "probe .relist", "probe .fogsw", "pad start", "pad r3", "wait 300", "probe .fogsw", "pad b", "pad rb", "probe .fmore"], pad="ps5")
     fog = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .fogsw" and s.get("probe")]
-    check(T, size, "fog-r3", "R3 pausa e religa a névoa em qualquer aba, e o rodapé mostra o estado", len(fog) == 3 and fog[0] != fog[1] and fog[0] == fog[2] and st[3]["focus"] == st[1]["focus"], str(fog), shot=shot_of(st[3]))
+    rel = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .relist" and s.get("probe")]
+    check(T, size, "reload-r3", "R3 recarrega a lista da Biblioteca, o botão mostra que terminou e a seleção não muda", len(rel) == 2 and rel[0] != rel[1] and st[3]["focus"] == st[1]["focus"], str(rel), shot=shot_of(st[3]))
+    check(T, size, "fog-r3", "Options e depois R3 pausa a névoa, e o rodapé mostra o estado", len(fog) == 2 and fog[0] != fog[1], str(fog), shot=shot_of(st[7]))
     check(T, size, "fog-bar", "o Menu rápido fica no rodapé também em Explorar", bool(st[-1].get("probe")), "", shot=shot_of(st[-1]))
     st = run(T, size, "one-line", "library", ["probe .btn.rndbig", "probe .btn.rndbig .rt", "probe .coopb .cbn"], pad="ps5")
     top = [p["rect"] for p in st[1].get("probe", [])]

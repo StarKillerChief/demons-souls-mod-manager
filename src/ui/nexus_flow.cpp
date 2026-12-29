@@ -19,7 +19,7 @@ bool NexusView::operator==(const NexusView& o) const {
         if (rows[i].name != o.rows[i].name || rows[i].state != o.rows[i].state || rows[i].tone != o.rows[i].tone) return false;
     return title == o.title && heading == o.heading && sub == o.sub && warning == o.warning && progress == o.progress && back == o.back && reload == o.reload &&
            open_browser == o.open_browser && close == o.close && premium == o.premium && pad == o.pad && pad_options == o.pad_options &&
-           hint_move == o.hint_move && hint_click == o.hint_click && hint_scroll == o.hint_scroll;
+           ask_title == o.ask_title && ask_name == o.ask_name && ask_body == o.ask_body && ask_keep == o.ask_keep && ask_stop == o.ask_stop && hint_move == o.hint_move && hint_click == o.hint_click && hint_scroll == o.hint_scroll;
 }
 
 Status queue_manual_downloads(Manager& manager, RequirementQueue& queue, std::vector<NexusInstallRequest> wanted, const std::string& collection,
@@ -105,9 +105,14 @@ const QueueItem* NexusFlow::waiting(const QueueState& s) {
 void NexusFlow::run(std::function<void(const OpContext&)> op) {
     busy_ = true;
     const std::shared_ptr<bool> alive = alive_;
-    d_.run(std::move(op), [this, alive] {
+    cancel_ = std::make_shared<std::atomic<bool>>(false);
+    d_.run([op = std::move(op), cancel = cancel_](const OpContext& ctx) {
+        OpContext c = ctx;
+        c.cancel = cancel.get();
+        op(c);
+    }, [this, alive] {
         if (!*alive) return;
-        busy_ = false;
+        busy_ = installing_ = false;
         settle();
     });
 }
@@ -163,11 +168,13 @@ void NexusFlow::settle() {
         if (i.state == QueueItemState::Done) ++done;
     // the queue empties itself when everything is installed
     const bool finished = !s.active || s.finished;
-    if (done > installed_count_ || finished) {
+    const bool one_more = done > installed_count_;
+    if (one_more || finished) {
         installed_count_ = done;
         if (d_.installed) d_.installed();
     }
     if (finished) return end(NexusFlowEnd::Finished);
+    if (stopping_) return leave(one_more ? NexusStop::None : NexusStop::Install);   // it may have been in already when the answer came
     if (!arrived_.empty() && !busy_) return on_download_done(fs::path(arrived_));
     const QueueItem* c = s.current();
     if (!c) return;
@@ -216,12 +223,13 @@ void NexusFlow::tick() {
 void NexusFlow::end(NexusFlowEnd why) {
     const QueueState s = d_.queue->state();
     active_ = why == NexusFlowEnd::Fallback;   // in the fallback the queue still watches Downloads
-    downloading_ = false;
+    downloading_ = installing_ = asking_ = stopping_ = false;
     arrived_.clear();
     warning_.clear();
     if (why != NexusFlowEnd::Fallback && why != NexusFlowEnd::NeedsVariant) installed_count_ = 0;
     if (window_) window_->close();
     if (d_.ended) d_.ended(why, s);
+    stopped_ = NexusStop::None;
 }
 
 /// The received file that waits for a version choice; "" when it is not in the manager's own folder.
@@ -379,12 +387,13 @@ void NexusFlow::on_download_done(const fs::path& file) {
     RequirementQueue* q = d_.queue;
     const fs::path f = file;
     const int64_t mod = w->mod_id, file_id = w->file_id;
+    installing_ = true;
     run([q, f, mod, file_id](const OpContext& ctx) {
         const auto r = q->choose_file(f, ctx);
         if (!r.ok()) return;
         // installed: the copy is not needed any more (kept while a version still has to be chosen, or after a failure)
         for (const QueueItem& i : r->items)
-            if (i.mod_id == mod && i.file_id == file_id && i.state != QueueItemState::Done) return;
+            if (i.mod_id == mod && i.file_id == file_id && i.state != QueueItemState::Done && !(i.state == QueueItemState::Pending && ctx.cancelled())) return;
         std::error_code e;
         std::filesystem::remove(f, e);
     });
@@ -414,7 +423,42 @@ void NexusFlow::on_open_in_browser() {
     if (const QueueItem* w = waiting(s); w && d_.open_browser) d_.open_browser(w->page_url);
 }
 
+NexusStop NexusFlow::working(const QueueState& s) const {
+    if (downloading_) return NexusStop::Download;
+    const QueueItem* c = s.current();
+    return installing_ || !arrived_.empty() || (busy_ && c && c->state == QueueItemState::Installing) ? NexusStop::Install : NexusStop::None;
+}
+
+/// Closing in the middle of a download or an installation asks first; with nothing going on the window just closes.
 void NexusFlow::on_close() {
+    if (asking_ || stopping_) return;
+    const QueueState s = d_.queue->state();
+    if (working(s) == NexusStop::None) return leave(NexusStop::None);
+    asking_ = true;
+    show(s);
+}
+
+void NexusFlow::on_ask(bool stop) {
+    if (!asking_) return;
+    asking_ = false;
+    const QueueState s = d_.queue->state();
+    const NexusStop what = working(s);
+    if (stop && what == NexusStop::Download) return leave(what);
+    if (stop && what == NexusStop::Install) {
+        if (!arrived_.empty()) {   // not begun yet
+            std::error_code ec;
+            fs::remove(arrived_, ec);
+            arrived_.clear();
+            return leave(what);
+        }
+        stopping_ = true;
+        *cancel_ = true;
+    }
+    show(d_.queue->state());
+}
+
+void NexusFlow::leave(NexusStop what) {
+    stopped_ = what;
     const QueueState s = d_.queue->state();
     // one mod, and the player closed its window: it must not come back by itself with the next one
     if (s.total - s.done <= 1 && !s.collection) {
@@ -440,6 +484,7 @@ void NexusFlow::on_failed(const std::string& why) {
 }
 
 void NexusFlow::show(const QueueState& s) {
+    if (asking_ && working(s) == NexusStop::None) asking_ = false;   // it ended by itself: nothing left to ask
     if (!window_ || !window_->is_open() || !s.active) return;
     const NexusView v = view(s);
     if (v == shown_) return;
@@ -503,7 +548,7 @@ NexusView NexusFlow::view(const QueueState& s) const {
             if (downloading_) {
                 const int pct = total_ > 0 ? int(std::min<uint64_t>(100, received_ * 100 / uint64_t(total_))) : 0;
                 r.state = loc.tr("nxw.row.downloading") + " \xC2\xB7 " + std::to_string(pct) + "%";
-            } else if (it.state == QueueItemState::Installing || it.state == QueueItemState::Pending) {
+            } else if (installing_ || it.state == QueueItemState::Installing || it.state == QueueItemState::Pending) {
                 r.state = loc.tr("nxw.row.installing");
             } else {
                 r.state = loc.tr(signing_in_ ? "nxw.row.signin" : "nxw.row.click");
@@ -528,7 +573,10 @@ NexusView NexusFlow::view(const QueueState& s) const {
         v.heading = loc.tr("nxw.downloading", {name});
         v.progress = total_ > 0 ? float(std::min(1.0, double(received_) / double(total_))) : 0.f;
         v.sub = loc.tr("nxw.downloading.sub", {megabytes(received_, comma), megabytes(uint64_t(std::max<int64_t>(0, total_)), comma)});
-    } else if (c && c->state != QueueItemState::NeedsManualDownload) {
+    } else if (stopping_) {
+        v.heading = loc.tr("nxw.stopping", {name});
+        v.sub = loc.tr("nxw.stopping.sub");
+    } else if (c && (installing_ || c->state != QueueItemState::NeedsManualDownload)) {
         v.heading = loc.tr("nxw.installing", {name});
         v.sub = loc.tr("nxw.installing.sub");
         v.progress = float(std::clamp(c->percent / 100.0, 0.0, 1.0));
@@ -545,6 +593,18 @@ NexusView NexusFlow::view(const QueueState& s) const {
     } else if (c && !c->mismatch_path.empty() && !downloading_) {
         v.sub = loc.tr("nxw.wrong", {path_to_utf8(path_from_utf8(c->mismatch_path).filename()), c->file_name});
         v.warning = true;
+    }
+    if (asking_) {
+        const bool file = !downloading_;   // the file is here: it is the installation that would stop
+        v.ask_title = loc.tr(file ? "nxw.ask.install" : "nxw.ask.download");
+        v.ask_name = name;
+        v.ask_body = loc.tr(file ? "nxw.ask.install.body" : "nxw.ask.download.body");
+        if (left > 1) v.ask_body += " " + loc.tr("nxw.ask.rest");
+        v.ask_keep = loc.tr(file ? "nxw.ask.install.keep" : "nxw.ask.download.keep");
+        v.ask_stop = loc.tr(file ? "nxw.ask.install.stop" : "nxw.ask.download.stop");
+        v.hint_move = loc.tr("nxw.pad.choose");
+        v.hint_click = loc.tr("nxw.pad.select");
+        v.hint_scroll.clear();   // the way back is on its own button, in the question
     }
     return v;
 }

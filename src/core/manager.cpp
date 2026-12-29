@@ -310,6 +310,20 @@ Status Manager::set_order(const std::vector<OrderEntry>& order) {
     return commit_order(order);
 }
 
+Status Manager::forget_missing() {
+    std::lock_guard<std::mutex> lock(mu_);
+    ProcessLock plock_;
+    if (Diagnostic why_; !lock_for_change(plock_, &why_)) return why_;
+    ++proc_lock_depth_;
+    struct Depth_ { int& d; ~Depth_() { --d; } } depth_{proc_lock_depth_};
+    (void)apply_pending_unlocked();
+    auto ov = order_unlocked();
+    if (!ov.ok()) return ov.error();
+    if (ov->dropped.empty()) return ok_status();
+    if (auto st = refuse_with_profile(ov.value()); !st.ok()) return st;
+    return commit_order(ov->effective);
+}
+
 // ----------------------------------------------------------------------------------------------------- the listing
 
 Result<std::vector<ModView>> Manager::list_unlocked(bool collect_files) {

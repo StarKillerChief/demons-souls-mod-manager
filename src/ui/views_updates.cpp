@@ -69,11 +69,11 @@ bool has_translation(const AppState& s) {
 }  // namespace
 
 std::string game_update_button(const AppState& s, const Localizer& loc) {
-    return game_glyph(s, loc) + "<button class=\"btn small upb ghold\" data-act=\"gameupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.game.hint", {s.program_version})) + "\"><span id=\"gamefill\"></span><span class=\"ul\">" + ico("refresh") + html_escape(loc.tr("up.game.btn", {s.upd.rel.game_version})) + "</span></button>";
+    return game_glyph(s, loc) + "<button class=\"btn small upb ghold\" data-act=\"gameupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.game.hint", {s.program_version})) + "\"><span id=\"gamefill\"></span><span class=\"ul\">" + ico("update") + html_escape(loc.tr("up.game.btn", {s.upd.rel.game_version})) + "</span></button>";
 }
 
 std::string manager_update_button(const AppState& s, const Localizer& loc) {
-    return update_glyph(s) + "<button class=\"btn small primary upb\" data-act=\"selfupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.mm.hint", {s.upd.current})) + "\">" + ico("refresh") + html_escape(loc.tr("up.mm.btn", {s.upd.rel.manager_version})) + "</button>";
+    return update_glyph(s) + "<button class=\"btn small primary upb\" data-act=\"selfupd\" data-nav=\"ctx\" data-hint=\"" + html_escape(loc.tr("up.mm.hint", {s.upd.current})) + "\">" + ico("update") + html_escape(loc.tr("up.mm.btn", {s.upd.rel.manager_version})) + "</button>";
 }
 
 std::string update_modal_html(const AppState& s, const Localizer& loc) {
@@ -150,11 +150,13 @@ std::string untested_line_html(const AppState& s, const Localizer& loc) {
     return "<div class=\"untested\"><span>" + html_escape(loc.tr("up.untested.line", {s.program_version})) + "</span> " + link("report", "main", loc.tr("report")) + "</div>";
 }
 
-std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total, const std::string& folder_glyph) {
+std::string coop_banner_html(const Localizer& loc, bool gameplay_on, size_t on, size_t total, const std::string& folder_glyph, bool reloaded, const std::string& reload_glyph) {
     // one card says both things: how many mods are on (large) and where they can be played together
     return "<div class=\"coopb" + std::string(gameplay_on ? " seam" : "") + "\"><div class=\"cbn\"><b>" + html_escape(loc.tr("count.big", {std::to_string(on), std::to_string(total)})) + "</b><span>" + html_escape(loc.tr("count.on")) +
            "</span></div><div class=\"cbt\"><div class=\"cbh\">" + html_escape(loc.tr("coop.title")) + "</div>" +
-           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div>" + btn("small sec", "openmods", "main", folder_glyph + ico("folder") + "<span class=\"oml\">" + html_escape(loc.tr("foot.openmods")) + "</span><span class=\"oms\">" + html_escape(loc.tr("openmods.short")) + "</span>") + "</div>";
+           (gameplay_on ? "<div class=\"cbd\">" + loc.tr("coop.body.off.short") + "</div>" : "<div class=\"cbd\"><span class=\"okc\">" + html_escape(loc.tr("coop.body.ok")) + "</span> " + loc.tr("coop.body") + "</div>") + "</div>" +
+           "<div class=\"cbtns\">" + btn(reloaded ? "small sec relist done" : "small sec relist", "refreshlib", "main", reload_glyph + ico(reloaded ? "check" : "refresh") + "<span class=\"rll\">" + html_escape(loc.tr(reloaded ? "lib.reloaded" : "lib.reload")) + "</span>") +
+           btn("small sec", "openmods", "main", folder_glyph + ico("folder") + "<span class=\"oml\">" + html_escape(loc.tr("foot.openmods")) + "</span><span class=\"oms\">" + html_escape(loc.tr("openmods.short")) + "</span>") + "</div></div>";
 }
 
 namespace {

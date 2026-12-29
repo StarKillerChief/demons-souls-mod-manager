@@ -91,6 +91,9 @@ struct FlowRig {
     std::unique_ptr<NexusFlow> flow;
     std::vector<std::string> browser, log;
     std::vector<NexusFlowEnd> ends;
+    std::vector<NexusStop> stops;
+    bool hold = false;             // an operation waits in `held` instead of running at once
+    std::function<void()> held;
     bool no_factory = false;
     fs::path profile;   // the window's own browser data; empty = the flow is not told
     fs::path received() const { return r.m->where().manager_dir / "nexus-downloads"; }
@@ -114,12 +117,19 @@ struct FlowRig {
                 win.events = &e;
                 return std::make_unique<FakeWindow>(win);
             };
-        d.run = [](std::function<void(const OpContext&)> op, std::function<void()> after) {
-            op(OpContext{});
-            after();
+        d.run = [this](std::function<void(const OpContext&)> op, std::function<void()> after) {
+            const auto go = [op = std::move(op), after = std::move(after)] {
+                op(OpContext{});
+                after();
+            };
+            if (hold) held = go;
+            else go();
         };
         d.open_browser = [this](const std::string& u) { browser.push_back(u); };
-        d.ended = [this](NexusFlowEnd e, const QueueState&) { ends.push_back(e); };
+        d.ended = [this](NexusFlowEnd e, const QueueState&) {
+            ends.push_back(e);
+            stops.push_back(flow->stopped());
+        };
         d.log = [this](const std::string& l) { log.push_back(l); };
         flow = std::make_unique<NexusFlow>(std::move(d));
     }
@@ -305,6 +315,76 @@ TEST(nexus_window_closed_on_a_single_mod_forgets_it) {
     CHECK(!t.q->state().active && !t.win.open);
     t.want(103);   // the next Install does not bring it back
     CHECK_EQ(t.q->state().items.size(), size_t(1));
+}
+
+TEST(nexus_window_asks_before_a_download_is_cancelled) {
+    for (const bool alone : {true, false}) {
+        FlowRig t;
+        t.want(alone ? 103 : 101);   // 101 needs 103 and 102
+        const int64_t mod = 103;
+        const std::string name = t.r.net.file_name(mod), data = t.r.net.zip_of(mod);
+        fs::path to;
+        CHECK(!t.win.view.asking());
+        CHECK(t.flow->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()), &to));
+        t.flow->on_close();
+        CHECK(t.win.open && t.ends.empty() && t.win.view.asking());
+        CHECK_EQ(t.win.view.ask_title, std::string("Cancel the download?"));
+        CHECK(t.win.view.hint_scroll.empty() && t.win.view.ask_keep == "Keep downloading");
+        CHECK((t.win.view.ask_body.find("queue") != std::string::npos) == !alone);
+        t.flow->on_close();   // once more changes nothing
+        CHECK(t.win.open && t.win.view.asking());
+        t.flow->on_ask(false);
+        CHECK(t.win.open && !t.win.view.asking() && t.win.view.heading.find("Downloading") == 0);
+        t.flow->on_download_progress(data.size() / 2, int64_t(data.size()));
+        // it arrives while the question is there: nothing is left to ask
+        if (alone) {
+            t.flow->on_close();
+            th::write_file(to, data);
+            t.flow->on_download_done(to);
+            CHECK(t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Finished}) && !t.win.open);
+            CHECK_EQ(t.r.order().size(), size_t(1));
+            continue;
+        }
+        t.flow->on_close();
+        t.flow->on_ask(true);
+        CHECK(!t.win.open && t.ends == std::vector<NexusFlowEnd>({NexusFlowEnd::Later}));
+        CHECK(t.stops == std::vector<NexusStop>({NexusStop::Download}) && t.flow->stopped() == NexusStop::None);
+        CHECK(t.q->state().active && t.r.order().empty());
+        t.flow->resume();   // the queue is still there
+        CHECK(t.win.open && t.deliver(103) && t.deliver(102) && t.deliver(101));
+        CHECK_EQ(t.r.order().size(), size_t(3));
+    }
+}
+
+TEST(nexus_window_cancelling_the_installation_really_stops_it) {
+    for (const bool alone : {true, false})
+        for (const bool stop : {true, false}) {
+            FlowRig t;
+            t.want(alone ? 103 : 101);
+            const std::string name = t.r.net.file_name(103), data = t.r.net.zip_of(103);
+            fs::path to;
+            CHECK(t.flow->on_download_start(cdn_of(name), disposition_of(name), int64_t(data.size()), &to));
+            th::write_file(to, data);
+            t.hold = true;   // the worker is slow
+            t.flow->on_download_done(to);
+            CHECK(t.win.view.heading.find("Installing") == 0);
+            t.flow->on_close();
+            CHECK_EQ(t.win.view.ask_title, std::string("Cancel the installation?"));
+            t.flow->on_ask(stop);
+            CHECK(!t.win.view.asking() && t.win.open);
+            CHECK((t.win.view.heading.find("Cancelling") == 0) == stop);
+            t.hold = false;
+            t.held();
+            CHECK_EQ(t.r.order().size(), size_t(stop ? 0 : 1));
+            CHECK(!fs::exists(to));
+            if (!stop) continue;
+            CHECK(!t.win.open && t.stops == std::vector<NexusStop>({NexusStop::Install}));
+            CHECK(t.ends == std::vector<NexusFlowEnd>({alone ? NexusFlowEnd::Closed : NexusFlowEnd::Later}));
+            CHECK_EQ(t.q->state().active, !alone);
+            t.want(103);   // asked for again, it goes in
+            CHECK(t.deliver(103));
+            CHECK_EQ(t.r.order().size(), size_t(1));
+        }
 }
 
 TEST(nexus_window_giving_up_at_the_version_question_deletes_the_file) {

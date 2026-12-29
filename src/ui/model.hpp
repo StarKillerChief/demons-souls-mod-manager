@@ -201,8 +201,15 @@ struct ProfileInfo {
     std::vector<PluginRow> plugins;   // [[natives]]
 };
 
+/// A mod of load_order.txt whose folder is not there any more (deleted or renamed outside the manager).
+struct GoneMod {
+    std::string name;
+    std::string reinstall_how;        // "cache" | "github" | "" (nothing kept to put back)
+};
+
 struct LibraryView {
     std::vector<ModRow> mods;         // in load order, the first wins
+    std::vector<GoneMod> gone;
     ProfileInfo profile;
     bool game_running = false;
     bool any_queued = false;
@@ -518,6 +525,10 @@ public:
     virtual SetupInfo choose_program(const std::string& dir) = 0;
     virtual bool game_running() = 0;
     virtual bool load_library(LibraryView& out, ErrorInfo& err) = 0;
+    /// Changes when a folder of the mods folder or load_order.txt does; cheap (no mod is read). "" = cannot tell.
+    virtual std::string library_stamp() { return {}; }
+    /// Takes the mods of LibraryView::gone out of the order for good.
+    virtual void forget_missing() {}
 
     virtual OpResult set_enabled(const std::string& name, bool on) = 0;
     /// how: 0 up, 1 down, 2 top, 3 bottom, 4 to index `amount`
