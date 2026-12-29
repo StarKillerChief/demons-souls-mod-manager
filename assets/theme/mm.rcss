@@ -172,8 +172,8 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .ic-dots { decorator: image(../icons/dots.png); }
 .ic-trash { decorator: image(../icons/trash.png); }
 .ic-x { decorator: image(../icons/x.png); }
-.ic-heart { decorator: image(../icons/heart.png); }
-.ic-heart_on { decorator: image(../icons/heart_on.png); }
+.ic-mark { decorator: image(../icons/mark.png); }
+.ic-mark_on { decorator: image(../icons/mark_on.png); }
 .ic-folder { decorator: image(../icons/folder.png); }
 .ic-globe { decorator: image(../icons/globe.png); }
 .ic-flag { decorator: image(../icons/flag.png); }
@@ -1248,17 +1248,19 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .whyl { margin-top: 6dp; }
 .card .img .feat.vb { right: auto; left: 8dp; }
 
-/* ---- favorites: the heart ---- */
+/* ---- favorites: the bookmark ---- */
 .card { position: relative; }
 .cfav { position: absolute; right: 8dp; top: 32dp; width: 26dp; height: 26dp; text-align: center; background-color: #0a0908d0; border: 1dp #4a463c; cursor: pointer; }
 .cfav .ic { width: 16dp; height: 16dp; margin-top: 4dp; image-color: #b0a58c; }
 .cfav:hover { border-color: #c9bf94; }
-.cfav.on .ic, .favb.on .ic, .rfav .ic, .chip.favc.cur .ic { image-color: #e0584c; }
+.cfav.on .ic, .favb.on .ic, .rfav .ic, .chip.favc.cur .ic { image-color: #f0c05a; }
 .btn.favb { flex: none; min-width: 0; padding-left: 10dp; padding-right: 10dp; }
 .btn.favb .ic { margin: 0; }
-.rmore .btn.favb { flex: none; margin-right: 8dp; }
+.rmore .btn.favb { flex: none; margin-left: 8dp; }
+.rmore .btn.favb.wide { margin-left: 0; }
+.rmore .link { margin-right: 10dp; }
 .btn.favb.wide .ic { margin-right: 8dp; }
-#win.narrow .chips.many .favc .fl { display: none; } #win.narrow .chips.many .favc .ic { margin-right: 0; }
+/* "Mods favoritos" is always in words: where the line is full, it takes a second one (the owner, 29/12) */
 .rfav { margin-right: 6dp; }
 .rfav .ic { width: 15dp; height: 15dp; }
 

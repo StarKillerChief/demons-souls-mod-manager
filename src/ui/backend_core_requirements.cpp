@@ -101,6 +101,34 @@ void CoreBackend::discard_failed_file() {
     if (Manager* m = mgr(nullptr)) m->discard_failed_download();
 }
 
+std::string CoreBackend::keep_failed_file(const std::string& mod_name) {
+    std::error_code ec;
+    fs::path from, name;
+    if (RequirementQueue* q = manual_queue())
+        for (const QueueItem& it : q->state().items)
+            if (it.state == QueueItemState::Failed && own_download(it, path_from_utf8(manual_dir())) && fs::exists(path_from_utf8(it.received_path), ec)) from = path_from_utf8(it.received_path), name = from.filename();
+    if (from.empty())
+        if (Manager* m = mgr(nullptr))
+            if (from = m->failed_download(); !from.empty()) {   // our own copy is named by its fingerprint
+                std::string plain;
+                for (const char c : mod_name) plain += static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos ? '_' : c;
+                while (!plain.empty() && (plain.back() == '.' || plain.back() == ' ')) plain.pop_back();
+                name = path_from_utf8((plain.empty() ? std::string("mod") : plain) + path_to_utf8(from.extension()));
+            }
+    const fs::path dir = path_from_utf8(downloads_dir());
+    if (from.empty() || !fs::is_directory(dir, ec)) return {};
+    fs::path to = dir / name;
+    for (int i = 2; fs::exists(to, ec) && i < 1000; ++i) to = dir / path_from_utf8(path_to_utf8(name.stem()) + " (" + std::to_string(i) + ")" + path_to_utf8(name.extension()));
+    if (fs::exists(to, ec)) return {};   // nothing of the player's is replaced
+    fs::rename(from, to, ec);
+    if (ec) {   // another disk
+        ec.clear();
+        if (!fs::copy_file(from, to, ec) || ec) return {};
+        fs::remove(from, ec);
+    }
+    return path_to_utf8(to.filename());
+}
+
 bool CoreBackend::complete_movie_subtitles() {
     Manager* m = mgr(nullptr);
     return m && m->complete_movie_subtitles();
@@ -147,6 +175,7 @@ bool CoreBackend::queue_ui(QueueUi& out) {
             const AfterFailure fate = after_failure(it.error);
             out.failed_final = fate == AfterFailure::Useless;
             if (!it.received_path.empty() && !own_download(it, path_from_utf8(manual_dir()))) out.failed_file = "theirs";
+            else if (player_decides(it.error) && failed_file_kept()) out.failed_file = "ask";
             else if (fate != AfterFailure::Keep) out.failed_file = fate == AfterFailure::Refetch ? "refetch" : "deleted";
             else if (failed_file_kept()) out.failed_file = "kept";
         }

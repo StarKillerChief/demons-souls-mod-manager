@@ -68,6 +68,7 @@ void FixtureBackend::set_missing_requirement(const std::string& mod) {
 void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
     outside_sample = screen == "req-outside" || screen == "req-outside-panel";
     manager_sample = screen == "req-manager";
+    random_sample = screen.rfind("req-ownrnd", 0) == 0;
     if (screen == "req-soulbrandt") {
         covered_sample = true;
         SetupInfo si = setup_info();
@@ -96,7 +97,7 @@ void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
         q.failed_error.detail_pt = screen == "req-failed-random" ? "O arquivo é um programa para rodar no PC, fora do jogo, e não arquivos prontos do jogo. Por segurança, o Mod Manager não executa programas que vêm em mods."
                                                                  : "Isto é um save de PS3, não um mod. O Mod Manager não instala saves.";
         q.failed_final = screen != "req-failed-kept";
-        q.failed_file = q.failed_final ? "deleted" : "kept";
+        q.failed_file = q.failed_final ? "ask" : "kept";
         sample_queue = q;
     }
     if (screen == "req-manual") {
@@ -116,6 +117,8 @@ std::vector<std::string> FixtureBackend::requirement_steps(const std::string& sc
     if (screen.rfind("req-failed", 0) == 0) return {"queueshow"};
     if (screen == "req-fav") return {"go|explore", "fav|nexus-3096", "fav|nexus-2210", "bsel|nexus-3096"};
     if (screen == "req-fav-only") return {"go|explore", "fav|nexus-3096", "fav|nexus-2210", "ccat|fav"};
+    if (screen == "req-ownrnd") return {"go|explore", "bsel|" + std::string("nexus-1377")};
+    if (screen == "req-ownrnd-ask") return {"go|explore", "bsel|" + std::string("nexus-1377"), "cinst|" + std::string("nexus-1377")};
     if (screen == "req-fav-none") return {"go|explore", "ccat|fav"};
     if (screen == "req-queue") return {"queueshow"};
     if (screen == "req-manual") return {"queueshow|manual"};

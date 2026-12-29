@@ -54,6 +54,7 @@ public:
     void forget_missing() override;
     bool failed_file_kept() override;
     void discard_failed_file() override;
+    std::string keep_failed_file(const std::string& mod_name) override;
     bool complete_movie_subtitles() override;
     OpResult set_enabled(const std::string& name, bool on) override;
     OpResult move(const std::string& name, int how, unsigned amount) override;

@@ -982,6 +982,7 @@ TEST(nexus_window_a_file_that_may_work_later_is_kept_and_used_by_another_try) {
 TEST(what_a_download_is_good_for_after_a_failure) {
     CHECK(after_failure(ErrorCode::ModIncompatible) == AfterFailure::Useless);   // a save, a program, the remake's mod
     CHECK(after_failure(ErrorCode::ModUnsafe) == AfterFailure::Useless);
+    CHECK(player_decides(ErrorCode::ModIncompatible) && !player_decides(ErrorCode::ModUnsafe) && !player_decides(ErrorCode::NotApproved) && !player_decides(ErrorCode::ArchiveUnsafePath) && !player_decides(ErrorCode::ArchiveCorrupt));
     CHECK(after_failure(ErrorCode::ArchiveNotZip) == AfterFailure::Refetch);
     CHECK(after_failure(ErrorCode::GameRunning) == AfterFailure::Keep);
     CHECK(after_failure(ErrorCode::IoError) == AfterFailure::Keep);
@@ -1106,6 +1107,48 @@ TEST(nexus_window_app_the_install_button_of_one_mod) {
     CHECK(a.deliver(101, 1010));
     CHECK(!a.win.open);
     CHECK_EQ(a.p.order(), std::vector<std::string>({"Mod 101", "Mod 102", "Mod 103"}));
+}
+
+TEST(nexus_window_app_a_randomizer_offers_ours_first_and_its_file_is_the_players_to_keep_or_delete) {
+    for (const bool keep : {true, false}) {
+        AppRig a;
+        a.p.mod(300);
+        a.p.net.mods[300].name = "Item Randomizer";
+        a.p.net.refuse = {300};
+        a.p.net.programs = {300};
+        a.open();
+        a.act("go|explore");
+        a.act("sel|nexus-300");
+        a.act("cinst|nexus-300");
+        CHECK(a.app->state().modal.kind == ModalKind::OwnRandomizer);   // before anything is downloaded
+        CHECK(!a.win.open);
+        a.act("close");
+        a.act("cinst|nexus-300");
+        CHECK(a.app->state().modal.kind == ModalKind::OwnRandomizer);
+        a.act("ownrndgo");   // "download it anyway"
+        if (!a.win.open) a.act("cinst|nexus-300");   // the first click may only fetch the page's details
+        CHECK(a.app->state().modal.kind != ModalKind::OwnRandomizer);   // asked once
+        CHECK(a.win.open);
+        CHECK(a.deliver(300, 3000));
+        CHECK(a.app->state().modal.kind == ModalKind::Queue && a.app->state().req.queue.failed);
+        CHECK_EQ(a.app->state().req.queue.failed_file, std::string("ask"));
+        const fs::path received = a.p.m->where().manager_dir / "nexus-downloads" / path_from_utf8(a.p.net.file_name(300));
+        const fs::path kept = a.p.downloads() / path_from_utf8(a.p.net.file_name(300));
+        CHECK(fs::exists(received));   // the player has not chosen yet
+        if (keep) th::write_file(kept, "the player's own file of that name");
+        a.app->dispatch(keep ? "reqkeep" : "reqdel");
+        const std::string said = a.app->state().toast;   // (it leaves by itself after some seconds)
+        a.settle();
+        CHECK(!fs::exists(received));
+        CHECK(a.app->state().modal.kind == ModalKind::None);
+        if (keep) {
+            CHECK_EQ(th::read_file(kept), std::string("the player's own file of that name"));   // never replaced
+            const fs::path second = a.p.downloads() / path_from_utf8(path_to_utf8(kept.stem()) + " (2).zip");
+            CHECK_EQ(th::read_file(second), a.p.net.zip_of(300));
+            CHECK(said.find("(2).zip") != std::string::npos);
+        } else CHECK(!fs::exists(kept) && said.find("deleted") != std::string::npos);
+        CHECK(a.p.order().empty());
+    }
 }
 
 TEST(nexus_window_app_takes_an_update_through_the_same_queue) {

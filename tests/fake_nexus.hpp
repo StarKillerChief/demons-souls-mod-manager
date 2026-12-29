@@ -33,6 +33,7 @@ public:
 
     std::set<int64_t> two_files;       // mods that also have an optional file
     std::set<int64_t> variants;        // their archive holds two versions to choose from
+    std::set<int64_t> programs;        // their file is a program: sound, and never a mod for here
     std::set<int64_t> bad;             // their file is not an archive: it downloads fine and cannot be installed
     std::set<int64_t> newer;           // a newer main file replaces the old one (file id mod * 10 + 5)
     std::string account = "SecretPlayerName";
@@ -42,6 +43,7 @@ public:
             const std::string good = th::build_zip({th::file("param/file" + std::to_string(f) + "/data.param", "content of " + std::to_string(f) + std::string(size_t(150 + f % 100), 'x'))});
             return std::string(good.size(), '?');
         }
+        if (programs.count(f / 10)) return th::build_zip({th::file("Randomizer/Randomizer.exe", "MZ program"), th::file("Randomizer/readme.txt", "Run it.")});
         if (variants.count(f / 10))
             return th::build_zip({th::file("Option A/menu/a" + std::to_string(f) + ".tpf", "A"), th::file("Option A/menu/common.tpf", "common"),
                                   th::file("Option B/menu/b" + std::to_string(f) + ".tpf", "B"), th::file("Option B/menu/common.tpf", "common")});

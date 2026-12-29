@@ -413,6 +413,7 @@ public:
     bool complete_movie_subtitles(const OpContext& ctx = {});
     /// The last installation failed for a reason that may go away, and its download is still here for another try.
     bool failed_download_kept() const;
+    std::filesystem::path failed_download() const;   // that file; empty when there is none
     void discard_failed_download();
     /// Applies a queued order change when the game is not running. Called automatically by every other call.
     Result<PendingReport> apply_pending();

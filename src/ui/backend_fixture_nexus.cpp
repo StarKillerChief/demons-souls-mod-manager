@@ -79,6 +79,7 @@ std::vector<CatalogRow> FixtureBackend::nexus_catalog() {
         r.swatch = 0x2a2a2a + uint32_t(i * 0x0b0b0b);
         rows.push_back(std::move(r));
     }
+    if (random_sample) rows[1].name = "Item Randomizer (exemplo)";
     if (manager_sample) rows[1].id = "nexus-174", rows[1].nexus_mod_id = 174, rows[1].name = "Outro gerenciador (exemplo)";
     if (covered_sample && !rows.empty()) {
         CatalogRow r = rows.front();

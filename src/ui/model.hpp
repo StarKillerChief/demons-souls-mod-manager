@@ -107,7 +107,7 @@ struct QueueUi {
     bool failed_main = false;         // the failed one is the mod the player chose
     ErrorInfo failed_error;           // why, for error_text
     bool failed_final = false;        // the same file would always fail: trying again is not offered
-    std::string failed_file;          // its download: "kept" (another try uses it) | "deleted" | "refetch" (deleted, came damaged) | "theirs" (in the player's Downloads) | "" = none
+    std::string failed_file;          // its download: "kept" (another try uses it) | "ask" (never works here: delete or keep, the player chooses) | "deleted" | "refetch" (deleted, came damaged) | "theirs" (in the player's Downloads) | "" = none
 };
 
 struct FileRow {
@@ -534,6 +534,8 @@ public:
     /// The download of the installation that failed: still here for another try, and deleting it.
     virtual bool failed_file_kept() { return false; }
     virtual void discard_failed_file() {}
+    /// Moves it to the player's Downloads folder, named after the mod when it has no name of its own. The new name; empty = it could not be done.
+    virtual std::string keep_failed_file(const std::string& mod_name) { (void)mod_name; return {}; }
     /// The translation's movie subtitles, when they are missing (docs: Manager::complete_movie_subtitles). True = put in now.
     virtual bool complete_movie_subtitles() { return false; }
 

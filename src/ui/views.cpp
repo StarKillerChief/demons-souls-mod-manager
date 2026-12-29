@@ -825,7 +825,7 @@ std::string row_html(const AppState& s, const Localizer& loc, const ModRow& m, s
     // a file or a folder of the player's: its tag says so
     const std::string site = m.source == "Arquivo" || m.source == "Pasta" ? std::string() : source_label(loc, m.source);
     const std::string origin = version_text(m.version) + (m.version.empty() || site.empty() ? "" : " \xC2\xB7 ") + site;
-    h += "<div class=\"rinfo\"><div class=\"rname split\"><span class=\"nm\">" + (is_favorite(s.ex, m.catalog) ? "<span class=\"rfav\">" + ico("heart_on") + "</span>" : std::string()) + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
+    h += "<div class=\"rinfo\"><div class=\"rname split\"><span class=\"nm\">" + (is_favorite(s.ex, m.catalog) ? "<span class=\"rfav\">" + ico("mark_on") + "</span>" : std::string()) + html_escape(display_name(loc, m.name)) + "</span><span class=\"rsrc\">" + html_escape(origin) + "</span></div><div class=\"rmeta\">";
     auto net = [&](const char* cls, const char* key) { return "<span class=\"net " + std::string(cls) + "\"><span class=\"orb\"></span><span>" + html_escape(loc.tr(key)) + "</span></span>"; };
     if (!m.problem.empty()) h += net("attn", "tag.attention");
     else h += m.online ? net("on", "tag.online") : net("off", "tag.offline");
@@ -1263,6 +1263,10 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             return h + foot((back ? btn("sec", "goneback", "modal", ico("undo") + html_escape(loc.tr(back > 1 ? "gone.back.many" : "reinstall"))) : std::string()) +
                             btn("primary", "close", "modal", html_escape(loc.tr("gone.ok"))));
         }
+        case ModalKind::OwnRandomizer:
+            return "<h3>" + html_escape(loc.tr("ownrnd.title")) + "</h3><p>" + html_escape(loc.tr("fail.rnd")) + "</p>" + notice("warn", "!", html_escape(loc.tr("ownrnd.note"))) +
+                   foot(btn("primary", "errrnd", "modal", ico("shuffle") + html_escape(loc.tr("fail.rnd.go"))) + btn("sec", "ownrndgo", "modal", ico("down") + html_escape(loc.tr("ownrnd.anyway"))) +
+                        btn("ghost", "close", "modal", html_escape(loc.tr("cancel"))));
         case ModalKind::WrongGame:
             return "<h3>" + html_escape(loc.tr("wg.title")) + "</h3><p>" + loc.tr(m.pick ? "wg.body.ps5" : "wg.body", {html_escape(m.arg)}) + "</p>" + notice("warn", "!", html_escape(loc.tr("wg.note"))) +
                    (detail::item_randomizer(m.arg) ? notice("info", ico("shuffle"), html_escape(loc.tr("fail.rnd")), btn("small", "errrnd", "modal", html_escape(loc.tr("fail.rnd.go")))) : std::string()) +
@@ -1440,8 +1444,9 @@ std::string modal_body(const AppState& s, const Localizer& loc) {
             const bool rnd = detail::item_randomizer(m.error_mod.empty() ? m.error.subject : m.error_mod);
             if (rnd) body += notice("info", ico("shuffle"), html_escape(loc.tr("fail.rnd")));
             std::string buttons = btn("ghost", "close", "modal", html_escape(loc.tr("close")));
-            if (rnd) buttons += btn("sec", "errrnd", "modal", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
-            if (m.error_file == "kept") buttons += btn("sec", "errdel", "modal", ico("trash") + html_escape(loc.tr("fail.file.delete")));
+            if (m.error_file == "kept" || m.error_file == "ask")
+                buttons = btn("sec", "errdel", "modal", ico("trash") + html_escape(loc.tr("fail.file.delete"))) + btn("sec", "errkeep", "modal", ico("x") + html_escape(loc.tr("fail.file.keep")));
+            if (rnd) buttons += btn("primary", "errrnd", "modal", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
             // the next step, as a button, from the cause (BUG-005): wait, try again, or go to the page
             int status = 0;
             if (m.error.code == 42) {

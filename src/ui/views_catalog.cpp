@@ -64,7 +64,7 @@ bool is_favorite(const ExploreState& ex, const std::string& id) {
 
 std::string favorite_button(const AppState& s, const Localizer& loc, const std::string& id, bool alone) {
     const bool on = is_favorite(s.ex, id);
-    return btn(std::string("small sec favb") + (on ? " on" : "") + (alone ? " wide" : ""), "fav|" + id, "side", ico(on ? "heart_on" : "heart") + (alone ? html_escape(loc.tr(on ? "fav.is" : "fav.do")) : std::string()));
+    return btn(std::string("small sec favb") + (on ? " on" : "") + (alone ? " wide" : ""), "fav|" + id, "side", ico(on ? "mark_on" : "mark") + (alone ? html_escape(loc.tr(on ? "fav.is" : "fav.do")) : std::string()));
 }
 
 std::string favorite_line(const CatalogRow& r) {
@@ -420,7 +420,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     }
     return std::string("<div class=\"card") + (s.ex.sel == c.id ? " sel" : "") + "\" data-act=\"bsel|" + html_escape(c.id) + "\" data-nav=\"cards\" data-key=\"card|" + html_escape(c.id) + "\">" +
            "<div class=\"img\" style=\"" + pic_style(s, c) + "\">" + badges + "</div><span class=\"cfav" + std::string(is_favorite(s.ex, c.id) ? " on" : "") + "\" data-act=\"fav|" + html_escape(c.id) + "\" data-hint=\"" + html_escape(loc.tr(is_favorite(s.ex, c.id) ? "fav.remove" : "fav.add")) + "\">" +
-           ico(is_favorite(s.ex, c.id) ? "heart_on" : "heart") + "</span><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div>" + net + "<div class=\"cd\">" +
+           ico(is_favorite(s.ex, c.id) ? "mark_on" : "mark") + "</span><div class=\"cb\"><div class=\"cn\">" + html_escape(display_name(loc, c.name)) + "</div><div class=\"ca\">" + ca + "</div>" + net + "<div class=\"cd\">" +
            html_escape(pick_text(c.description, s.lang)) + "</div><div class=\"cf\">" + foot + "</div></div></div>";
 }
 
@@ -659,7 +659,12 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         }
     // no account yet: Install is there all the same; it shows the steps of the key and then goes on by itself
     if (!nx.signed_in && !waiting && !blocked && !job && installed_files(s, c) == 0) go = btn("primary", "cinst|" + c.id, "side", ico("down") + html_escape(loc.tr("ex.install")));
-    if (head) go = favorite_button(s, loc, c.id, go.empty()) + go;
+    if (detail::item_randomizer(c.name) && !job && installed_files(s, c) == 0) {   // ours first; theirs stays possible, below
+        h += notice("info", ico("shuffle"), "<span class=\"small\">" + html_escape(loc.tr("fail.rnd")) + "</span>");
+        if (!go.empty()) note = "<div class=\"sbtns tight\">" + btn("small sec", (nx.signed_in ? "nxrec|" : "cinst|") + c.id, "side", ico("down") + html_escape(loc.tr("ownrnd.this"))) + "</div>" + note;
+        go = btn("primary", "rnd", "side", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
+    }
+    if (head) go += favorite_button(s, loc, c.id, go.empty());   // after Install: the main button is the first one the controller reaches
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
@@ -729,11 +734,17 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const bool can = !job && !inst && !c.soon && c.installable;
     const std::string failed = can ? install_failed_html(s, loc, c, btn("primary", "cinstgo|" + c.id, "side", ico("refresh") + html_escape(loc.tr("tryagain")))) : std::string();
     h += "<div class=\"pdesc" + std::string(open || !long_desc ? " open" : "") + "\">" + html_escape(desc) + "</div>";
-    std::string go;
+    std::string go, rnd_note;
     if (can && failed.empty()) go = fully_covered(s, c) ? btn("sec", "cinstgo|" + c.id, "side", html_escape(loc.tr("sb.anyway"))) : btn("primary", "cinstgo|" + c.id, "side", ico("down") + html_escape(install_button_label(s, loc, c)));
-    if (head) go = favorite_button(s, loc, c.id, go.empty()) + go;
+    if (detail::item_randomizer(c.name) && !job && !inst && !c.soon) {   // ours first; theirs stays possible, below
+        h += notice("info", ico("shuffle"), "<span class=\"small\">" + html_escape(loc.tr("fail.rnd")) + "</span>");
+        if (!go.empty()) rnd_note = "<div class=\"sbtns tight\">" + btn("small sec", "cinstgo|" + c.id, "side", ico("down") + html_escape(loc.tr("ownrnd.this"))) + "</div>";
+        go = btn("primary", "rnd", "side", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
+    }
+    if (head) go += favorite_button(s, loc, c.id, go.empty());   // after Install: the main button is the first one the controller reaches
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>";
+    h += rnd_note;
     if (job) {
         h += install_progress_html(s, loc, *job, c.generated);
     } else if (c.soon) {
@@ -833,11 +844,11 @@ std::string explore_html(const AppState& s, const Localizer& loc) {
         return std::string("<span class=\"chip tgl") + (on ? " cur" : "") + "\" data-act=\"" + act + "\" data-nav=\"filters\" data-hint=\"" + html_escape(hint) + "\"><span class=\"cbx\">" +
                (on ? ico("check") : std::string()) + "</span>" + html_escape(label) + "</span>";
     };
-    h += std::string("<div class=\"chips") + (cats.size() > 3 ? " many" : "") + "\">" + toggle("fps3", ex.ps3_only, loc.tr("ex.ps3only"), loc.tr("hint.fps3")) + toggle("fprog", ex.hide_programs, loc.tr("ex.hideprog"), loc.tr("hint.fprog"));
+    h += std::string("<div class=\"chips\">") + toggle("fps3", ex.ps3_only, loc.tr("ex.ps3only"), loc.tr("hint.fps3")) + toggle("fprog", ex.hide_programs, loc.tr("ex.hideprog"), loc.tr("hint.fprog"));
     h += "<span class=\"chip" + std::string(ex.category.empty() ? " cur" : "") + "\" data-act=\"ccat|\" data-nav=\"filters\">" + ico("grid") + html_escape(loc.tr("ex.all")) + "</span>";
     for (const auto& c : cats)
         h += std::string("<span class=\"chip") + (ex.category == c ? " cur" : "") + "\" data-act=\"ccat|" + html_escape(c) + "\" data-nav=\"filters\">" + ico(category_icon(c)) + html_escape(category_label(loc, c)) + "</span>";
-    h += std::string("<span class=\"chip favc") + (ex.category == "fav" ? " cur" : "") + "\" data-act=\"ccat|fav\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("fav.filter.hint")) + "\">" + ico(ex.category == "fav" ? "heart_on" : "heart") + "<span class=\"fl\">" + html_escape(loc.tr("fav.filter")) + "</span></span>";
+    h += std::string("<span class=\"chip favc") + (ex.category == "fav" ? " cur" : "") + "\" data-act=\"ccat|fav\" data-nav=\"filters\" data-hint=\"" + html_escape(loc.tr("fav.filter.hint")) + "\">" + ico(ex.category == "fav" ? "mark_on" : "mark") + "<span class=\"fl\">" + html_escape(loc.tr("fav.filter")) + "</span></span>";
     h += "</div></div></div>";
     // the sources line went from above the list to its end: two rows of filters, and the cards get the height
     h += untested_line_html(s, loc);

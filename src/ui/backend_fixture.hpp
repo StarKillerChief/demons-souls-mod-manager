@@ -147,6 +147,7 @@ public:
     void prepare_requirement_screen(const std::string& screen);
     std::vector<std::string> requirement_steps(const std::string& screen) const;
     bool outside_sample = false;                // needs two programs from outside Nexus
+    bool random_sample = false;                 // somebody else's item randomizer among the mods
     bool manager_sample = false;                // another mod manager among the mods
     bool covered_sample = false;                // Nexus lists "Gray outline removal", which Soulbrandt already does
     QueueUi sample_queue;                       // what queue_ui() answers (snapshots set it; empty = none)

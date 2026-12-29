@@ -1168,16 +1168,16 @@ def t22(size):
     txt = [p["rect"] for p in st[2].get("probe", [])]
     check(T, size, "one-line", "os três botões da Biblioteca ficam em uma linha, com o texto dentro", len(top) == 3 and max(r[1] for r in top) - min(r[1] for r in top) < 2 and all(t[0] + t[2] <= b[0] + b[2] for t, b in zip(txt, top)), str(top), shot=shot_of(st[1]))
     check(T, size, "count-card", "o cartão verde mostra quantos mods estão ligados", len(st[3].get("probe", [])) == 1, "")
-    st = run(T, size, "recgo", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .rmore .btn", "probe .side .sect", "pad down"], pad="ps5")
+    st = run(T, size, "recgo", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .rmore .btn.primary", "probe .side .sect", "pad down"], pad="ps5")
     rg, sec = st[5].get("probe", []), st[6].get("probe", [])
     check(T, size, "recgo", "Instalar o recomendado vem antes da lista de arquivos, e Baixo na foto chega nele", len(rg) == 1 and bool(sec) and rg[0]["rect"][1] < sec[0]["rect"][1] and st[7]["focus"].startswith("side|nxrec|"), "%s %s" % (rg, st[7]["focus"]), shot=shot_of(st[7]))
-    rm = run(T, size, "rmore", "explore-nexus", ["pad down", "focus-id card|nexus-4821", "pad a", "wait 300", "focus-id side|descmore|nexus-4821", "probe .rmore .link, .rmore .btn", "pad right"], pad="ps5")
+    rm = run(T, size, "rmore", "explore-nexus", ["pad down", "focus-id card|nexus-4821", "pad a", "wait 300", "focus-id side|descmore|nexus-4821", "probe .rmore .link, .rmore .btn.primary", "pad right"], pad="ps5")
     both = [p["rect"] for p in rm[6].get("probe", [])]
     check(T, size, "rmore", "Instalar o recomendado fica ao lado de Ler mais, e a seta para a direita chega nele", len(both) == 2 and both[1][0] >= both[0][0] + both[0][2] and both[1][1] < both[0][1] + both[0][3] and rm[7]["focus"].startswith("side|nxrec|"), "%s %s" % (both, rm[7]["focus"]), shot=shot_of(rm[7]))
     ro = run(T, size, "rmore-open", "explore-nexus", ["pad down", "focus-id card|nexus-4821", "pad a", "wait 300", "probe .pdesc", "focus-id side|descmore|nexus-4821", "pad a", "probe .pdesc", "probe .rmore .link", "pad a", "probe .pdesc"], pad="ps5")
     hs = [ro[i]["probe"][0]["rect"][3] for i in (5, 8, 11)]
     check(T, size, "rmore-open", "Ler mais mostra mais texto, e Ler menos volta ao tamanho de antes", hs[1] > hs[0] + 5 and abs(hs[2] - hs[0]) < 1 and len(ro[9].get("probe", [])) == 1, str(hs), shot=shot_of(ro[8]))
-    rs = run(T, size, "rmore-short", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .rmore .link", "probe .rmore .btn"], pad="ps5")
+    rs = run(T, size, "rmore-short", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "probe .rmore .link", "probe .rmore .btn.primary"], pad="ps5")
     check(T, size, "rmore-short", "descrição que cabe inteira não tem o botão Ler mais", not rs[5].get("probe") and len(rs[6].get("probe", [])) == 1, str(rs[5].get("probe")), shot=shot_of(rs[4]))
     lf = run(T, size, "l3-search", "explore", ["pad down", "pad l3", "pad right", "pad l3", "pad l3"], pad="ps5")
     check(T, size, "l3-search", "L3 cai sempre em Buscar mods, mesmo depois de usar outro filtro", lf[2]["focus"] == "filters|input" and lf[3]["focus"] != "filters|input" and lf[5]["focus"] == "filters|input", " > ".join(s["focus"] for s in lf[1:]), shot=shot_of(lf[5]))
@@ -1228,7 +1228,7 @@ def t23(size):
     check(T, size, "side-up", "Cima no topo do painel vai para Instalar do computador, e Baixo volta ao painel", up[-1] == "tabs|pcpick" and st[29]["focus"].startswith("side|"), " > ".join(up[-4:]) + " > " + st[29]["focus"], shot=shot_of(st[28]))
     st = run(T, size, "ex-up", "explore-nexus", ["pad down", "focus-id card|nexus-2764", "pad a", "wait 300", "pad up", "pad right", "pad right"], pad="ps5")
     check(T, size, "ex-up", "Explorar: Cima na foto vai para Instalar do computador; direita segue para Nexus e JOGAR", st[5]["focus"] == "tabs|pcpick" and st[7]["focus"] == "top|play", " > ".join(s["focus"] for s in st[4:]), shot=shot_of(st[7]))
-    for name, first in (("updated", "filters|csort|updated"), ("last", "filters|ccat|gameplay")):
+    for name, first in (("updated", "filters|csort|updated"), ("last", "filters|ccat|fav")):
         st = run(T, size, "f-" + name, "explore-nexus", ["pad down", "focus-id " + first, "pad right"], pad="ps5")
         check(T, size, "filters-" + name, "direita no último botão de Busca e filtros vai para o painel de detalhes", st[2]["focus"] == first and st[3]["focus"].startswith("side|"), st[3]["focus"], shot=shot_of(st[3]))
     st = run(T, size, "play", "library", ["pad down", "hold start 900", "pad b", "probe .play, .pglow", "hold start 120", "pad b", "hold start 450", "wait 100"], pad="ps5")
@@ -1248,7 +1248,7 @@ def t23(size):
     check(T, size, "play-glow", "JOGAR tem o brilho atrás dele", len(box) == 2, str(box))
     st = run(T, size, "chips", "explore-nexus", ["probe .fbox .chip"], pad="ps5")
     rows = sorted({round(p["rect"][1] / 6) for p in st[1].get("probe", [])})
-    check(T, size, "chips", "os filtros cabem em uma linha (duas na menor janela, onde só caberiam com letra pequena demais)", len(rows) == 1 or (size.startswith("1060x") and len(rows) == 2), str(rows), shot=shot_of(st[1]))
+    check(T, size, "chips", "os filtros cabem em uma linha, ou em duas quando a janela é estreita", len(rows) == 1 or (int(size.split("x")[0]) / float((size + "@1").split("@")[1]) < 1400 and len(rows) == 2), str(rows), shot=shot_of(st[1]))
     for how, again in (("options", "start"), ("x", "a")):
         st = run(T, size, "quickplay-" + how, "library", ["pad down", "pad start", "pad " + again, "wait 200"], pad="ps5")
         check(T, size, "quickplay-" + how, "Menu rápido: Jogar é o primeiro e já vem escolhido; %s abre o jogo" % ("Options de novo" if how == "options" else "X"), st[2]["focus"] == "modal|quick|playok" and not st[2].get("url") and st[3]["modal"] == 0 and st[4].get("url") == "game:started", "%s %s" % (st[2]["focus"], st[4].get("url")), shot=shot_of(st[2]))

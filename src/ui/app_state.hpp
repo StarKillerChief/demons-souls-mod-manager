@@ -25,6 +25,7 @@ enum class ModalKind {
     Reinstall,        // arg = mod
     Clash,            // two mods that cannot be on together (arg, install_name; input = the reason): which one stays?
     Gone,             // mods whose folder was deleted outside the manager (LibraryView::gone); pick = 1 when they are being put back
+    OwnRandomizer,    // somebody else's item randomizer is about to be downloaded: arg = the click that waits, install_name = the mod's id
     WrongGame,        // arg = mod just installed with nothing in it for the PS3 game; pick = 1 when its page speaks of the PS5
     InstallVariants,  // the archive holds several versions: pick one (install_path, variants, pick)
     RestoreNew,       // name the point
@@ -134,6 +135,7 @@ struct ExploreState {
     bool offline_copy = false;          // the network failed and a saved copy is shown
     // Nexus Mods: what the last search returned (one page at a time; "Load more" asks for the next)
     std::vector<CatalogRow> nexus_rows;
+    std::set<std::string> random_anyway;   // item randomizers the player wants all the same
     std::vector<CatalogRow> fav_rows;   // the player's favorites, newest first: what the card needs is kept, so they show without a search
     std::vector<CatalogRow> page_rows;  // Nexus pages opened from the Library's "Mod page" tab (kept out of the Explore grid)
     bool nexus_loaded = false;

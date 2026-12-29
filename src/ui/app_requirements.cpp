@@ -173,7 +173,19 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         set_toast(loc_.tr("fail.file.deleted"));
         return true;
     }
+    if (k == "reqkeep") {   // the same, but the file goes to the player's Downloads
+        const std::string name = be_.keep_failed_file(state_.req.queue.failed_name);
+        if (name.empty()) {   // the dialog stays: the file is still where it was
+            set_toast(loc_.tr("fail.file.keep_failed"), true);
+            return true;
+        }
+        do_action("reqcancel");
+        set_toast(loc_.tr("fail.file.saved", {name}));
+        return true;
+    }
     if (k == "reqrnd") {
+        be_.discard_failed_file();
+        set_toast(loc_.tr("fail.file.deleted"));
         do_action("reqcancel");
         do_action("rnd");
         return true;
@@ -208,7 +220,7 @@ bool App::do_requirement_action(const std::vector<std::string>& p) {
         };
         if (k == "requse") run([q](const OpContext& c) { (void)q->accept_offered(c); });
         else if (k == "reqretry") run([q](const OpContext& c) { (void)q->retry(c); });
-        else if (k == "reqskip") run([q](const OpContext& c) { (void)q->skip_current(c); });
+        else if (k == "reqskip") be_.discard_failed_file(), run([q](const OpContext& c) { (void)q->skip_current(c); });
         else if (k == "reqanyway") run([q](const OpContext& c) { (void)q->install_main_anyway(c); });
         else if (plat_.pick_zip)
             plat_.pick_zip([this, q](const std::string& path) {

@@ -14,7 +14,7 @@ namespace desmm::ui {
 
 /// What became of the downloaded file, in bold after the reason of a failure.
 std::string detail::file_fate(const Localizer& loc, const std::string& fate) {
-    const char* key = fate == "deleted" ? "fail.file.gone" : fate == "refetch" ? "fail.file.refetch" : fate == "kept" ? "fail.file.kept" : nullptr;
+    const char* key = fate == "skip" ? "fail.file.skip" : fate == "deleted" ? "fail.file.gone" : fate == "refetch" ? "fail.file.refetch" : fate == "kept" || fate == "ask" ? "fail.file.ask" : nullptr;
     return key ? " <b>" + html_escape(loc.tr(key)) + "</b>" : std::string();
 }
 
@@ -152,7 +152,7 @@ std::string queue_modal(const Localizer& loc, const QueueUi& q) {
         std::string why = q.failed_error.message.empty() ? std::string() : error_text(loc, q.failed_error);
         if (loc.language() != "en" && !why.empty() && why.find(q.failed_error.message) != std::string::npos) why.clear();
         if (why.empty()) why = loc.tr("err.unknown", {std::to_string(q.failed_error.code)});   // there is always a reason to read
-        const std::string fate = detail::file_fate(loc, q.failed_file);
+        const std::string fate = detail::file_fate(loc, q.total - q.done > 1 && (q.failed_file == "ask" || q.failed_file == "kept") ? "skip" : q.failed_file);
         h += notice("err", "!", "<div class=\"small\">" + detail::html_names(loc.tr("queue.failed", {detail::mod_name(q.failed_name)})) + (q.done > 0 ? " " + t(loc, "queue.failed.rest") : std::string()) +
                                 "</div><div class=\"small whyl\"><b>" + t(loc, "queue.why") + "</b> " + html_escape(why) + "</div>" + (fate.empty() ? std::string() : "<div class=\"small whyl\">" + fate + "</div>"));
         const bool rnd = detail::item_randomizer(q.failed_name);
@@ -160,10 +160,11 @@ std::string queue_modal(const Localizer& loc, const QueueUi& q) {
         std::string b = q.failed_final ? std::string() : btn(rnd ? "sec" : "primary", "reqretry", "modal", ico("refresh") + t(loc, "queue.retry"));
         if (q.total > 1 && !q.failed_main) b += btn("sec", "reqanyway", "modal", t(loc, "queue.anyway"));
         else if (q.failed_final && q.total - q.done > 1) b += btn(rnd ? "sec" : "primary", "reqskip", "modal", t(loc, "queue.skip"));   // the others of a collection go on
-        if (q.failed_file == "kept") b += btn("sec", "reqdel", "modal", ico("trash") + t(loc, "fail.file.delete"));
-        if (rnd) b += btn("primary", "reqrnd", "modal", ico("shuffle") + t(loc, "fail.rnd.go"));
-        const bool last = q.total - q.done <= 1 && q.failed_final;   // nothing left to cancel
-        b += btn(last && !rnd ? "primary" : "sec", "reqcancel", "modal", t(loc, last ? "close" : "cancel"));
+        const bool more = q.total - q.done > 1;   // the others still wait
+        if (rnd) b = btn("primary", "reqrnd", "modal", ico("shuffle") + t(loc, "fail.rnd.go")) + b;
+        const bool choose = !more && (q.failed_file == "kept" || q.failed_file == "ask");
+        if (choose) b += btn("sec", "reqdel", "modal", ico("trash") + t(loc, "fail.file.delete")) + btn("sec", "reqkeep", "modal", ico("x") + t(loc, "fail.file.keep"));
+        else b += btn(b.empty() ? "primary" : "sec", "reqcancel", "modal", t(loc, more || !q.failed_final ? "cancel" : "close"));
         return h + buttons(b);
     }
     int percent = 0;

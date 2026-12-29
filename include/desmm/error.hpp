@@ -82,6 +82,9 @@ enum class AfterFailure {
     Useless,   // the same file would always fail: it goes
 };
 AfterFailure after_failure(ErrorCode code);
+/// The file is sound but not for this program (a tool, a save, one with a password): the player chooses to delete or keep it.
+/// Never true for a file that is damaged or was refused as unsafe: those go at once.
+bool player_decides(ErrorCode code);
 
 /// Stable identifier such as "archive.unsafe_path"; never changes once published.
 const char* code_name(ErrorCode code);

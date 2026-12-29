@@ -811,7 +811,7 @@ TEST(ui_a_tap_of_r3_reloads_and_a_hold_is_the_fog_on_every_tab) {
     CHECK(app.state().fog_paused == fog);
 }
 
-TEST(ui_the_heart_adds_and_removes_a_favorite_and_saves_it) {
+TEST(ui_the_bookmark_adds_and_removes_a_favorite_and_saves_it) {
     using namespace desmm::ui;
     Localizer l = load_loc();
     FixtureBackend fb(Fixture::Library);
@@ -831,8 +831,13 @@ TEST(ui_the_heart_adds_and_removes_a_favorite_and_saves_it) {
     app.dispatch("fav|" + id);
     settle();
     CHECK(saved.size() == 1 && is_favorite(app.state().ex, id));
+    CHECK(rows.size() > 1);
+    app.dispatch("bsel|" + rows.back()->id);
+    settle();
+    CHECK(app.state().ex.sel != id);
     app.dispatch("ccat|fav");
     settle();
+    CHECK_EQ(app.state().ex.sel, id);   // the panel shows a mod of the list
     CHECK_EQ(visible_catalog_rows(app.state()).size(), size_t(1));
     app.dispatch("fav|" + id);
     settle();

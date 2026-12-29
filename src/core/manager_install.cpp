@@ -529,6 +529,10 @@ AfterFailure after_failure(ErrorCode code) {
     }
 }
 
+bool player_decides(ErrorCode code) {
+    return code == ErrorCode::ModIncompatible || code == ErrorCode::ArchiveEncrypted || code == ErrorCode::ArchiveUnsupportedCompression || code == ErrorCode::ArchiveMultiVolume;
+}
+
 // An installation, and after a failure what is done with the copy of the download: one that can never work goes, one
 // that may work next time stays and can be deleted by the player (discard_failed_download).
 Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const OpContext& ctx, double lo, double hi) {
@@ -543,13 +547,19 @@ Result<InstallOutcome> Manager::install_unlocked(const InstallRequest& rq, const
     if (r.ok() || r.error().code == ErrorCode::Cancelled || cached_now_.empty()) return r;
     const std::string sha = path_to_utf8(cached_now_.stem());
     if (std::any_of(state_.mods.begin(), state_.mods.end(), [&](const auto& m) { return m.second.archive_sha256 == sha; })) return r;   // an installed mod's own copy
-    if (rq.archive.lexically_normal() != cached_now_.lexically_normal() || after_failure(r.error().code) != AfterFailure::Keep) {   // (a copy of a file that is still elsewhere goes too)
+    if (rq.archive.lexically_normal() != cached_now_.lexically_normal() || (after_failure(r.error().code) != AfterFailure::Keep && !player_decides(r.error().code))) {   // (a copy of a file that is still elsewhere goes too)
         remove_all_quiet(cached_now_);
     } else {
         std::lock_guard<std::mutex> lock(failed_mu_);
         failed_download_ = cached_now_;
     }
     return r;
+}
+
+fs::path Manager::failed_download() const {
+    std::lock_guard<std::mutex> lock(failed_mu_);
+    std::error_code ec;
+    return !failed_download_.empty() && fs::exists(failed_download_, ec) ? failed_download_ : fs::path();
 }
 
 bool Manager::failed_download_kept() const {

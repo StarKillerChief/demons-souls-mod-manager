@@ -217,6 +217,8 @@ private:
     void start_job(const std::string& kind, const std::string& mod, std::function<OpResult(const ProgressFn&, const std::atomic<bool>*)> work,
                    std::function<void(const OpResult&)> done, const std::string& key = {}, bool generated = false);
     // --- the catalog, updates, collections, header art (app_catalog.cpp) ---
+    void show_listed_mod();
+    bool ask_own_randomizer(const std::vector<std::string>& p);
     bool do_catalog_action(const std::vector<std::string>& p);
     bool do_random_action(const std::vector<std::string>& p);   // app_random.cpp
     void start_random(const std::string& code);

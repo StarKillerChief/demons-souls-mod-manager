@@ -924,7 +924,9 @@ TEST(ui_a_failed_download_is_deleted_or_offers_it_and_a_randomizer_has_our_own) 
     CHECK(!has("reqretry") && !has("reqdel") && has("reqcancel") && has(loc.tr("fail.file.gone").c_str()));
     CHECK(!has("reqrnd"));
     q.failed_final = false, q.failed_file = "kept";
-    CHECK(has("reqretry") && has("reqdel") && has("reqcancel") && has(loc.tr("fail.file.kept").c_str()));
+    CHECK(has("reqretry") && has("reqdel") && has("reqkeep") && !has("reqcancel") && has(loc.tr("fail.file.ask").c_str()));
+    q.failed_final = true, q.failed_file = "ask";   // sound, but not for here: the player chooses
+    CHECK(!has("reqretry") && has("reqdel") && has("reqkeep"));
     q.failed_file = "theirs";   // the player's own file is never offered for deletion
     CHECK(!has("reqdel"));
     q.failed_name = "DemonsSouls Item Randomiser";

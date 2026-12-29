@@ -285,7 +285,7 @@ void NexusFlow::choose_variant(int variant) {
         const bool still_needed = std::any_of(after.items.begin(), after.items.end(),
                                               [&](const QueueItem& i) {
                                                   return path_from_utf8(i.variant_path) == kept && i.state != QueueItemState::Done &&
-                                                         !(i.state == QueueItemState::Failed && after_failure(i.error) != AfterFailure::Keep);
+                                                         !(i.state == QueueItemState::Failed && after_failure(i.error) != AfterFailure::Keep && !player_decides(i.error));
                                               });
         std::error_code ec;
         if (!kept.empty() && !still_needed) fs::remove(kept, ec);
@@ -397,7 +397,7 @@ void NexusFlow::on_download_done(const fs::path& file) {
         // installed: the copy is not needed any more (kept while a version still has to be chosen, or after a failure)
         for (const QueueItem& i : r->items)
             if (i.mod_id == mod && i.file_id == file_id && i.state != QueueItemState::Done && !(i.state == QueueItemState::Pending && ctx.cancelled()) &&
-                !(i.state == QueueItemState::Failed && after_failure(i.error) != AfterFailure::Keep)) return;
+                !(i.state == QueueItemState::Failed && after_failure(i.error) != AfterFailure::Keep && !player_decides(i.error))) return;
         std::error_code e;
         std::filesystem::remove(f, e);
     });

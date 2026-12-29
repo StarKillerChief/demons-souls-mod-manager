@@ -720,7 +720,15 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
         set_toast(loc_.tr("fail.file.deleted"));
         return true;
     }
+    if (k == "errkeep") {
+        const std::string mod = state_.modal.error_mod.empty() ? state_.modal.error.subject : state_.modal.error_mod;
+        const std::string name = be_.keep_failed_file(mod);
+        close_modal();
+        set_toast(name.empty() ? loc_.tr("fail.file.keep_failed") : loc_.tr("fail.file.saved", {name}), name.empty());
+        return true;
+    }
     if (k == "errrnd") {
+        if (state_.modal.kind == ModalKind::Error && be_.failed_file_kept()) be_.discard_failed_file(), set_toast(loc_.tr("fail.file.deleted"));
         close_modal();
         do_action("rnd");
         return true;
@@ -732,9 +740,7 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
     if (k == "fps3" || k == "fprog") {   // the two filters beside the categories
         nav_.forget("cards");
         (k == "fps3" ? ex.ps3_only : ex.hide_programs) = !(k == "fps3" ? ex.ps3_only : ex.hide_programs);
-        const auto rows = visible_catalog_rows(state_);
-        if (!find_catalog_row(ex, ex.sel) || std::none_of(rows.begin(), rows.end(), [&](const CatalogRow* r) { return r->id == ex.sel; })) ex.sel = rows.empty() ? std::string() : rows.front()->id;
-        rebuild_regions();
+        show_listed_mod();
         return true;
     }
     if (k == "cclear") {

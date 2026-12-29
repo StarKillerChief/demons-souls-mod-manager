@@ -11,6 +11,7 @@
 #include "desmm/media.hpp"
 #include "ui/app.hpp"
 #include "ui/views_catalog.hpp"
+#include "ui/views_detail.hpp"
 #include "ui/views_requirements.hpp"
 
 namespace desmm::ui {
@@ -214,7 +215,7 @@ void App::start_catalog_install(const std::string& id, bool allow_unverified, st
                     state_.modal.error_row = id;
                     if (state_.modal.error.subject.empty() || res.name.empty()) state_.modal.error.subject = name;
                     const AfterFailure fate = after_failure(ErrorCode(res.error.code));
-                    state_.modal.error_file = fate == AfterFailure::Useless ? "deleted" : fate == AfterFailure::Refetch ? "refetch" : be_.failed_file_kept() ? "kept" : "";
+                    state_.modal.error_file = player_decides(ErrorCode(res.error.code)) && be_.failed_file_kept() ? "ask" : fate == AfterFailure::Useless ? "deleted" : fate == AfterFailure::Refetch ? "refetch" : be_.failed_file_kept() ? "kept" : "";
                     rebuild_regions();
                 }
                 refresh_library();
@@ -481,7 +482,31 @@ void App::open_url_for(const std::string& url) {
 
 // --- the actions ----------------------------------------------------------------------------------------------------
 
+/// After a filter: the panel never keeps a mod that the list no longer shows; the first one takes its place, with its files.
+void App::show_listed_mod() {
+    ExploreState& ex = state_.ex;
+    const auto rows = visible_catalog_rows(state_);
+    const bool other = !find_catalog_row(ex, ex.sel) || std::none_of(rows.begin(), rows.end(), [&](const CatalogRow* r) { return r->id == ex.sel; });
+    if (other) ex.sel = rows.empty() ? std::string() : rows.front()->id;
+    rebuild_regions();
+    if (const CatalogRow* r = find_catalog_row(ex, ex.sel); other && r && r->kind == "nexus") nexus_fetch_detail(ex.sel);
+}
+
+/// An item randomizer of somebody else: before anything is downloaded, the one that comes with this program is offered.
+bool App::ask_own_randomizer(const std::vector<std::string>& p) {
+    if (p.size() < 2 || (p[0] != "cinst" && p[0] != "cinstgo" && p[0] != "nxrec" && p[0] != "nxf")) return false;
+    const CatalogRow* r = find_catalog_row(state_.ex, p[1]);
+    if (!r || !detail::item_randomizer(r->name) || state_.ex.random_anyway.count(p[1])) return false;
+    Modal m;
+    m.kind = ModalKind::OwnRandomizer;
+    m.install_name = p[1];
+    for (const std::string& part : p) m.arg += (m.arg.empty() ? "" : "|") + part;
+    open_modal(std::move(m));
+    return true;
+}
+
 bool App::do_catalog_action(const std::vector<std::string>& p) {
+    if (ask_own_randomizer(p)) return true;
     if (do_nexus_action(p)) return true;
     const std::string& k = p[0];
     const std::string a1 = p.size() > 1 ? p[1] : std::string();
@@ -541,7 +566,7 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     if (k == "ccat") {
         nav_.forget("cards");   // another list: it is entered at its start
         ex.category = a1;
-        rebuild_regions();
+        show_listed_mod();
         return true;
     }
     if (k == "csort") {
@@ -643,6 +668,13 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
             return true;
         }
         begin_catalog_install(a1);
+        return true;
+    }
+    if (k == "ownrndgo") {   // "Download it all the same": this mod's question is not asked again
+        const std::string act = state_.modal.arg, id = state_.modal.install_name;
+        close_modal();
+        ex.random_anyway.insert(id);
+        do_action(act);
         return true;
     }
     if (k == "cinstgo") {
