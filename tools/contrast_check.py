@@ -112,6 +112,8 @@ for size in args.sizes.split(","):
                 print("skip", screen, size, kit)
                 continue
             texts = steps[1].get("texts") or []
+            if screen == "explore-cancelled":   # this screen is about its message; what stands behind it is measured on the other Explore screens
+                texts = [t for t in texts if "toastc" in json.dumps(t)]
             shots = [os.path.join(d, s["shot"]) for s in steps[2:] if s.get("shot")]
             if not texts or not shots:
                 continue
