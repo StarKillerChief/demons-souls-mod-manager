@@ -115,6 +115,7 @@ public:
     void on_pad_button(PadButton b, bool down, PadFamily family);
     void on_pad_axis(PadAxis a, float v, PadFamily family);
     bool nexus_window_open() const;   // the download window is in front: this one does nothing until it closes
+    void set_maximized(bool on);   // the title bar's middle button: one square = maximize, two = back to a window
     void raise_nexus_window();
     void on_pad_connected(PadFamily family);
     void on_drop_begin();

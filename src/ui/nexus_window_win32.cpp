@@ -776,7 +776,10 @@ struct Page : std::enable_shared_from_this<Page> {
             }
             case WM_GETMINMAXINFO: {
                 auto* mm = reinterpret_cast<MINMAXINFO*>(l);
+                MONITORINFO mi{sizeof mi, {}, {}, 0};
                 mm->ptMinTrackSize = {p->chrome.px(880), p->chrome.px(560)};
+                if (!p->opt.off_screen && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))   // never larger than the screen
+                    mm->ptMinTrackSize = {std::min(mm->ptMinTrackSize.x, (mi.rcWork.right - mi.rcWork.left) * 8 / 10), std::min(mm->ptMinTrackSize.y, (mi.rcWork.bottom - mi.rcWork.top) * 8 / 10)};
                 return 0;
             }
             case WM_TIMER:

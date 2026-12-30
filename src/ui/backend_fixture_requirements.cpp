@@ -84,6 +84,9 @@ void FixtureBackend::prepare_requirement_screen(const std::string& screen) {
             for (int n = 0; n < 24; ++n) p.steps.push_back(item(4000 + n, "Mod de exemplo com um nome comprido para testar a lista", "install", true, 3));
         if (screen == "req-collection-hand") p.steps.erase(p.steps.begin(), p.steps.begin() + 2), p.others = {item(0, "Ferramenta de exemplo", "external")};
     }
+    if (screen == "req-update")
+        for (ModRow& m : lib_.mods)
+            if (m.nexus_mod_id == 2210) m.catalog = "nexus-2210";
     if (screen == "req-library") set_missing_requirement("Armas rebalanceadas (exemplo)");
     if (screen.rfind("req-failed", 0) == 0) {   // req-failed (never works), -kept (may work later), -random (our own randomizer is offered)
         QueueUi q;
@@ -119,6 +122,7 @@ std::vector<std::string> FixtureBackend::requirement_steps(const std::string& sc
     if (screen == "req-fav-only") return {"go|explore", "fav|nexus-3096", "fav|nexus-2210", "ccat|fav"};
     if (screen == "req-ownrnd") return {"go|explore", "bsel|" + std::string("nexus-1377")};
     if (screen == "req-ownrnd-ask") return {"go|explore", "bsel|" + std::string("nexus-1377"), "cinst|" + std::string("nexus-1377")};
+    if (screen == "req-update") return {"go|explore", "bsel|nexus-2210"};   // an installed mod of Nexus with a newer version
     if (screen == "req-fav-none") return {"go|explore", "ccat|fav"};
     if (screen == "req-queue") return {"queueshow"};
     if (screen == "req-manual") return {"queueshow|manual"};

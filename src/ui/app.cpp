@@ -353,6 +353,10 @@ void App::fit_header() {
 // The prompt bar always fits too: key hints, verbs and links no longer shrink (a shrunk key cap pushed its letters against the right edge and
 // glued the verbs to the next cap), so when the bar is too wide it goes one step tighter: fl1 closer spacing, fl2 the "from this computer" hint
 // goes (the header button does the same), fl3 smaller type, fl4 the "open the mods folder" link goes.
+void App::set_maximized(bool on) {
+    if (Rml::Element* b = element("bmax")) b->SetClass("two", on);
+}
+
 bool App::footer_fits() const {
     Rml::Element* foot = element("foot");
     if (!foot) return true;

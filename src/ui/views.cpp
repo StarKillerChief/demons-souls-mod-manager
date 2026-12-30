@@ -463,7 +463,7 @@ std::string glyph(const AppState& s, Pr p) {
     return {};
 }
 
-std::string prompt_item(const std::string& glyphs, const std::string& verb, bool low = false) { return std::string("<span class=\"pr") + (low ? " low" : "") + "\">" + glyphs + "<span class=\"pv\">" + html_escape(verb) + "</span></span>"; }
+std::string prompt_item(const std::string& glyphs, const std::string& verb, const char* cls = "") { return std::string("<span class=\"pr ") + cls + "\">" + glyphs + "<span class=\"pv\">" + html_escape(verb) + "</span></span>"; }
 
 const char* plate_key(Screen sc) {
     switch (sc) {
@@ -603,10 +603,10 @@ std::string view_prompts(const AppState& s, const Localizer& loc) {
         if (s.setup.program_found && s.setup.mods_supported) h += prompt_item(glyph(s, Pr::Start), loc.tr("prompt.continue"));
     } else {
         // what each button really does here: A selects a library row (X / Square turns it on or off); Y / Triangle opens the mod on Nexus on both; on Explore A opens the card's panel
-        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move")) + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.details" : "prompt.select"));
+        h += prompt_item(glyph(s, Pr::Move), loc.tr("prompt.move"), "mv") + prompt_item(glyph(s, Pr::Accept), loc.tr(s.screen == Screen::Library ? "prompt.details" : "prompt.select"));
         if (s.screen == Screen::Library) h += prompt_item(glyph(s, Pr::Toggle), loc.tr("prompt.toggle"));
         if (s.screen == Screen::Library || s.screen == Screen::Explore) h += prompt_item(glyph(s, Pr::Context), loc.tr("prompt.openpage"));
-        if (s.screen == Screen::Library && player_mods(s) > 1 && !s.lib.profile.usable) h += prompt_item(glyph(s, Pr::PagePrev) + glyph(s, Pr::PageNext), loc.tr("prompt.order"), true);   // goes first when space is short: the row itself shows the keys
+        if (s.screen == Screen::Library && player_mods(s) > 1 && !s.lib.profile.usable) h += prompt_item(glyph(s, Pr::PagePrev) + glyph(s, Pr::PageNext), loc.tr("prompt.order"), "low");   // goes first when space is short: the row itself shows the keys
         if (s.screen != Screen::Library) h += prompt_item(glyph(s, Pr::Back), loc.tr("prompt.back"));
     }
     return h;

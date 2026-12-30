@@ -116,7 +116,7 @@ struct Modal {
 struct ExploreState {
     std::string q;                      // search words
     std::string category;               // "" = all
-    std::string sort = "popular";       // popular | recent | updated | name
+    std::string sort = "popular";       // popular | recent | updated | name; "" = none chosen, listed as popular
     std::string source;                 // "" | github | nexus
     std::string sel;                    // selected catalog id
     std::map<std::string, std::string> pick;                 // entry id -> chosen main variation id

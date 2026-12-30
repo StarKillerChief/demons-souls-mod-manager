@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Demon's Souls Mod Manager: the "DeS UI" look of Soulbrandt's in-game overlay.
  * Shell: a stone header band with a title plate and the tabs, a one-line context bar, the content, a prompt bar with
- * button glyphs; smoke behind everything; parchment serif text; the red band marks the focus.
+ * button glyphs; smoke behind everything; parchment serif text; gold marks what is chosen and the button under the ring, red the main action.
  *
  * The pictures (frames, stone cells, the red band, glyphs, orbs, the stone and the smoke) are the "interface kit":
  * cut at run time from the player's own game and written to the manager's cache, or drawn by us when no game copy is
@@ -69,7 +69,11 @@ ul { margin: 4dp 0; padding-left: 16dp; }
 #titlebar #bmin:hover, #titlebar #bmax:hover, #titlebar #bclose:hover { color: #efe3c4; }
 
 #titlebar .mx { display: inline-block; width: 11dp; height: 11dp; border: 1dp #8d846e; margin-top: 8dp; }
-#titlebar #bmax:hover .mx { border-color: #efe3c4; }
+#titlebar #bmax { position: relative; }
+#titlebar .mx2 { display: none; }
+#titlebar .two .mx { width: 8dp; height: 8dp; margin-top: 11dp; margin-right: 3dp; }
+#titlebar .two .mx2 { display: block; position: absolute; left: 18dp; top: 8dp; width: 8dp; height: 8dp; border-top: 1dp #8d846e; border-right: 1dp #8d846e; }
+#titlebar #bmax:hover .mx, #titlebar #bmax:hover .mx2 { border-color: #efe3c4; }
 
 /* ---- the stone header band: title plate, tabs, Play ---- */
 #hero { height: 68dp; flex: none; position: relative; display: flex; flex-direction: row; align-items: center; padding: 0 24dp 0 24dp; decorator: image(kit/band.png cover left top); border-bottom: 2dp #1d1b17; }
@@ -135,11 +139,12 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .hint { margin: 0 0 8dp 0; }
 .hint b { color: #b0a58c; }
 
-/* ---- buttons: stone cells in spaced capitals; the red cell is the focus ---- */
+/* ---- buttons: stone cells in spaced capitals; red = the main action, gold = the one under the mouse or the ring ---- */
 .btn { display: inline-block; font-size: 13.5dp; padding: 8dp 16dp; cursor: pointer; decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #d6c9ab; letter-spacing: 1.6dp; border: 2dp transparent; text-align: center; }
-.btn:hover, .btn.kb { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); color: #efe3c4; }
+.btn:hover, .btn.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_gold.png cover left top); color: #fff3d6; }
 .btn .ic { margin-right: 8dp; }
 .btn.primary { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); color: #f4e8c8; }
+.btn.primary:hover, .btn.primary.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_gold.png cover left top); color: #fff3d6; }
 .btn.sec { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); }
 .btn.small { font-size: 12dp; padding: 4dp 12dp; letter-spacing: 1.2dp; }
 .btn.ghost { opacity: 0.85; }
@@ -576,7 +581,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 
 /* ---- Explore, variant A: small picture beside the title, files with their own buttons, facts in a 3 column grid ---- */
 .btn.sec { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #d6c9ab; }
-.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); }
+.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_gold.png cover left top); color: #fff3d6; }
 .btn.wide { display: block; width: 100%; padding: 12dp 16dp; }
 .more .btn.wide { margin-top: 4dp; }
 .chip.tgl { display: inline-block; }
@@ -610,7 +615,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 .reqrow { border: 1dp #3b372f; background-color: #0b0a09a0; padding: 8dp 12dp; margin: 8dp 0; }
 .reqrow b { font-size: 16dp; margin-right: 8dp; }
 .reqrow .fd { font-size: 13.5dp; color: #b3ab92; margin-top: 4dp; }
-.pact { margin-top: 12dp; align-items: center; }
+.pact { margin-top: 16dp; align-items: center; }
 .pact .freenote { margin-top: 8dp; flex: 1 1 100%; }
 .kvg { display: flex; flex-direction: row; flex-wrap: wrap; margin: 16dp 0 8dp 0; border-top: 1dp #2a2722; padding-top: 12dp; }
 .kcell { width: 33.3%; padding: 0 8dp 8dp 0; }
@@ -1143,6 +1148,10 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 
 /* ---- "Installed": a button that says what it does once it is chosen ---- */
 .instb { cursor: pointer; }
+.instrow { display: flex; flex-direction: row; align-items: stretch; }
+.instrow > .ibtn, .instrow > .btn.primary { flex: 1; width: auto; }
+.instrow > .btn.primary { padding: 9dp 10dp; }
+.instrow > .btn.favb { margin-left: 8dp; padding: 9dp 14dp; }
 .inst .btn.seelib { display: block; width: 100%; box-sizing: border-box; margin: 8dp 0 0 0; text-align: center; }
 .frow .fact .btn.seelib { margin-top: 6dp; padding: 7dp 4dp; font-size: 13dp; letter-spacing: 0; white-space: nowrap; }
 .ibtn.done.instb { width: 100%; box-sizing: border-box; border: 2dp #55663f; }
@@ -1243,7 +1252,9 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 #fogfill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background-color: #e6503a90; }
 .fogsw .fhold { margin-right: 5dp; color: #a39b83; }
 .fogsw .stk.press { width: 22dp; height: 22dp; line-height: 20dp; border-radius: 11dp; font-size: 10dp; margin-right: 6dp; }
-#win.fl2 .fogsw .fhold, #win.fl3 .fogsw .fhold { display: none; }
+#win.fl3 .fogsw .fhold { margin-right: 3dp; }
+/* "Hold R3" always stays (a tap of R3 is another button in the Library): "Move" is the hint that can go */
+#win.fl4 .pr.mv { display: none; }
 
 .whyl { margin-top: 6dp; }
 .card .img .feat.vb { right: auto; left: 8dp; }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The window's pure-CPU parts: string tables, the navigation graph, header baking and the RML views.
 // Synthetic data only: no art, no game files.
+#include "ui/window_fit.hpp"
 #include "ui/osk.hpp"
 #include "ui/video_player.hpp"
 #include "ui/platform_ui.hpp"
@@ -845,6 +846,88 @@ TEST(ui_the_bookmark_adds_and_removes_a_favorite_and_saves_it) {
     CHECK(explore_grid_html(app.state(), l).find("ccat|") != std::string::npos);   // the way back to every mod
 }
 
+TEST(ui_the_window_fits_every_screen_and_the_interface_is_never_cut) {
+    using namespace desmm::ui;
+    const int screens[][2] = {{1024, 720}, {1280, 680}, {1366, 728}, {1280, 760}, {1600, 860}, {1827, 1080}, {1920, 1040}, {2560, 1400}, {3440, 1400}, {3840, 2120}, {1080, 1880}};
+    for (const auto& s : screens)
+        for (const float scale : {1.f, 1.25f, 1.5f, 1.75f, 2.f, 2.5f, 3.f}) {
+            const WindowFit f = fit_window(scale, s[0], s[1]);
+            CHECK(f.w < s[0] && f.h < s[1] && f.min_w <= f.w && f.min_h <= f.h && f.min_w > 0 && f.min_h > 0);
+            const int sizes[][2] = {{s[0], s[1]}, {f.w, f.h}, {f.min_w, f.min_h}};
+            for (const auto& z : sizes) {
+                const float u = fit_ui_scale(scale, z[0], z[1]);
+                CHECK(u <= scale && u >= 0.5f);
+                CHECK(float(z[0]) / u >= float(kMinW) - 1.f && float(z[1]) / u >= float(kMinH) - 1.f);   // room for the whole interface
+            }
+        }
+    CHECK_EQ(fit_ui_scale(1.5f, 1827, 1080), 1.5f);   // a 1080p screen at 150%, maximized: as before
+    const WindowFit f = fit_window(1.5f, 1827, 1080);   // ... and restored: it was 1770 x 1170 there, cut at the top and the bottom
+    CHECK(f.w == 1607 && f.h == 950);
+    CHECK_EQ(fit_ui_scale(1.5f, f.w, f.h), 1.25f);
+}
+
+TEST(ui_a_filter_pressed_again_goes_off) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    FixtureBackend fb(Fixture::Library);
+    AppSettings set;
+    set.setup_done = true;
+    App app(fb, l, set, Platform{}, true);
+    const auto act = [&](const std::string& a) { app.dispatch(a); for (int i = 0; i < 6; ++i) app.update(0.05); };
+    app.start();
+    act("go|explore");
+    const auto lit = [&](const std::string& a) {
+        const std::string h = explore_html(app.state(), l);
+        const size_t at = h.find("data-act=\"" + a + "\"");
+        return at != std::string::npos && h.substr(h.rfind("<span", at), at - h.rfind("<span", at)).find(" cur") != std::string::npos;
+    };
+    for (const char* k : {"popular", "recent", "updated"}) {
+        const std::string a = std::string("csort|") + k;
+        if (!lit(a)) act(a);
+        CHECK(lit(a));
+        act(a);
+        CHECK(!lit(a) && app.state().ex.sort.empty());
+    }
+    CHECK(!lit("csort|popular"));
+    for (const std::string a : {"ccat|visual", "ccat|fav"}) {
+        act(a);
+        CHECK(lit(a) && !lit("ccat|"));
+        act(a);
+        CHECK(!lit(a) && lit("ccat|"));
+    }
+    act("ccat|");
+    CHECK(lit("ccat|"));   // "All" stays
+    for (const char* a : {"fps3", "fprog"}) {
+        const bool was = lit(a);
+        act(a);
+        CHECK(lit(a) != was);
+        act(a);
+        CHECK(lit(a) == was);
+    }
+}
+
+TEST(ui_an_installed_mod_with_an_update_offers_the_update_in_its_place) {
+    using namespace desmm::ui;
+    Localizer l = load_loc();
+    AppState s;
+    s.screen = Screen::Explore;
+    s.lang = "pt-BR";
+    s.ex.loaded = true;
+    CatalogRow r;
+    r.id = "x", r.name = "X", r.kind = "github", r.installable = true, r.folder_name = "X";
+    s.ex.view.rows = {r};
+    s.ex.sel = "x";
+    ModRow m;
+    m.name = "X", m.catalog = "x", m.on = true;
+    s.lib.mods = {m};
+    std::string h = explore_side_html(s, l);
+    const size_t row = h.find("class=\"instrow\"");
+    CHECK(row != std::string::npos && h.find("rm|X") > row && h.find("fav|x") > h.find("rm|X") && h.find("fav|x") < h.find("viewlib|X"));
+    s.lib.mods[0].update = "2.0";
+    h = explore_side_html(s, l);
+    CHECK(h.find("upd|X") != std::string::npos && h.find("rm|X") == std::string::npos && h.find("fav|x") != std::string::npos);
+}
+
 TEST(ui_a_message_about_something_not_done_is_red) {
     using namespace desmm::ui;
     Localizer l = load_loc();
@@ -1490,13 +1573,16 @@ TEST(ui_a_nexus_page_with_a_github_version_installs_that_one_without_an_account)
     ExploreState ex;
     CatalogRow page, ours;
     page.id = "nexus-77", page.kind = "nexus", page.nexus_mod_id = 77, page.installable = true;
-    ours.id = "same-mod", ours.kind = "github", ours.same_as_nexus = 77, ours.installable = true;
+    ours.id = "same-mod", ours.kind = "github", ours.same_as_nexus = 77, ours.installable = true, ours.certified = true;
     ex.nexus_rows = {page};
     CHECK(github_twin(ex, page) == nullptr);   // only on Nexus
     ex.view.rows = {ours};
     const CatalogRow* t = github_twin(ex, page);
     CHECK(t && t->id == "same-mod");
     CHECK(github_twin(ex, ours) == nullptr);
+    ex.view.rows.front().certified = false;   // a list the player added says so of itself: the Nexus page stays the Nexus page
+    CHECK(github_twin(ex, page) == nullptr);
+    ex.view.rows = {ours};
     CHECK(!install_needs_sign_in(*t, false));
     auto d = desmm::parse_catalog_index(R"({"schema":1,"mods":[{"id":"same-mod","name":"Same","same_as_nexus":77,"source":{"kind":"github","repo":"o/r"}}]})", "x");
     CHECK_OK(d);

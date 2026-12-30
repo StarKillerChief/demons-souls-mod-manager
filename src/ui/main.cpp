@@ -25,6 +25,7 @@
 #include <map>
 #include <sstream>
 
+#include "ui/window_fit.hpp"
 #include "RmlUi_Platform_SDL.h"
 #include "desmm/collection.hpp"
 #include "desmm/no_dialogs.hpp"
@@ -60,8 +61,6 @@ using namespace desmm::ui;
 namespace {
 
 constexpr const char* kAppVersion = DESMM_VERSION;
-constexpr int kDefaultW = 1180, kDefaultH = 780;
-constexpr int kMinW = 1060, kMinH = 680;
 
 // --- arguments (ui/cmdline.hpp) --------------------------------------------------------------------------------------------------------
 
@@ -414,6 +413,44 @@ struct HitData {
     SDL_Window* win;
     float scale;
 };
+
+/// Limits of the window on the monitor it is on. A restored window larger than the free part of the screen (a high Windows zoom, another
+/// monitor, a lower resolution) is brought back to a size that fits, in the middle.
+void keep_window_on_screen(SDL_Window* win, float scale) {
+    SDL_Rect free{};
+    if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(win), &free) || free.w <= 0 || free.h <= 0) return;
+    const WindowFit f = fit_window(scale, free.w, free.h);
+    int min_w = 0, min_h = 0, w = 0, h = 0;
+    SDL_GetWindowMinimumSize(win, &min_w, &min_h);
+    if (min_w != f.min_w || min_h != f.min_h) SDL_SetWindowMinimumSize(win, f.min_w, f.min_h);
+    if (SDL_GetWindowFlags(win) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) return;
+    SDL_GetWindowSize(win, &w, &h);
+    if (w <= free.w && h <= free.h) return;
+    SDL_SetWindowSize(win, f.w, f.h);
+    SDL_SetWindowPosition(win, free.x + (free.w - f.w) / 2, free.y + (free.h - f.h) / 2);
+}
+
+/// --window-check: a hidden window, larger than the screen as a high Windows zoom made it, must come back to a size that fits. Nothing is shown.
+int run_window_check() {
+    if (!SDL_Init(SDL_INIT_VIDEO)) return 3;
+    float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (scale <= 0.5f) scale = 1.f;
+    SDL_Rect free{};
+    SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &free);
+    SDL_Window* win = SDL_CreateWindow("window check", free.w + 200, free.h + 200, SDL_WINDOW_HIDDEN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!win) return 3;
+    SDL_SetWindowMinimumSize(win, free.w + 100, free.h + 100);   // what the older versions asked for on a small screen
+    keep_window_on_screen(win, scale);
+    SDL_SyncWindow(win);
+    int x = 0, y = 0, w = 0, h = 0;
+    SDL_GetWindowPosition(win, &x, &y);
+    SDL_GetWindowSize(win, &w, &h);
+    const bool ok = x >= free.x && y >= free.y && x + w <= free.x + free.w && y + h <= free.y + free.h;
+    std::printf("screen %d,%d %dx%d at %.2f; window %d,%d %dx%d, interface at %.2f: %s\n", free.x, free.y, free.w, free.h, double(scale), x, y, w, h, double(fit_ui_scale(scale, w, h)), ok ? "fits" : "CUT");
+    SDL_DestroyWindow(win);
+    SDL_Quit();
+    return ok ? 0 : 1;
+}
 
 SDL_HitTestResult SDLCALL hit_test(SDL_Window* win, const SDL_Point* pt, void* data) {
     const HitData* d = static_cast<HitData*>(data);
@@ -1597,6 +1634,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             std::error_code kec;
             app.set_art_present(fs::exists(kit / "brand.png", kec));   // the game's logo, when the kit was cut from a game copy
             app.start();
+            app.set_maximized(a.has("--maximized"));
             for (int i = 0; i < 4; ++i) app.update(0);
             if (updated || undone) app.show_update_result(updated);
 
@@ -2084,6 +2122,7 @@ int main(int argc, char** argv) {
         desmm::never_open_dialogs();   // a snapshot or test-hook run must never leave a dialog on the desktop
         return run_snapshot(args, assets);
     }
+    if (args.has("--window-check")) return run_window_check();
 
     // an update that was interrupted is finished or undone before anything else is read
     const fs::path program_dir = desmm::this_executable_dir();
@@ -2113,12 +2152,15 @@ int main(int argc, char** argv) {
     float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     if (scale <= 0.5f) scale = 1.f;
     const Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    SDL_Window* window = SDL_CreateWindow("Demon's Souls Mod Manager", int(kDefaultW * scale), int(kDefaultH * scale), flags);
+    SDL_Rect free{0, 0, int(kDefaultW * scale), int(kDefaultH * scale)};
+    WindowFit first{free.w, free.h, 0, 0};
+    if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &free) && free.w > 0 && free.h > 0) first = fit_window(scale, free.w, free.h);
+    SDL_Window* window = SDL_CreateWindow("Demon's Souls Mod Manager", first.w, first.h, flags);
     if (!window) {
         std::fprintf(stderr, "cannot create the window: %s\n", SDL_GetError());
         return 3;
     }
-    SDL_SetWindowMinimumSize(window, int(kMinW * scale), int(kMinH * scale));
+    keep_window_on_screen(window, scale);
     HitData hit{window, scale};
     SDL_SetWindowHitTest(window, hit_test, &hit);
     SDL_MaximizeWindow(window);   // opens maximized (the owner's decision); the title bar button restores it
@@ -2147,7 +2189,9 @@ int main(int argc, char** argv) {
     int pw = 0, ph = 0;
     SDL_GetWindowSizeInPixels(window, &pw, &ph);
     Rml::Context* ctx = Rml::CreateContext("main", Rml::Vector2i(pw, ph));
-    ctx->SetDensityIndependentPixelRatio(scale);
+    float ui_scale = fit_ui_scale(scale, pw, ph);
+    hit.scale = ui_scale;
+    ctx->SetDensityIndependentPixelRatio(ui_scale);
 
     Localizer loc;
     loc.set_fallback("en");
@@ -2283,6 +2327,7 @@ int main(int argc, char** argv) {
     app.set_offer_update(true);
     app.set_offer_nexus(true);
     app.start();
+    app.set_maximized((SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
     if (updated || undone) app.show_update_result(updated);
     bool confirm_start = args.has("--after-update");
     double tidy_at = now_seconds() + 10;
@@ -2316,17 +2361,21 @@ int main(int argc, char** argv) {
             switch (ev.type) {
                 case SDL_EVENT_QUIT: running = false; break;
                 case SDL_EVENT_WINDOW_CLOSE_REQUESTED: running = false; break;
+                case SDL_EVENT_DISPLAY_USABLE_BOUNDS_CHANGED:
+                case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: keep_window_on_screen(window, scale); break;   // the taskbar moved, the resolution changed
                 case SDL_EVENT_WINDOW_RESIZED:
+                case SDL_EVENT_WINDOW_MAXIMIZED:
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                 case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: {
                     SDL_GetWindowSizeInPixels(window, &pw, &ph);
                     const float s = SDL_GetWindowDisplayScale(window);
-                    if (s > 0.5f) {
-                        scale = s;
-                        hit.scale = s;
-                        ctx->SetDensityIndependentPixelRatio(s);
-                    }
+                    if (s > 0.5f) scale = s;
+                    keep_window_on_screen(window, scale);
+                    if (pw > 0 && ph > 0) ui_scale = fit_ui_scale(scale, pw, ph);
+                    hit.scale = ui_scale;
+                    ctx->SetDensityIndependentPixelRatio(ui_scale);
                     ctx->SetDimensions(Rml::Vector2i(pw, ph));
+                    app.set_maximized((SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0);
                     ctx->Update();
                     app.rebuild_nav();
                     break;
@@ -2339,6 +2388,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 case SDL_EVENT_WINDOW_RESTORED:
                 case SDL_EVENT_WINDOW_SHOWN:
+                    keep_window_on_screen(window, scale);
                     app.set_reduce_motion(!system_animations_enabled());   // the player may have changed the Windows setting meanwhile
                     app.set_window_active(true);
                     if (ev.type != SDL_EVENT_WINDOW_SHOWN) app.raise_nexus_window();   // the download window is never left behind

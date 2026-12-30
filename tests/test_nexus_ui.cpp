@@ -289,6 +289,22 @@ TEST(ui_the_side_panel_follows_the_install_waiting_and_installed_states) {
     CHECK(has(h, "viewlib|Névoa de teste (exemplo)"));
     CHECK(has(h, "upd|Névoa de teste (exemplo)"));
     CHECK(!has(h, "cinstgo|nexus-91"));
+    // the new version is another file of the page, not installed yet: the panel still says "Update", not "Install"
+    s.nexus.signed_in = true;
+    for (auto& r : s.ex.nexus_rows)
+        if (r.id == "nexus-91") {
+            CatalogVariantRow v;
+            v.id = "f7", v.file_id = 7, v.recommended = true;
+            r.detail_loaded = true;
+            r.variants = {v};
+        }
+    s.lib.mods[0].nexus_file_id = 6;
+    s.ex.sel = "nexus-91";
+    h = explore_side_html(s, l);
+    CHECK(has(h, "class=\"instrow\"") && has(h, "upd|Névoa de teste (exemplo)") && !has(h, "nxrec|nexus-91"));
+    s.lib.mods[0].update.clear();
+    h = explore_side_html(s, l);
+    CHECK(!has(h, "upd|") && has(h, "nxrec|nexus-91"));
 }
 
 // ------------------------------------------------------------------------------------------------------ modals

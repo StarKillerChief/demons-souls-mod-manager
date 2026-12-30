@@ -106,7 +106,7 @@ InstallRoute install_route(const CatalogRow& r) { return r.from_nexus() ? Instal
 const CatalogRow* github_twin(const ExploreState& ex, const CatalogRow& r) {
     if (!r.from_nexus()) return nullptr;
     for (const auto& c : ex.view.rows)
-        if (c.same_as_nexus == r.nexus_mod_id && c.installable && c.kind != "nexus") return &c;
+        if (c.certified && !c.hidden && c.same_as_nexus == r.nexus_mod_id && c.installable && c.kind != "nexus") return &c;   // only our own list may take the place of a Nexus page
     return nullptr;
 }
 
@@ -162,6 +162,20 @@ const ModRow* installed_file_row(const AppState& s, const CatalogRow& row, const
     for (const auto& m : s.lib.mods)
         if (m.catalog == row.id && m.nexus_file_id == v.file_id) return &m;
     return nullptr;
+}
+
+/// The one installed mod a page stands for: the one with an update first (its new file is another file, so no row of the page is installed),
+/// else the only one. Several files installed: none, each file's row says its own state.
+const ModRow* panel_mod_of(const AppState& s, const CatalogRow& c) {
+    const ModRow* only = installed_row_of(s, c);
+    size_t n = 0;
+    for (const auto& m : s.lib.mods)
+        if (!m.catalog.empty() && m.catalog == c.id) {
+            if (!m.update.empty()) return &m;
+            ++n;
+            if (!only) only = &m;
+        }
+    return n > 1 && (!only || only->update.empty()) ? nullptr : only;
 }
 
 size_t installed_files(const AppState& s, const CatalogRow& row) {
@@ -270,8 +284,19 @@ std::string installed_button(const Localizer& loc, const ModRow& inst, const std
 /// Right under "Installed": on to the mod in the Library.
 std::string see_in_library(const Localizer& loc, const ModRow& inst, const std::string& cls) { return btn(cls + " seelib", "viewlib|" + inst.name, "side", ico("folder") + html_escape(loc.tr("ex.see_lib"))); }
 
-std::string install_done_html(const Localizer& loc, const ModRow& inst, bool head) {
-    std::string h = "<div class=\"inst\">" + installed_button(loc, inst, "ibtn done") + (head ? see_in_library(loc, inst, "sec") : std::string());
+const Job* update_job(const AppState& s, const std::string& mod) {
+    for (const auto& j : s.jobs)
+        if (j.kind == "update" && j.mod == mod) return &j;
+    return nullptr;
+}
+
+std::string update_button(const Localizer& loc, const ModRow& inst, const std::string& cls) { return btn(cls, "upd|" + inst.name, "side", ico("update") + html_escape(loc.tr("upd.to", {inst.update}))); }
+
+/// The mod is here: "Installed", or "Update to ..." while there is a newer version, with the bookmark on the same line.
+std::string install_done_html(const AppState& s, const Localizer& loc, const CatalogRow& c, const ModRow& inst, bool head) {
+    if (const Job* j = update_job(s, inst.name)) return install_progress_html(s, loc, *j, false);
+    std::string h = "<div class=\"inst\"><div class=\"instrow\">" + (inst.update.empty() ? installed_button(loc, inst, "ibtn done") : update_button(loc, inst, "primary")) + (head ? favorite_button(s, loc, c.id, false) : std::string()) + "</div>" +
+                    (head ? see_in_library(loc, inst, "sec") : std::string());
     h += "<div class=\"icap\">" + html_escape(loc.tr(inst.on ? "ex.installed_on" : "ex.installed_off")) + "</div></div>";
     return h;
 }
@@ -388,7 +413,7 @@ std::string card_html(const AppState& s, const Localizer& loc, const CatalogRow&
     } else if (n_inst > 0) {
         const bool several = nexus && c.detail_loaded && main_variants(c) + extra_variants(c) > 1;
         foot = "<span class=\"state\">" + ico("check") + "<span>" + html_escape(several ? loc.tr("ex.n_installed", {std::to_string(n_inst)}) : loc.tr("ex.installed")) + "</span></span>";
-        if (const ModRow* im = installed_row_of(s, c); im && !im->update.empty()) foot += btn("small", "upd|" + im->name, "cards", html_escape(loc.tr("ex.update")));
+        if (const ModRow* im = panel_mod_of(s, c); im && !im->update.empty()) foot += btn("small", "upd|" + im->name, "cards", html_escape(loc.tr("ex.update")));
     } else if (is_other_manager(c)) {
         foot = "<span class=\"tag cf\">" + html_escape(loc.tr("ex.other_manager.tag")) + "</span>";
     } else if (cp.pre_block) {
@@ -566,7 +591,7 @@ std::string file_detail(const AppState& s, const CatalogVariantRow& v) {
 }
 
 // One file of a Nexus page: its own button and its own state (the unit of installing is the file, not the mod).
-std::string nexus_file_row(const AppState& s, const Localizer& loc, const CatalogRow& c, const CatalogVariantRow& v, bool blocked, bool head) {
+std::string nexus_file_row(const AppState& s, const Localizer& loc, const CatalogRow& c, const CatalogVariantRow& v, bool blocked, bool head, const ModRow* on_top) {
     const ModRow* inst = installed_file_row(s, c, v);
     const Job* job = file_job(s, c.id, v.id);
     const NexusAccount& nx = s.nexus;
@@ -579,9 +604,10 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
     if (job) {
         act = "<div class=\"fbar\"><div class=\"pl\"><span>" + html_escape(step_text(loc, *job)) + " " + std::to_string(job_percent(*job)) + "%</span><span class=\"jb\" data-act=\"cancel|" + std::to_string(job->id) +
               "\" data-nav=\"side\" title=\"" + html_escape(loc.tr("cancel")) + "\">×</span></div><div class=\"bar\"><i style=\"width:" + std::to_string(job_percent(*job)) + "%\"></i></div></div>";
+    } else if (inst && inst == on_top) {   // its buttons are at the top of the panel
+        act = "<span class=\"state\">" + ico("check") + "<span>" + html_escape(loc.tr("ex.installed")) + "</span></span>";
     } else if (inst) {
-        act = installed_button(loc, *inst, "btn small") + (head ? see_in_library(loc, *inst, "small sec") : std::string());
-        if (!inst->update.empty()) act += btn("small primary", "upd|" + inst->name, "side", html_escape(loc.tr("upd.to", {inst->update})));
+        act = (inst->update.empty() ? installed_button(loc, *inst, "btn small") : update_button(loc, *inst, "small primary")) + (head ? see_in_library(loc, *inst, "small sec") : std::string());
     } else if (v.unsupported) {
         act = btn("small sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.page.open")));
     } else if (file_blocked) {
@@ -599,17 +625,17 @@ std::string nexus_file_row(const AppState& s, const Localizer& loc, const Catalo
     return h + "</div><div class=\"fact\">" + act + "</div></div>";
 }
 
-std::string nexus_file_rows(const AppState& s, const Localizer& loc, const CatalogRow& c, bool blocked, bool head) {
+std::string nexus_file_rows(const AppState& s, const Localizer& loc, const CatalogRow& c, bool blocked, bool head, const ModRow* on_top) {
     std::string h;
     if (main_variants(c) > 0) {
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.files.main")) + " <span class=\"muted\">· " + html_escape(loc.tr("nx.files.main_hint")) + "</span></div>";
         for (const auto& v : c.variants)
-            if (!v.optional) h += nexus_file_row(s, loc, c, v, blocked, head);
+            if (!v.optional) h += nexus_file_row(s, loc, c, v, blocked, head, on_top);
     }
     if (extra_variants(c) > 0) {
         h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.files.extra")) + "</div>";
         for (const auto& v : c.variants)
-            if (v.optional) h += nexus_file_row(s, loc, c, v, blocked, head);
+            if (v.optional) h += nexus_file_row(s, loc, c, v, blocked, head, on_top);
     }
     return h;
 }
@@ -631,6 +657,11 @@ std::vector<const CatalogVariantRow*> recommended_files(const AppState& s, const
 }
 
 std::string kv_cell(const std::string& label, const std::string& value) { return "<div class=\"kcell\"><span class=\"kl\">" + html_escape_up(label) + "</span><span class=\"kvv\">" + value + "</span></div>"; }
+
+/// The end of the panel, for who read it all: the mod's page and its author's. (The same two are links beside the name; "|end" keeps the controller's stops apart.)
+std::string page_buttons(const Localizer& loc, const std::string& page, const char* label, const std::string& author) {
+    return "<div class=\"sbtns pact\">" + btn("sec", page + "|end", "side", ico("globe") + html_escape(loc.tr(label))) + (author.empty() ? std::string() : btn("sec", author + "|end", "side", ico("globe") + html_escape(loc.tr("ex.author.page")))) + "</div>";
+}
 
 std::string nexus_side_html(const AppState& s, const Localizer& loc, const CatalogRow& c, bool head) {
     const Job* job = catalog_job(s, c.id);
@@ -664,9 +695,14 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         if (!go.empty()) note = "<div class=\"sbtns tight\">" + btn("small sec", (nx.signed_in ? "nxrec|" : "cinst|") + c.id, "side", ico("down") + html_escape(loc.tr("ownrnd.this"))) + "</div>" + note;
         go = btn("primary", "rnd", "side", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
     }
-    if (head) go += favorite_button(s, loc, c.id, go.empty());   // after Install: the main button is the first one the controller reaches
+    // nothing more to install, or something to update: "Installed" or "Update to ..." takes the place of Install
+    const ModRow* here = head && !job && !waiting ? panel_mod_of(s, c) : nullptr;
+    if (here && !here->update.empty()) go.clear(), note.clear();
+    else if (!go.empty()) here = nullptr;
+    if (head && !here) go += favorite_button(s, loc, c.id, go.empty());   // after Install: the main button is the first one the controller reaches
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>" + note;
+    if (here) h += install_done_html(s, loc, c, *here, head);
     // 3 · what the analysis found (PS5 remake, a program the mod needs, ...): the same words as everywhere else
     if (adapts_on_install(c.nexus_mod_id)) {
         const bool have = installed_files(s, c) > 0;
@@ -690,13 +726,12 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
         h += "<p class=\"muted small\">" + html_escape(loc.tr("nx.files.loading")) + "</p>";
     } else {
         if (!nx.signed_in) h += notice("info", "i", "<span class=\"small\">" + html_escape(loc.tr("nx.signin.hint")) + "</span>", btn("small", "nxlogin", "side", html_escape(loc.tr("nx.signin.to_install"))));
-        h += nexus_file_rows(s, loc, c, blocked, head);
+        h += nexus_file_rows(s, loc, c, blocked, head, here);
     }
-    // 5 · the page and the Library
+    // 5 · the Library
     if (c.detail_loaded) {
-        h += "<div class=\"sbtns pact\">" + btn("sec", "nxpage|" + c.id, "side", ico("globe") + html_escape(loc.tr("nx.open_on"))) + "</div>";
         const bool in_rows = std::any_of(c.variants.begin(), c.variants.end(), [&](const CatalogVariantRow& v) { return installed_file_row(s, c, v) != nullptr; });   // those rows have the button
-        if (head && !in_rows && installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", ico("folder") + html_escape(loc.tr("ex.see_lib"))) + "</div>";
+        if (head && !here && !in_rows && installed_files(s, c) > 0) h += "<div class=\"sbtns\">" + btn("small sec", "viewlib|" + (installed_row_of(s, c) ? installed_row_of(s, c)->name : std::string()), "side", ico("folder") + html_escape(loc.tr("ex.see_lib"))) + "</div>";
     }
     // 6 · the facts in a 3-column grid
     h += "<div class=\"kvg\">";
@@ -710,14 +745,14 @@ std::string nexus_side_html(const AppState& s, const Localizer& loc, const Catal
     h += "</div>";
     // 7 · the long text
     if (!c.details.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.about")) + "</div>" + paragraphs(c.details);
-    return h;
+    return h + page_buttons(loc, "nxpage|" + c.id, "nx.open_on", c.author.empty() ? std::string() : "nxauthor|" + c.id);
 }
 
 std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow& c, bool head = true) {
     if (c.nexus_mod_id > 0) return nexus_side_html(s, loc, c, head);   // a mod found on Nexus; a catalog entry that points at Nexus uses the generic panel
     const ModRow* inst = installed_row_of(s, c);
     const Job* job = catalog_job(s, c.id);
-    // One order for every mod, wherever it lives: picture, name, author and page, what it is, Install, the choices, the notices, the page's button, the facts, the long text.
+    // One order for every mod, wherever it lives: picture, name, author and page, what it is, Install, the choices, the notices, the facts, the long text, the page's buttons.
     const std::string repo = github_repo_of(c.homepage), owner = repo.substr(0, repo.find('/'));
     const bool github = !repo.empty(), nexus = !github && c.kind == "nexus", linked = !c.homepage.empty();
     const std::string author = c.author.empty() ? owner : c.author;
@@ -741,7 +776,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         if (!go.empty()) rnd_note = "<div class=\"sbtns tight\">" + btn("small sec", "cinstgo|" + c.id, "side", ico("down") + html_escape(loc.tr("ownrnd.this"))) + "</div>";
         go = btn("primary", "rnd", "side", ico("shuffle") + html_escape(loc.tr("fail.rnd.go")));
     }
-    if (head) go += favorite_button(s, loc, c.id, go.empty());   // after Install: the main button is the first one the controller reaches
+    if (head && !(inst && !job)) go += favorite_button(s, loc, c.id, go.empty());   // after Install: the main button is the first one the controller reaches. Installed: on that line
     if (long_desc || !go.empty())
         h += "<div class=\"rmore\">" + (long_desc ? "<span class=\"link small dmore\" data-act=\"descmore|" + html_escape(c.id) + "\" data-nav=\"side\">" + html_escape(loc.tr(open ? "ex.read_less" : "ex.read_more")) + " " + ico(open ? "tup" : "tdown") + "</span>" : std::string()) + go + "</div>";
     h += rnd_note;
@@ -750,8 +785,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     } else if (c.soon) {
         h += "<div class=\"sbtns\">" + btn("disabled", "", "side", html_escape(loc.tr("soon")), true) + "</div>";
     } else if (inst) {
-        h += install_done_html(loc, *inst, head);
-        if (!inst->update.empty()) h += "<div class=\"sbtns\">" + btn("small primary", "upd|" + inst->name, "side", ico("down") + html_escape(loc.tr("upd.to", {inst->update}))) + "</div>";
+        h += install_done_html(s, loc, c, *inst, head);
     }
     h += failed;
     // the choices sit right under the button they change
@@ -783,7 +817,6 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
         rows += "<div>" + html_escape(loc.tr("ex.kv.variants")) + "</div><div>" + html_escape(v) + "</div>";
     }
     if (!rows.empty()) h += "<div class=\"kv\">" + rows + "</div>";
-    if (linked) h += "<div class=\"sbtns pact\">" + btn("sec", "curl|" + c.id, "side", ico("globe") + html_escape(loc.tr(github ? "gh.open_on" : nexus ? "nx.open_on" : "ex.page.open"))) + "</div>";
     if (github && !c.generated && c.certified) h += "<div class=\"cert\">" + ico("check") + "<span>" + html_escape(loc.tr("gh.certified")) + "</span></div>";
     // the facts (what is not known about a mod that is not on GitHub is left out)
     const std::string when = format_date(c.updated.empty() ? c.created : c.updated, s.lang);
@@ -794,6 +827,7 @@ std::string side_html(const AppState& s, const Localizer& loc, const CatalogRow&
     const std::string news = pick_text(c.changelog, s.lang);
     if (!news.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("ex.news")) + "</div><p class=\"small\">" + html_escape(news) + "</p>";
     if (const std::string about = pick_text(c.details, s.lang); !about.empty()) h += "<div class=\"sect\">" + html_escape_up(loc.tr("nx.about")) + "</div>" + paragraphs(about);
+    if (linked) h += page_buttons(loc, "curl|" + c.id, github ? "gh.open_on" : nexus ? "nx.open_on" : "ex.page.open", github ? "cauthor|" + c.id : std::string());
     return h;
 }
 

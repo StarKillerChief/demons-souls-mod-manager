@@ -596,6 +596,7 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
         st.ok = true;
         drop_generated(d.value(), cfg.url);
         d->authors.clear();   // only our own list may trust somebody
+        for (CatalogEntry& e : d->entries) e.same_as_nexus = 0;   // ... or stand in for a Nexus page
         merge(std::move(d.value()), st);
     }
     return all;

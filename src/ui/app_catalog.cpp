@@ -565,14 +565,16 @@ bool App::do_catalog_action(const std::vector<std::string>& p) {
     }
     if (k == "ccat") {
         nav_.forget("cards");   // another list: it is entered at its start
-        ex.category = a1;
+        ex.category = ex.category == a1 ? std::string() : a1;   // the chosen one again: off, back to "All"
         show_listed_mod();
         return true;
     }
     if (k == "csort") {
         nav_.forget("cards");
-        const bool changed = ex.sort != a1;
-        ex.sort = a1;
+        const auto order = [](const std::string& s) { return s.empty() ? std::string("popular") : s; };
+        const std::string before = order(ex.sort);
+        ex.sort = ex.sort == a1 ? std::string() : a1;   // the chosen one again: off; nothing lit is the usual order (most downloaded first)
+        const bool changed = before != order(ex.sort);
         rebuild_regions();
         if (changed && ex.source != "github" && ex.nexus_loaded) nexus_search(true);   // Nexus sorts on its side
         return true;

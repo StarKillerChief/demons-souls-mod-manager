@@ -1160,6 +1160,8 @@ def t22(size):
     st = run(T, size, "fog", "library", ["pad down", "probe .relist", "pad r3", "probe .relist", "probe .fogsw", "pad start", "pad r3", "wait 300", "probe .fogsw", "pad b", "pad rb", "probe .fmore"], pad="ps5")
     fog = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .fogsw" and s.get("probe")]
     rel = [s["probe"][0]["label"] for s in st if s["cmd"] == "probe .relist" and s.get("probe")]
+    word = run(T, size, "fog-word", "library", ["pad down", "probe .fogsw .fhold"], extra=["--updates", BOTH], pad="ps5")[2].get("probe", [])
+    check(T, size, "fog-word", "a Biblioteca mostra Segure antes de R3 na névoa", len(word) == 1 and word[0]["rect"][2] > 10, str(word))
     check(T, size, "reload-r3", "R3 recarrega a lista da Biblioteca, o botão mostra que terminou e a seleção não muda", len(rel) == 2 and rel[0] != rel[1] and st[3]["focus"] == st[1]["focus"], str(rel), shot=shot_of(st[3]))
     check(T, size, "fog-r3", "Options e depois R3 pausa a névoa, e o rodapé mostra o estado", len(fog) == 2 and fog[0] != fog[1], str(fog), shot=shot_of(st[7]))
     check(T, size, "fog-bar", "o Menu rápido fica no rodapé também em Explorar", bool(st[-1].get("probe")), "", shot=shot_of(st[-1]))
@@ -1278,6 +1280,17 @@ def t23(size):
         check(T, size, "installed", "Instalado, em Explorar: o direcional chega nele e ele pergunta se desinstala", st[-2]["focus"].startswith("side|rm|") and st[-1]["modal"] != 0, " > ".join(way), shot=shot_of(st[-1]))
         st = run(T, size, "seelib", "explore-nexus", head + ["pad down"] * downs["viewlib"] + ["pad a"], pad="ps5")
         check(T, size, "seelib", "Ver na Biblioteca deixa o mod escolhido", st[-1]["focus"] == "row|Tradução PT-BR", st[-1]["focus"], shot=shot_of(st[-1]))
+    end = run(T, size, "panel-end", "explore-nexus", head + ["probe .instrow .ibtn, .instrow .favb"] + ["pad down"] * 10, pad="ps5")
+    line = [p["rect"] for p in end[len(head) + 1].get("probe", [])]
+    check(T, size, "fav-line", "Favoritar divide a linha com o botão Instalado", len(line) == 2 and abs(line[0][1] - line[1][1]) <= 4 and line[1][0] >= line[0][0] + line[0][2], str(line), shot=shot_of(end[len(head) + 1]))
+    last = [x["focus"] for x in end[-4:]]
+    check(T, size, "panel-end", "o painel termina em Abrir no GitHub e Página do autor, e o direcional chega nos dois", last[-1] == "side|cauthor|ptbr|end" and "side|curl|ptbr|end" in [x["focus"] for x in end], " > ".join(last), shot=shot_of(end[-1]))
+    up = run(T, size, "panel-update", "req-update", ["probe .instrow .btn"], pad="ps5")[-1].get("probe", [])
+    check(T, size, "panel-update", "mod instalado com versão nova: Atualizar no lugar de Instalado, ao lado de Favoritar", len(up) == 2 and up[0]["label"].startswith("Atualizar") and abs(up[0]["rect"][1] - up[1]["rect"][1]) <= 4, str(up))
+    for a in ("csort|updated", "ccat|visual", "ccat|fav"):
+        st = run(T, size, "off-" + a.split("|")[1], "explore-nexus", ["pad down", "focus-id filters|" + a, "pad a", "wait 200", "probe .segb.cur, .chip.cur", "pad a", "wait 200", "probe .segb.cur, .chip.cur"], pad="ps5")
+        on, off = [[p["label"] for p in st[i].get("probe", [])] for i in (5, 8)]
+        check(T, size, "off-" + a, "um filtro escolhido desliga ao ser clicado de novo", on != off and st[8]["focus"] == "filters|" + a and ("Todos" in off) and (a.startswith("csort") or "Todos" not in on), "%s > %s" % (on, off), shot=shot_of(st[8]))
     st = run(T, size, "tabs-by", "library", ["probe .ptitle .by .link", "click-id side|stab|files", "probe .ptitle .by .link", "click-id side|stab|page", "probe .ptitle .by .link", "probe .side .by"], pad="ps5")
     by = [[p["label"] for p in st[i].get("probe", [])] for i in (1, 3, 5)]
     check(T, size, "author", "autor e página do mod sob o nome em todas as abas, uma vez só", len(by[0]) == 2 and by[0] == by[1] == by[2] and len(st[6].get("probe", [])) == 1, str(by), shot=shot_of(st[5]))

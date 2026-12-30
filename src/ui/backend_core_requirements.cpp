@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The core's requirement plan and download queue as the plain rows the window shows (docs/requirements.md).
+#include <fstream>
 #include <cstdlib>
 
 #include "desmm/collection.hpp"
@@ -101,6 +102,15 @@ void CoreBackend::discard_failed_file() {
     if (Manager* m = mgr(nullptr)) m->discard_failed_download();
 }
 
+namespace {
+/// Windows' own mark of a downloaded file: Explorer and SmartScreen then warn before anything in it runs. A disk without such marks (exFAT) keeps the file as it is.
+void mark_from_internet(const fs::path& file) {
+    fs::path mark = file;
+    mark += ":Zone.Identifier";
+    std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\n";
+}
+}  // namespace
+
 std::string CoreBackend::keep_failed_file(const std::string& mod_name) {
     std::error_code ec;
     fs::path from, name;
@@ -126,6 +136,7 @@ std::string CoreBackend::keep_failed_file(const std::string& mod_name) {
         if (!fs::copy_file(from, to, ec) || ec) return {};
         fs::remove(from, ec);
     }
+    mark_from_internet(to);
     return path_to_utf8(to.filename());
 }
 
