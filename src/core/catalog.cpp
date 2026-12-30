@@ -596,7 +596,13 @@ CatalogData load_catalogs(const CatalogLoadOptions& opt, const OpContext& ctx) {
         st.ok = true;
         drop_generated(d.value(), cfg.url);
         d->authors.clear();   // only our own list may trust somebody
-        for (CatalogEntry& e : d->entries) e.same_as_nexus = 0;   // ... or stand in for a Nexus page
+        for (size_t i = d->entries.size(); i-- > 0;) {   // ... or stand in for a Nexus page, by a link to it or by the id its row has in the program
+            CatalogEntry& e = d->entries[i];
+            e.same_as_nexus = 0;
+            if (ascii_lower(e.id).rfind("nexus-", 0) != 0) continue;
+            d->warnings.push_back("\"" + e.id + "\" from " + cfg.url + " is ignored: ids that start with nexus- belong to the program's own Nexus rows");
+            d->entries.erase(d->entries.begin() + std::ptrdiff_t(i));
+        }
         merge(std::move(d.value()), st);
     }
     return all;

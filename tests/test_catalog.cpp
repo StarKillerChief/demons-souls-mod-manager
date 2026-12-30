@@ -443,7 +443,7 @@ TEST(our_own_list_and_trusted_authors_bring_new_mods_without_a_new_version) {
 TEST(a_list_the_player_added_certifies_nothing) {
     Env env;
     MockHttp http;
-    http.routes["https://mine.invalid/i.json"] = {Route{200, R"({"schema":1,"authors":["Stranger"],"mods":[{"id":"x","name":"X","certified":true,"source":{"kind":"github","repo":"o/x"}}]})"}};
+    http.routes["https://mine.invalid/i.json"] = {Route{200, R"({"schema":1,"authors":["Stranger"],"mods":[{"id":"x","name":"X","certified":true,"same_as_nexus":77,"source":{"kind":"github","repo":"o/x"}},{"id":"nexus-77","name":"Y","source":{"kind":"github","repo":"o/y"}}]})"}};
     ManagerOptions o = env.options();
     o.http = &http;
     o.default_catalog_urls = {"https://mine.invalid/i.json"};
@@ -451,6 +451,7 @@ TEST(a_list_the_player_added_certifies_nothing) {
     CHECK(cat->find("x"));
     CHECK(!cat->find("x")->certified);
     CHECK(cat->authors.size() == 0 || cat->authors.front() != "Stranger");
+    for (const auto& e : cat->entries) CHECK(e.id != "nexus-77" && (e.id != "x" || e.same_as_nexus == 0));   // neither way of passing for a Nexus page
 }
 
 TEST(a_github_mods_page_says_version_downloads_and_text) {
