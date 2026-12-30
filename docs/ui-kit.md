@@ -20,7 +20,7 @@ Test: `tests/test_ui_kit.cpp` (synthetic archive, no game data). CLI: `desmm_art
 | `band.png` | Menu04 (DXT1 1024x128) | rows 0..66, brightened x3, drift removed, seamless ends | header and prompt bar stone; one seamless unit repeated 5 times (no mirror seams, which had shown as double lines at the right of the bars) |
 | `redband.png`, `cellred` | Menu04 / `cell`, tinted red by us | 300,40 512x64 | focus band and the red primary button (the game paints its red by code over a grey gradient, Menu00 1,33 2x30 named `bar`; there is no red texture) |
 | `cell` | drawn by us (bevel only) | 64x40 | button 9-patch: our own outline and light/dark edges; the stone comes from `plate.png`, repeated under it (wave 4) |
-| `plate.png`, `plate_red.png`, `plate_gold.png` | Menu04 rows 4..62 | tileable, 2x, a little grain | the button stone: the band's stone blurred, brightness drift removed (`flatten`) and its ends cross-faded (`seamless_x`) so repeating it shows no seam; drawn repeated (`cover left top`), not stretched. The red one is the grey tinted by us |
+| `plate.png`, `plate_red.png`, `plate_blue.png` | Menu04 rows 4..62 | tileable, 2x, a little grain | the button stone: the band's stone blurred, brightness drift removed (`flatten`) and its ends cross-faded (`seamless_x`) so repeating it shows no seam; drawn repeated (`cover left top`), not stretched. The red one is the grey tinted by us |
 | `logo.png` | Title (DXT1 1024x1024) | the logo, via `make_logo` | title on the first-run screen (game only) |
 
 A piece is used only when the cut has enough coverage; otherwise that piece alone falls back. `kit.txt` holds the stamp

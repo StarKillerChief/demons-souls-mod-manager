@@ -140,7 +140,7 @@ TEST(the_look_alike_kit_is_complete_and_deterministic) {
     CHECK(!r->game_found);
     CHECK_EQ(r->from_game, 0);
     CHECK(r->fallback >= 14);
-    for (const char* f : {"sheet.png", "band.png", "plate.png", "plate_red.png", "plate_gold.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"}) CHECK(fs::is_regular_file(kit / f));
+    for (const char* f : {"sheet.png", "band.png", "plate.png", "plate_red.png", "plate_blue.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"}) CHECK(fs::is_regular_file(kit / f));
     CHECK(ui_kit_current(kit, {}));
     CHECK(!ui_kit_current(t.path() / "nowhere", {}));
     // the fog is banks with clear air between them: without real holes its slide cannot be seen

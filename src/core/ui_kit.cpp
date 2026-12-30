@@ -19,7 +19,7 @@ namespace desmm::art {
 
 namespace {
 
-constexpr int kKitVersion = 12;   // bumped when the layout or a cut changes: older kits are rebuilt
+constexpr int kKitVersion = 13;   // bumped when the layout or a cut changes: older kits are rebuilt
 
 // --- tiny RGBA toolbox ---------------------------------------------------------------------------------------------------
 
@@ -535,14 +535,15 @@ Image tint_red(const Image& src) {
     return o;
 }
 
-/// The stone of the chosen button: the dark gold of everything that is selected (#4a3817 and up).
-Image tint_gold(const Image& src) {
+/// The stone of the chosen button: the blue of the soul orb in the game's menu (#243c6c to #5484cc), kept darker than what is
+/// selected: the pale outline is what says where the player is.
+Image tint_blue(const Image& src) {
     Image o = to_rgba(src);
     for (size_t i = 0; i + 3 < o.px.size(); i += 4) {
         const float L = 0.30f * o.px[i] + 0.59f * o.px[i + 1] + 0.11f * o.px[i + 2];
-        o.px[i] = uint8_t(clamp8(L * 1.25f + 48.f));
-        o.px[i + 1] = uint8_t(clamp8(L * 0.95f + 32.f));
-        o.px[i + 2] = uint8_t(clamp8(L * 0.40f + 9.f));
+        o.px[i] = uint8_t(clamp8(L * 0.28f + 6.f));
+        o.px[i + 1] = uint8_t(clamp8(L * 0.55f + 16.f));
+        o.px[i + 2] = uint8_t(clamp8(L * 0.95f + 38.f));
     }
     return o;
 }
@@ -725,7 +726,7 @@ std::string stamp_text(const fs::path& usrdir, bool force_fallback) {
 
 bool all_files_present(const fs::path& dir) {
     std::error_code ec;
-    for (const char* n : {"sheet.png", "band.png", "plate.png", "plate_red.png", "plate_gold.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"})
+    for (const char* n : {"sheet.png", "band.png", "plate.png", "plate_red.png", "plate_blue.png", "redband.png", "smoke.png", "fog_a.png", "fog_b.png", "kit.txt"})
         if (!fs::is_regular_file(dir / n, ec)) return false;
     return true;
 }
@@ -855,7 +856,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
                 const int v = std::max({d[0], d[1], d[2]});
                 if (d[3] == 0 || v < 40) continue;
                 const float k = std::min(1.f, float(v) / 255.f * 1.7f + 0.10f);
-                d[0] = uint8_t(250.f * k); d[1] = uint8_t(212.f * k); d[2] = uint8_t(136.f * k);
+                d[0] = uint8_t(128.f * k); d[1] = uint8_t(176.f * k); d[2] = uint8_t(246.f * k);
             }
         place("dlgon", lit);
     }
@@ -1008,7 +1009,7 @@ Result<KitStats> build_ui_kit(const fs::path& usrdir, const fs::path& kit_dir, b
         const Image p3 = repeat_to(p2, p2.w * 2, p2.h);
         if (auto w = save_png(kit_dir, "plate.png", p3); !w.ok()) return w.error();
         if (auto w = save_png(kit_dir, "plate_red.png", tint_red(gain(p3, 0.8f))); !w.ok()) return w.error();
-        if (auto w = save_png(kit_dir, "plate_gold.png", tint_gold(gain(p3, 0.8f))); !w.ok()) return w.error();
+        if (auto w = save_png(kit_dir, "plate_blue.png", tint_blue(gain(p3, 0.8f))); !w.ok()) return w.error();
     }
     if (auto w = save_png(kit_dir, "redband.png", upscale(red, kKitSheetScale)); !w.ok()) return w.error();
     if (auto w = save_png(kit_dir, "smoke.png", make_smoke(320, 180)); !w.ok()) return w.error();

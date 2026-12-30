@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Demon's Souls Mod Manager: the "DeS UI" look of Soulbrandt's in-game overlay.
  * Shell: a stone header band with a title plate and the tabs, a one-line context bar, the content, a prompt bar with
- * button glyphs; smoke behind everything; parchment serif text; gold marks what is chosen and the button under the ring, red the main action.
+ * button glyphs; smoke behind everything; parchment serif text; blue (the soul orb of the game's menu) marks what is chosen and the button under the ring, red the main action.
  *
  * The pictures (frames, stone cells, the red band, glyphs, orbs, the stone and the smoke) are the "interface kit":
  * cut at run time from the player's own game and written to the manager's cache, or drawn by us when no game copy is
@@ -139,12 +139,12 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 .hint { margin: 0 0 8dp 0; }
 .hint b { color: #b0a58c; }
 
-/* ---- buttons: stone cells in spaced capitals; red = the main action, gold = the one under the mouse or the ring ---- */
+/* ---- buttons: stone cells in spaced capitals; red = the main action, blue = the one under the mouse or the ring ---- */
 .btn { display: inline-block; font-size: 13.5dp; padding: 8dp 16dp; cursor: pointer; decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #d6c9ab; letter-spacing: 1.6dp; border: 2dp transparent; text-align: center; }
-.btn:hover, .btn.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_gold.png cover left top); color: #fff3d6; }
+.btn:hover, .btn.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_blue.png cover left top); color: #eef4ff; }
 .btn .ic { margin-right: 8dp; }
 .btn.primary { decorator: ninepatch(cellred, cellred-in), image(kit/plate_red.png cover left top); color: #f4e8c8; }
-.btn.primary:hover, .btn.primary.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_gold.png cover left top); color: #fff3d6; }
+.btn.primary:hover, .btn.primary.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_blue.png cover left top); color: #eef4ff; }
 .btn.sec { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); }
 .btn.small { font-size: 12dp; padding: 4dp 12dp; letter-spacing: 1.2dp; }
 .btn.ghost { opacity: 0.85; }
@@ -229,7 +229,7 @@ scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; h
 #win.pad .okeys { display: flex; }
 .okeys .ksh, .okeys .kc { display: block; width: 28dp; min-width: 0; height: 20dp; line-height: 19dp; margin: 3dp 0; padding: 0; font-size: 12dp; box-sizing: border-box; }
 .row.kb .okeys { visibility: visible; }
-.row.kb .arr { image-color: #f0bd45; }
+.row.kb .arr { image-color: #8db4ee; }
 .arr { display: block; flex: none; width: 26dp; height: 26dp; margin: 0; cursor: pointer; image-color: #857b66; }
 .arr:hover { image-color: #efe3c4; }
 .arr.up { decorator: image(../icons/tri_up.png scale-none center center); }
@@ -471,8 +471,8 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 #win.snug .fbox .chip { margin-right: 2dp; padding: 3dp 5dp; font-size: 12.5dp; letter-spacing: 0; } #win.snug .fbox .chip .ic { margin-right: 3dp; }
 #win.narrow .fkey { width: 52dp; } #win.narrow .fbox .chip { margin-right: 1dp; padding: 3dp; font-size: 12dp; } #win.narrow .fbox .chip .ic { width: 12dp; height: 12dp; margin-right: 2dp; } #win.narrow .fbox .chip .cbx { margin-right: 3dp; } #win.narrow .fbox .chip .cbx .ic { width: 10dp; height: 10dp; margin-right: 0; }
 #win.tiny .fbox .segb { padding: 4dp 5dp; font-size: 13.5dp; letter-spacing: 0; } #win.tiny .fbox .segb .ic { width: 12dp; height: 12dp; margin-right: 3dp; } #win.tiny .fbox .filters > .seg { margin-left: 4dp; }
-.fbox.on { border-color: #d6a850; }
-.fbox.on .fkey { border-right-color: #d6a850; background-color: #6a4a1ec0; color: #ffe9bd; }
+.fbox.on { border-color: #6f9bdb; }
+.fbox.on .fkey { border-right-color: #6f9bdb; background-color: #2b4d80c0; color: #dbe8ff; }
 .stk { display: inline-block; width: 22dp; height: 22dp; border: 1dp #6a634f; border-radius: 12dp; background-color: #1d1b17; color: #d6c9ab; font-size: 12dp; line-height: 21dp; text-align: center; margin-right: 4dp; }
 .search { position: relative; flex: 1; min-width: 140dp; }
 .search .ic { position: absolute; left: 9dp; top: 5.5dp; image-color: #857b66; }
@@ -581,7 +581,7 @@ textarea:focus, input:focus { border-color: #b0a58c; }
 
 /* ---- Explore, variant A: small picture beside the title, files with their own buttons, facts in a 3 column grid ---- */
 .btn.sec { decorator: ninepatch(cell, cell-in), image(kit/plate.png cover left top); color: #d6c9ab; }
-.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_gold.png cover left top); color: #fff3d6; }
+.btn.sec:hover, .btn.sec.kb { decorator: ninepatch(cell, cell-in), image(kit/plate_blue.png cover left top); color: #eef4ff; }
 .btn.wide { display: block; width: 100%; padding: 12dp 16dp; }
 .more .btn.wide { margin-top: 4dp; }
 .chip.tgl { display: inline-block; }
@@ -794,7 +794,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .ubox.adcard { margin: 8dp 0; }
 .btn.wide.adreport { margin: 0; padding: 8dp 12dp; font-size: 13.5dp; letter-spacing: 1dp; }
 .untested { flex: none; margin-bottom: 8dp; font-size: 13.5dp; color: #e2b563; }
-#foot .btn.report { margin: 0 0 0 16dp; padding: 3dp 8dp; font-size: 13dp; letter-spacing: 0; border-color: #b4822f; color: #efe3c4; white-space: nowrap; flex: none; }
+#foot .btn.report { margin: 0 0 0 16dp; padding: 3dp 8dp; font-size: 13dp; letter-spacing: 0; border-color: #6f9bdb; color: #efe3c4; white-space: nowrap; flex: none; }
 #win.fl1 #foot .btn.report { margin-left: 10dp; }
 #win.fl3 #foot .btn.report { margin-left: 8dp; padding: 4dp 8dp; letter-spacing: 0; }
 .toastc .ic { flex: none; margin: 2dp 8dp 0 0; image-color: #b9d19c; }
@@ -930,10 +930,10 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 
 /* ---- the panel the player is in: its frame lights up; the right stick's hints stand at both ends of its scroll bar ---- */
 .pane.act, .side.act { decorator: ninepatch(dlgon, dlgon-in); }
-.stkon scrollbarvertical sliderarrowdec, .stkon scrollbarvertical sliderarrowinc { display: block; width: 26dp; height: 26dp; margin: 0 0 0 -8dp; image-color: #ffe9bd; }
+.stkon scrollbarvertical sliderarrowdec, .stkon scrollbarvertical sliderarrowinc { display: block; width: 26dp; height: 26dp; margin: 0 0 0 -8dp; image-color: #dbe8ff; }
 .stkon scrollbarvertical sliderarrowdec { decorator: image(../icons/stick_up.png); }
 .stkon scrollbarvertical sliderarrowinc { decorator: image(../icons/stick_down.png); }
-.stkon scrollbarvertical sliderbar { background-color: #d6b878; }
+.stkon scrollbarvertical sliderbar { background-color: #8db4ee; }
 
 /* ---- what covers the window: the picture viewer and the on-screen keyboard. The prompt bar stays lit under them. ---- */
 #viewer, #osk { display: none; position: absolute; left: 0; top: 28dp; right: 0; bottom: 46dp; }
@@ -960,7 +960,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .okfs { margin-top: 4dp; margin-bottom: 0; }
 .okfn { flex: 1 1 auto; display: flex; flex-direction: row; align-items: center; justify-content: center; background-color: #22201c; border-color: #6e6654; font-size: 15dp; line-height: 1.2; padding: 0 6dp; }
 .okfn > span { white-space: nowrap; }
-.okfn.on { background-color: #5a4c26; border-color: #d6a850; color: #ffe9bd; }
+.okfn.on { background-color: #1f3a63; border-color: #6f9bdb; color: #dbe8ff; }
 .okfn.fn5 { background-color: #601414; border-color: #963c34; }
 .okfn.fn5.off { opacity: 0.45; }
 .okfn.cur { border-color: #efe3c4; background-color: #5c1a18; }
@@ -1026,7 +1026,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .ctab .stk { margin: 0 20dp; }
 /* ---- a collection's list: the row under the focus and the box it is in ---- */
 .clist { border: 1dp transparent; }
-.clist.act { border-color: #8d7a4c; }
+.clist.act { border-color: #4d6f9e; }
 .crow { border: 1dp transparent; border-bottom-color: #25221d; }
 .crow.kb { background-color: #ffffff16; border-color: #e6d7b0; }
 /* a line of a collection opens its mod in the Library */
@@ -1275,18 +1275,18 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .rfav { margin-right: 6dp; }
 .rfav .ic { width: 15dp; height: 15dp; }
 
-/* ---- gold = what is selected, everywhere (red = something to do, green = done). The controller's focus stays the pale outline. ---- */
-.card.sel { border-color: #d6a850; background-color: #4a3817f0; }
-.card.sel .cn { color: #fff3d6; } .card.sel .ca, .card.sel .cf .muted { color: #d9c79c; }
-.row.sel { decorator: none; background-color: #4a3817c0; border-left: 3dp #d6a850; }
-.row.sel .rname { color: #fff3d6; } .row.sel .colorbar { display: none; }
-.rp.sel { decorator: none; background-color: #4a3817c0; }
-.chip.cur, .segb.cur, .ctab.cur, .opt.cur { border-color: #d6a850; background-color: #4a3817e0; color: #fff3d6; }
-.tab.cur { border-color: #d6a850; background-color: #4a3817d0; color: #fff3d6; }
-.stab.cur { border-bottom-color: #d6a850; }
-.rpre.cur { border-color: #d6a850; background-color: #4a3817e0; }
-.opt.cur .rad, .opt.chk.cur .box { border-color: #d6a850; background-color: #d6a850; }
-.gth.cur { border-color: #d6a850; }
+/* ---- blue = what is selected, everywhere (red = something to do, green = done). The controller's focus stays the pale outline. ---- */
+.card.sel { border-color: #6f9bdb; background-color: #1f3a63f0; }
+.card.sel .cn { color: #eef4ff; } .card.sel .ca, .card.sel .cf .muted { color: #b4c6e2; }
+.row.sel { decorator: none; background-color: #1f3a63c0; border-left: 3dp #6f9bdb; }
+.row.sel .rname { color: #eef4ff; } .row.sel .colorbar { display: none; }
+.rp.sel { decorator: none; background-color: #1f3a63c0; }
+.chip.cur, .segb.cur, .ctab.cur, .opt.cur { border-color: #6f9bdb; background-color: #1f3a63e0; color: #eef4ff; }
+.tab.cur { border-color: #6f9bdb; background-color: #1f3a63d0; color: #eef4ff; }
+.stab.cur { border-bottom-color: #6f9bdb; }
+.rpre.cur { border-color: #6f9bdb; background-color: #1f3a63e0; }
+.opt.cur .rad, .opt.chk.cur .box { border-color: #6f9bdb; background-color: #6f9bdb; }
+.gth.cur { border-color: #6f9bdb; }
 .row.sel.kb, .rp.sel.kb { border-left-color: #f4ead0; }
 .card.kb, .card.sel.kb, .chip.kb, .chip.cur.kb, .segb.kb, .segb.cur.kb, .ctab.kb, .ctab.cur.kb, .opt.kb, .opt.cur.kb, .tab.kb, .tab.cur.kb, .stab.kb, .rpre.kb, .rpre.cur.kb { border-color: #f4ead0; }
 /* the source label over a picture has to cover what is printed there */
