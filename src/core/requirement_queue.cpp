@@ -934,6 +934,7 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
     }
     fs::path ready;
     std::vector<std::string> unknown;   // the right name and size, from nobody knows where
+    bool old_known = false;             // one that is from Nexus was there already: nothing takes its place
     std::string mismatch;
     uint64_t mismatch_size = 0;
     std::map<std::string, std::pair<uint64_t, int64_t>> seen_now;
@@ -944,7 +945,14 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
         const std::string name = path_to_utf8(p.filename());
         seen_now[name] = {size, time};
         const auto before = item.baseline.find(name);
-        if (before != item.baseline.end() && before->second == std::make_pair(size, time)) continue;   // was there already
+        if (before != item.baseline.end() && before->second == std::make_pair(size, time)) {   // was there already: offered at the start, or not
+            if (size_matches(item, size)) {
+                const Origin old = origin_of(p);
+                old_known = old_known || old == Origin::Nexus;
+                if (old == Origin::Unknown) unknown.push_back(path_to_utf8(p));
+            }
+            continue;
+        }
         const auto last = seen_.find(name);
         if (last == seen_.end() || last->second != std::make_pair(size, time) || !complete(p)) continue;   // still being written
         const Origin from = origin_of(p);
@@ -964,7 +972,7 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
     if (!ready.empty()) {
         install_downloaded(i, ready, ctx);
         drive(ctx);   // the next item tries the API first again
-    } else if (!unknown.empty()) {   // the player says whether this is the one; of two that look the same, none is put forward
+    } else if (!unknown.empty() && !old_known) {   // the player says whether this is the one; of two that look the same, none is put forward
         const std::string offer = unknown.size() == 1 ? unknown[0] : std::string();
         std::lock_guard<std::mutex> lock(mu_);
         if (items_[i].offered_path != offer) {

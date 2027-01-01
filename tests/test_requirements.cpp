@@ -384,6 +384,33 @@ TEST(queue_a_strangers_file_that_was_there_already_is_not_offered) {
     CHECK(s.current() && s.current()->offered_path.empty() && s.current()->page_opened);
 }
 
+TEST(queue_an_unknown_file_never_takes_the_place_of_the_one_on_offer) {
+    for (const bool known : {true, false}) {
+        Rig r;
+        r.chain();
+        r.net.refuse = {101, 102, 103};
+        const std::string plain = r.net.file_name(103), twin = plain.substr(0, plain.rfind('.')) + " (1)" + plain.substr(plain.rfind('.'));
+        const auto note = [&](const std::string& name) {
+            fs::path mark = r.downloads() / path_from_utf8(name);
+            mark += ":Zone.Identifier";
+            std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\n";
+        };
+        r.arrive(103);
+        if (!known) note(plain);
+        auto q = r.queue();
+        CHECK_OK(q->start(r.plan(101)));
+        const QueueState s = q->run();
+        CHECK(s.current() && path_from_utf8(s.current()->offered_path).filename() == path_from_utf8(plain));
+        r.arrive(103, twin);
+        note(twin);
+        for (int k = 0; k < 4; ++k) q->poll();
+        const std::string now = q->state().current()->offered_path;
+        if (known) CHECK(path_from_utf8(now).filename() == path_from_utf8(plain));
+        else CHECK(now.empty());   // two that look the same: neither
+        CHECK_EQ(q->state().step, 1);
+    }
+}
+
 TEST(queue_standard_account_every_item_refused_one_page_at_a_time) {
     Rig r;
     r.chain();
