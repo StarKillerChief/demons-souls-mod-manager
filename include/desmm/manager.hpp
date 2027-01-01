@@ -47,6 +47,8 @@
 
 namespace desmm {
 
+struct NexusOAuthLogin;
+
 struct ManagerOptions {
     LocateOptions locate;
     IHttpClient* http = nullptr;            // not owned; null = the platform client, created when first needed
@@ -59,8 +61,8 @@ struct ManagerOptions {
     std::vector<std::string> default_catalog_urls;   // catalogs used when the player has not set any (none are shipped yet)
     INexusSource* nexus = nullptr;          // not owned; null = the real NexusClient over `http`
     IKeyStore* nexus_keys = nullptr;        // not owned; null = the key encrypted with Windows DPAPI in <manager>/nexus.key
-    std::string nexus_sso_slug;             // issued by Nexus; empty = signing in through the website is off
-    std::function<std::unique_ptr<IWebSocket>()> websocket;   // null = the platform one
+    NexusOAuthConfig nexus_oauth;           // signing in through the website; off while there is no client id
+    IKeyStore* nexus_sessions = nullptr;    // not owned; null = the session encrypted like the key, in <manager>/nexus.session
     std::function<void(int ms)> nexus_sleep;                  // tests: record the pauses instead of sleeping
     bool nexus_cache = true;                // saved Nexus answers on disk (<manager>/cache/nexus)
     std::function<int64_t()> clock;         // unix seconds; null = the system clock
@@ -478,8 +480,9 @@ public:
     Result<NexusStatus> nexus_refresh_user();
     /// Checks the personal key the player pasted and, only when Nexus accepts it, keeps it (encrypted for this Windows user).
     Result<NexusStatus> nexus_sign_in(const std::string& key);
-    /// The browser sign-in. Only when ManagerOptions::nexus_sso_slug is set.
-    Result<NexusStatus> nexus_sign_in_sso(const std::function<void(const std::string& url)>& open_browser, const OpContext& ctx = {});
+    /// The sign-in through the website (nexus_oauth.hpp). Only when ManagerOptions::nexus_oauth has a client id. Blocks until
+    /// the player finished in the browser, cancelled (ctx.cancel) or took too long.
+    Result<NexusStatus> nexus_sign_in_sso(const NexusOAuthLogin& how, const OpContext& ctx = {});
     Status nexus_sign_out();
     Result<NexusSearchPage> nexus_search(const NexusSearchQuery& query);
     Result<NexusModDetail> nexus_mod(int64_t mod_id);
@@ -619,7 +622,7 @@ private:
     std::unique_ptr<IReleaseResolver> owned_releases_;
     std::unique_ptr<IProcessRunner> owned_runner_;
     std::shared_ptr<const CatalogData> catalog_;
-    std::unique_ptr<IKeyStore> owned_keys_;
+    std::unique_ptr<IKeyStore> owned_keys_, owned_sessions_;
     std::unique_ptr<NexusClient> owned_nexus_;
     std::optional<GameIndex> game_;
     bool game_loaded_ = false;

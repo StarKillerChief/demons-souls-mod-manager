@@ -25,7 +25,7 @@ void append32(std::string& d, uint32_t v) {
     put32(d, d.size() - 4, v);
 }
 constexpr size_t kChunk = 0x10000;
-constexpr uint64_t kMaxPlain = 512ull << 20;   // far above any texture pack
+constexpr uint64_t kMaxPlain = 256ull << 20;   // far above any texture pack
 
 Diagnostic bad(const std::string& what) { return make_error(ErrorCode::InvalidArgument, "tpf", what, ""); }
 
@@ -139,7 +139,7 @@ const TpfTexture* TpfFile::find(const std::string& name) const {
 Result<TpfFile> tpf_parse(const std::string& d) {
     if (d.size() < 16 || std::memcmp(d.data(), "TPF\0", 4) != 0) return bad("A texture file is not a texture pack.");
     const uint32_t n = be32(d, 8);
-    if (n > 20000 || 16 + uint64_t(n) * 32 > d.size()) return bad("A texture pack's table is cut short.");
+    if (n > 5000 || 16 + uint64_t(n) * 32 > d.size()) return bad("A texture pack's table is cut short.");
     TpfFile f;
     f.header = d.substr(0, 16);
     uint64_t taken = 0;   // entries that overlap could otherwise ask for thousands of copies of the whole file

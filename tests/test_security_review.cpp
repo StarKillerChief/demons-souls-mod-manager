@@ -2,10 +2,15 @@
 // Regression tests of the 2026-12 security review. Synthetic data only; no network, no window.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <new>
 
 #include "desmm/art.hpp"
+#include "desmm/incompatible.hpp"
+#include "desmm/media.hpp"
+#include "desmm/util.hpp"
 #include "desmm/download.hpp"
 #include "desmm/nexus.hpp"
 #include "desmm/pair.hpp"
@@ -426,3 +431,51 @@ TEST(secreview_m3_the_link_the_player_is_waiting_for_needs_no_question_once) {
     CHECK(r.modal() == ModalKind::NxmConfirm);
 }
 #endif
+
+// --- 2027-01: text and lists from outside that were made to take for ever -----------------------------------------------
+
+namespace {
+double seconds_of(const std::function<void()>& fn) {
+    const auto a = std::chrono::steady_clock::now();
+    fn();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+}
+std::string times(const std::string& s, size_t n) {
+    std::string o;
+    for (size_t i = 0; i < n; ++i) o += s;
+    return o;
+}
+}  // namespace
+
+TEST(secreview_hostile_page_text_is_read_in_a_moment) {
+    for (const char* piece : {"[img]", "[", "<", "<a", "&#", "[b", "[video][img]"})
+        CHECK(seconds_of([&] { markup_to_text(times(piece, 400000)); }) < 1.0);
+    CHECK_EQ(markup_to_text("a[img]x[/img]b[IMG]y[/Img]c"), std::string("abc"));
+    CHECK_EQ(markup_to_text("a[img]b[img]c"), std::string("abc"));
+    const std::string cut = markup_to_text(times("\xC3\xA1", 150000));   // the cut never leaves half a letter
+    CHECK(is_valid_utf8(cut));
+}
+
+TEST(secreview_hostile_readme_is_read_in_a_moment) {
+    CHECK(seconds_of([&] { readme_media(times("<img src=\"", 200000), "o/m"); }) < 1.0);
+    CHECK(seconds_of([&] { readme_media(times("<img ", 200000) + ">", "o/m"); }) < 1.0);
+    const auto v = readme_media("<img " + std::string(9000, 'x') + "<img src=\"https://raw.githubusercontent.com/o/m/main/one.png\">", "o/m");
+    CHECK_EQ(v.size(), size_t(1));   // what comes after is still found
+}
+
+TEST(secreview_a_catalog_full_of_rules_does_not_slow_the_library) {
+    CatalogData cat;
+    for (int i = 0; i < 5000; ++i) {
+        CatalogEntry e;
+        e.id = "m" + std::to_string(i);
+        e.name = "Mod " + std::to_string(i);
+        for (int k = 1; k <= 50; ++k) {
+            e.contains.push_back("m" + std::to_string((i + k) % 5000));
+            e.conflicts.push_back("m" + std::to_string((i + 50 + k) % 5000));
+        }
+        cat.entries.push_back(std::move(e));
+    }
+    std::vector<InstalledMod> mods;
+    for (int i = 0; i < 200; ++i) mods.push_back({"Mod " + std::to_string(i), ""});
+    CHECK(seconds_of([&] { find_incompatible(mods, catalog_incompatible(cat)); }) < 1.0);
+}

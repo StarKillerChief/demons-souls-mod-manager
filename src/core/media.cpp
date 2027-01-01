@@ -119,9 +119,14 @@ std::string github_repo_of(const std::string& url) {
 std::vector<MediaItem> readme_media(const std::string& html, const std::string& repo) {
     std::vector<MediaItem> out;
     for (size_t at = 0; (at = html.find("<img", at)) != std::string::npos; ++at) {
-        const size_t end = html.find('>', at);
-        if (end == std::string::npos) break;
-        const std::string tag = html.substr(at, end - at);
+        const std::string near_by = html.substr(at, 8192);   // no picture's tag is longer
+        const size_t end = near_by.find('>');
+        if (end == std::string::npos) {
+            at += near_by.size() - 1;
+            continue;
+        }
+        const std::string tag = near_by.substr(0, end);
+        at += end;
         std::string src = attribute(tag, "src");
         if (const std::string real = attribute(tag, "data-canonical-src"); !real.empty()) {   // a picture from elsewhere, served through GitHub's own proxy
             const std::string low = ascii_lower(real);

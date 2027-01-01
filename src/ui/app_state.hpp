@@ -255,6 +255,7 @@ struct AppState {
 
     NexusAccount nexus;                 // who is signed in (no key is ever kept here)
     bool nexus_checked = false;         // the saved key was checked with Nexus this session
+    bool nexus_waiting = false;         // the browser is open on the sign-in page: the window says so
     LibraryView lib;
     bool lib_loaded = false;          // until then the Library says it is reading, and never looks like the first time
     bool restore_loaded = false;

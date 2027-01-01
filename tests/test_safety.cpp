@@ -167,7 +167,7 @@ std::set<std::string> hosts_in(const std::string& text) {
 
 TEST(safety_the_sources_name_no_new_network_host) {
     // Adding a host here is a decision about where players' computers connect: say why in the commit.
-    const std::set<std::string> allowed = {"api.github.com",  "github.com",          "api.nexusmods.com",           "sso.nexusmods.com", "www.nexusmods.com",
+    const std::set<std::string> allowed = {"api.github.com",  "github.com",          "api.nexusmods.com",           "www.nexusmods.com",
                                            "nexusmods.com",   "cf-files.nexusmods.com", "staticdelivery.nexusmods.com",
                                            // the Nexus download window (ui/nexus_window_logic): the sign-in page and Nexus's download servers (PRIVACY.md)
                                            "users.nexusmods.com", "nexus-cdn.com",

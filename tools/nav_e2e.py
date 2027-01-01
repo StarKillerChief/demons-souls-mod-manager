@@ -473,6 +473,13 @@ def t04(size):
     check(T, size, "trap-edges", "nenhuma direção sai do modal", not out, ", ".join(out))
     check(T, size, "back", "B fecha e o foco volta ao chip", go[-1]["modal"] == 0 and go[-1]["focus"] == "tabs|nxlogin",
           "modal %s, foco %s" % (go[-1]["modal"], go[-1]["focus"]), shot=shot_of(go[-1]))
+    web = run(T, size, "site", "nexus-web", ["pad down", "edges"])
+    we = edges_of(web)
+    check(T, size, "web", "entrar pelo site: os dois botões são alcançáveis e nada sai do modal",
+          {"modal|close", "modal|nxsso"} <= set(we) and all(t.startswith("modal|") for e in we.values() for t in e.values()), ", ".join(sorted(we)))
+    wait = run(T, size, "site-espera", "nexus-web-wait", ["pad down", "pad b"])
+    check(T, size, "web-wait", "esperando o navegador: foco em Cancelar e B desiste", wait[-2]["focus"] == "modal|nxssostop" and wait[-1]["modal"] == 0,
+          "foco %s, modal %s" % (wait[-2]["focus"], wait[-1]["modal"]))
     pi = path_to(me, first_focus(run(T, size, "m0", "nexus-login", ["key Down"])), "modal|input") or []
     kb = run(T, size, "kbd-enter-vazio", "nexus-login", ["key Down"] + as_keys(pi) + ["key Enter", "key Enter", "key Esc"])
     check(T, size, "kbd-field-focus", "teclado chega ao campo da chave", kb[1 + len(pi)]["focus"] == "modal|input", "foco " + kb[1 + len(pi)]["focus"])

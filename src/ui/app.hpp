@@ -400,6 +400,9 @@ private:
     std::string check_asked_;              // "game" | "mm": what the player asked to check; "" = nobody asked
     bool offer_nexus_ = false, nexus_known_ = false;
     void offer_nexus_login();
+    void sign_in_on_website();
+    void stop_website_sign_in();
+    void nexus_signed_in(const NexusAccount& account);
     bool do_update_action(const std::vector<std::string>& p);
     void offer_self_update();
     void open_self_update();
@@ -421,6 +424,8 @@ private:
     Worker worker_;                   // the mods folder: one thing at a time
     Worker net_;                      // questions to the internet, so that the lists on this PC never wait for them
     Worker pics_;                     // pictures: many, and none is urgent
+    std::shared_ptr<std::atomic<bool>> signin_cancel_;   // the sign-in that waits for the browser (null = none)
+    Worker signin_;                   // that wait: minutes, so it has a thread of its own
     int busy_ = 0;                    // background tasks in flight (not jobs with progress)
 
     Rml::Context* ctx_ = nullptr;

@@ -77,7 +77,7 @@ Status DpapiKeyStore::save(const std::string&) { return make_error(ErrorCode::Un
 Status DpapiKeyStore::clear() {
     std::error_code ec;
     fs::remove(file_, ec);
-    if (ec) return make_error(ErrorCode::IoError, "nexus", "The saved key could not be removed.", "Delete the file nexus.key in the manager's folder.");
+    if (ec) return make_error(ErrorCode::IoError, "nexus", "The saved sign-in could not be removed.", "Delete the file " + path_to_utf8(file_.filename()) + " in the manager's folder.");
     return ok_status();
 }
 
@@ -349,56 +349,5 @@ std::vector<std::string> NxmInbox::drain() {
 }
 
 // --------------------------------------------------------------------------------------------------------------- SSO
-
-std::string nexus_sso_hello(const std::string& uuid, const std::string& token) {
-    Json j = Json::object_();
-    j.set("id", uuid);
-    if (token.empty()) j.set("token", Json::null());
-    else j.set("token", token);
-    j.set("protocol", 2);
-    return j.dump();
-}
-
-std::string nexus_sso_page(const std::string& slug, const std::string& uuid) { return "https://www.nexusmods.com/sso?id=" + uuid + "&application=" + slug; }
-
-Result<std::string> nexus_sso_login(IWebSocket& socket, const NexusSsoOptions& o) {
-    if (o.slug.empty() || o.slug.size() > 64 || !std::all_of(o.slug.begin(), o.slug.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '-' || c == '_'; }))
-        return make_error(ErrorCode::NexusNotAvailable, "nexus", "Signing in through the website is not available yet.", "Use your personal key for now.");
-    std::string uuid;
-    if (o.make_uuid) {
-        uuid = o.make_uuid();
-    } else {
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        static const char* hex = "0123456789abcdef";
-        for (int i = 0; i < 32; ++i) {
-            if (i == 8 || i == 12 || i == 16 || i == 20) uuid.push_back('-');
-            uuid.push_back(i == 12 ? '4' : hex[i == 16 ? 8 + (gen() & 3) : (gen() & 15)]);
-        }
-    }
-    if (auto st = socket.connect("wss://sso.nexusmods.com"); !st.ok()) return st.error();
-    if (auto st = socket.send(nexus_sso_hello(uuid)); !st.ok()) return st.error();
-    if (o.open_browser) o.open_browser(nexus_sso_page(o.slug, uuid));
-    const auto start = std::chrono::steady_clock::now();
-    for (;;) {
-        if (o.cancel && o.cancel->load()) return make_error(ErrorCode::Cancelled, "nexus", "Sign-in cancelled.", "");
-        if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(o.total_timeout_ms))
-            return make_error(ErrorCode::NetworkError, "nexus", "Nexus did not answer in time.", "Try again, and approve the program on the Nexus page that opens.");
-        auto msg = socket.receive(1000);
-        if (!msg.ok()) return msg.error();
-        if (msg.value().empty()) continue;
-        auto j = Json::parse(msg.value(), 1u << 16);
-        if (!j.ok() || !j->is_object()) continue;
-        if (!j->bool_or("success", false)) {
-            const Json* e = j->get("error");
-            const std::string why = e && e->is_string() ? e->string : std::string();
-            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus refused the sign-in" + (why.empty() ? std::string(".") : ": " + why.substr(0, 120)), "Try again.");
-        }
-        if (const Json* d = j->get("data"); d && d->is_object()) {
-            const std::string key = d->str("api_key");
-            if (!key.empty()) return key;   // the first answer only carries connection_token: keep waiting
-        }
-    }
-}
 
 }  // namespace desmm

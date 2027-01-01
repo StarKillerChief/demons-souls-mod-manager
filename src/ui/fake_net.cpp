@@ -68,7 +68,7 @@ Status FolderHttp::get(const HttpRequest& rq, const HttpCallbacks& cb) {
             fs::create_directories(root_ / "nexus", ec);
             std::ofstream log(root_ / "nexus" / "requests.log", std::ios::app);
             log << rq.method << ' ' << host.dir << path << " | app=" << header_value(rq, "Application-Name") << '/' << header_value(rq, "Application-Version") << " | apikey="
-                << (header_value(rq, "apikey").empty() ? "absent" : "present") << '\n';
+                << (header_value(rq, "apikey").empty() && header_value(rq, "Authorization").empty() ? "absent" : "present") << '\n';
         }
         if (path.find("..") != std::string::npos) return reply(404, "");
         if (api && header_value(rq, "Application-Name").empty()) return reply(400, "{\"message\":\"Application-Name is required\"}");

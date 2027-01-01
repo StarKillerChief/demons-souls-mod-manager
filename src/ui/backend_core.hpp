@@ -32,7 +32,9 @@ struct CoreBackendOptions {
     // Nexus (docs/nexus.md)
     IKeyStore* nexus_keys = nullptr;              // null = the key encrypted with DPAPI in the manager's folder
     std::function<void(const std::string&)> open_url;   // tests; null = the real browser
-    std::string nexus_sso_slug;                   // issued by Nexus; empty = signing in through the website is off
+    NexusOAuthConfig nexus_oauth;                 // signing in through the website; off while there is no client id
+    IKeyStore* nexus_sessions = nullptr;          // tests; null = encrypted with DPAPI in the manager's folder
+    std::string signin_page_ok, signin_page_denied;   // what the browser shows at the end, in the player's language
     std::string nxm_root = "Software\\Classes";   // below HKCU: tests and the end-to-end check use a throw-away path
     std::filesystem::path exe_path;               // this program (what the nxm:// handler runs)
     NxmInbox* inbox = nullptr;                    // links handed over by a second copy of the program

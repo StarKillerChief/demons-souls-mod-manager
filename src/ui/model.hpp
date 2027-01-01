@@ -439,7 +439,7 @@ struct NexusAccount {
     bool user_known = false;          // the key was checked this session (name and Premium are shown)
     std::string name;
     bool premium = false, supporter = false;
-    bool sso_available = false;       // signing in through the website is on (Nexus issued the slug)
+    bool sso_available = false;       // signing in through the website is on (Nexus issued a client id)
     bool handler_supported = false;   // this system can register the nxm:// handler
     bool handler_registered = false;  // some program handles nxm:// for this Windows user
     bool handler_ours = false;        // ... and it is this one

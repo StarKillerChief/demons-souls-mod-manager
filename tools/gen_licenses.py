@@ -41,7 +41,7 @@ SECTIONS = [
     ("zlib 1.3.2", "zlib licence", "github.com/madler/zlib", lambda: read(ARCH / "zlib-v1.3.2/LICENSE")),
     ("xz / liblzma 5.8.4", "BSD Zero Clause (0BSD) for liblzma", "github.com/tukaani-project/xz", lambda: read(ARCH / "xz-v5.8.4/COPYING.0BSD")),
     ("bzip2 1.0.8", "bzip2 licence (BSD-style)", "sourceware.org/bzip2", lambda: read(ARCH / "bzip2-1.0.8/LICENSE")),
-    ("miniz 11.0.2", "MIT", "github.com/richgel999/miniz", lambda: read(REPO / "third_party/miniz/LICENSE")),
+    ("miniz 3.1.2", "MIT", "github.com/richgel999/miniz", lambda: read(REPO / "third_party/miniz/LICENSE")),
     ("stb_image and stb_image_write", "MIT or public domain, at your choice", "github.com/nothings/stb", lambda: stb_notice(REPO / "third_party/stb/stb_image.h")),
     ("RmlUi 6.3", "MIT", "github.com/mikke89/RmlUi", lambda: read(UI / "RmlUi-6.3/LICENSE.txt")),
     ("FreeType 2.14.3", "FreeType License (FTL)", "freetype.org", lambda: read(UI / "freetype-VER-2-14-3/docs/FTL.TXT")),

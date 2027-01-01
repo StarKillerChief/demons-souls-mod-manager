@@ -1658,7 +1658,7 @@ int run_snapshot(const Args& a, const fs::path& assets) {
             if (screen == "restore") app.dispatch("go|restore");
             // --- Nexus (made-up mods; see backend_fixture_nexus.cpp) ---
             if (screen == "explore-nexus" || screen == "explore-nexus-files" || screen == "explore-nexus-signedout" || screen == "explore-github-soon" || screen == "nexus-free-download" ||
-                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "viewer-refused" || screen == "explore-cancelled") {
+                screen == "nexus-site-manual" || screen == "nexus-login" || screen == "nexus-web" || screen == "nexus-web-wait" || screen == "nexus-account" || screen == "nexus-link" || screen == "explore-despatcher" || screen == "explore-ps5" || screen == "viewer-refused" || screen == "explore-cancelled") {
                 app.dispatch("go|explore");
                 settle();
                 if (screen == "explore-despatcher" || screen == "explore-ps5") app.dispatch("nxmore"), settle();   // the made-up mods past the first page
@@ -1690,7 +1690,12 @@ int run_snapshot(const Args& a, const fs::path& assets) {
                     settle();
                     app.dispatch("cinstgo|nexus-4821");
                 }
-                if (screen == "nexus-login" || screen == "nexus-account") app.dispatch("nxlogin");
+                if (screen == "nexus-login" || screen == "nexus-account" || screen == "nexus-web" || screen == "nexus-web-wait") app.dispatch("nxlogin");
+                if (screen == "nexus-web" || screen == "nexus-web-wait") {
+                    app.mutable_state().nexus.sso_available = true;
+                    app.mutable_state().nexus_waiting = screen == "nexus-web-wait";
+                    app.rebuild();
+                }
                 if (screen == "nexus-link") {
                     app.dispatch("go|lib");
                     settle();
@@ -2206,7 +2211,9 @@ int main(int argc, char** argv) {
     bo.locate.data_dir = args.get("--data");
     bo.locate.program_dir = args.has("--program") ? args.get("--program") : settings.program_dir;
     bo.app_version = kAppVersion;
-    bo.nexus_sso_slug = args.get("--nexus-sso-slug", env_get("DESMM_NEXUS_SSO_SLUG"));   // empty until Nexus issues one
+    bo.nexus_oauth.client_id = kNexusClientId;   // signing in through the website: off until Nexus issues the id
+    bo.signin_page_ok = loc.tr("nxa.web.page.ok");
+    bo.signin_page_denied = loc.tr("nxa.web.page.denied");
     bo.nxm_root = args.get("--nxm-root", "Software\\Classes");
     bo.inbox = &inbox;
     bo.official_catalog = kOfficialCatalog;

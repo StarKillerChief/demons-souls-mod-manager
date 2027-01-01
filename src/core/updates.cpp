@@ -215,7 +215,7 @@ bool package_path_allowed(const std::string& rel) {
     const std::string low = ascii_lower(rel);
     const size_t slash = low.find('/');
     const std::string leaf = low.substr(low.find_last_of('/') == std::string::npos ? 0 : low.find_last_of('/') + 1);
-    for (const char* never : {"settings.txt", "portable.txt", "nexus.key", "load_order.txt", "state.json"})
+    for (const char* never : {"settings.txt", "portable.txt", "nexus.key", "nexus.session", "load_order.txt", "state.json"})
         if (leaf == never) return false;
     if (slash != std::string::npos) {
         const std::string top = low.substr(0, slash);

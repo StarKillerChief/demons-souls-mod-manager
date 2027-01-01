@@ -1129,12 +1129,20 @@ std::string nexus_login_modal(const AppState& s, const Localizer& loc) {
         if (!a.premium && a.user_known) h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.free.body")) + "</p>";
         if (a.hourly_remaining >= 0 && a.hourly_limit > 0) h += "<p class=\"small muted\">" + html_escape(loc.tr("nxa.rate", {std::to_string(a.hourly_remaining), std::to_string(a.hourly_limit)})) + "</p>";
     } else {
+        if (a.sso_available) {   // one way in: Nexus's own page. The personal key was only for the versions before Nexus knew this program.
+            h += "<p class=\"nxlead\">" + html_escape(loc.tr("nxa.lead")) + "</p>";
+            h += "<div class=\"nxstep\">" + ico("globe") + "<div class=\"grow\"><div class=\"nxt\">" + html_escape(loc.tr(s.nexus_waiting ? "nxa.web.wait.title" : "nxa.web.title")) + "</div><p>" +
+                 html_escape(loc.tr(s.nexus_waiting ? "nxa.web.wait" : "nxa.web")) + "</p></div></div>";
+            if (!m.note.empty()) h += "<div class=\"nxerr\">" + notice("warn", "!", html_escape(m.note)) + "</div>";
+            h += "<div class=\"nxsafe\">" + ico("lockbig") + "<div class=\"nxsafet\"><div class=\"nxt\">" + html_escape(loc.tr("nxa.web.safe.title")) + "</div>" + html_escape(loc.tr("nxa.web.safe")) + "</div></div>";
+            if (s.nexus_waiting) return h + "<div class=\"mb\">" + btn("ghost", "nxssostop", "modal", html_escape(loc.tr("cancel"))) + "</div>";
+            return h + "<div class=\"mb\">" + btn("ghost", "close", "modal", html_escape(loc.tr("close"))) + btn("primary", "nxsso", "modal", ico("globe") + html_escape(loc.tr("nxa.sso"))) + "</div>";
+        }
         // Three steps, each one with its own control right under it, so nothing has to be matched up by eye.
         const auto step = [&](int n, const char* title, const char* body, const std::string& control) {
             return "<div class=\"nxstep\"><b class=\"num\">" + std::to_string(n) + "</b><div class=\"grow\"><div class=\"nxt\">" + html_escape(loc.tr(title)) + "</div><p>" + html_escape(loc.tr(body)) + "</p>" + control + "</div></div>";
         };
         h += "<p class=\"nxlead\">" + html_escape(loc.tr("nxa.lead") + " " + loc.tr("nxa.test")) + "</p>";
-        if (a.sso_available) h += "<div class=\"nxctl\">" + btn("small", "nxsso", "modal", html_escape(loc.tr("nxa.sso"))) + "</div>";
         h += step(1, "nxa.step1.title", "nxa.step1", "<div class=\"nxctl\">" + btn("sec", "nxkeypage", "modal", ico("globe") + html_escape(loc.tr("nxa.keys.open"))) + "</div>");
         h += step(2, "nxa.step2.title", "nxa.step2", {});
         std::string field = "<div class=\"nxfield\"><input type=\"password\" id=\"modal-input\" value=\"\" placeholder=\"" + html_escape(loc.tr("nxa.key.hint")) + "\" data-nav=\"modal\"/>" +

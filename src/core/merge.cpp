@@ -11,6 +11,8 @@
 #include <optional>
 #include <set>
 #include <thread>
+#include <new>
+#include <stdexcept>
 
 #include "desmm/json.hpp"
 #include "desmm/manager.hpp"
@@ -161,6 +163,20 @@ Result<std::string> combine_pack(const std::string& path, const std::vector<cons
     for (size_t i = mods.size(); i-- > 0;) layers.push_back({mods[i]->name, &files[i]});
     const TpfMerge m = tpf_merge(base.value(), layers);
     return ends(path, ".dcx") ? dcx_encode_edge(tpf_write(m.merged)) : tpf_write(m.merged);
+}
+
+PathPlan plan_path(const std::string& path, const std::vector<const ModInfo*>& prov, const fs::path& usr, bool disc_known);
+
+/// A pack that asks for more memory than this PC has is a file the manager cannot read, not the end of the program.
+PathPlan plan_or_whole_file(const std::string& path, const std::vector<const ModInfo*>& prov, const fs::path& usr, bool disc_known) {
+    try {
+        return plan_path(path, prov, usr, disc_known);
+    } catch (const std::bad_alloc&) {
+    } catch (const std::length_error&) {
+    }
+    PathPlan out;
+    for (size_t i = 1; i < prov.size(); ++i) out.parts.push_back({PathPlan::Kind::WholeFile, prov[0]->name, prov[i]->name, {}, false, false});
+    return out;
 }
 
 /// Reads only. prov: the mods with this file, the highest first (two or more).
@@ -539,7 +555,7 @@ Result<MergeReport> Manager::merge_plan_unlocked(const std::vector<ModView>& vie
     std::vector<Job*> missing;
     for (Job& j : jobs)
         if (!j.plan) missing.push_back(&j);
-    in_parallel(missing.size(), [&](size_t i) { missing[i]->plan = std::make_shared<const PathPlan>(plan_path(missing[i]->fc->path, missing[i]->prov, usr, rep.disc_known)); });
+    in_parallel(missing.size(), [&](size_t i) { missing[i]->plan = std::make_shared<const PathPlan>(plan_or_whole_file(missing[i]->fc->path, missing[i]->prov, usr, rep.disc_known)); });
     if (merge_cache_->paths.size() > 4000) merge_cache_->paths.clear();
     for (const Job& j : jobs) {
         merge_cache_->paths[j.key] = j.plan;
@@ -709,7 +725,12 @@ Result<MergeOutcome> Manager::merge_apply(const OpContext& ctx) {
                     wrong[i] = make_error(ErrorCode::Cancelled, kMergedModName, "Cancelled.", "");
                     return;
                 }
-                auto b = combine_pack(todo[i]->path, mods, loc_.game_usrdir);
+                Result<std::string> b = make_error(ErrorCode::IoError, todo[i]->path, "This PC does not have the memory to combine this file.", "Turn off one of the mods that change it.");
+                try {
+                    b = combine_pack(todo[i]->path, mods, loc_.game_usrdir);
+                } catch (const std::bad_alloc&) {
+                } catch (const std::length_error&) {
+                }
                 if (b.ok()) todo[i]->bytes = std::move(b.value());
                 else wrong[i] = b.error();
             });

@@ -75,6 +75,65 @@ void App::open_nexus_login(const std::string& note, const std::string& then) {
     if (state_.nexus.signed_in && !state_.nexus_checked) refresh_nexus_account(true);
 }
 
+/// What goes on after any way of signing in.
+void App::nexus_signed_in(const NexusAccount& account) {
+    state_.nexus_checked = true;
+    set_toast(loc_.tr("nxa.done", {account.name}));
+    if (state_.modal.kind == ModalKind::NexusLogin) close_modal();
+    if (!pending_nxm_.empty()) {   // a website download link was waiting for the sign-in
+        const std::string link = pending_nxm_;
+        pending_nxm_.clear();
+        if (pending_nxm_approved_) run_nxm_install(link);
+        else on_nxm_link(link);
+    }
+    for (auto& r : state_.ex.nexus_rows) {   // the files of the selected mod can be listed now
+        if (!r.variants.empty()) continue;   // known already: the Install that goes on below needs them
+        r.detail_loaded = false;
+        r.variants.clear();
+        r.files_note.clear();
+    }
+    const std::string then = std::exchange(after_key_, std::string());
+    if (!then.empty()) return do_action(then);   // the Install that asked for the key
+    if (const CatalogRow* sel = find_catalog_row(state_.ex, state_.ex.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
+}
+
+/// The browser does the rest; nothing here blocks, and the player can give up at any moment.
+void App::sign_in_on_website() {
+    if (state_.nexus_waiting) return;
+    state_.modal.note.clear();
+    state_.nexus_waiting = true;
+    const auto cancel = std::make_shared<std::atomic<bool>>(false);
+    signin_cancel_ = cancel;
+    rebuild_regions();
+    auto acc = std::make_shared<NexusAccount>();
+    auto res = std::make_shared<OpResult>();
+    signin_.submit([this, cancel, acc, res] {
+        *res = be_.nexus_sign_in_sso(cancel.get(), *acc);
+        main_.push([this, cancel, acc, res] {
+            if (signin_cancel_ == cancel) {
+                signin_cancel_.reset();
+                state_.nexus_waiting = false;
+            }
+            if (!res->ok) {
+                if (*cancel) return;   // given up: nothing to say
+                if (state_.modal.kind == ModalKind::NexusLogin) state_.modal.note = res->error.code == 49 || res->error.code == 6 ? loc_.tr("nxa.web.refused") : res->error.code == 2 ? loc_.tr("nxa.web.busy") : error_text(loc_, res->error);
+                if (plat_.raise) plat_.raise();
+                rebuild_regions();
+                return;
+            }
+            state_.nexus = *acc;
+            if (plat_.raise) plat_.raise();   // the browser is in front
+            nexus_signed_in(*acc);
+        });
+    });
+}
+
+void App::stop_website_sign_in() {
+    if (signin_cancel_) *signin_cancel_ = true;
+    signin_cancel_.reset();
+    state_.nexus_waiting = false;
+}
+
 // --- browsing -------------------------------------------------------------------------------------------------------
 
 void App::ensure_nexus() {
@@ -879,50 +938,18 @@ bool App::do_nexus_action(const std::vector<std::string>& p) {
                     }
                     return;
                 }
-                state_.nexus_checked = true;
-                set_toast(loc_.tr("nxa.done", {acc->name}));
-                close_modal();
-                if (!pending_nxm_.empty()) {   // a website download link was waiting for the sign-in
-                    const std::string link = pending_nxm_;
-                    pending_nxm_.clear();
-                    if (pending_nxm_approved_) run_nxm_install(link);
-                    else on_nxm_link(link);
-                }
-                for (auto& r : state_.ex.nexus_rows) {   // the files of the selected mod can be listed now
-                    if (!r.variants.empty()) continue;   // known already: the Install that goes on below needs them
-                    r.detail_loaded = false;
-                    r.variants.clear();
-                    r.files_note.clear();
-                }
-                const std::string then = std::exchange(after_key_, std::string());
-                if (!then.empty()) return do_action(then);   // the Install that asked for the key
-                if (const CatalogRow* sel = find_catalog_row(state_.ex, state_.ex.sel); sel && sel->kind == "nexus") nexus_fetch_detail(sel->id);
+                nexus_signed_in(*acc);
             });
         });
         return true;
     }
     if (k == "nxsso") {
-        ++busy_;
-        auto acc = std::make_shared<NexusAccount>();
-        auto res = std::make_shared<OpResult>();
-        net_.submit([this, acc, res] {
-            *res = be_.nexus_sign_in_sso(nullptr, *acc);
-            main_.push([this, acc, res] {
-                --busy_;
-                state_.nexus = *acc;
-                if (!res->ok) {
-                    if (state_.modal.kind == ModalKind::NexusLogin) {
-                        state_.modal.note = error_text(loc_, res->error);
-                        rebuild_regions();
-                    }
-                    return;
-                }
-                state_.nexus_checked = true;
-                close_modal();
-                set_toast(loc_.tr("nxa.done", {acc->name}));
-                if (const std::string then = std::exchange(after_key_, std::string()); !then.empty()) do_action(then);
-            });
-        });
+        sign_in_on_website();
+        return true;
+    }
+    if (k == "nxssostop") {
+        stop_website_sign_in();
+        rebuild_regions();
         return true;
     }
     if (k == "nxlogout") {

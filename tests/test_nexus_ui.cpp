@@ -333,9 +333,16 @@ TEST(ui_the_login_modal_is_honest_about_the_test_build_and_never_holds_the_key) 
     // with a note from a failed attempt
     s.modal.note = "O Nexus não aceitou essa chave.";
     CHECK(has(view_modal(s, l), "O Nexus não aceitou essa chave."));
-    // the website sign-in shows up when Nexus has issued the slug
+    // with a client id from Nexus there is one way in, its website: no key is asked for
     s.nexus.sso_available = true;
-    CHECK(has(view_modal(s, l), "nxsso"));
+    h = view_modal(s, l);
+    CHECK(has(h, "nxsso"));
+    CHECK(!has(h, "type=\"password\""));
+    CHECK(has(h, "O Nexus não aceitou essa chave."));                 // what went wrong is still said
+    s.nexus_waiting = true;
+    h = view_modal(s, l);
+    CHECK(has(h, "nxssostop"));
+    CHECK(!has(h, "\"nxsso\""));
     // signed in: who, Premium or free, and a way out; the key box is gone
     s = nx_state();
     s.modal.kind = ModalKind::NexusLogin;

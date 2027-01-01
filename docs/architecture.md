@@ -55,7 +55,7 @@ by point, what was checked against the spec and the game's behaviour.
 | `restore` | `HashCache`, restore points, trash. |
 | `state` | `state.json`: per-mod records and the queued order. |
 | `download`, `sources`, `http` | Resumable HTTPS download into the cache, SHA-256 verification, GitHub Releases resolver, the `IHttpClient` abstraction (WinHTTP implementation; GET and POST, response headers). |
-| `nexus`, `nexus_platform`, `websocket_winhttp`, `manager_nexus` | Milestone 4 (below and `docs/nexus.md`): the Nexus API client, the DPAPI key store, nxm links, the nxm protocol registration and mailbox, the browser sign-in, the manager's Nexus calls. |
+| `nexus`, `nexus_platform`, `nexus_oauth`, `manager_nexus` | Milestone 4 (below and `docs/nexus.md`): the Nexus API client, the DPAPI key store, nxm links, the nxm protocol registration and mailbox, the browser sign-in, the manager's Nexus calls. |
 | `manager` | The facade tying all of it together; every change goes through here. |
 | `manager_json` | JSON for every result (the ABI's output). |
 

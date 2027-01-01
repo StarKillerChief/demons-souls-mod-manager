@@ -4,7 +4,7 @@
 
 | Component | Where | Licence | Notes |
 |---|---|---|---|
-| **miniz** 11.0.2 (Rich Geldreich, RAD Game Tools, Valve Software) | `third_party/miniz/` (`miniz.c`, `miniz.h`, licence in `third_party/miniz/LICENSE`) | MIT | zip reading and writing (the problem report) and the raw deflate used by the tests |
+| **miniz** 3.1.2 (Rich Geldreich, RAD Game Tools, Valve Software) | `third_party/miniz/` (`miniz.c`, `miniz.h`, licence in `third_party/miniz/LICENSE`) | MIT | zip reading and writing (the problem report) and the raw deflate used by the tests |
 
 Only miniz is vendored. The UI's libraries (next section) are **not** in this repository: their source trees are cloned
 outside it and compiled in statically.

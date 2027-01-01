@@ -318,6 +318,29 @@ TEST(queue_premium_installs_everything_from_one_call) {
     CHECK(!fs::exists(r.m->where().manager_dir / "requirements" / "queue.json"));
 }
 
+TEST(queue_a_file_that_came_from_another_site_is_not_taken_for_the_one_from_nexus) {
+    Rig r;
+    r.chain();
+    r.net.refuse = {101, 102, 103};
+    auto q = r.queue();
+    CHECK_OK(q->start(r.plan(101)));
+    q->run();
+    r.arrive(103);
+    const fs::path file = r.downloads() / path_from_utf8(r.net.file_name(103));
+    fs::path mark = file;
+    mark += ":Zone.Identifier";
+    const auto from = [&](const std::string& url) {
+        std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" << url << "\r\n";
+        QueueState s;
+        for (int k = 0; k < 3; ++k) s = q->poll();
+        return s.step;
+    };
+    for (const char* url : {"https://evil.example/Mod.zip", "https://nexusmods.com.evil.example/a", "https://evil.example/?https://www.nexusmods.com/", "https://www.nexusmods.com@evil.example/a", "https://evilnexusmods.com/a",
+                            "https://evil.example\\.nexusmods.com/a"})
+        CHECK_EQ(from(url), 1);
+    CHECK_EQ(from("https://cf-files.nexusmods.com/cdn/2952/a.zip?md5=x"), 2);
+}
+
 TEST(queue_standard_account_every_item_refused_one_page_at_a_time) {
     Rig r;
     r.chain();

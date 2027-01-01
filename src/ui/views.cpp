@@ -32,6 +32,8 @@ std::string html_escape(const std::string& s) {
             case '<': o += "&lt;"; break;
             case '>': o += "&gt;"; break;
             case '"': o += "&quot;"; break;
+            case '{': o += "&#123;"; break;   // two of them open an expression in RmlUi, and the rest of the page would be lost
+            case '}': o += "&#125;"; break;
             default: o += c;
         }
     }

@@ -290,12 +290,10 @@ Result<Collection> collection_from_code(const std::string& code) {
     if (up.compare(0, 3, "DES") == 0) ok = try_decode(up.substr(3));
     if (!ok) ok = try_decode(up);
     if (!ok) return bad;
-    size_t out_len = 0;
-    void* mem = tinfl_decompress_mem_to_heap(payload.data() + 1, payload.size() - 3, &out_len, 0);
-    if (!mem) return bad;
-    std::string text(static_cast<char*>(mem), out_len);
-    mz_free(mem);
-    if (text.size() > (256u << 10)) return bad;
+    std::string text(256u << 10, '\0');   // a code may say no more than this, whatever it unpacks to
+    const size_t got = tinfl_decompress_mem_to_mem(text.data(), text.size(), payload.data() + 1, payload.size() - 3, 0);
+    if (got == TINFL_DECOMPRESS_MEM_TO_MEM_FAILED) return bad;
+    text.resize(got);
     Collection c;
     const auto lines = split(text, '\n');
     if (lines.empty()) return bad;

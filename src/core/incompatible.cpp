@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "desmm/incompatible.hpp"
 
+#include <unordered_map>
+
 namespace desmm {
 
 namespace {
@@ -12,27 +14,35 @@ std::string plain(const std::string& s) {
     return o;
 }
 
-bool matches(const InstalledMod& m, const std::vector<std::string>& names) {
-    const std::string folder = plain(m.name), id = plain(m.catalog);
-    for (const std::string& n : names) {
-        const std::string want = plain(n);
-        if (want.empty()) continue;
-        if (!n.empty() && n.back() == '*') {
-            if (folder.compare(0, want.size(), want) == 0) return true;
-        } else if (folder == want || id == want) return true;
+/// The names of one side of a rule, made comparable once.
+struct Names {
+    std::vector<std::pair<std::string, bool>> want;   // the plain name, and "only how it starts" (a name that ends in *)
+    explicit Names(const std::vector<std::string>& names) {
+        for (const std::string& n : names)
+            if (std::string p = plain(n); !p.empty()) want.emplace_back(std::move(p), n.back() == '*');
     }
-    return false;
-}
+    bool match(const std::pair<std::string, std::string>& mod) const {   // folder, catalog id
+        for (const auto& [name, start] : want)
+            if (start ? mod.first.compare(0, name.size(), name) == 0 : mod.first == name || mod.second == name) return true;
+        return false;
+    }
+};
+
+constexpr size_t kMaxRules = 5000;   // a list from elsewhere may be long: this much of it is looked at
 
 }  // namespace
 
 std::vector<IncompatibleRule> catalog_incompatible(const CatalogData& catalog) {
     std::vector<IncompatibleRule> out;
+    std::unordered_map<std::string, const CatalogEntry*> by_id;
+    for (const CatalogEntry& e : catalog.entries) by_id.emplace(e.id, &e);
     auto add = [&](const CatalogEntry& e, const std::string& id, bool inside) {
+        if (out.size() >= kMaxRules) return;
         IncompatibleRule r;
         r.a = {e.id, e.folder_name()};
         r.b = {id};
-        const CatalogEntry* other = catalog.find(id);
+        const auto at = by_id.find(id);
+        const CatalogEntry* other = at == by_id.end() ? nullptr : at->second;
         if (other) r.b.push_back(other->folder_name());
         if (inside) {
             r.above = 1;
@@ -50,11 +60,14 @@ std::vector<IncompatibleRule> catalog_incompatible(const CatalogData& catalog) {
 
 std::vector<IncompatiblePair> find_incompatible(const std::vector<InstalledMod>& mods, const std::vector<IncompatibleRule>& rules) {
     std::vector<IncompatiblePair> out;
-    for (const IncompatibleRule& r : rules)
+    std::vector<std::pair<std::string, std::string>> names;
+    for (const InstalledMod& m : mods) names.emplace_back(plain(m.name), plain(m.catalog));
+    for (const IncompatibleRule& r : rules) {
+        const Names a(r.a), b(r.b);
         for (size_t i = 0; i < mods.size(); ++i) {
-            if (!matches(mods[i], r.a)) continue;
+            if (!a.match(names[i])) continue;
             for (size_t j = 0; j < mods.size(); ++j) {
-                if (i == j || !matches(mods[j], r.b)) continue;
+                if (i == j || !b.match(names[j])) continue;
                 const size_t x = i < j ? i : j, y = i < j ? j : i;
                 bool known = false;
                 for (const IncompatiblePair& p : out) known = known || (p.first == x && p.second == y);
@@ -62,6 +75,7 @@ std::vector<IncompatiblePair> find_incompatible(const std::vector<InstalledMod>&
                 if (!known) out.push_back({x, y, r.why_pt, r.why_en, above});
             }
         }
+    }
     return out;
 }
 

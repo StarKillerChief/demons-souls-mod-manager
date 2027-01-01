@@ -125,8 +125,12 @@ OpResult FixtureBackend::nexus_sign_in(const std::string& key, NexusAccount& out
 
 OpResult FixtureBackend::nexus_sign_in_sso(const std::atomic<bool>*, NexusAccount& out) {
     OpResult r;
-    r.ok = false;
-    r.error.code = 48;
+    if (!nx_.sso_available) {
+        r.ok = false;
+        r.error.code = 48;
+    } else {
+        set_nexus_account(true, true);
+    }
     out = nx_;
     return r;
 }

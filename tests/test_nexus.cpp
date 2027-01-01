@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Nexus Mods: parsers, the client (headers, cache, rate limits, download links), signing in, installing and updating Nexus
-// files, nxm links, the protocol registration, the mailbox and the browser sign-in. Everything goes through a mock HTTP client
-// and a mock socket: no network, no real key, no change to the real nxm handler. The answers are synthetic and shaped like the
+// files, nxm links, the protocol registration and the mailbox (the browser sign-in: test_nexus_oauth.cpp). Everything goes through
+// a mock HTTP client: no network, no real key, no change to the real nxm handler. The answers are synthetic and shaped like the
 // ones documented at api.nexusmods.com (v1 and v3), see docs/nexus.md.
 #include <chrono>
 #include <ctime>
@@ -1186,101 +1186,6 @@ TEST(nexus_a_second_copy_hands_its_link_to_the_first_through_the_mailbox) {
 }
 
 // ----------------------------------------------------------------------------------------------------------- sign-in by the website
-
-namespace {
-class MockSocket final : public IWebSocket {
-public:
-    std::vector<std::string> sent;
-    std::vector<std::string> incoming;   // "" = a timeout
-    bool connected = false;
-    std::string url;
-    Status connect(const std::string& u) override {
-        connected = true;
-        url = u;
-        return ok_status();
-    }
-    Status send(const std::string& t) override {
-        sent.push_back(t);
-        return ok_status();
-    }
-    Result<std::string> receive(int) override {
-        if (incoming.empty()) return make_error(ErrorCode::NetworkError, "ws", "closed", "");
-        std::string m = incoming.front();
-        incoming.erase(incoming.begin());
-        return m;
-    }
-};
-}  // namespace
-
-TEST(nexus_the_browser_sign_in_follows_the_documented_exchange) {
-    MockSocket sock;
-    sock.incoming = {R"({"success":true,"data":{"connection_token":"tok"},"error":null})", "", R"({"success":true,"data":{"api_key":"KEY-FROM-SSO-123456"},"error":null})"};
-    std::string opened;
-    NexusSsoOptions o;
-    o.slug = "demons-souls-mm";
-    o.make_uuid = [] { return std::string("11111111-2222-4333-8444-555555555555"); };
-    o.open_browser = [&](const std::string& u) { opened = u; };
-    auto key = nexus_sso_login(sock, o);
-    CHECK_OK(key);
-    CHECK_EQ(key.value(), std::string("KEY-FROM-SSO-123456"));
-    CHECK_EQ(sock.url, std::string("wss://sso.nexusmods.com"));
-    CHECK_EQ(opened, std::string("https://www.nexusmods.com/sso?id=11111111-2222-4333-8444-555555555555&application=demons-souls-mm"));
-    auto hello = Json::parse(sock.sent.at(0));
-    CHECK_OK(hello);
-    CHECK_EQ(hello->str("id"), std::string("11111111-2222-4333-8444-555555555555"));
-    CHECK(hello->get("token")->is_null());
-    CHECK_EQ(hello->int_or("protocol"), int64_t(2));
-
-    MockSocket refused;
-    refused.incoming = {R"({"success":false,"data":null,"error":"Application not found"})"};
-    CHECK_ERR(nexus_sso_login(refused, o), ErrorCode::NexusSignInRequired);
-
-    MockSocket dropped;
-    CHECK_ERR(nexus_sso_login(dropped, o), ErrorCode::NetworkError);
-
-    std::atomic<bool> cancel{true};
-    MockSocket waiting;
-    waiting.incoming = {""};
-    NexusSsoOptions oc = o;
-    oc.cancel = &cancel;
-    CHECK_ERR(nexus_sso_login(waiting, oc), ErrorCode::Cancelled);
-
-    // no slug (Nexus has not issued one): the flow is off and never connects
-    MockSocket off;
-    NexusSsoOptions none;
-    CHECK_ERR(nexus_sso_login(off, none), ErrorCode::NexusNotAvailable);
-    CHECK(!off.connected);
-    CHECK_EQ(nexus_sso_hello("u", "tok").find("\"token\":\"tok\"") != std::string::npos, true);
-}
-
-TEST(nexus_a_manager_without_a_slug_has_no_browser_sign_in_and_with_one_it_stores_the_key) {
-    Env env;
-    MockHttp http;
-    http.routes[kV1 + "/users/validate.json"] = {Route{200, user_json()}};
-    MemoryKeyStore keys;
-    ManagerOptions o = env.options();
-    o.http = &http;
-    o.nexus_keys = &keys;
-    o.builtin_catalog = false;
-    auto mr = Manager::open(o);
-    CHECK(!mr.value()->nexus_status()->sso_available);
-    CHECK_ERR(mr.value()->nexus_sign_in_sso([](const std::string&) {}), ErrorCode::NexusNotAvailable);
-
-    o.nexus_sso_slug = "demons-souls-mm";
-    o.websocket = [] {
-        auto s = std::make_unique<MockSocket>();
-        s->incoming = {R"({"success":true,"data":{"api_key":"KEY-FROM-SSO-123456"},"error":null})"};
-        return std::unique_ptr<IWebSocket>(std::move(s));
-    };
-    auto m2 = Manager::open(o);
-    CHECK(m2.value()->nexus_status()->sso_available);
-    std::string opened;
-    auto st = m2.value()->nexus_sign_in_sso([&](const std::string& u) { opened = u; });
-    CHECK_OK(st);
-    CHECK(st->signed_in);
-    CHECK_EQ(keys.load().value(), std::string("KEY-FROM-SSO-123456"));
-    CHECK(opened.find("application=demons-souls-mm") != std::string::npos);
-}
 
 // ------------------------------------------------------------------------------------------------------------ the C ABI
 

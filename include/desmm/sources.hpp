@@ -76,6 +76,9 @@ Result<ReleaseAsset> pick_asset(const ReleaseInfo& release, const std::string& w
 // --- Nexus (interface only) --------------------------------------------------------------------------------------------
 
 inline constexpr const char* kNexusApplicationName = "Demons Souls Mod Manager";
+/// The OAuth client id that Nexus issues when it registers this program (docs/nexus.md). It is public, not a secret. While it is
+/// empty, signing in through the website is off and the personal key is used instead (test versions only).
+inline constexpr const char* kNexusClientId = "";
 
 /// The headers every Nexus API request must send (Application-Name and Application-Version).
 std::vector<std::pair<std::string, std::string>> nexus_headers(const std::string& application_version);

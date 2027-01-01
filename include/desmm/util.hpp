@@ -16,6 +16,8 @@ namespace desmm {
 using Bytes = std::vector<uint8_t>;
 
 std::string ascii_lower(std::string_view s);
+/// Percent-encoding for one value of an address or a form: only letters, digits and "-_.~" stay as they are.
+std::string url_encode(const std::string& s);
 bool is_valid_utf8(std::string_view s);
 
 /// UTF-8 <-> std::filesystem::path without locale surprises (all strings in the core and the ABI are UTF-8).

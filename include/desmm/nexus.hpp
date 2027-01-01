@@ -7,7 +7,7 @@
 //     and respected; responses are cached on disk. The key is read from an IKeyStore (Windows DPAPI in the program) and
 //     is only ever put into the `apikey` request header: it is not logged, not cached, not in any snapshot.
 //   - NxmLink is the parsed nxm:// link of the website's "Mod Manager Download" button.
-//   - NexusSso is the browser sign-in (websocket) flow; it stays off until Nexus issues an application slug.
+//   - Signing in through the website is in desmm/nexus_oauth.hpp; the session it gives takes the place of the key.
 //
 // All network access is through IHttpClient, so tests use a mock and never touch the network.
 #pragma once
@@ -220,9 +220,30 @@ Result<NexusUser> parse_nexus_user(const std::string& json);
 
 // --- the client -------------------------------------------------------------------------------------------------------------
 
+/// Signing in through the website (desmm/nexus_oauth.hpp). Off while `client_id` is empty.
+struct NexusOAuthConfig {
+    std::string client_id;                                 // issued by Nexus: public, not a secret
+    std::string base = "https://users.nexusmods.com";
+    uint16_t port = 47823;                                 // of the listener on this computer; part of the address registered with Nexus
+    UrlPolicy url_policy;
+    bool usable() const;
+    std::string redirect_uri() const;                      // http://127.0.0.1:<port>/callback
+};
+/// What a sign-in through the website gives: a short-lived access token and the token that renews it. Both are secrets.
+struct NexusSession {
+    std::string access, refresh;
+    int64_t expires_at = 0;              // unix seconds
+    bool empty() const { return access.empty() && refresh.empty(); }
+    /// For the encrypted store only.
+    std::string to_json() const;
+    static Result<NexusSession> from_json(const std::string& text);
+};
+
 struct NexusClientOptions {
     IHttpClient* http = nullptr;
-    IKeyStore* keys = nullptr;
+    IKeyStore* keys = nullptr;                       // the personal key
+    IKeyStore* sessions = nullptr;                   // the session of a sign-in through the website (encrypted like the key)
+    NexusOAuthConfig oauth;
     std::filesystem::path cache_dir;                 // <manager>/cache/nexus ("" = no disk cache)
     std::string app_version = "0.4.0";
     UrlPolicy url_policy;
@@ -242,12 +263,17 @@ class NexusClient final : public INexusSource {
 public:
     explicit NexusClient(NexusClientOptions options);
 
-    /// Signed in = a key is stored.
+    /// Signed in = a key or a session is stored.
     bool available() const override;
     Result<NexusUser> validate() override;
     /// Checks `key` with Nexus and, only if it is good, stores it. The key is never echoed in an error.
     Result<NexusUser> sign_in(const std::string& key);
+    /// Keeps a session that Nexus just gave (nexus_oauth_login); the personal key is forgotten.
+    Result<NexusUser> sign_in_session(const NexusSession& session);
+    /// Forgets the key and the session, and tells Nexus that the session is over.
     Status sign_out();
+    /// Signed in through the website, not with a personal key.
+    bool through_website() const;
     /// The last user Nexus confirmed (empty before the first validate).
     std::optional<NexusUser> user() const;
 
@@ -275,14 +301,20 @@ private:
     };
     struct Call {
         std::string url, method = "GET", body;
-        bool send_key = false;       // the apikey header (v1 always; v3 when signed in)
+        bool send_key = false;       // the session or the apikey header (v1 always; v3 when signed in)
+        bool key_only = false;       // the personal key, even while a session is there (a key that is being tried)
         bool need_key = false;       // refuse before sending when there is no key
         bool essential = false;      // still allowed when the daily / hourly budget is nearly gone
         int64_t ttl = 0;             // 0 = not cached
         bool cache_non200 = false;
     };
     Result<Reply> call(const Call& c);
+    Result<NexusUser> validate_with(bool key_only);
     Result<std::string> key();
+    NexusSession session() const;
+    /// The access token, renewed when it ran out or when it is the one Nexus just refused. "" = no session.
+    Result<std::string> bearer(const std::string& refused = {});
+    void end_session(const NexusSession* next = nullptr);
     void note_headers(const HttpHead& head);
     int64_t now() const;
     std::filesystem::path cache_file(const Call& c) const;
@@ -295,37 +327,10 @@ private:
     NexusRate rate_;
     std::optional<NexusUser> user_;
     std::optional<std::string> key_cache_;
+    mutable std::optional<NexusSession> session_;    // read from the store on first use
+    std::mutex renew_mu_;
     int64_t last_request_ms_ = 0;
 };
-
-// --- signing in through the browser (off until Nexus issues the application's slug) ---------------------------------------------
-
-/// A minimal websocket, so the sign-in flow is testable without a network.
-class IWebSocket {
-public:
-    virtual ~IWebSocket() = default;
-    virtual Status connect(const std::string& url) = 0;
-    virtual Status send(const std::string& text) = 0;
-    /// Waits for one text message; "" with ok on a timeout; an error when the connection is gone.
-    virtual Result<std::string> receive(int timeout_ms) = 0;
-};
-
-std::unique_ptr<IWebSocket> make_default_websocket();
-
-/// The SSO exchange (github.com/Nexus-Mods/sso-integration-demo): connect to wss://sso.nexusmods.com, send
-/// {"id":<uuid>,"token":null,"protocol":2}, open https://www.nexusmods.com/sso?id=<uuid>&application=<slug> in the browser, and
-/// wait for {"success":true,"data":{"api_key":"..."}}.
-struct NexusSsoOptions {
-    std::string slug;                                     // issued by Nexus; empty = the flow is disabled
-    std::function<void(const std::string& url)> open_browser;
-    std::function<std::string()> make_uuid;               // null = a random version 4 uuid
-    int total_timeout_ms = 5 * 60 * 1000;
-    const std::atomic<bool>* cancel = nullptr;
-};
-
-Result<std::string> nexus_sso_login(IWebSocket& socket, const NexusSsoOptions& options);
-std::string nexus_sso_hello(const std::string& uuid, const std::string& token = {});
-std::string nexus_sso_page(const std::string& slug, const std::string& uuid);
 
 // --- the nxm:// protocol handler (HKCU only, no administrator rights) -------------------------------------------------------------
 

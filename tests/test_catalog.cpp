@@ -604,6 +604,26 @@ TEST(catalog_install_brings_what_a_mod_needs_in_one_operation) {
     CHECK_ERR(m.install_catalog(rq), ErrorCode::NotFound);
 }
 
+TEST(catalog_a_very_long_chain_of_requirements_is_refused_not_followed) {
+    Env env;
+    MockHttp http;
+    std::string all;
+    for (int i = 0; i < 4000; ++i)
+        all += std::string(i ? "," : "") + R"({"id":"m)" + std::to_string(i) + R"(","name":"M","requires":["m)" + std::to_string(i + 1) + R"("],"source":{"kind":"github","repo":"o/font"}})";
+    use_index(env, index_json("[" + all + "]"));
+    auto mr = Manager::open(opts_with(env, &http));
+    CHECK_OK(mr.value()->catalog_refresh(false));
+    CatalogInstallRequest rq;
+    rq.id = "m0";
+    CHECK_ERR(mr.value()->install_catalog(rq), ErrorCode::InvalidArgument);
+    CHECK(http.requests.empty());
+}
+
+TEST(collection_code_made_to_unpack_for_ever_is_refused_at_once) {
+    // 62 bytes of deflate whose table has a hole: miniz before 3.1 never came back from it
+    CHECK_ERR(collection_from_code("DES-042W108800000010FZNZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZGEZJJ"), ErrorCode::InvalidArgument);
+}
+
 TEST(catalog_install_from_nexus_needs_a_key_and_listing_only_entries_never_download) {
     Env env;
     MockHttp http;

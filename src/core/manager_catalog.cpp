@@ -522,6 +522,7 @@ Result<CatalogInstallOutcome> Manager::install_catalog_unlocked(const CatalogIns
     CatalogInstallOutcome out;
     std::set<std::string> visiting, done;
     std::function<Status(const CatalogEntry&)> visit = [&](const CatalogEntry& e) -> Status {
+        if (visiting.size() > 32) return make_error(ErrorCode::InvalidArgument, e.id, "This mod needs too many others, one inside the other.", "Tell the owner of the catalog.");
         if (!visiting.insert(e.id).second) return make_error(ErrorCode::InvalidArgument, e.id, "\"" + e.name + "\" needs itself (a loop in the catalog).", "");
         for (const std::string& req : e.requires_) {
             if (done.count(req)) continue;

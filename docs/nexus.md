@@ -58,11 +58,10 @@ I could not get a key and never asked for one. Everything below is public docume
   `X-RL-Daily-Reset`; HTTP **429** when a limit is hit (the headers say which one); nginx also answers 429 above 30
   requests a second; `/v1/users/validate.json` does not count towards the hourly limit; a user agent naming the application is
   expected. The Swagger carries **no response schemas** (see "Unverified").
-* **SSO demo** (https://github.com/Nexus-Mods/sso-integration-demo): connect a WebSocket to `wss://sso.nexusmods.com`; send
-  `{"id": <uuid>, "token": null, "protocol": 2}`; the server answers `{"success":true,"data":{"connection_token":"..."},"error":null}`;
-  open `https://www.nexusmods.com/sso?id=<uuid>&application=<slug>` in the browser; the key arrives on the same socket as
-  `{"success":true,"data":{"api_key":"..."},"error":null}`. The slug only comes from Nexus's community team, after the
-  testing-build review.
+* **OAuth 2.0 guide** (https://modding.wiki/en/api/oauth2-guide, pointed out by Nexus support in 2026-12; the older WebSocket SSO is
+  retired): `https://users.nexusmods.com/oauth/authorize`, `/oauth/token`, `/oauth/revoke`; public programs use PKCE (S256) and no
+  client secret; the access token is a JWT with the account name and the membership roles; v1, v2 and v3 take it as
+  `Authorization: Bearer`. The client id comes from Nexus when it registers the application.
 * **nxm links** (Vortex's own parser, https://github.com/Nexus-Mods/Vortex, `NXMUrl.ts`): `nxm://<game>/mods/<id>/files/<id>?key=...&expires=...&user_id=...`
   (collections use `/collections/<slug>/revisions/<n>`, OAuth and Premium links use other hosts; this program handles only the mod-file form).
 * **Anonymous requests made while researching** (disclosed, and deliberately few): Nexus's site pages answered HTTP 403 to any
@@ -144,9 +143,17 @@ file and the saved answers. Never stored on a server: there is no server.
 
 The window says it plainly: "Versão de teste: use a sua chave pessoal do Nexus. O login pelo site chega quando o Nexus aprovar o programa."
 
-The browser sign-in (SSO) is built (`nexus_sso_login`, a WinHTTP WebSocket) and tested against a mock socket, and is **off**: the
-button appears only when a slug is configured (`--nexus-sso-slug` or `DESMM_NEXUS_SSO_SLUG`). The slug is empty until Nexus issues
-one. It has never talked to Nexus's real server.
+The sign-in through the website (`nexus_oauth.hpp`) is built and is **off**: it turns on with the client id that Nexus issues
+(`kNexusClientId` in `sources.hpp`). How it works:
+* a listener opens on `127.0.0.1:47823` only while the player is signing in, and nobody else may share the port;
+* the player's own browser opens the Nexus page with a random `state` and the hash of a random secret (PKCE);
+* only `GET /callback` with our `Host` and that exact `state` counts; the code in it is useless without the secret, which goes only
+  to `/oauth/token`, over https and without following redirects;
+* the session is kept in `<data>\mods-manager\nexus.session`, encrypted like the key, and renewed once at a time; signing out deletes
+  it and revokes it at Nexus. It replaces the personal key: the window then has one button and asks for no key.
+
+It was tested from end to end against a stand-in (`tests/test_nexus_oauth.cpp`), **never against the real server**: the guide's
+example id (`public_test`) is refused by `/oauth/token` with `invalid_client` (checked 2027-01-01).
 
 ### Integrity
 
@@ -166,11 +173,13 @@ Verifying the extracted files against `manifest_url` is possible later.
   A first run with a real key is the real test.
 * Whether the API gives a **Premium** account a download link for a file whose page has no mod-manager button.
 * Whether the "Mod Manager Download" button exists on any Demon's Souls page (evidence says no; the site could not be read).
-* The browser sign-in against Nexus's server (no slug).
+* The sign-in through the website against Nexus's server (no client id yet).
 * Whether Nexus is fine with `Application-Name: Demons Souls Mod Manager` before registration (it is what the policy asks for; the
   registration still has to be requested, see the draft in the BOLETARIA repository).
 
 ## What changes when Nexus registers the application
 
-Put the slug in `--nexus-sso-slug` / `DESMM_NEXUS_SSO_SLUG` (or in `CoreBackendOptions::nexus_sso_slug`), and the "Entrar pelo site do
-Nexus" button appears. The personal-key box can then be hidden for the public build. Nothing else changes.
+1. Put the client id in `kNexusClientId` (`include/desmm/sources.hpp`). The window shows "Entrar pelo site do Nexus" and no longer asks
+   for a key; a key that is already saved goes on working until the player signs in again.
+2. Sign in once with a real account, with and without Premium, and sign out.
+3. Update the sign-in part of both READMEs and both PRIVACY files (a session instead of a key, and `users.nexusmods.com`).

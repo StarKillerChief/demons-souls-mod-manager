@@ -71,7 +71,7 @@ add_library(desmm_core STATIC
     src/core/sources.cpp
     src/core/nexus.cpp
     src/core/nexus_platform.cpp
-    src/core/websocket_winhttp.cpp
+    src/core/nexus_oauth.cpp
     src/core/restore.cpp
     src/core/manager.cpp
     src/core/manager_install.cpp
@@ -109,7 +109,7 @@ if(DESMM_ARCHIVE_DEPS_OK)
     target_include_directories(desmm_core PRIVATE ${_xz_src}/src/liblzma/api)
 endif()
 if(WIN32)
-    target_link_libraries(desmm_core PUBLIC winhttp version crypt32 advapi32)
+    target_link_libraries(desmm_core PUBLIC winhttp version crypt32 advapi32 bcrypt ws2_32)
     target_compile_definitions(desmm_core PUBLIC UNICODE _UNICODE)
 endif()
 if(MSVC)
@@ -313,6 +313,7 @@ if(DESMM_BUILD_TESTS)
         tests/test_ui.cpp
         tests/test_catalog.cpp
         tests/test_nexus.cpp
+        tests/test_nexus_oauth.cpp
         tests/test_nexus_ui.cpp
         tests/test_requirements.cpp
         tests/test_nexus_window.cpp

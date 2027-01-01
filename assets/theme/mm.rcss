@@ -1233,6 +1233,7 @@ textarea.kb, input.kb, input:focus, textarea:focus { border-color: #e6d7b0; }
 .nxstep { display: flex; flex-direction: row; align-items: flex-start; padding: 14dp 0; border-top: 1dp #2a2721; }
 .nxstep .num { display: block; flex: none; width: 28dp; height: 28dp; border-radius: 14dp; border: 1dp #57513f; text-align: center; line-height: 26dp; font-size: 14dp; margin-right: 16dp; color: #efe3c4; }
 .nxstep .grow { flex: 1; }
+.nxstep > .ic { flex: none; width: 28dp; height: 28dp; margin: 2dp 16dp 0 0; image-color: #e6d7b0; }
 .nxstep .nxt, .nxsafe .nxt { font-size: 17dp; font-weight: bold; color: #efe3c4; line-height: 28dp; }
 #modal .nxstep p { margin: 2dp 0 0 0; font-size: 15dp; line-height: 1.45; }
 .nxctl { display: flex; flex-direction: row; margin-top: 12dp; }

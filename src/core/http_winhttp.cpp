@@ -75,7 +75,7 @@ public:
         // Never follow a redirect from https to http; never follow one at all with a key in the headers (WinHTTP would
         // send our own headers on to the new address).
         bool keyed = rq.no_redirect;
-        for (const auto& h : rq.headers) keyed = keyed || ascii_lower(h.first) == "apikey";
+        for (const auto& h : rq.headers) keyed = keyed || ascii_lower(h.first) == "apikey" || ascii_lower(h.first) == "authorization";
         DWORD policy = keyed ? WINHTTP_OPTION_REDIRECT_POLICY_NEVER : WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
         if (!WinHttpSetOption(req.h, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof policy) && keyed) return net_error(rq.url, "redirect policy", GetLastError());
         if (rq.range_from) {

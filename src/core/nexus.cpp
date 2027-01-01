@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The Nexus Mods client: parsers, disk cache, rate limits, downloads links. See nexus.hpp and docs/nexus.md.
 #include "desmm/nexus.hpp"
+#include "desmm/nexus_oauth.hpp"
 
 #include "desmm/media.hpp"
 
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <set>
 #include <thread>
 
 #include "desmm/json.hpp"
@@ -77,21 +79,6 @@ int64_t parse_iso_utc(const std::string& s) {
     return t;
 }
 
-std::string url_encode(const std::string& s) {
-    static const char* hex = "0123456789ABCDEF";
-    std::string o;
-    for (unsigned char c : s) {
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-            o.push_back(char(c));
-        } else {
-            o.push_back('%');
-            o.push_back(hex[c >> 4]);
-            o.push_back(hex[c & 15]);
-        }
-    }
-    return o;
-}
-
 NexusModSummary summary_of(const Json& m) {
     NexusModSummary s;
     s.mod_id = num(m, "game_scoped_id");
@@ -142,7 +129,18 @@ std::string encode_uri(const std::string& in) {
 
 // ------------------------------------------------------------------------------------------------------- text helpers
 
-std::string markup_to_text(const std::string& in) {
+std::string markup_to_text(const std::string& whole) {
+    // what a page says is somebody else's: no more than this is read, and every search below ends close by
+    size_t take = std::min<size_t>(whole.size(), 200000);
+    while (take > 0 && take < whole.size() && (static_cast<unsigned char>(whole[take]) & 0xC0) == 0x80) --take;   // never half a letter
+    const std::string in = whole.substr(0, take);
+    const auto closing_near = [&](char end, size_t from) {
+        for (size_t k = from; k < in.size() && k - from <= 300; ++k)
+            if (in[k] == end) return k;
+        return std::string::npos;
+    };
+    std::string low;                       // made once, when a tag needs it
+    std::set<std::string> never_closed;    // tags whose end is nowhere ahead: looked for once
     std::string out;
     out.reserve(in.size());
     auto starts_ci = [&](size_t i, const char* w) {
@@ -156,7 +154,7 @@ std::string markup_to_text(const std::string& in) {
     while (i < in.size()) {
         const char c = in[i];
         if (c == '[') {
-            const size_t close = in.find(']', i + 1);
+            const size_t close = closing_near(']', i + 1);
             if (close != std::string::npos && close - i <= 300 && close > i + 1) {
                 std::string tag = in.substr(i + 1, close - i - 1);
                 const bool closing = tag[0] == '/';
@@ -169,7 +167,9 @@ std::string markup_to_text(const std::string& in) {
                     for (const char* s : skipped) skip = skip || name == s;
                     if (!closing && skip) {
                         const std::string endtag = "[/" + name + "]";
-                        const size_t e = ascii_lower(in).find(endtag, close);
+                        if (low.empty()) low = ascii_lower(in);
+                        const size_t e = never_closed.count(name) ? std::string::npos : low.find(endtag, close);
+                        if (e == std::string::npos) never_closed.insert(name);
                         i = e == std::string::npos ? close + 1 : e + endtag.size();
                         continue;
                     }
@@ -180,7 +180,7 @@ std::string markup_to_text(const std::string& in) {
                 }
             }
         } else if (c == '<') {
-            const size_t close = in.find('>', i + 1);
+            const size_t close = closing_near('>', i + 1);
             if (close != std::string::npos && close - i <= 300 && close > i + 1 && (std::isalpha((unsigned char)in[i + 1]) || in[i + 1] == '/')) {
                 if (starts_ci(i, "<br") || starts_ci(i, "</p") || starts_ci(i, "</div") || starts_ci(i, "</h") || starts_ci(i, "</ul") || starts_ci(i, "</ol")) out += "\n";
                 else if (starts_ci(i, "<li")) out += "\n- ";
@@ -487,11 +487,60 @@ NexusClient::NexusClient(NexusClientOptions options) : o_(std::move(options)) {}
 int64_t NexusClient::now() const { return o_.clock ? o_.clock() : unix_now(); }
 
 bool NexusClient::available() const {
+    if (!session().empty()) return true;
     std::lock_guard<std::mutex> lock(mu_);
     if (key_cache_) return !key_cache_->empty();
     if (!o_.keys) return false;
     auto k = o_.keys->load();
     return k.ok() && !k.value().empty();
+}
+
+NexusSession NexusClient::session() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (session_) return *session_;
+    session_ = NexusSession{};
+    if (o_.sessions && o_.oauth.usable())
+        if (auto text = o_.sessions->load(); text.ok() && !text->empty())
+            if (auto s = NexusSession::from_json(text.value()); s.ok()) session_ = s.value();
+    return *session_;
+}
+
+bool NexusClient::through_website() const { return !session().empty(); }
+
+Result<std::string> NexusClient::bearer(const std::string& refused) {
+    // one renewal at a time: a refresh token works once, and a second use of it ends the session
+    std::lock_guard<std::mutex> only_one(renew_mu_);
+    NexusSession s = session();
+    const auto good = [&] { return !s.access.empty() && s.access != refused && s.expires_at > now() + 60; };
+    if (s.empty() || good()) return s.access;
+    // another copy of the program may have renewed it meanwhile
+    if (o_.sessions)
+        if (auto text = o_.sessions->load(); text.ok() && !text->empty())
+            if (auto saved = NexusSession::from_json(text.value()); saved.ok() && saved->refresh != s.refresh) {
+                std::lock_guard<std::mutex> lock(mu_);
+                if (session_ && session_->refresh == s.refresh) session_ = s = saved.value();
+            }
+    if (good()) return s.access;
+    if (!o_.http) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
+    auto fresh = oauth_refresh(*o_.http, o_.oauth, o_.app_version, s, now());
+    std::unique_lock<std::mutex> lock(mu_);
+    const bool still_ours = session_ && session_->refresh == s.refresh;   // not signed out, and not signed in again, meanwhile
+    if (!fresh.ok()) {
+        if (still_ours && fresh.error().code == ErrorCode::NexusSignInRequired) {   // ended on the website: signed out here too
+            session_ = NexusSession{};
+            user_.reset();
+            if (o_.sessions) (void)o_.sessions->clear();
+        }
+        return fresh.error();
+    }
+    if (!still_ours) {
+        lock.unlock();
+        oauth_revoke(*o_.http, o_.oauth, o_.app_version, fresh.value());
+        return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Sign in to Nexus again.");
+    }
+    session_ = fresh.value();
+    if (o_.sessions) (void)o_.sessions->save(fresh->to_json());   // not saved = signed in until the program closes
+    return fresh->access;
 }
 
 Result<std::string> NexusClient::key() {
@@ -578,13 +627,18 @@ void NexusClient::clear_cache() {
 
 Result<NexusClient::Reply> NexusClient::call(const Call& c) {
     if (auto st = validate_url(c.url, o_.url_policy); !st.ok()) return st.error();
-    std::string apikey;
-    if (c.send_key) {
+    std::string apikey, token;
+    if (c.send_key && !c.key_only) {
+        auto b = bearer();
+        if (!b.ok() && (c.need_key || b.error().code == ErrorCode::NexusSignInRequired)) return b.error();
+        if (b.ok()) token = b.value();
+    }
+    if (c.send_key && token.empty()) {
         auto k = key();
         if (!k.ok()) return k.error();
         apikey = k.value();
         if (c.need_key && apikey.empty())
-            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\" and enter your personal key.");
+            return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Open \"Sign in to Nexus\".");
     }
     Reply cached;
     const bool cacheable = c.ttl > 0 && !cache_file(c).empty();
@@ -614,7 +668,7 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
 
     IHttpClient* http = o_.http;
     if (!http) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
-    bool waited_once = false;
+    bool waited_once = false, renewed = false;
     for (;;) {
         // keep a polite gap between two requests
         {
@@ -639,7 +693,10 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
         rq.headers.emplace_back("User-Agent", "DemonsSoulsModManager/" + o_.app_version + " (Windows)");
         rq.headers.emplace_back("Accept", "application/json");
         if (c.method == "POST") rq.headers.emplace_back("Content-Type", "application/json");
-        if (c.send_key && !apikey.empty()) {
+        if (!token.empty()) {
+            rq.headers.emplace_back("Authorization", "Bearer " + token);
+            rq.no_redirect = true;
+        } else if (c.send_key && !apikey.empty()) {
             rq.headers.emplace_back("apikey", apikey);
             rq.no_redirect = true;
         }
@@ -682,6 +739,15 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
             }
             return stale_or(rate_error(wait));
         }
+        if (r.status == 401 && !token.empty()) {   // ended before its time: renewed once, then asked again
+            if (renewed) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept the sign-in.", "Sign in to Nexus again.");
+            renewed = true;
+            auto b = bearer(token);
+            if (!b.ok()) return b.error();
+            if (b->empty()) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Sign in to Nexus again.");
+            token = b.value();
+            continue;
+        }
         if (r.status == 401 || (r.status == 403 && c.send_key && c.need_key && r.body.find("apikey") != std::string::npos))
             return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept your key.", "Sign in again with your personal key.");
         if (rq.no_redirect && r.status >= 300 && r.status < 400)
@@ -692,14 +758,18 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
     }
 }
 
-Result<NexusUser> NexusClient::validate() {
+Result<NexusUser> NexusClient::validate() { return validate_with(false); }
+
+Result<NexusUser> NexusClient::validate_with(bool key_only) {
     Call c;
+    c.key_only = key_only;
     c.url = o_.v1_base + "/users/validate.json";
     c.send_key = c.need_key = c.essential = true;
     auto r = call(c);
     if (!r.ok()) return r.error();
-    if (r->status != 200) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept your key.", "Sign in again with your personal key.");
-    auto u = parse_nexus_user(r->body);
+    const NexusSession s = key_only ? NexusSession{} : session();
+    if (r->status != 200 && s.empty()) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Nexus did not accept your key.", "Sign in again with your personal key.");
+    auto u = r->status == 200 ? parse_nexus_user(r->body) : Result<NexusUser>(user_from_access_token(s.access));
     if (!u.ok()) return u.error();
     std::lock_guard<std::mutex> lock(mu_);
     user_ = u.value();
@@ -716,7 +786,7 @@ Result<NexusUser> NexusClient::sign_in(const std::string& candidate) {
         key_cache_ = k;   // used by validate(); put back below when it fails
     }
     auto prior = o_.keys->load();
-    auto u = validate();
+    auto u = validate_with(true);
     if (!u.ok()) {
         std::lock_guard<std::mutex> lock(mu_);
         key_cache_ = prior.ok() ? std::optional<std::string>(prior.value()) : std::nullopt;
@@ -730,18 +800,53 @@ Result<NexusUser> NexusClient::sign_in(const std::string& candidate) {
         key_cache_ = prior.ok() ? std::optional<std::string>(prior.value()) : std::nullopt;
         return st.error();
     }
+    end_session();   // one way of being signed in at a time
+    std::lock_guard<std::mutex> lock(mu_);
+    user_ = u.value();
     return u;
 }
 
+Result<NexusUser> NexusClient::sign_in_session(const NexusSession& s) {
+    if (!o_.oauth.usable() || !o_.sessions || s.empty()) return make_error(ErrorCode::NexusNotAvailable, "nexus", "Signing in through the website is not available yet.", "Use your personal key for now.");
+    auto u = user_from_access_token(s.access);
+    if (!u.ok()) return u.error();
+    if (auto st = o_.sessions->save(s.to_json()); !st.ok()) return st.error();
+    end_session(&s);
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        key_cache_ = std::string();
+        user_ = u.value();
+    }
+    clear_cache();
+    if (o_.keys) (void)o_.keys->clear();   // the personal key is not needed any more
+    return u;
+}
+
+// The session ends here and at Nexus; `next` takes its place.
+void NexusClient::end_session(const NexusSession* next) {
+    const NexusSession old = session();
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        session_ = next ? *next : NexusSession{};
+    }
+    if (old.empty()) return;
+    if (!next && o_.sessions) (void)o_.sessions->clear();
+    if (o_.http) oauth_revoke(*o_.http, o_.oauth, o_.app_version, old);
+}
+
 Status NexusClient::sign_out() {
+    end_session();
     {
         std::lock_guard<std::mutex> lock(mu_);
         key_cache_ = std::string();
         user_.reset();
     }
     clear_cache();
-    if (o_.keys) return o_.keys->clear();
-    return ok_status();
+    Status out = ok_status();
+    if (o_.sessions) out = o_.sessions->clear();
+    if (o_.keys)
+        if (auto st = o_.keys->clear(); !st.ok()) out = st;
+    return out;
 }
 
 Result<NexusSearchPage> NexusClient::search(const NexusSearchQuery& q) {

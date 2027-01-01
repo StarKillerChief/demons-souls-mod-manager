@@ -263,6 +263,7 @@ TEST(hero_bake_of_nothing_is_nothing_and_is_deterministic) {
 
 TEST(views_escape_text_that_comes_from_mod_names) {
     CHECK_EQ(html_escape("A & B <x> \"q\""), std::string("A &amp; B &lt;x&gt; &quot;q&quot;"));
+    CHECK_EQ(html_escape("x {{ y }}"), std::string("x &#123;&#123; y &#125;&#125;"));   // "{{" opens an expression in RmlUi
     Localizer l = load_loc();
     AppState s;
     s.screen = Screen::Library;

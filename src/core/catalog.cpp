@@ -253,7 +253,7 @@ Result<CatalogData> parse_catalog_index(const std::string& json, const std::stri
         c.origin = origin;
         if (const Json* r = e.get("requires"); r && r->is_array())
             for (const Json& v : r->array)
-                if (v.is_string() && valid_id(v.string) && v.string != c.id) c.requires_.push_back(v.string);
+                if (v.is_string() && valid_id(v.string) && v.string != c.id && c.requires_.size() < 50) c.requires_.push_back(v.string);
         if (const Json* r = e.get("conflicts"); r && r->is_array())
             for (const Json& v : r->array)
                 if (v.is_string() && valid_id(v.string) && v.string != c.id && c.conflicts.size() < 50) c.conflicts.push_back(v.string);

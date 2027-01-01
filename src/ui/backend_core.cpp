@@ -68,6 +68,16 @@ std::string CoreBackend::scrub(std::string text) {
     } else if (Manager* m = mgr(nullptr)) {
         if (auto k = DpapiKeyStore(m->where().manager_dir / "nexus.key").load(); k.ok()) secrets.push_back(k.value());
     }
+    if (opt_.nexus_oauth.usable()) {
+        Result<std::string> held = std::string();
+        if (opt_.nexus_sessions) held = opt_.nexus_sessions->load();
+        else if (Manager* m = mgr(nullptr)) held = DpapiKeyStore(m->where().manager_dir / "nexus.session").load();
+        if (held.ok() && !held->empty())
+            if (auto s = NexusSession::from_json(held.value()); s.ok()) {
+                secrets.push_back(s->access);
+                secrets.push_back(s->refresh);
+            }
+    }
     {
         std::lock_guard<std::mutex> l(secret_mu_);
         secrets.insert(secrets.end(), account_names_.begin(), account_names_.end());
@@ -138,7 +148,8 @@ bool CoreBackend::open_locked(ErrorInfo* err) {
     mo.official_catalog = opt_.official_catalog;
     mo.default_catalog_urls = opt_.default_catalog_urls;
     mo.nexus_keys = opt_.nexus_keys;
-    mo.nexus_sso_slug = opt_.nexus_sso_slug;
+    mo.nexus_oauth = opt_.nexus_oauth;
+    mo.nexus_sessions = opt_.nexus_sessions;
     auto m = Manager::open(std::move(mo));
     if (!m.ok()) {
         open_failed_ = true;

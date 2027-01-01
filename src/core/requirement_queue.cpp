@@ -4,6 +4,7 @@
 #include "desmm/collection.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <cctype>
 #include <set>
 
@@ -164,6 +165,28 @@ bool stat_file(const fs::path& p, uint64_t* size, int64_t* time) {
     if (ec) return false;
     *time = int64_t(fs::last_write_time(p, ec).time_since_epoch().count());
     return !ec;
+}
+
+/// Windows notes where a browser took a file from. True when the note names a site, and it is not Nexus: a page may start a
+/// download with any name and any size. No note (another disk, a download program) says nothing either way.
+bool from_another_site(const fs::path& p) {
+    fs::path mark = p;
+    mark += ":Zone.Identifier";
+    std::ifstream f(mark, std::ios::binary);
+    std::string text(4096, '\0');
+    f.read(text.data(), std::streamsize(text.size()));
+    text.resize(size_t(std::max<std::streamsize>(f.gcount(), 0)));
+    const size_t at = text.find("HostUrl=http");
+    if (at == std::string::npos) return false;
+    size_t a = text.find("://", at);
+    if (a == std::string::npos) return false;
+    a += 3;
+    std::string host = ascii_lower(text.substr(a, text.find_first_of("/?#\\\r\n", a) - a));
+    if (const size_t user = host.rfind('@'); user != std::string::npos) host.erase(0, user + 1);
+    host = host.substr(0, host.find(':'));
+    for (const std::string ours : {"nexusmods.com", "nexus-cdn.com"})
+        if (host == ours || (host.size() > ours.size() && host.compare(host.size() - ours.size() - 1, std::string::npos, "." + ours) == 0)) return false;
+    return true;
 }
 
 }  // namespace
@@ -909,6 +932,7 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
         if (before != item.baseline.end() && before->second == std::make_pair(size, time)) continue;   // was there already
         const auto last = seen_.find(name);
         if (last == seen_.end() || last->second != std::make_pair(size, time) || !complete(p)) continue;   // still being written
+        if (from_another_site(p)) continue;   // the player can still pick it by hand
         if (size_matches(item, size)) {
             ready = p;
             break;

@@ -16,6 +16,21 @@ namespace fs = std::filesystem;
 
 namespace desmm {
 
+std::string url_encode(const std::string& s) {
+    static const char* hex = "0123456789ABCDEF";
+    std::string o;
+    for (unsigned char c : s) {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
+            o.push_back(char(c));
+        } else {
+            o.push_back('%');
+            o.push_back(hex[c >> 4]);
+            o.push_back(hex[c & 15]);
+        }
+    }
+    return o;
+}
+
 std::string ascii_lower(std::string_view s) {
     std::string r(s);
     for (char& c : r)

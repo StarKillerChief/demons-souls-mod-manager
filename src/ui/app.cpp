@@ -130,7 +130,7 @@ private:
 // --- construction ---------------------------------------------------------------------------------------------------
 
 App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platform, bool sync_worker)
-    : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker), net_(sync_worker, true), pics_(sync_worker, true) {
+    : be_(backend), loc_(loc), settings_(std::move(settings)), plat_(std::move(platform)), worker_(sync_worker), net_(sync_worker, true), pics_(sync_worker, true), signin_(sync_worker, true) {
     state_.lang = settings_.lang;
     state_.play_ask = settings_.play_ask;
     state_.fog_paused = settings_.fog_paused;
@@ -144,6 +144,7 @@ App::App(Backend& backend, Localizer& loc, AppSettings settings, Platform platfo
 
 App::~App() {
     *abort_ = true;
+    if (signin_cancel_) *signin_cancel_ = true;
     if (flow_) flow_->abort();
     detach();
 }
@@ -1256,6 +1257,7 @@ void App::close_modal() {
             });
         });
     }
+    if (state_.modal.kind == ModalKind::NexusLogin) stop_website_sign_in();   // closing the window is giving up
     state_.modal = Modal{};
     rebuild_regions();
 }

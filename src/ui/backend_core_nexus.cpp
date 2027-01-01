@@ -3,6 +3,7 @@
 // an nxm key; the log gets only what happened ("signed in as ...", "installed ...").
 #include <algorithm>
 
+#include "desmm/nexus_oauth.hpp"
 #include "desmm/nexus.hpp"
 #include "desmm/util.hpp"
 #include "ui/backend_core.hpp"
@@ -191,7 +192,11 @@ OpResult CoreBackend::nexus_sign_in_sso(const std::atomic<bool>* cancel, NexusAc
     if (!m) return fail_with(err);
     OpContext ctx;
     ctx.cancel = cancel;
-    auto st = m->nexus_sign_in_sso([](const std::string& url) { ui::open_url(url); }, ctx);
+    NexusOAuthLogin how;
+    how.open_browser = [this](const std::string& url) { open_url(url); };
+    how.page_ok = opt_.signin_page_ok;
+    how.page_denied = opt_.signin_page_denied;
+    auto st = m->nexus_sign_in_sso(how, ctx);
     out = account_of(m);
     if (!st.ok()) return to_result(Status(st.error()));
     log("signed in to Nexus through the website");

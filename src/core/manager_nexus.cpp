@@ -7,6 +7,7 @@
 
 #include "desmm/browser_profile.hpp"
 #include "desmm/manager.hpp"
+#include "desmm/nexus_oauth.hpp"
 #include "desmm/sha256.hpp"
 #include "desmm/updates.hpp"
 #include "desmm/util.hpp"
@@ -41,6 +42,15 @@ NexusClient* Manager::nexus_client_unlocked() {
     NexusClientOptions o;
     o.http = http();
     o.keys = keys;
+    if (opt_.nexus_oauth.usable()) {
+        IKeyStore* sessions = opt_.nexus_sessions;
+        if (!sessions) {
+            owned_sessions_ = std::make_unique<DpapiKeyStore>(loc_.manager_dir / "nexus.session");
+            sessions = owned_sessions_.get();
+        }
+        o.sessions = sessions;
+        o.oauth = opt_.nexus_oauth;
+    }
     if (opt_.nexus_cache) o.cache_dir = loc_.manager_dir / "cache" / "nexus";
     o.app_version = opt_.app_version;
     o.url_policy = opt_.url_policy;
@@ -60,7 +70,7 @@ Result<NexusStatus> Manager::nexus_status() {
     NexusStatus s;
     INexusSource* src = nexus_unlocked();
     s.signed_in = src->available();
-    s.sso_available = !opt_.nexus_sso_slug.empty();
+    s.sso_available = opt_.nexus_oauth.usable();
     if (!opt_.nexus) {
         NexusClient* c = nexus_client_unlocked();
         s.rate = c->rate();
@@ -95,18 +105,22 @@ Result<NexusStatus> Manager::nexus_sign_in(const std::string& key) {
     return nexus_status();
 }
 
-Result<NexusStatus> Manager::nexus_sign_in_sso(const std::function<void(const std::string& url)>& open_browser, const OpContext& ctx) {
-    if (opt_.nexus_sso_slug.empty())
-        return make_error(ErrorCode::NexusNotAvailable, "nexus", "Signing in through the website is not available yet.", "Use your personal key for now.");
-    std::unique_ptr<IWebSocket> sock = opt_.websocket ? opt_.websocket() : make_default_websocket();
-    if (!sock) return make_error(ErrorCode::Unsupported, "nexus", "Signing in through the website is not supported on this system.", "");
-    NexusSsoOptions o;
-    o.slug = opt_.nexus_sso_slug;
-    o.open_browser = open_browser;
+Result<NexusStatus> Manager::nexus_sign_in_sso(const NexusOAuthLogin& how, const OpContext& ctx) {
+    NexusClient* c = nullptr;
+    NexusOAuthLogin o = how;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        c = nexus_client_unlocked();
+        o.app_version = opt_.app_version;
+        if (!o.clock) o.clock = opt_.clock;
+    }
     o.cancel = ctx.cancel;
-    auto key = nexus_sso_login(*sock, o);
-    if (!key.ok()) return key.error();
-    return nexus_sign_in(key.value());
+    if (!http()) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
+    auto s = nexus_oauth_login(*http(), opt_.nexus_oauth, o);   // minutes, in the browser: without the manager's lock
+    if (!s.ok()) return s.error();
+    auto u = c->sign_in_session(s.value());
+    if (!u.ok()) return u.error();
+    return nexus_status();
 }
 
 Status Manager::nexus_sign_out() {

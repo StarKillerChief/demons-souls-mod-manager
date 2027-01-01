@@ -42,7 +42,7 @@ struct HttpRequest {
     /// request fails with InsecureUrl instead of being sent).
     std::vector<std::pair<std::string, std::string>> headers;
     int timeout_ms = 30000;
-    /// Do not follow any redirect: the 3xx answer is returned as it is. A request with an `apikey` header is never
+    /// Do not follow any redirect: the 3xx answer is returned as it is. A request with an `apikey` or `Authorization` header is never
     /// redirected, whatever this says (the headers would travel to wherever the redirect points).
     bool no_redirect = false;
 };
