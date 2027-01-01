@@ -116,12 +116,17 @@ void App::sign_in_on_website() {
             }
             if (!res->ok) {
                 if (*cancel) return;   // given up: nothing to say
-                if (state_.modal.kind == ModalKind::NexusLogin) state_.modal.note = res->error.code == 49 || res->error.code == 6 ? loc_.tr("nxa.web.refused") : res->error.code == 2 ? loc_.tr("nxa.web.busy") : error_text(loc_, res->error);
+                if (state_.modal.kind == ModalKind::NexusLogin) state_.modal.note = res->error.code == 49 || res->error.code == 6 ? loc_.tr("nxa.web.refused") : res->error.code == 54 ? loc_.tr("nxa.web.busy") : error_text(loc_, res->error);
                 if (plat_.raise) plat_.raise();
                 rebuild_regions();
                 return;
             }
             state_.nexus = *acc;
+            if (*cancel) {   // given up in the very last moment: signed in, but nothing goes on by itself
+                after_key_.clear();
+                rebuild_regions();
+                return;
+            }
             if (plat_.raise) plat_.raise();   // the browser is in front
             nexus_signed_in(*acc);
         });

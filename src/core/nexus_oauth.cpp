@@ -5,6 +5,7 @@
 #include <cctype>
 #include <chrono>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include "desmm/json.hpp"
@@ -87,7 +88,10 @@ Result<std::pair<int, std::string>> post(IHttpClient& http, const NexusOAuthConf
 Result<NexusSession> session_from(const Result<std::pair<int, std::string>>& answer, int64_t now, const std::string& old_refresh) {
     if (!answer.ok()) return answer.error();
     const int status = answer->first;
-    if (status == 400 || status == 401 || status == 403) return over("Nexus did not accept the sign-in.");
+    if (status == 400 || status == 401 || status == 403) {   // the sign-in server says why; a refusal without a reason is a wall in front of it
+        auto why = Json::parse(answer->second, 64u << 10);
+        if (why.ok() && why->is_object() && !why->str("error").empty()) return over("Nexus did not accept the sign-in.");
+    }
     if (status != 200) return make_error(ErrorCode::HttpStatus, "nexus", "Nexus is having trouble right now (error " + std::to_string(status) + ").", "Try again in a few minutes.");
     auto j = Json::parse(answer->second, 64u << 10);
     if (!j.ok() || !j->is_object()) return strange();
@@ -242,7 +246,7 @@ OAuthCallback parse_oauth_callback(const std::string& head, uint16_t port, const
 
 Result<NexusSession> oauth_exchange(IHttpClient& http, const NexusOAuthConfig& c, const std::string& app_version, const std::string& code, const std::string& verifier, int64_t now) {
     return session_from(post(http, c, app_version, "/oauth/token",
-                             form({{"grant_type", "authorization_code"}, {"client_id", c.client_id}, {"redirect_uri", c.redirect_uri()}, {"code", code}, {"code_verifier", verifier}}), 20000),
+                             form({{"grant_type", "authorization_code"}, {"client_id", c.client_id}, {"redirect_uri", c.redirect_uri()}, {"code", code}, {"code_verifier", verifier}}), 8000),
                         now, {});
 }
 
@@ -351,7 +355,7 @@ Result<NexusSession> nexus_oauth_login(IHttpClient& http, const NexusOAuthConfig
 
     Winsock net;
     const auto no_port = [&] {
-        return make_error(ErrorCode::IoError, "nexus", "The sign-in could not start: another program is using the port " + std::to_string(c.port) + " of this computer.", "Close the other copy of the program, or restart the computer, and try again.");
+        return make_error(ErrorCode::NexusPortBusy, "nexus", "The sign-in could not start: another program is using the port " + std::to_string(c.port) + " of this computer.", "Close the other copy of the program, or restart the computer, and try again.");
     };
     if (!net.ok) return no_port();
     Socket listener(socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
@@ -362,7 +366,12 @@ Result<NexusSession> nexus_oauth_login(IHttpClient& http, const NexusOAuthConfig
     at.sin_family = AF_INET;
     at.sin_port = htons(c.port);
     at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);   // this computer only
-    if (bind(listener.s, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0 || listen(listener.s, 8) != 0) return no_port();
+    for (int tries = 0; bind(listener.s, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0; ++tries) {
+        if (tries >= 20) return no_port();   // the last attempt's connections may still be closing
+        if (o.cancel && o.cancel->load()) return make_error(ErrorCode::Cancelled, "nexus", "Sign-in cancelled.", "");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (listen(listener.s, 8) != 0) return no_port();
 
     if (o.open_browser) o.open_browser(oauth_authorize_url(c, state, pkce_challenge(verifier)));
 

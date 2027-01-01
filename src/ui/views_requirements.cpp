@@ -180,7 +180,7 @@ std::string manual_modal(const Localizer& loc, const QueueUi& q, const std::stri
     h += queue_rows(loc, q, true);
     std::string body;
     if (!q.offered.empty()) {
-        body = "<b>" + t(loc, "queue.offered") + "</b>";
+        body = "<b>" + t(loc, "queue.offered") + "</b><br/>" + html_escape(q.offered.substr(q.offered.find_last_of("/\\") + 1));
     } else {
         body = "<b>" + t(loc, "queue.manual_head") + "</b><br/>" + t(loc, "queue.manual_why") + " " + loc.tr("queue.manual_click") + "<br/>" + t(loc, "queue.manual_then");
     }

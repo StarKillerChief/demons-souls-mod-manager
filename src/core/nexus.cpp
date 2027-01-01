@@ -523,6 +523,15 @@ Result<std::string> NexusClient::bearer(const std::string& refused) {
     if (good()) return s.access;
     if (!o_.http) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
     auto fresh = oauth_refresh(*o_.http, o_.oauth, o_.app_version, s, now());
+    if (!fresh.ok() && fresh.error().code == ErrorCode::NexusSignInRequired && o_.sessions)   // refused because another copy used the token first?
+        if (auto text = o_.sessions->load(); text.ok() && !text->empty())
+            if (auto saved = NexusSession::from_json(text.value()); saved.ok() && saved->refresh != s.refresh) {
+                std::lock_guard<std::mutex> lock(mu_);
+                if (session_ && session_->refresh == s.refresh) {
+                    session_ = saved.value();
+                    return saved->access;
+                }
+            }
     std::unique_lock<std::mutex> lock(mu_);
     const bool still_ours = session_ && session_->refresh == s.refresh;   // not signed out, and not signed in again, meanwhile
     if (!fresh.ok()) {
@@ -628,12 +637,8 @@ void NexusClient::clear_cache() {
 Result<NexusClient::Reply> NexusClient::call(const Call& c) {
     if (auto st = validate_url(c.url, o_.url_policy); !st.ok()) return st.error();
     std::string apikey, token;
-    if (c.send_key && !c.key_only) {
-        auto b = bearer();
-        if (!b.ok() && (c.need_key || b.error().code == ErrorCode::NexusSignInRequired)) return b.error();
-        if (b.ok()) token = b.value();
-    }
-    if (c.send_key && token.empty()) {
+    const bool website = c.send_key && !c.key_only && !session().empty();
+    if (c.send_key && !website) {
         auto k = key();
         if (!k.ok()) return k.error();
         apikey = k.value();
@@ -662,6 +667,13 @@ Result<NexusClient::Reply> NexusClient::call(const Call& c) {
         }
         if (rate_.blocked_until > now()) blocked_for = rate_.blocked_until - now();
         low_budget = !c.essential && ((rate_.hourly_remaining >= 0 && rate_.hourly_remaining < 5) || (rate_.daily_remaining >= 0 && rate_.daily_remaining < 5));
+    }
+    if (website) {   // only now: what is saved on this PC needs no session, and no internet
+        auto b = bearer();
+        if (!b.ok() && b.error().code == ErrorCode::NexusSignInRequired) return b.error();
+        if (!b.ok() && c.need_key) return stale_or(b.error());
+        if (b.ok()) token = b.value();
+        if (token.empty() && c.need_key) return make_error(ErrorCode::NexusSignInRequired, "nexus", "Sign in to Nexus first.", "Sign in to Nexus again.");
     }
     if (blocked_for > 0) return stale_or(rate_error(blocked_for));
     if (low_budget) return stale_or(rate_error(60));

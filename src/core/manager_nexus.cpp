@@ -118,8 +118,16 @@ Result<NexusStatus> Manager::nexus_sign_in_sso(const NexusOAuthLogin& how, const
     if (!http()) return make_error(ErrorCode::NetworkError, "nexus", "This build has no way to reach the internet.", "");
     auto s = nexus_oauth_login(*http(), opt_.nexus_oauth, o);   // minutes, in the browser: without the manager's lock
     if (!s.ok()) return s.error();
+    const auto give_back = [&] { oauth_revoke(*http(), opt_.nexus_oauth, o.app_version, s.value()); };
+    if (ctx.cancelled()) {   // given up while Nexus was answering
+        give_back();
+        return make_error(ErrorCode::Cancelled, "nexus", "Sign-in cancelled.", "");
+    }
     auto u = c->sign_in_session(s.value());
-    if (!u.ok()) return u.error();
+    if (!u.ok()) {
+        give_back();
+        return u.error();
+    }
     return nexus_status();
 }
 

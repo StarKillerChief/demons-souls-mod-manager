@@ -336,14 +336,33 @@ TEST(queue_a_file_that_came_from_another_site_is_not_taken_for_the_one_from_nexu
         return s.step;
     };
     for (const char* url : {"https://evil.example/Mod.zip", "https://nexusmods.com.evil.example/a", "https://evil.example/?https://www.nexusmods.com/", "https://www.nexusmods.com@evil.example/a", "https://evilnexusmods.com/a",
-                            "https://evil.example\\.nexusmods.com/a", "http://www.nexusmods.com/a"}) {
+                            "https://evil.example\\.nexusmods.com/a", "http://www.nexusmods.com/a", "https://evil.example/a\r\nHostUrl=https://www.nexusmods.com/a"}) {
         CHECK_EQ(from(url), 1);
         CHECK(q->state().current()->offered_path.empty());
     }
+    // the page's own address comes first in the note, and its text is the page's choice
+    std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\nReferrerUrl=https://evil.example/?HostUrl=https://x.nexusmods.com/\r\nHostUrl=https://evil.example/a\r\n";
+    for (int k = 0; k < 3; ++k) q->poll();
+    CHECK_EQ(q->state().step, 1);
+    CHECK(q->state().current()->offered_path.empty());
     // no address (a private window, or a page that made the file itself): the player is asked, nothing is installed
     CHECK_EQ(from("about:internet"), 1);
     CHECK(!q->state().current()->offered_path.empty());
     CHECK(r.order().empty());
+    fs::path twin;   // a second one that looks the same: neither is put forward
+    const std::string plain = r.net.file_name(103);
+    twin = r.downloads() / path_from_utf8(plain.substr(0, plain.rfind('.')) + " (1)" + plain.substr(plain.rfind('.')));
+    fs::copy_file(file, twin);
+    { fs::path tm = twin; tm += ":Zone.Identifier"; fs::remove(tm); std::ofstream(tm, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\n"; }
+    for (int k = 0; k < 3; ++k) q->poll();
+    CHECK(q->state().current()->offered_path.empty());
+    fs::remove(twin);
+    for (int k = 0; k < 3; ++k) q->poll();
+    CHECK(!q->state().current()->offered_path.empty());
+    // a note so long that the address would be cut in half
+    std::ofstream(mark, std::ios::binary) << "ReferrerUrl=" << std::string((64u << 10) - 51, 'a') << "\r\nHostUrl=https://x.nexusmods.com.evil.example/a\r\n";
+    for (int k = 0; k < 3; ++k) q->poll();
+    CHECK_EQ(q->state().step, 1);
     std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://evil.example/a\r\n";   // changed meanwhile
     CHECK_ERR(q->accept_offered(), ErrorCode::InvalidArgument);
     std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\n";

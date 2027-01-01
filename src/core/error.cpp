@@ -56,6 +56,7 @@ const char* code_name(ErrorCode c) {
         case ErrorCode::NexusRateLimited: return "nexus.rate_limited";
         case ErrorCode::NexusLinkExpired: return "nexus.link_expired";
         case ErrorCode::NexusBadAnswer: return "nexus.bad_answer";
+        case ErrorCode::NexusPortBusy: return "nexus.port_busy";
         case ErrorCode::RestorePointNotFound: return "restore.not_found";
         case ErrorCode::RestoreSourceMissing: return "restore.source_missing";
         case ErrorCode::GeneratorFailed: return "generated.failed";

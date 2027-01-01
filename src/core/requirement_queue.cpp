@@ -175,12 +175,20 @@ Origin origin_of(const fs::path& p) {
     fs::path mark = p;
     mark += ":Zone.Identifier";
     std::ifstream f(mark, std::ios::binary);
-    std::string text(4096, '\0');
+    std::string text(64u << 10, '\0');
     f.read(text.data(), std::streamsize(text.size()));
+    if (f.gcount() == std::streamsize(text.size())) return Origin::AnotherSite;   // no browser writes this much: a name cut in half is not trusted
     text.resize(size_t(std::max<std::streamsize>(f.gcount(), 0)));
-    const size_t at = text.find("HostUrl=http");
-    if (at == std::string::npos) return Origin::Unknown;
-    const std::string url = text.substr(at + 8, text.find_first_of("\r\n", at) - at - 8);
+    std::string url;   // of the line that starts with HostUrl: another line (the page's own address) may have those words in it
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find_first_of("\r\n", at), text.size());
+        if (text.compare(at, 8, "HostUrl=") == 0) {
+            if (!url.empty()) return Origin::AnotherSite;
+            url = text.substr(at + 8, end - at - 8);
+        }
+        at = end + 1;
+    }
+    if (url.compare(0, 4, "http") != 0) return Origin::Unknown;
     if (url.compare(0, 8, "https://") != 0) return Origin::AnotherSite;
     std::string host = ascii_lower(url.substr(8, url.find_first_of("/?#\\", 8) - 8));
     if (host.find('@') != std::string::npos) return Origin::AnotherSite;
@@ -711,14 +719,19 @@ void RequirementQueue::begin_waiting(size_t i, const NexusFile& f) {
     copy.size_bytes = f.size_bytes;
     copy.size_slack = f.size_slack;
     std::map<std::string, std::pair<uint64_t, int64_t>> baseline;
-    std::string offered;
+    std::string offered, unknown;
+    int unknowns = 0;
     for (const fs::path& p : candidates(copy)) {
         uint64_t size = 0;
         int64_t time = 0;
         if (!stat_file(p, &size, &time)) continue;
         baseline[path_to_utf8(p.filename())] = {size, time};
-        if (offered.empty() && size_matches(copy, size) && complete(p) && origin_of(p) != Origin::AnotherSite) offered = path_to_utf8(p);
+        if (!offered.empty() || !size_matches(copy, size) || !complete(p)) continue;
+        const Origin from = origin_of(p);
+        if (from == Origin::Nexus) offered = path_to_utf8(p);
+        else if (from == Origin::Unknown && ++unknowns == 1) unknown = path_to_utf8(p);
     }
+    if (offered.empty() && unknowns == 1) offered = unknown;   // two that look the same: the player picks, or downloads it again
     const std::string url = nexus_mod_page(copy.mod_id, f.file_id);
     // one page at a time: only the item whose turn it is, once; not when the file seems to be there already
     const bool opened = offered.empty() && o_.open_page && o_.open_page(url);
@@ -920,6 +933,7 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
         stop_ = false;
     }
     fs::path ready;
+    std::vector<std::string> unknown;   // the right name and size, from nobody knows where
     std::string mismatch;
     uint64_t mismatch_size = 0;
     std::map<std::string, std::pair<uint64_t, int64_t>> seen_now;
@@ -936,12 +950,8 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
         const Origin from = origin_of(p);
         if (from == Origin::AnotherSite) continue;   // the player can still pick it by hand
         if (size_matches(item, size)) {
-            if (from == Origin::Unknown) {   // the player says whether this is the one
-                std::lock_guard<std::mutex> lock(mu_);
-                if (items_[i].offered_path.empty()) {
-                    items_[i].offered_path = path_to_utf8(p);
-                    save_unlocked();
-                }
+            if (from == Origin::Unknown) {
+                unknown.push_back(path_to_utf8(p));
                 continue;
             }
             ready = p;
@@ -954,6 +964,13 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
     if (!ready.empty()) {
         install_downloaded(i, ready, ctx);
         drive(ctx);   // the next item tries the API first again
+    } else if (!unknown.empty()) {   // the player says whether this is the one; of two that look the same, none is put forward
+        const std::string offer = unknown.size() == 1 ? unknown[0] : std::string();
+        std::lock_guard<std::mutex> lock(mu_);
+        if (items_[i].offered_path != offer) {
+            items_[i].offered_path = offer;
+            save_unlocked();
+        }
     } else if (!mismatch.empty()) {
         std::lock_guard<std::mutex> lock(mu_);
         items_[i].mismatch_path = mismatch;

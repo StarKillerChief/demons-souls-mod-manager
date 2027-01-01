@@ -281,7 +281,7 @@ TEST(oauth_refused_given_up_too_late_and_a_busy_port) {
     how.open_browser = [&](const std::string&) {
         NexusOAuthLogin two;
         two.open_browser = [&](const std::string&) { second_opened = true; };
-        CHECK_ERR(nexus_oauth_login(http, c, two), ErrorCode::IoError);
+        CHECK_ERR(nexus_oauth_login(http, c, two), ErrorCode::NexusPortBusy);
         cancel = true;
     };
     CHECK_ERR(nexus_oauth_login(http, c, how), ErrorCode::Cancelled);
@@ -304,6 +304,7 @@ TEST(oauth_an_answer_that_is_not_a_session_is_refused) {
     CHECK_EQ(with(200, tokens("abc.d.e", "r", 100)).value().expires_at, int64_t(1100));
     CHECK_ERR(with(400, "{\"error\":\"invalid_grant\"}"), ErrorCode::NexusSignInRequired);
     CHECK_ERR(with(503, ""), ErrorCode::HttpStatus);
+    CHECK_ERR(with(403, "<html>blocked</html>"), ErrorCode::HttpStatus);   // a wall in front of the server: the session is not over
     CHECK_ERR(with(302, tokens("a", "b")), ErrorCode::HttpStatus);
     CHECK_ERR(with(200, "<html>"), ErrorCode::HttpStatus);
     CHECK_ERR(with(200, tokens("a\\r\\nX-Evil: 1", "b")), ErrorCode::HttpStatus);   // never into a header
@@ -405,4 +406,60 @@ TEST(oauth_the_session_file_is_not_readable_text) {
     CHECK(!NexusSession::from_json("{}").ok());
     CHECK_OK(store.clear());
     CHECK(!std::filesystem::exists(file));
+}
+
+TEST(oauth_giving_up_while_nexus_answers_signs_nobody_in) {
+    Env env;
+    LockedHttp http;
+    const uint16_t port = free_port();
+    http.m.routes[kToken] = {Route{200, tokens(jwt(), "refresh-1")}};
+    http.m.routes[kRevoke] = {Route{200, "{}"}};
+    MemoryKeyStore keys, sessions;
+    keys.save("OLD-PERSONAL-KEY-0123456789");
+    ManagerOptions o = env.options();
+    o.http = &http;
+    o.nexus_keys = &keys;
+    o.nexus_sessions = &sessions;
+    o.nexus_oauth = config(port);
+    o.builtin_catalog = false;
+    auto m = Manager::open(o);
+    CHECK_OK(m);
+    std::atomic<bool> cancel{false};
+    http.before = [&](const HttpRequest& rq) {
+        if (rq.url == kToken) cancel = true;
+    };
+    std::thread browser;
+    NexusOAuthLogin how;
+    how.open_browser = [&](const std::string& url) { browser = std::thread([&, url] { visit(port, "/callback?code=C&state=" + query_of(url, "state")); }); };
+    OpContext ctx;
+    ctx.cancel = &cancel;
+    CHECK_ERR(m.value()->nexus_sign_in_sso(how, ctx), ErrorCode::Cancelled);
+    browser.join();
+    CHECK_EQ(sessions.load().value(), std::string());
+    CHECK_EQ(keys.load().value(), std::string("OLD-PERSONAL-KEY-0123456789"));
+    CHECK_EQ(http.count(kRevoke), 1);
+}
+
+TEST(oauth_what_is_saved_on_this_pc_is_shown_without_a_renewal) {
+    const std::string url = "https://api.nexusmods.com/v1/games/demonssouls/mods/91/files.json";
+    th::TempDir tmp;
+    Signed s;
+    NexusClientOptions o;
+    o.http = &s.http;
+    o.keys = &s.keys;
+    o.sessions = &s.sessions;
+    o.oauth = config();
+    o.cache_dir = tmp.path() / "cache";
+    o.clock = [&] { return s.now; };
+    o.sleep = [](int) {};
+    NexusClient c(o);
+    s.http.m.routes[url] = {Route{200, R"({"files":[],"file_updates":[]})"}};
+    CHECK_OK(c.files(91));
+    Route down;
+    down.network_error = true;
+    s.http.m.routes[kToken] = {down};
+    s.http.m.routes[url] = {down};
+    s.now += 3600 - 30;          // the token is over
+    CHECK_OK(c.files(91));       // old, but better than nothing
+    CHECK_EQ(s.http.count(kToken), 1);
 }

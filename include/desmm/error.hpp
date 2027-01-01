@@ -60,6 +60,7 @@ enum class ErrorCode : int {
     NexusNeedsWebsite = 50,     // a free account: the file must be started from the mod's page (nxm link)
     NexusRateLimited = 51,      // Nexus asked us to slow down; `related` carries the time to wait, in seconds
     NexusBadAnswer = 53,        // Nexus answered, but not with something this program can read (not a connection problem)
+    NexusPortBusy = 54,         // the sign-in through the website could not listen: another program uses the port
     NexusLinkExpired = 52,      // the nxm link's key has expired: click the download on the page again
     // Restore points.
     RestorePointNotFound = 60,

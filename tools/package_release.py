@@ -17,7 +17,7 @@ import zipfile
 PROGRAMS = ["desmm-ui.exe", "desmm.exe"]
 FOLDERS = ["assets", "docs", "licenses"]
 # files of a person's own: they must never be in a package (the updater refuses one that has them)
-NEVER = {"settings.txt", "portable.txt", "nexus.key", "load_order.txt", "state.json"}
+NEVER = {"settings.txt", "portable.txt", "nexus.key", "nexus.session", "load_order.txt", "state.json"}
 
 
 def wanted(build: pathlib.Path):
