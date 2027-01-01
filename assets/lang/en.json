@@ -561,7 +561,7 @@
  "queue.manual_why": "This happens with free accounts.",
  "queue.manual_click": "The page is open in your browser: click <b>Slow download</b>.",
  "queue.manual_then": "When the file arrives, the Mod Manager installs it and carries on by itself.",
- "queue.offered": "This file is already in Downloads. Use it?",
+ "queue.offered": "This file is in Downloads. Did you download it from Nexus? If so, you can use it.",
  "queue.use_it": "Use this file",
  "queue.mismatch": "The file in Downloads has a different size. It was not installed.",
  "queue.refused_name": "\"{0}\" was not taken: its name is not that of the missing file. Pick \"{1}\", with the name it was downloaded with.",

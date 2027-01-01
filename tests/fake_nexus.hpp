@@ -178,7 +178,13 @@ struct Rig {
         CHECK_OK(p);
         return p.value();
     }
-    void arrive(int64_t id, const std::string& name = {}) { th::write_file(downloads() / path_from_utf8(name.empty() ? net.file_name(id) : name), net.zip_of(id)); }
+    /// As a browser leaves it: the file, and Windows' note of where it came from.
+    void arrive(int64_t id, const std::string& name = {}) {
+        fs::path file = downloads() / path_from_utf8(name.empty() ? net.file_name(id) : name);
+        th::write_file(file, net.zip_of(id));
+        file += ":Zone.Identifier";
+        th::write_file(file, "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://cf-files.nexusmods.com/cdn/2952/a.zip?md5=x\r\n");
+    }
     std::vector<std::string> order() {
         std::vector<std::string> out;
         auto o = m->order();

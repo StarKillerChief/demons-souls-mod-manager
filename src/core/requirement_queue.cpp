@@ -167,9 +167,11 @@ bool stat_file(const fs::path& p, uint64_t* size, int64_t* time) {
     return !ec;
 }
 
-/// Windows notes where a browser took a file from. True when the note names a site, and it is not Nexus: a page may start a
-/// download with any name and any size. No note (another disk, a download program) says nothing either way.
-bool from_another_site(const fs::path& p) {
+/// Where a file in Downloads came from, by the note Windows keeps beside it. A page open in the browser may start a download with any
+/// name and any size, so only a file whose note names Nexus is installed without a question. Unknown: no note, or one without
+/// an address (a private window, a page that made the file itself with blob: or data:, another disk): the player is asked.
+enum class Origin { Nexus, Unknown, AnotherSite };
+Origin origin_of(const fs::path& p) {
     fs::path mark = p;
     mark += ":Zone.Identifier";
     std::ifstream f(mark, std::ios::binary);
@@ -177,16 +179,15 @@ bool from_another_site(const fs::path& p) {
     f.read(text.data(), std::streamsize(text.size()));
     text.resize(size_t(std::max<std::streamsize>(f.gcount(), 0)));
     const size_t at = text.find("HostUrl=http");
-    if (at == std::string::npos) return false;
-    size_t a = text.find("://", at);
-    if (a == std::string::npos) return false;
-    a += 3;
-    std::string host = ascii_lower(text.substr(a, text.find_first_of("/?#\\\r\n", a) - a));
-    if (const size_t user = host.rfind('@'); user != std::string::npos) host.erase(0, user + 1);
+    if (at == std::string::npos) return Origin::Unknown;
+    const std::string url = text.substr(at + 8, text.find_first_of("\r\n", at) - at - 8);
+    if (url.compare(0, 8, "https://") != 0) return Origin::AnotherSite;
+    std::string host = ascii_lower(url.substr(8, url.find_first_of("/?#\\", 8) - 8));
+    if (host.find('@') != std::string::npos) return Origin::AnotherSite;
     host = host.substr(0, host.find(':'));
     for (const std::string ours : {"nexusmods.com", "nexus-cdn.com"})
-        if (host == ours || (host.size() > ours.size() && host.compare(host.size() - ours.size() - 1, std::string::npos, "." + ours) == 0)) return false;
-    return true;
+        if (host == ours || (host.size() > ours.size() && host.compare(host.size() - ours.size() - 1, std::string::npos, "." + ours) == 0)) return Origin::Nexus;
+    return Origin::AnotherSite;
 }
 
 }  // namespace
@@ -716,7 +717,7 @@ void RequirementQueue::begin_waiting(size_t i, const NexusFile& f) {
         int64_t time = 0;
         if (!stat_file(p, &size, &time)) continue;
         baseline[path_to_utf8(p.filename())] = {size, time};
-        if (offered.empty() && size_matches(copy, size) && complete(p)) offered = path_to_utf8(p);
+        if (offered.empty() && size_matches(copy, size) && complete(p) && origin_of(p) != Origin::AnotherSite) offered = path_to_utf8(p);
     }
     const std::string url = nexus_mod_page(copy.mod_id, f.file_id);
     // one page at a time: only the item whose turn it is, once; not when the file seems to be there already
@@ -932,8 +933,17 @@ QueueState RequirementQueue::poll(const OpContext& ctx) {
         if (before != item.baseline.end() && before->second == std::make_pair(size, time)) continue;   // was there already
         const auto last = seen_.find(name);
         if (last == seen_.end() || last->second != std::make_pair(size, time) || !complete(p)) continue;   // still being written
-        if (from_another_site(p)) continue;   // the player can still pick it by hand
+        const Origin from = origin_of(p);
+        if (from == Origin::AnotherSite) continue;   // the player can still pick it by hand
         if (size_matches(item, size)) {
+            if (from == Origin::Unknown) {   // the player says whether this is the one
+                std::lock_guard<std::mutex> lock(mu_);
+                if (items_[i].offered_path.empty()) {
+                    items_[i].offered_path = path_to_utf8(p);
+                    save_unlocked();
+                }
+                continue;
+            }
             ready = p;
             break;
         }
@@ -993,6 +1003,7 @@ Result<QueueState> RequirementQueue::accept_offered(const OpContext& ctx) {
         if (c >= 0) path = items_[size_t(c)].offered_path;
     }
     if (path.empty()) return make_error(ErrorCode::InvalidArgument, "queue", "There is no file to use.", "");
+    if (origin_of(path_from_utf8(path)) == Origin::AnotherSite) return make_error(ErrorCode::InvalidArgument, "queue", "That file did not come from Nexus.", "Download it from the page, or pick it by hand.");
     return choose_file(path_from_utf8(path), ctx);
 }
 

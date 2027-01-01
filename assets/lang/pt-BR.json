@@ -561,7 +561,7 @@
  "queue.manual_why": "Isso acontece com contas gratuitas.",
  "queue.manual_click": "A página já abriu no seu navegador: clique em <b>Slow download</b>.",
  "queue.manual_then": "Quando o arquivo chegar, o Mod Manager instala e continua sozinho.",
- "queue.offered": "Este arquivo já está em Downloads. Usar ele?",
+ "queue.offered": "Este arquivo está em Downloads. Foi você que baixou ele do Nexus? Se sim, pode usar.",
  "queue.use_it": "Usar este arquivo",
  "queue.mismatch": "O arquivo em Downloads tem outro tamanho. Ele não foi instalado.",
  "queue.refused_name": "Não aceitei \"{0}\": o nome não é o do arquivo que falta. Escolha \"{1}\", com o nome que veio do download.",

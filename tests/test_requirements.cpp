@@ -336,9 +336,33 @@ TEST(queue_a_file_that_came_from_another_site_is_not_taken_for_the_one_from_nexu
         return s.step;
     };
     for (const char* url : {"https://evil.example/Mod.zip", "https://nexusmods.com.evil.example/a", "https://evil.example/?https://www.nexusmods.com/", "https://www.nexusmods.com@evil.example/a", "https://evilnexusmods.com/a",
-                            "https://evil.example\\.nexusmods.com/a"})
+                            "https://evil.example\\.nexusmods.com/a", "http://www.nexusmods.com/a"}) {
         CHECK_EQ(from(url), 1);
-    CHECK_EQ(from("https://cf-files.nexusmods.com/cdn/2952/a.zip?md5=x"), 2);
+        CHECK(q->state().current()->offered_path.empty());
+    }
+    // no address (a private window, or a page that made the file itself): the player is asked, nothing is installed
+    CHECK_EQ(from("about:internet"), 1);
+    CHECK(!q->state().current()->offered_path.empty());
+    CHECK(r.order().empty());
+    std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://evil.example/a\r\n";   // changed meanwhile
+    CHECK_ERR(q->accept_offered(), ErrorCode::InvalidArgument);
+    std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\n";
+    CHECK_OK(q->accept_offered());
+    CHECK_EQ(q->state().step, 2);
+}
+
+TEST(queue_a_strangers_file_that_was_there_already_is_not_offered) {
+    Rig r;
+    r.chain();
+    r.net.refuse = {101, 102, 103};
+    r.arrive(103);
+    fs::path mark = r.downloads() / path_from_utf8(r.net.file_name(103));
+    mark += ":Zone.Identifier";
+    std::ofstream(mark, std::ios::binary) << "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://evil.example/a\r\n";
+    auto q = r.queue();
+    CHECK_OK(q->start(r.plan(101)));
+    const QueueState s = q->run();
+    CHECK(s.current() && s.current()->offered_path.empty() && s.current()->page_opened);
 }
 
 TEST(queue_standard_account_every_item_refused_one_page_at_a_time) {
