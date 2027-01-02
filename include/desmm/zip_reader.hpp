@@ -38,6 +38,10 @@ struct ZipLimits {
     uint64_t max_ratio = 1000;                // decompressed : compressed, per entry...
     uint64_t ratio_min_size = 64ull << 20;    // ...checked only for entries larger than this (deflate tops out near 1032:1;
                                               // the total-size cap and streaming enforcement are the real defences)
+    uint64_t max_whole_ratio = 200;           // everything inside : the archive file, for archives that open to more than...
+    uint64_t whole_ratio_min_size = 1ull << 30;   // ...this: many entries, each under the limits above, or sharing the same data
+    uint64_t free_space = 0;                  // room on the destination's drive; 0 = ask the system (tests set it)
+    uint64_t space_to_leave = 512ull << 20;   // an extraction never fills the drive
 };
 
 struct ZipEntry {

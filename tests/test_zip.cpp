@@ -135,6 +135,33 @@ TEST(zip_a_compression_bomb_is_refused_by_ratio) {
     CHECK_ERR(open_zip(d, {file("menu/bomb.bin", std::string(200000, '\0'), true)}, lim), ErrorCode::ArchiveCompressionBomb);
 }
 
+TEST(zip_many_small_bombs_together_are_refused) {
+    ZipLimits lim;
+    lim.whole_ratio_min_size = 100000;   // the shipped default is 1 GB; scaled down
+    lim.max_whole_ratio = 20;
+    std::vector<ZEntry> many;
+    for (int i = 0; i < 8; ++i) many.push_back(file("menu/f" + std::to_string(i) + ".tpf", std::string(50000, '\0'), true));   // each one alone is fine
+    th::TempDir d;
+    CHECK_ERR(open_zip(d, many, lim), ErrorCode::ArchiveCompressionBomb);
+    th::TempDir d2;
+    CHECK_OK(open_zip(d2, {many[0]}, lim));
+}
+
+TEST(zip_nothing_is_written_without_room_on_the_drive) {
+    ZipLimits lim;
+    lim.space_to_leave = 1000;
+    for (const bool fits : {false, true}) {
+        lim.free_space = fits ? 6000 : 5999;
+        th::TempDir d;
+        auto z = open_zip(d, {file("menu/a.tpf", std::string(5000, 'q'), true)}, lim);
+        CHECK_OK(z);
+        auto st = z->extract(d / "out", "");
+        if (fits) CHECK_OK(st);
+        else CHECK_ERR(st, ErrorCode::IoError);
+        CHECK_EQ(fs::exists(d / "out/menu/a.tpf"), fits);
+    }
+}
+
 TEST(zip_an_entry_that_lies_about_its_size_aborts_the_extraction) {
     th::TempDir d;
     ZEntry liar = file("menu/liar.bin", std::string(100000, 'z'), true);

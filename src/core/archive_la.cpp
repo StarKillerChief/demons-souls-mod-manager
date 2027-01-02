@@ -178,7 +178,8 @@ Result<Listing> list(const fs::path& file, const std::string& kind, uint64_t fil
     if (kind == "rar" && !rar_has_end_block(file))
         return make_error(ErrorCode::ArchiveCorrupt, label, "The archive looks incomplete (it does not end the way a .rar file does).", "Download it again.");
     // The ratio of everything the archive says it holds to the size of the file itself.
-    if (total > limits.ratio_min_size && (file_size == 0 || total / file_size > limits.max_ratio))
+    if ((total > limits.ratio_min_size && (file_size == 0 || total / file_size > limits.max_ratio)) ||
+        (total > limits.whole_ratio_min_size && total / std::max<uint64_t>(file_size, 1) > limits.max_whole_ratio))
         return make_error(ErrorCode::ArchiveCompressionBomb, label, "The archive expands to an absurd size for its own size, which looks like a decompression bomb.",
                           "Do not install this mod; report it to whoever shared it.");
     out.total = total;

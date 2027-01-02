@@ -369,6 +369,9 @@ Result<ZipArchive> ZipArchive::open(const fs::path& file, const ZipLimits& limit
         e.index = i;
         impl->entries.push_back(std::move(e));
     }
+    if (total > limits.whole_ratio_min_size && total / std::max<uint64_t>(sz, 1) > limits.max_whole_ratio)
+        return make_error(ErrorCode::ArchiveCompressionBomb, label, "The archive expands to an absurd size for its own size, which looks like a decompression bomb.",
+                          "Do not install this mod; report it to whoever shared it.");
     impl->total = total;
     if (auto au = audit.finish(); !au.ok()) return au.error();
     return ZipArchive(std::move(impl));
@@ -379,13 +382,20 @@ Result<ExtractStats> ZipArchive::extract(const fs::path& dest, const std::string
     std::error_code ec;
     fs::create_directories(dest, ec);
     if (ec) return make_error(ErrorCode::IoError, path_to_utf8(dest), "The mod's folder could not be created.", "Check free disk space and permissions.");
-#ifdef DESMM_HAVE_LIBARCHIVE
-    if (im.kind != "zip") return la::extract(im.file, im.kind, im.entries, dest, prefix, im.limits, ctx, lo, hi);
-#endif
     const std::string want = prefix.empty() ? std::string() : prefix + "/";
     uint64_t selected_total = 0;
     for (const ZipEntry& e : im.entries)
         if (!e.is_dir && e.path.compare(0, want.size(), want) == 0 && e.path.size() > want.size()) selected_total += e.size;
+    uint64_t room = im.limits.free_space;
+    if (room == 0) {
+        const auto s = fs::space(dest, ec);
+        room = ec ? ~0ull : uint64_t(s.available);
+    }
+    if (selected_total > 0 && (room < im.limits.space_to_leave || selected_total > room - im.limits.space_to_leave))
+        return make_error(ErrorCode::IoError, path_to_utf8(dest), "There is not enough free disk space for this mod.", "Free some disk space and try again.");
+#ifdef DESMM_HAVE_LIBARCHIVE
+    if (im.kind != "zip") return la::extract(im.file, im.kind, im.entries, dest, prefix, im.limits, ctx, lo, hi);
+#endif
 
     ExtractStats stats;
     uint64_t total_written = 0;
